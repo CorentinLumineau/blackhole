@@ -90,8 +90,7 @@ The full 6-step form follows:
    bootstrap has no `.blackhole/config.json`): write the answer to `<scratch-path>` as
    `{"scope_milestone": "<title>"}`, `{"scope_labels": ["<label>", …]}` or `{}` (all), run
    `CAMPAIGN_CONFIG=<scratch-path> bun "${BLACKHOLE_PLUGIN_ROOT:-.agents/skills/blackhole}"/scripts/forge-scope.ts list gh issue list --state open --limit 1000 --json number`,
-   and print the count and first numbers so the user sees what the campaign will pull in (no titles: nobody has judged
-   the authors yet, `forge-sync.md` § Trusted authors).
+   and print the count and first numbers so the user sees what the campaign will pull in (no titles: `trusted-authors.md`).
 
 2. Use `AskQuestion` to confirm **merge mode**:
    - "Immediate — merge each PR as it reaches LGTM"

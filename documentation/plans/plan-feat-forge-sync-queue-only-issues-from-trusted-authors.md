@@ -27,13 +27,14 @@ An issue becomes ready work only when its author is trusted. Any other issue sta
 - `e2e/scenarios/ingest-outside-author/`, `e2e/behaviours.md`
 
 ## Documentation Impact
-- `src/references/forge-sync.md` § Trusted authors is the one description; the other pages point to it.
+- `src/references/trusted-authors.md` is the one description; the other pages point to it.
 - `src/references/config-template.md`: the key `trusted_authors`.
 - `src/references/queue-dag.md`: the fields `awaiting_acceptance`, `held_from` and `accepted_text`.
 
 ## Approach
 - **Chosen**: one marker on the queue entry, `awaiting_acceptance`. The forge sync alone sets and clears it, the state write guard refuses work on an entry that has it, and every step that starts work reads it through one function. The hold lies over the entry: the sync takes it off, runs its steps on what is under it (`held_from`) and puts it back, so no step can end the wait and an acceptance ends no other wait. An acceptance covers one text (`accepted_text`): it counts when the forge says it came after the last edit, and the campaign itself never edits that text.
 - **Rejected**: compare the text with the one the last sync saw. An edit made and undone between two syncs would not show, and an acceptance would depend on when a sync ran.
+- **Rejected**: on Gitea and GitLab, take the update time of the issue for its last edit. It is one time for every activity, so it does not show which text a comment was written for. There the owner lists the author or files the issue.
 - **Rejected**: leave such an issue out of the queue. The owner would not see it, and a step that names an issue by number would find no entry that says no.
 - **Rejected**: check the author again in every step. Each step would need its own forge read, and one forgotten step would be a different rule.
 - **Rejected**: trust every bot. A bot's name says nothing about who runs it, so a repo lists its own in `trusted_authors`.
@@ -41,7 +42,7 @@ An issue becomes ready work only when its author is trusted. Any other issue sta
 ## Task Breakdown
 - [ ] **Rule**: association owner, member or collaborator, or a login in `trusted_authors`; anything unknown is not trusted. — **AC**: a trusted author, an untrusted one, a listed and an unlisted bot and a missing author each have a case.
 - [ ] **Adapters**: GitHub states the association; Gitea and GitLab read the author's access once per author and run. — **AC**: a failed read is not trusted, and the sync names it.
-- [ ] **Sync**: an untrusted issue is `blocked` with a neutral title and no field from its text; an owner comment (every forge) or the label `ready` (GitHub) after the last edit accepts it; a changed text waits again. — **AC**: an entry that exists already gets the same treatment, and an acceptance older than the last edit accepts nothing.
+- [ ] **Sync**: an untrusted issue is `blocked` with a neutral title and no field from its text; on GitHub an owner comment or the label `ready` after the last edit accepts it; on a forge that states no edit time nothing on the issue does; a changed text waits again. — **AC**: an entry that exists already gets the same treatment, and an acceptance older than the last edit accepts nothing.
 - [ ] **Guard and steps**: claim, initiative claim, route record, adoption, score, order, dispatch and drain refuse or skip an entry that waits. — **AC**: each step has a case that fails without its check.
 - [ ] **Status**: the entry is shown as waiting for the owner, with the step to take. — **AC**: a report case and an owner-gate case.
 - [ ] **End to end**: one scenario with an outside author and a listed bot. — **AC**: the golden shows the first held without a score and the second ready.

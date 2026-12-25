@@ -1,6 +1,5 @@
 import { probeGt, runGtApiJson, type GtApiMethod, type GtTarget } from './gt-cli.ts';
 import { claimIssue, readClosingPrActivity, releaseIssue, type ClaimOps } from './claim.ts';
-import { textTimesOfUpdate, type TextTimes } from './text-times.ts';
 import {
   clearPhase as clearTargetPhase,
   setPhase as setTargetPhase,
@@ -586,10 +585,6 @@ export class GiteaForgeAdapter implements ForgeAdapter {
       associations.set(login, association);
       return association;
     };
-  }
-
-  async textTimes(issue: number): Promise<TextTimes> {
-    return textTimesOfUpdate(await this.issueView(issue));
   }
 
   /** Every comment of an issue, oldest first, with each author's association from `permissionReader`. */

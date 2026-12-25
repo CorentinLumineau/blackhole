@@ -4,7 +4,7 @@ import type { ForgeIssue, ForgePr } from './forge-adapter/types.ts';
 import { drainStep, planWave } from './pareto-order.ts';
 import { acceptanceItems } from './acceptance-criteria.ts';
 import type { ClaimView } from './claim-sync.ts';
-import { OUTSIDE_AUTHOR, OUTSIDE_AUTHOR_NO_LABEL, TEXT_CHANGED, textDigest } from './author-trust.ts';
+import { OUTSIDE_AUTHOR, OUTSIDE_AUTHOR_NOT_ACCEPTABLE, TEXT_CHANGED, textDigest } from './author-trust.ts';
 import { acceptancesToRead, BLOCKED_RECHECK_COMMENT_CAP, blockedEntriesToRead, extractRepoTouchPaths, parseAcCount, prsOutsideWindow, syncQueue } from './forge-sync.ts';
 import { waitReason } from './campaign-status/blocked-classes.ts';
 import type { QueueJson, VerdictRead } from './campaign-status/types.ts';
@@ -91,8 +91,8 @@ describe('syncQueue — ingest', () => {
     expect(sync({ queue: first.queue, issues: [row], config: { trusted_authors: ['helper[bot]'] } }).queue.issues['1']).toMatchObject({ status: 'ready', title: 'Issue 1', notes: null });
   });
 
-  test('where only a comment accepts, the note says so', () => {
-    expect(sync({ issues: [outside(1)], commentOnly: true }).queue.issues['1']).toMatchObject({ status: 'blocked', notes: OUTSIDE_AUTHOR_NO_LABEL });
+  test('where nothing on the forge accepts, the note says what works instead', () => {
+    expect(sync({ issues: [outside(1)], noAcceptance: true }).queue.issues['1']).toMatchObject({ status: 'blocked', notes: OUTSIDE_AUTHOR_NOT_ACCEPTABLE });
   });
 
   test('an outside issue does not take the place of an audit issue', () => {

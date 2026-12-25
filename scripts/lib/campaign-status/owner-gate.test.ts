@@ -163,11 +163,11 @@ describe('blockedReturnDecisions', () => {
     expect(blockedReturnDecisions(queue, [], NOW_ISO)).toEqual([]);
   });
 
-  test('an issue that waits for acceptance is answered on the forge, and no option lets the orchestrator promote it', () => {
+  test('an issue that waits for acceptance is let in by the owner, and no option lets the orchestrator promote it', () => {
     const queue: Record<string, QueueIssue> = { '40': { status: 'blocked', title: 'Issue by someone', awaiting_acceptance: true, notes: OUTSIDE_AUTHOR } };
     const [asked] = blockedReturnDecisions(queue, [], NOW_ISO);
     expect(asked.question).toContain('#40 (Issue by someone) waits on you: filed by an outside account');
-    expect(asked.options.map((o) => o.label)).toEqual(['Leave it waiting', 'Accept it on the forge']);
+    expect(asked.options.map((o) => o.label)).toEqual(['Leave it waiting', 'Let it in myself']);
     expect(asked.recommended).toBe(0);
     expect(asked.options.map((o) => o.consequence).join()).not.toContain('promotes');
   });

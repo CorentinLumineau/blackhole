@@ -461,7 +461,7 @@ lease that is not the entry's own (`branch:<ref>`); the branch leg reads the ref
 | `CLAIMED`, `ALREADY-OWN`, `RECLAIMED` (a stale claim taken over), `SKIP` (no lane, `probed: true` and the probe clear, or `probed: false` with no `repo` to read) | dispatch |
 | `HELD` (a live claim of another campaign or lane), `CLOSED` | do not dispatch: `status: blocked`, `notes: another lane: in-progress:<held_by>` (the form `forge-sync` writes). With `state_store: branch` write nothing: the queue is shared, so leave the entry and skip it this wave (`wave-plan` holds a claimed issue from its ref) |
 | `HELD` with `held_by` `open-pr` or `branch:<ref>` | do not dispatch: `status: blocked`, `notes: open PR: <held_by>` |
-| `HELD` with `held_by` `awaiting-acceptance` | do not dispatch and write nothing: the issue waits for the owner (`forge-sync.md` § Trusted authors) |
+| `HELD` with `held_by` `awaiting-acceptance` | do not dispatch and write nothing: the issue waits for the owner (`trusted-authors.md`) |
 | `CAP-REACHED` (open agent PRs at `wave_scheduling.max_open_agent_prs`, default 6, without the drafts an answered owner decision holds) | do not dispatch: keep `ready`; finish or close an open agent PR first (`priority:P0` and fixes to existing open PRs are exempt) |
 | exit 1 (forge failure) | do not dispatch this turn; retry next turn |
 

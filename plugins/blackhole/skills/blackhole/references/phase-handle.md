@@ -7,7 +7,7 @@ writes nothing (§ Router agent (ADR-004) below).
 
 ```
 - [ ] Auto forge sync (native); an entry with `awaiting_acceptance` stops here, and so does an issue with no entry
-      whose author was not read (`forge-sync.md` § Trusted authors)
+      whose author was not read (`trusted-authors.md`)
 - [ ] gh issue view <N> — UNTRUSTED-FORGE-DATA in prompts
 - [ ] Dedup: open issues, PRs by `#<N>` and by primary target file/config keyword
       (`gh pr list --repo <owner/name> --state open --search "<keyword>"`, catching non-linked

@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'bun:test';
-import { acceptanceOf, asHeld, awaitsAcceptance, INGEST_NOTE, isAcceptComment, isAcceptedOnForge, isOutsidePr, isTrustedAuthor, isUnacceptedText, OUTSIDE_AUTHOR, OUTSIDE_AUTHOR_NO_LABEL, readTrustedAuthors, TEXT_CHANGED, textDigest, waitsOnForge, withAssociations, withoutHold, withoutText } from './author-trust.ts';
+import { acceptanceOf, asHeld, awaitsAcceptance, INGEST_NOTE, isAcceptComment, isAcceptedOnForge, isOutsidePr, isTrustedAuthor, isUnacceptedText, OUTSIDE_AUTHOR, OUTSIDE_AUTHOR_NOT_ACCEPTABLE, readTrustedAuthors, TEXT_CHANGED, textDigest, waitsOnForge, withAssociations, withoutHold, withoutText } from './author-trust.ts';
 import type { QueueIssue } from './campaign-status/types.ts';
 import type { ForgeAdapter, ForgeIssue, ForgePr } from './forge-adapter/types.ts';
 
@@ -55,8 +55,8 @@ describe('acceptanceOf', () => {
     expect(acceptanceOf(changed, { accepted_text: text }, accepting)).toEqual({ held: false, accepted_text: textDigest(changed) });
   });
 
-  test('where the forge does not say who set a label, the note asks for a comment', () => {
-    expect(acceptanceOf(issue(), undefined, { trusted, commentOnly: true })).toEqual({ held: true, note: OUTSIDE_AUTHOR_NO_LABEL });
+  test('where nothing on the forge accepts, the note asks for no label or comment, also for a text accepted elsewhere', () => {
+    for (const entry of [undefined, { accepted_text: 'x' }]) expect(acceptanceOf(issue(), entry, { trusted, noAcceptance: true })).toEqual({ held: true, note: OUTSIDE_AUTHOR_NOT_ACCEPTABLE });
   });
 
   test('a closed issue is not judged, unless it was waiting', () => {
@@ -114,7 +114,7 @@ describe('isAcceptedOnForge', () => {
   ])('%s', async (_name, row, state, expected) => expect(await isAcceptedOnForge(forge(state).adapter, row)).toBe(expected));
 
   test('a forge that states no times accepts nothing, and a failed read throws', async () => {
-    const { adapter } = forge({ labelled: AFTER });
+    const { adapter } = forge({ labelled: AFTER, said: [{ createdAt: AFTER }] });
     expect(await isAcceptedOnForge({ ...adapter, textTimes: undefined }, labelled)).toBe(false);
     await expect(isAcceptedOnForge({ ...adapter, textTimes: async () => Promise.reject(new Error('HTTP 500')) }, labelled)).rejects.toThrow('HTTP 500');
   });

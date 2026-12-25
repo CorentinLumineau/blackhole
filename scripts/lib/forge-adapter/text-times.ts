@@ -1,19 +1,6 @@
-import type { ForgeAdapter, ForgeIssue } from './types.ts';
+import type { ForgeAdapter } from './types.ts';
 
 export type TextTimes = Awaited<ReturnType<NonNullable<ForgeAdapter['textTimes']>>>;
-
-/** A comment moves the update time of its issue to its own time or a moment later, and must still count as written after the last edit. */
-const COMMENT_WRITE_MS = 2000;
-
-/**
- * `ForgeAdapter.textTimes` of a forge that states no edit time (Gitea, GitLab): any later activity on the issue may have been an
- * edit, so only a comment that came last is known to follow the text. Who set a label is not known, so none counts.
- */
-export function textTimesOfUpdate(row: ForgeIssue | null): TextTimes {
-  const at = Date.parse(row?.updatedAt ?? '');
-  if (Number.isNaN(at)) throw new Error('the forge states no update time for the issue');
-  return { edited: new Date(at - COMMENT_WRITE_MS).toISOString(), labelled: null };
-}
 
 const TEXT_TIMES_QUERY = `query($owner: String!, $name: String!, $number: Int!) {
   repository(owner: $owner, name: $name) {

@@ -43,8 +43,8 @@ export type SyncInput = {
   config: { default_touch_paths?: string[]; touch_paths_by_label?: Record<string, string[]>; size_label_prefix?: string; trusted_authors?: unknown };
   /** `AcceptanceRules.accepted`: the issues of `acceptancesToRead` the owner accepted. Absent: none. */
   accepted?: ReadonlySet<number>;
-  /** `AcceptanceRules.commentOnly`. */
-  commentOnly?: boolean;
+  /** `AcceptanceRules.noAcceptance`. */
+  noAcceptance?: boolean;
   now: string;
   /** The account's lane (ADR-054 C4). Absent or null: the legacy `claude`/`blackhole` ownership. */
   lane?: string | null;
@@ -342,9 +342,10 @@ function ingest(row: ForgeIssue, input: SyncInput, sizePrefix: string, byLabel: 
 }
 
 /**
- * The entry under the hold while its issue waits: nothing is read from the text, and no worker is on it. What an earlier sync
+ * The entry under the hold while its issue waits: nothing of the text gets into it, and no worker is on it. What an earlier sync
  * took from a text nobody accepted is dropped. It stays where the text is not in doubt: one the owner accepted before it
- * changed, an author whose access could not be read this time, a closed issue.
+ * changed, an author whose access could not be read this time, a closed issue. An entry with no `touch_paths_stamp` has its text
+ * compared, not kept: only that tells paths an earlier sync took from it, which go, from a planner's, which stay.
  */
 function reconcileHeld(entry: SyncedEntry, row: ForgeIssue, input: SyncInput, sizePrefix: string, byLabel: Record<string, string[]>): SyncedEntry {
   const f = forgeFields(withoutText(row), sizePrefix);
@@ -566,7 +567,7 @@ export function syncQueue(input: SyncInput): SyncResult {
   for (const i of input.issues) forgeState.set(String(i.number), i.state);
   const trusted = readTrustedAuthors(input.config);
   const held: SyncResult['held'] = [];
-  const acceptance = new Map(input.issues.map((i) => [String(i.number), acceptanceOf(i, issues[String(i.number)], { trusted, accepted: input.accepted, commentOnly: input.commentOnly })] as const));
+  const acceptance = new Map(input.issues.map((i) => [String(i.number), acceptanceOf(i, issues[String(i.number)], { trusted, accepted: input.accepted, noAcceptance: input.noAcceptance })] as const));
   // The hold comes off here and back on after the last step, so every step in between sees what lies under it and none can end it.
   const waiting = new Map<string, string>();
   const waited = new Set<string>();

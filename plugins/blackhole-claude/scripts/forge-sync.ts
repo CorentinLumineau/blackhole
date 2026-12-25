@@ -459,7 +459,7 @@ export async function runForgeSync(
   let landedDeps: ReadonlySet<number> | undefined;
   const sync = (queue: QueueJson | null, verdictReads?: SyncInput['verdictReads']): ForgeSyncResult => {
     const loops = campaignLoops(campaignDir, queue ?? {});
-    const read = syncQueue({ queue, loops, issues, prs, scope, config, now, lane, claimLeaseHours: laneConfig.leaseHours, landings, closeIfUnlisted: gone, localBranches, blockedRecheck, claims, verdictReads, promotedReviews, landedDeps, prsNumberedApart: prsNumberedApart(adapter), accepted, commentOnly: adapter.forge !== 'github', ...peers });
+    const read = syncQueue({ queue, loops, issues, prs, scope, config, now, lane, claimLeaseHours: laneConfig.leaseHours, landings, closeIfUnlisted: gone, localBranches, blockedRecheck, claims, verdictReads, promotedReviews, landedDeps, prsNumberedApart: prsNumberedApart(adapter), accepted, noAcceptance: !adapter.textTimes, ...peers });
     const { issues: repaired, orphans, unproven } = repairOrphans(read.queue.issues, { now, prUpdatedAt: (pr) => updatedAt.get(pr), heldElsewhere: (n) => me.shared === true && (claims === null || claims?.held[n] !== undefined), ...signs });
     const synced: ForgeSyncResult & SyncResult = { ...read, queue: { ...read.queue, issues: repaired }, ...(orphans.length ? { orphans } : {}), ...(unproven.length ? { unproven } : {}) };
     if (!synced.queue.initiatives) return synced;

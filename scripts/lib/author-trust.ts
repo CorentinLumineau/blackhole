@@ -3,7 +3,7 @@ import { DONE_STATUSES } from './campaign-status/queue.ts';
 import type { QueueIssue } from './campaign-status/types.ts';
 import type { ForgeAdapter, ForgeAuthor, ForgeIssue, ForgePr } from './forge-adapter/types.ts';
 
-// Who may put work in the queue (`forge-sync.md` § Trusted authors). The adapters report who wrote an issue, this module
+// Who may put work in the queue (`trusted-authors.md`). The adapters report who wrote an issue, this module
 // alone judges it, and the forge sync alone writes the outcome: `awaiting_acceptance` on the queue entry. Every step that
 // starts work reads that field, and the state write guard refuses a queue in which such an entry could run.
 
@@ -25,9 +25,9 @@ export const isAcceptComment = (body: string): boolean => ACCEPT_LINE.test(body.
 
 /** The hold notes. They start with `awaiting-owner:`, so every reader of an owner gate knows them. */
 export const OUTSIDE_AUTHOR = `awaiting-owner: filed by an outside account, label it \`${ACCEPT_LABEL}\` to accept it`;
-export const OUTSIDE_AUTHOR_NO_LABEL = 'awaiting-owner: filed by an outside account, comment `Owner decision PD-0` on it to accept it';
+export const OUTSIDE_AUTHOR_NOT_ACCEPTABLE = 'awaiting-owner: filed by an outside account, list the author in `trusted_authors` or file an issue of your own for it';
 export const TEXT_CHANGED = 'awaiting-owner: its text changed after the owner accepted it, comment `Owner decision PD-0` on it to accept it again';
-const HOLD_NOTES = [OUTSIDE_AUTHOR, OUTSIDE_AUTHOR_NO_LABEL, TEXT_CHANGED];
+const HOLD_NOTES = [OUTSIDE_AUTHOR, OUTSIDE_AUTHOR_NOT_ACCEPTABLE, TEXT_CHANGED];
 
 /** Also with a remark a turn added behind it, or the acceptance would leave the entry blocked. */
 export const isAcceptanceNote = (notes: string | null | undefined): boolean => HOLD_NOTES.some((n) => (notes ?? '').startsWith(n));
@@ -141,7 +141,8 @@ const isAfter = (at: string | null, edited: string | null): boolean => at !== nu
 
 /**
  * Whether the owner accepted the text the row holds: with the label, or with a comment (`isAcceptComment`), after the text
- * was last edited. The times are read after the row, so an edit in between accepts nothing. A read that fails throws.
+ * was last edited. The times are read after the row, so an edit in between accepts nothing. A read that fails throws. On a
+ * forge without `ForgeAdapter.textTimes` nothing accepts.
  */
 export async function isAcceptedOnForge(adapter: Pick<ForgeAdapter, 'issueComments' | 'textTimes'>, issue: ForgeIssue): Promise<boolean> {
   if (!adapter.textTimes) return false;
@@ -157,8 +158,8 @@ export type AcceptanceRules = {
   trusted: ReadonlySet<string>;
   /** Numbers of the issues whose text the owner accepted as it is (`isAcceptedOnForge`). */
   accepted?: ReadonlySet<number>;
-  /** The forge does not say who set a label and when, so the note asks for a comment. */
-  commentOnly?: boolean;
+  /** The adapter has no `textTimes`, so the note names what works there instead of an acceptance. */
+  noAcceptance?: boolean;
 };
 
 export type Acceptance = { held: false; accepted_text?: string } | { held: true; note: string };
@@ -167,13 +168,13 @@ export type Acceptance = { held: false; accepted_text?: string } | { held: true;
  * Whether the issue waits for the owner. An acceptance covers one text (`accepted_text`) and outlives the label, which the
  * campaign itself takes off. A closed issue is not judged: its row may state no association, and it starts no work.
  */
-export function acceptanceOf(issue: ForgeIssue, entry: QueueIssue | undefined, { trusted, accepted, commentOnly }: AcceptanceRules): Acceptance {
+export function acceptanceOf(issue: ForgeIssue, entry: QueueIssue | undefined, { trusted, accepted, noAcceptance }: AcceptanceRules): Acceptance {
   if (isTrustedAuthor(issue, trusted)) return { held: false };
   const before = entry?.accepted_text;
   if (issue.state !== 'OPEN' && before === undefined && !awaitsAcceptance(entry)) return { held: false };
   const text = textDigest(issue);
   if (before === text || accepted?.has(issue.number)) return { held: false, accepted_text: text };
-  return { held: true, note: before !== undefined ? TEXT_CHANGED : commentOnly ? OUTSIDE_AUTHOR_NO_LABEL : OUTSIDE_AUTHOR };
+  return { held: true, note: noAcceptance ? OUTSIDE_AUTHOR_NOT_ACCEPTABLE : before !== undefined ? TEXT_CHANGED : OUTSIDE_AUTHOR };
 }
 
 /**

@@ -46,8 +46,7 @@ function mergeEligible(issue, queue, config):
         scope = readScope(config)                       # scripts/forge-scope.ts
         siblings = [i for i in queue.issues.values()
                     if issueMatchesScope(asForgeIssue(i), scope)
-                    and i.status not in ["closed", "merged"]  # mirrors Condition 2's rule
-                    and not (i.awaiting_acceptance and i.pr is None)]
+                    and i.status not in ["closed", "merged"] and not (i.awaiting_acceptance and i.pr is None)]  # mirrors Condition 2's rule
         if not all(isLgtm(s) for s in siblings):
             return false
 
@@ -91,8 +90,7 @@ never satisfy `isLgtm()` (`review-core.md` requires an actual completed reviewer
 exclusion, one ordinary closed issue would permanently deadlock `all(isLgtm(...))` for the
 **entire** scope — the identical deadlock class Condition 2's `merged OR closed` rule already fixes
 for `merge_after`, extended here to the sibling set. `merged` siblings are excluded for the same
-reason (already done, nothing further to wait for). An issue the owner has not accepted (`awaiting_acceptance`,
-`forge-sync.md` § Trusted authors) and that has no PR is not part of the batch.
+reason (already done, nothing further to wait for). An issue with `awaiting_acceptance` (`trusted-authors.md`) and no PR is not part of the batch.
 
 **Data shape note**: `issueMatchesScope` expects a forge-shaped issue —
 `{ milestone?: { title }, labels?: { name }[] }` — not `queue.json`'s native shape.

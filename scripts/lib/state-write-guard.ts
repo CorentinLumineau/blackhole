@@ -106,7 +106,7 @@ const acceptanceError = (entries: unknown): string | null => {
     const entry = asRecord(raw);
     if (entry?.awaiting_acceptance !== true) continue;
     const runs = entry.dispatch ? 'has a dispatch stamp' : entry.status === 'ready' || entry.status === 'in-flight' ? `is ${entry.status}` : null;
-    if (runs) return `queue entry #${num} ${runs} while its issue waits for the owner to accept it: only the forge sync clears awaiting_acceptance (forge-sync.md § Trusted authors)`;
+    if (runs) return `queue entry #${num} ${runs} while its issue waits for the owner to accept it: only the forge sync clears awaiting_acceptance (trusted-authors.md)`;
   }
   return null;
 };

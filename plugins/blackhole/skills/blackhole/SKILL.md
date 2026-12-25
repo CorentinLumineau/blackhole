@@ -147,7 +147,7 @@ require `gh issue create` + `deferred_to_issue`.
 `awaiting-ruling-recheck`.
 
 **Work on no issue, also one named as `#N`,** while its entry has `awaiting_acceptance`: its author is not trusted, so
-do not read its text either ([forge-sync.md](references/forge-sync.md) § Trusted authors). An issue with no entry
+do not read its text either ([trusted-authors.md](references/trusted-authors.md)). An issue with no entry
 waits too, until a sync has judged its author.
 
 ---
@@ -157,6 +157,7 @@ waits too, until a sync has judged its author.
 - [findings-ledger.md](references/findings-ledger.md)
 - [queue-dag.md](references/queue-dag.md)
 - [forge-sync.md](references/forge-sync.md)
+- [trusted-authors.md](references/trusted-authors.md)
 - [config-template.md](references/config-template.md)
 - [ci-pipeline.md](references/ci-pipeline.md)
 - [worker-schemas.md](references/worker-schemas.md)

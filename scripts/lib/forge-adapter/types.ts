@@ -350,7 +350,8 @@ export interface ForgeAdapter {
   associationReader?(): (author: ForgeAuthor) => Promise<string>;
   /**
    * When the title or body of an issue was last edited (null: never), and when somebody other than its author last put `label`
-   * on it (null: nobody, or the forge does not say). A forge without edit times answers its last update, which is never earlier.
+   * on it (null: nobody). Only for a forge that states both. An update time is no substitute, because it does not
+   * say what was updated. Gitea and GitLab state no edit time, so their adapters leave this out.
    */
   textTimes?(issue: number, label: string): Promise<{ edited: string | null; labelled: string | null }>;
   /** The login the forge CLI is authenticated as. */

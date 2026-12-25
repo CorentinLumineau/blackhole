@@ -215,7 +215,7 @@ export function blockedReturnDecisions(issues: Record<string, QueueIssue> | null
           : unaccepted
           ? [
               { label: 'Leave it waiting', consequence: `${subject} stays blocked; nobody reads its text` },
-              { label: 'Accept it on the forge', consequence: `the owner does what the note says on ${subject}, and the next forge sync queues it; the orchestrator changes nothing itself` },
+              { label: 'Let it in myself', consequence: `the owner does what the note of ${subject} says, and the next forge sync queues the work; the orchestrator changes nothing itself` },
             ]
           : lowRoi
           ? [

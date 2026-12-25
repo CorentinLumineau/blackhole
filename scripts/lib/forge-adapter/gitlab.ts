@@ -1,7 +1,6 @@
 import { runGlab, runGlabJson, runGlabText } from './glab-cli.ts';
 import { forgeSpawnFailure } from './spawn.ts';
 import { claimIssue, readClosingPrActivity, releaseIssue, type ClaimOps } from './claim.ts';
-import { textTimesOfUpdate, type TextTimes } from './text-times.ts';
 import {
   clearPhase as clearTargetPhase,
   setPhase as setTargetPhase,
@@ -514,10 +513,6 @@ export class GitLabForgeAdapter implements ForgeAdapter {
       createdAt: n.created_at ?? null,
       authorAssociation: n.system || n.author?.id == null ? null : associationOf(n.author.id),
     }));
-  }
-
-  async textTimes(issue: number): Promise<TextTimes> {
-    return textTimesOfUpdate(await this.issueView(issue));
   }
 
   /** One access lookup per distinct author (`accessReader`). A system note or an author-less note answers `null`. */

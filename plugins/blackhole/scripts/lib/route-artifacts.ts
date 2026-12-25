@@ -222,7 +222,7 @@ export const evaluateCampaignDispatch = (campaignDir: string, issue: number): Ca
   const docsGovernance = resolveDocsGovernanceActive(path.join(campaignDir, 'config.json'));
   const queue = readCampaignJsonIfPresent(campaignDir, 'queue.json');
   const route = latestRoute(readCampaignJsonIfPresent(campaignDir, 'findings-ledger.json'), queue, issue);
-  const unaccepted = awaitsAcceptance(queue?.issues?.[String(issue)]) ? [`issue #${issue} waits for the owner to accept it (forge-sync.md § Trusted authors)`] : [];
+  const unaccepted = awaitsAcceptance(queue?.issues?.[String(issue)]) ? [`issue #${issue} waits for the owner to accept it (trusted-authors.md)`] : [];
   const manifest = docsGovernance
     ? loadManifest(path.join(campaignDir, 'staged', String(issue), 'manifest.json'))
     : null;

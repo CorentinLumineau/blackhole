@@ -1,7 +1,7 @@
 import * as fs from 'fs';
 import * as path from 'path';
 import { readScope } from '../../forge-scope.ts';
-import { awaitsAcceptance } from '../author-trust.ts';
+import { awaitsAcceptance, isUnacceptedText } from '../author-trust.ts';
 import { readLaneConfig } from '../lane.ts';
 import { readBudgetPanel } from './budget.ts';
 import { buildDecisionJournal } from '../decision-journal.ts';
@@ -35,7 +35,7 @@ import { readPluginVersion } from '../plugin-drift.ts';
 import { readPluginUpdateDetail } from '../../plugin-update-signal.ts';
 import { readWorkerContext } from '../worker-context-report.ts';
 import { DOC_HEALTH_FILE, docHealthStaleness } from '../daily-signals.ts';
-import type { DocHealthSummary, LedgerJson, QueueJson, StatusReport } from './types.ts';
+import type { DocHealthSummary, LedgerJson, QueueIssue, QueueJson, StatusReport } from './types.ts';
 
 /** The plugin (or checkout) the running script ships in. */
 export const PLUGIN_ROOT = path.join(import.meta.dir, '..', '..', '..');
@@ -74,13 +74,19 @@ const boardPrs = (queue: { issues?: Record<string, { status?: string; pr?: numbe
   return [...new Set([...named.filter((n) => open.has(n)), ...open])];
 };
 
-/** Queue issues not yet merged or closed: the ones a cross-repo dependency can still hold up. One that waits for the owner to accept it states none. */
-const openQueueIssues = (queue: Pick<QueueJson, 'issues'>): Set<number> =>
-  new Set(
+/** Queue issues not yet merged or closed: the ones a cross-repo dependency can still hold up. One whose text the owner has not accepted states none. */
+const openQueueIssues = (queue: Pick<QueueJson, 'issues'>, open: OpenIssueRead): Set<number> => {
+  const rows = new Map(open.ok ? open.issues.map((i) => [i.number, i] as const) : []);
+  const isHeld = (n: number, entry: QueueIssue): boolean => {
+    const row = rows.get(n);
+    return awaitsAcceptance(entry) || (row !== undefined && isUnacceptedText(entry, row));
+  };
+  return new Set(
     Object.entries(queue.issues ?? {})
-      .filter(([, i]) => !DONE_STATUSES.includes(i.status ?? '') && !awaitsAcceptance(i))
+      .filter(([n, i]) => !DONE_STATUSES.includes(i.status ?? '') && !isHeld(Number(n), i))
       .map(([n]) => Number(n)),
   );
+};
 
 /** `withDesignAnswers`, except that an unreadable decisions file leaves the queue's own notes: a status view still prints. */
 const designNotes = (campaignDir: string, queue: QueueJson): QueueJson => {
@@ -130,7 +136,7 @@ export async function collectStatusReport(
   const prSignals = !summaryOnly && source && forge.ok ? await fetchPrSignals(source, boardPrs(queue, forge.openPrList)) : null;
   const merged = source && forge.ok ? await fetchMergedPrs(source, Date.parse(generatedAt)) : null;
   const crossRepoBlockers = !summaryOnly && openIssues
-    ? crossRepoBlockersOf(openIssues, openQueueIssues(queue), (repo, n) => readPrLanding(forgeType, repo, n, prRowFetcher(checkout, config.repo)), forgeDeclaredCrossRepo(queue.issues ?? {}), forgeType)
+    ? crossRepoBlockersOf(openIssues, openQueueIssues(queue, openIssues), (repo, n) => readPrLanding(forgeType, repo, n, prRowFetcher(checkout, config.repo)), forgeDeclaredCrossRepo(queue.issues ?? {}), forgeType)
     : undefined;
   const host = readHostLines(campaignDir);
   const runContextRead = readOptionalJson(path.join(campaignDir, 'run-context.json'));

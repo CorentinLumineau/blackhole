@@ -1,6 +1,5 @@
 import { describe, expect, test } from 'bun:test';
-import { readTextTimes, textTimesOfUpdate, textTimesRequest } from './text-times.ts';
-import type { ForgeIssue } from './types.ts';
+import { readTextTimes, textTimesRequest } from './text-times.ts';
 
 const at = (hour: number): string => `2026-11-17T${String(hour).padStart(2, '0')}:00:00Z`;
 const labelled = (hour: number, login: string | null, name = 'ready', type = 'User') => ({ __typename: 'LabeledEvent', createdAt: at(hour), actor: login ? { __typename: type, login } : null, label: { name } });
@@ -30,10 +29,4 @@ test('the request names the repository and the issue as variables, not in the qu
   const { query, variables } = textTimesRequest('acme/widgets', 7);
   expect(variables).toEqual({ owner: 'acme', name: 'widgets', number: 7 });
   expect(query).not.toContain('acme');
-});
-
-test('on a forge with one update time only a comment written last is later than it', () => {
-  const row = (updatedAt?: string): ForgeIssue => ({ number: 7, title: 't', body: '', labels: [], milestone: null, state: 'OPEN', updatedAt });
-  expect(textTimesOfUpdate(row('2026-11-17T12:00:02Z'))).toEqual({ edited: '2026-11-17T12:00:00.000Z', labelled: null });
-  for (const unknown of [null, row(), row('soon')]) expect(() => textTimesOfUpdate(unknown)).toThrow('no update time');
 });
