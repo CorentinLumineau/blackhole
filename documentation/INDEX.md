@@ -1,5 +1,7 @@
 | path | summary | type | status | review_trigger |
 |------|---------|------|--------|----------------|
+| path | summary | type | status | review_trigger |
+|------|---------|------|--------|----------------|
 | architecture.md | Architecture entry point pointing to the durable ARCHITECTURE.md narrative | reference | current | on build target change |
 | architecture/adaptive-routing.md | Adaptive phase routing architecture — router-agent flag contract and re-route checkpoints | reference | current | on ADR-004 amendment |
 | architecture/retrospective-blackhole.md | Architectural retrospective of blackhole (v0.21.0) — governance measured in lines while the system accretes in concerns; 14-metric dashboard, verified findings, remediation blueprint | reference | current | on major version release |

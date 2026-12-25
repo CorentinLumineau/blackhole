@@ -64,7 +64,7 @@ export const openIssuesOfPr = (issues: Record<string, QueueIssue>, pr: number): 
  * the rounds of that one: they would count for `pr`, and be overwritten.
  */
 export const otherPrReason = (issue: number, entry: QueueIssue, pr: number): string | null =>
-  typeof entry.pr === 'number' && entry.pr !== pr ? `issue #${issue} is linked to PR #${entry.pr}, not #${pr}: run the forge sync first, or name an issue of PR #${pr}` : null;
+  typeof entry.pr === 'number' && entry.pr !== pr ? `issue #${issue} is linked to PR #${entry.pr}, not #${pr}: run the forge sync first; when the old link stays, record PR #${pr} with \`record-adoption.ts adopt\`` : null;
 
 /** The review state of one pull request, read off its entries: the newest verdict and the highest round count. An unreadable date is the oldest. */
 export const prReviewOf = (entries: QueueIssue[]): { last_review?: LastReview; review_iteration: number } => {

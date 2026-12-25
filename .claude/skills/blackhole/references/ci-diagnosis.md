@@ -144,7 +144,8 @@ bun run scripts/record-ci-fix.ts --campaign-dir <abs .blackhole> --issue <N> --p
    - **Refusals** (exit 1, nothing written): an `undiagnosed` result, an `environment` one unless
      `--environment-rerun-used` says the one repair rerun was spent, and a named issue that waits for the owner below the
      round limit, whose note the round would replace: record it after the answer. So is an issue linked to another PR, here and in
-     `record-review.ts`: run the forge sync first. A refused queue write restores the ledger.
+     `record-review.ts`: run the forge sync first. The sync keeps the link to a PR that merged without closing the issue, or
+     that is still open: record the new one with `record-adoption.ts adopt` then. A refused queue write restores the ledger.
 3. **STOP** merge protocol steps 3–5 for this turn — do not attempt `gh pr merge`.
 4. **Spawn implementer** on the next scheduling pass with CI context (below), or continue the
    warm one per `orchestrator-delegation.md` § Fix-round continuation (SendMessage).
