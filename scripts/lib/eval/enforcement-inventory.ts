@@ -166,20 +166,20 @@ export interface InventoryDriftResult {
   changed: string[];
 }
 
-export function checkInventoryDrift(repoRoot: string): InventoryDriftResult {
+export function checkInventoryDrift(repoRoot: string, fresh?: InventoryDocument): InventoryDriftResult {
   const committedPath = path.join(repoRoot, INVENTORY_JSON_PATH);
   if (!fs.existsSync(committedPath)) {
     return { ok: false, missing: true, added: [], removed: [], changed: [] };
   }
   const committed = readJsonFile(committedPath, INVENTORY_JSON_PATH) as InventoryDocument;
-  const fresh = generateInventory(repoRoot);
+  const current = fresh ?? generateInventory(repoRoot);
 
   const oldById = new Map((committed.rows ?? []).map((r) => [r.id, r]));
-  const newById = new Map(fresh.rows.map((r) => [r.id, r]));
+  const newById = new Map(current.rows.map((r) => [r.id, r]));
 
-  const added = fresh.rows.filter((r) => !oldById.has(r.id)).map((r) => r.id);
+  const added = current.rows.filter((r) => !oldById.has(r.id)).map((r) => r.id);
   const removed = (committed.rows ?? []).filter((r) => !newById.has(r.id)).map((r) => r.id);
-  const changed = fresh.rows
+  const changed = current.rows
     .filter((r) => oldById.has(r.id) && JSON.stringify(stripLine(oldById.get(r.id)!)) !== JSON.stringify(stripLine(r)))
     .map((r) => r.id);
 
