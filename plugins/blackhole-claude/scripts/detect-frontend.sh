@@ -25,10 +25,28 @@ for pkg in package.json apps/*/package.json packages/*/package.json services/*/p
     fi
 done
 
-# 2. UI file extensions — scan root + monorepo subdirs
-for dir in . apps packages services; do
+# 2. UI file extensions — scan root (pruning heavy/ignored dirs and top-level
+# monorepo roots scanned separately below) + monorepo subdirs at depth 4.
+prune_dirs=(
+    -name node_modules -o -name .git -o -name vendor -o -name .venv
+    -o -name dist -o -name build -o -name .next -o -name .nuxt
+    -o -name target -o -name .turbo
+)
+ui_exts=(
+    -name '*.tsx' -o -name '*.vue' -o -name '*.svelte' -o -name '*.jsx'
+)
+
+if find . -maxdepth 4 \
+    \( -type d \( "${prune_dirs[@]}" -o -path './apps' -o -path './packages' -o -path './services' \) -prune \) \
+    -o \( -type f \( "${ui_exts[@]}" \) -print \) 2>/dev/null | head -1 | grep -q .; then
+    emit_yes
+fi
+
+for dir in apps packages services; do
     [[ -d "$dir" ]] || continue
-    if find "$dir" -maxdepth 4 -type f \( -name '*.tsx' -o -name '*.vue' -o -name '*.svelte' -o -name '*.jsx' \) 2>/dev/null | head -1 | grep -q .; then
+    if find "$dir" -maxdepth 4 \
+        \( -type d \( "${prune_dirs[@]}" \) -prune \) \
+        -o \( -type f \( "${ui_exts[@]}" \) -print \) 2>/dev/null | head -1 | grep -q .; then
         emit_yes
     fi
 done
