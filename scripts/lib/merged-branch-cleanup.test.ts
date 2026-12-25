@@ -1,12 +1,13 @@
 import { afterEach, describe, expect, test } from 'bun:test';
 import { spawnSync } from 'node:child_process';
-import { existsSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdtempSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import {
   parseLocalBranches,
   parseLsRemoteHeads,
   parseWorktreeList,
+  safeRealpath,
   sweepMergedBranches,
   type GitRun,
   defaultGit,
@@ -867,6 +868,19 @@ describe('sweepMergedBranches against real throwaway git repos', () => {
 
   const hasRef = (cwd: string, ref: string): boolean =>
     spawnSync('git', ['rev-parse', '--verify', '--quiet', ref], { cwd }).status === 0;
+
+  test('safeRealpath resolves symlinks and falls back to path.resolve for missing paths', () => {
+    const tmp = realpathSync(mkdtempSync(path.join(tmpdir(), 'mbc-rp-')));
+    dirs.push(tmp);
+    const target = path.join(tmp, 'target.txt');
+    const link = path.join(tmp, 'link.txt');
+    writeFileSync(target, 'hi');
+    symlinkSync(target, link);
+
+    expect(safeRealpath(link)).toBe(target);
+    const missing = path.join(tmp, 'does-not-exist', '..', 'ghost');
+    expect(safeRealpath(missing)).toBe(path.resolve(missing));
+  });
 
   test('tip mismatch keeps the local branch commit and its extra work', async () => {
     const { repo, origin, prHead } = setup();
