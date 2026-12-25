@@ -128,6 +128,12 @@ describe('resolving a parked design', () => {
     });
   });
 
+  test('design-approval records the approval of a design run for low confidence', () => {
+    withCampaign((campaignDir) => {
+      expect(resolveDesign(campaignDir, { needs_design: false, confidence: { design: 55 }, body_hash: 'abc' }, 'Approve')).toEqual({ issue: 7, body_hash: 'abc' });
+    });
+  });
+
   test('a rejection records none', () => {
     withCampaign((campaignDir) => {
       expect(resolveDesign(campaignDir, { needs_design: true, body_hash: 'abc' }, 'Reject')).toBeUndefined();
@@ -263,9 +269,11 @@ describe('decide over a design that waits with no parked question', () => {
     const round = JSON.parse(runRecord(['decide', '--campaign-dir', campaignDir])) as { cards: { id: string; gate?: string; blocks: number[]; options: { label: string }[] }[][] };
     return round.cards.flat();
   };
-  const route = { needs_design: true, body_hash: 'abc' };
 
-  test('parks one design card, once, and its Approve records the approval', () => {
+  test.each([
+    ['a set flag', { needs_design: true, body_hash: 'abc' }],
+    ['a design confidence below the threshold', { needs_design: false, confidence: { design: 55 }, body_hash: 'abc' }],
+  ])('%s: parks one design card, once, and its Approve records the approval', (_name, route) => {
     withCampaign((campaignDir) => {
       expect(decide(campaignDir, { route })).toMatchObject([{ id: 'PD-1', gate: 'design-approval', blocks: [7], options: [{ label: 'Approve' }, { label: 'Revise' }, { label: 'Reject' }] }]);
       expect(decide(campaignDir, { route }).map((c) => c.id)).toEqual(['PD-1']);

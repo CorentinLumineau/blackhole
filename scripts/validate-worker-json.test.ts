@@ -59,8 +59,12 @@ describe('validateWorker planner', () => {
     expectInvalid('planner', 'planner-ready-missing-plan-path.json'));
   test('invalid track enum', () =>
     expectInvalid('planner', 'planner-ready-invalid-track.json'));
-  test('invalid ready with design track', () =>
-    expectInvalid('planner', 'planner-ready-invalid-design-track.json'));
+  test('valid ready design: ADR-010 lets an accepted design return ready', () => expectValid('planner', 'planner-ready-design.json'));
+  test.each(['plan_path', 'failing_checks', 'clarification_markers'])('invalid ready design without %s', (field) => {
+    const design = readFixture('planner-ready-design.json');
+    delete design[field];
+    expect(validateWorker('planner', design)).toEqual([expect.stringContaining(field)]);
+  });
   test('valid ready skip', () => expectValid('planner', 'planner-ready-skip.json'));
   test('invalid ready missing reformulation on standard track', () =>
     expectInvalid('planner', 'planner-ready-missing-reformulation.json'));

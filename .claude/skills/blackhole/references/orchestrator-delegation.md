@@ -149,7 +149,8 @@ order — each step is a hard gate over the ones below it:
    to that flag's cautious default instead of the computed value: `plan_mode` low
    confidence → treat as `full` (no directive); `needs_design` low confidence → treat as
    `true` (dispatch to design track — never skip the human design gate on an uncertain
-   classification). Note for completeness: `security_review_required`'s cautious default
+   classification; `needsDesign`, `scripts/lib/route-flags.ts`, is this rule for the dispatch gate, the
+   approval card and the step chain). Note for completeness: `security_review_required`'s cautious default
    is `true`; its dispatch is out of scope for this step (#98). `docs_impact`'s confidence
    gate follows the identical rule — compare `route.confidence.docs` against
    the fixed threshold (70); below threshold, **or** when

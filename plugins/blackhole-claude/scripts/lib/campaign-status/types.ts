@@ -446,9 +446,9 @@ export type BlockedClass = {
 /**
  * A PR that reached LGTM and waits on the owner to merge: delivered under `leave-open`, or held by
  * the low-risk merge gate (`needs-chef`). `held_for` is set only for a held PR and carries the
- * categories its note names (`''` when the note names none).
+ * categories its note names (`''` when the note names none). `pr_url` is null when no link can be built.
  */
-export type ReadyToMergeItem = StatusItem & { pr_url: string; held_for?: string };
+export type ReadyToMergeItem = StatusItem & { pr_url: string | null; held_for?: string };
 
 /** A loud line `bun run status` prints when the campaign's state stopped moving, its page was never published, or a state file is corrupt. */
 export type StatusAlert = { kind: 'stale_state' | 'not_synced' | 'page_never_published' | 'corrupt_state'; message: string };

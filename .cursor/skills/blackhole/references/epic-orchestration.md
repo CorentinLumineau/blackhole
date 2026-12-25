@@ -37,7 +37,7 @@ Blocked by #N (if any)
   --label "size:s"
 ```
 
-- Target `size:s` or `size:m` per child. If a child is still too large, split again.
+- Target `size:s` or `size:m` per child. If a child still holds more than one separately-revertable concern, split again.
 - Update `queue.json`: each child gets `epic_parent: <parent_number>` and `depends_on` as needed.
 - After queue update, write-back each child's non-empty `depends_on` to its issue body ([forge-sync.md](forge-sync.md) §6.5).
 - In the same write, hold each child for the sign-off (`status: blocked`, `phase: handle`, `notes: awaiting-plan-approval`): a child left `ready` is planned before the owner answers.

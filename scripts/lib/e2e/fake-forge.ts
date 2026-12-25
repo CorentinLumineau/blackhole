@@ -495,6 +495,8 @@ export type ForgeContext = {
   diff?: (baseRef: string, headRef: string) => string | undefined;
   /** The commit a branch of the run's origin points at, so a PR's head is the pushed commit; undefined when unread. */
   headSha?: (ref: string) => string | undefined;
+  /** Keeps `refs/pull/<number>/head` of these PRs on the run's origin, as GitHub does; writes nothing without a local origin. */
+  pullHeads?: (heads: Array<{ number: number; sha: string }>) => void;
   /** Writes a PR's merge onto the origin's base branch: its new sha, a conflict GitHub would refuse, a failure the
    *  call reports, or undefined when there is no origin to write (the merge then stays in the forge, with a synthetic
    *  sha). */
@@ -507,13 +509,16 @@ export type ForgeContext = {
   jq?: (filter: string, json: string) => { ok: true; out: string } | { ok: false; err: string };
 };
 
+/** A pull request the forge still follows: neither closed nor merged. */
+export const isOpenPr = (p: ForgeState['prs'][number]): boolean => (p.state ?? 'open') === 'open' && !p.merged_at;
+
 /** Open PRs whose branch the origin moved get its commit as their head, as a forge follows a pushed branch; `state`
  *  itself when none moved, so a read stays a read. */
 const followHeads = (state: ForgeState, ctx: ForgeContext): ForgeState => {
   if (!ctx.headSha) return state;
   let moved = false;
   const prs = state.prs.map((p) => {
-    const sha = p.head && (p.state ?? 'open') === 'open' && !p.merged_at ? ctx.headSha?.(p.head.ref) : undefined;
+    const sha = p.head && isOpenPr(p) ? ctx.headSha?.(p.head.ref) : undefined;
     if (!sha || !p.head || sha === p.head.sha) return p;
     moved = true;
     return { ...p, head: { ...p.head, sha } };

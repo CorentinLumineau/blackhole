@@ -95,6 +95,8 @@ describe('planAdvance', () => {
   test('carry is refused with route null and with an unresolved needs_ flag', () => {
     expect(reason(adv(adoptedQueue('plan', { route: null as never }), 'carry', manifest(planEntry())))).toContain('route');
     expect(reason(adv(adoptedQueue('plan', { route: { ...cleanRoute, needs_analysis: true } as never }), 'carry', manifest(planEntry())))).toContain('needs_analysis');
+    expect(reason(adv(adoptedQueue('plan', { route: { ...cleanRoute, confidence: { design: 55 } } as never }), 'carry', manifest(planEntry())))).toContain('needs_design (design confidence 55 is below 70)');
+    expect(stageOf(adv(adoptedQueue('plan', { route: { ...cleanRoute, confidence: { design: 70 } } as never }), 'carry', manifest(planEntry())))).toBe('carry');
   });
   test('carry is accepted with a valid plan entry and a clean route', () => {
     expect(stageOf(adv(adoptedQueue('plan'), 'carry', manifest(planEntry())))).toBe('carry');

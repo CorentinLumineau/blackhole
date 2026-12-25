@@ -378,6 +378,27 @@ describe('prReadiness non-gate check failures (#2872)', () => {
     expect(unread.blocking_reasons).toEqual(['gate-failed:cancelled']);
   });
 
+  test('in the fallback a success covers a cancelled gate run only when both have the same proved producer', () => {
+    const beside = (success: object, cancelled: object = {}) =>
+      check({
+        ...viaRuns(['success', 'cancelled']),
+        listWorkflowRunsForSha: () => [{ ...suiteRun(101, 10, 'success', 'pr-fast-gate'), ...success }, { ...suiteRun(102, 11, 'cancelled', 'pr-fast-gate'), ...cancelled }],
+      }).blocking_reasons;
+    expect(beside({})).toEqual([]);
+    expect(beside({ workflow_id: 6 }), 'another workflow').toEqual(['gate-failed:cancelled']);
+    expect(beside({ event: 'push', pull_requests: [] }), 'another event').toEqual(['gate-failed:cancelled']);
+    const unproved = { event: 'workflow_dispatch', pull_requests: [] };
+    expect(beside(unproved, unproved), 'neither producer is proved').toEqual(['gate-failed:cancelled']);
+  });
+
+  test('in the fallback a cancelled gate run whose own jobs cannot be read still blocks', () => {
+    const { listRunJobs, ...runs } = viaRuns(['success', 'cancelled']);
+    const unread = (failing: number) =>
+      check({ ...runs, listRunJobs: (repo, id) => { if (id === failing) throw new Error('HTTP 502'); return listRunJobs(repo, id); } }).blocking_reasons;
+    expect(unread(102)).toEqual(['gate-failed:cancelled']);
+    expect(unread(101)).toEqual(['gate-failed:cancelled']);
+  });
+
   test('#2893 in the fallback a workflow whose name only starts like the gate is not the gate', () => {
     const beside = (...runs: ReturnType<typeof run>[]) => check({ listCheckRunsSnapshot: forbidden, listWorkflowRunsForSha: () => runs }).blocking_reasons;
     expect(beside(run('pr-fast-gate / docs'))).toEqual(['gate-absent']);
