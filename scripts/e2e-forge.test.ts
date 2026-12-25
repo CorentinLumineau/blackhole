@@ -277,11 +277,15 @@ describe('originHeadSha and originMerge', () => {
     });
   });
 
-  test('originPullHeads still writes the other refs when the origin lacks one of the commits', () => {
+  test('originPullHeads still writes the other refs when one of them cannot be written', () => {
     origin((work, bare) => {
       const sha = bareGit(bare, 'rev-parse', 'refs/heads/feat');
       originPullHeads(work)([{ number: 4, sha }, { number: 5, sha: 'f'.repeat(40) }, { number: 6, sha: 'no-sha' }, { number: 7, sha }]);
       expect([4, 5, 6, 7].map((n) => pull(bare, n))).toEqual([sha, '', '', sha]);
+      fs.mkdirSync(path.join(bare, 'refs', 'pull', '8'), { recursive: true });
+      fs.writeFileSync(path.join(bare, 'refs', 'pull', '8', 'head.lock'), '');
+      originPullHeads(work)([{ number: 8, sha }, { number: 9, sha }]);
+      expect([8, 9].map((n) => pull(bare, n)), 'a leftover lock holds back its own ref only').toEqual(['', sha]);
     });
   });
 
@@ -298,26 +302,23 @@ describe('originHeadSha and originMerge', () => {
     });
   });
 
-  test('one gh call starts as many git processes for five open pull requests as for one', () => {
-    origin((work) => {
+  test('the gh program reads the heads and writes the refs with as many git processes for five open pull requests as for one', () => {
+    origin((work, bare) => {
       const dir = path.dirname(work);
-      const log = path.join(dir, 'git.log');
-      const real = Bun.which('git');
-      fs.mkdirSync(path.join(dir, 'bin'));
-      fs.writeFileSync(path.join(dir, 'bin', 'git'), `#!/bin/sh\necho x >> '${log}'\nexec '${real}' "$@"\n`, { mode: 0o755 });
+      const [log, state, bin] = ['git.log', 'state.json', 'bin'].map((name) => path.join(dir, name));
+      fs.mkdirSync(bin);
+      fs.writeFileSync(path.join(bin, 'git'), `#!/bin/sh\necho x >> '${log}'\nexec '${Bun.which('git')}' "$@"\n`, { mode: 0o755 });
+      const feat = bareGit(bare, 'rev-parse', 'refs/heads/feat');
       const count = (open: number): number => {
-        for (let i = 0; i < open; i++) git(work, 'push', '-q', 'origin', `feat:pr-${i}`);
-        const prs = Array.from({ length: open }, (_, i) => ({ number: i + 1, title: `PR ${i}`, head: { ref: `pr-${i}`, sha: 'f'.repeat(40) }, base: { ref: 'main' } }));
+        for (let i = 1; i <= open; i++) git(work, 'push', '-q', 'origin', `feat:pr-${i}`);
+        const prs = Array.from({ length: open }, (_, i) => ({ number: i + 1, title: `PR ${i + 1}`, head: { ref: `pr-${i + 1}`, sha: 'f'.repeat(40) }, base: { ref: 'main' } }));
+        fs.writeFileSync(state, JSON.stringify({ ...empty, prs }));
         fs.rmSync(log, { force: true });
-        const PATH = process.env.PATH;
-        process.env.PATH = `${path.join(dir, 'bin')}${path.delimiter}${PATH}`;
-        try {
-          const { prs: read } = gh(work, { ...empty, prs } as ForgeState, 'pr', 'list', '--state', 'open', '--json', 'number');
-          expect(new Set(read.map((p) => p.head?.sha))).toEqual(new Set([git(work, 'rev-parse', 'feat').stdout.trim()]));
-        } finally {
-          process.env.PATH = PATH;
-        }
-        return fs.readFileSync(log, 'utf8').split('\n').length - 1;
+        const env = { ...process.env, PATH: `${bin}${path.delimiter}${process.env.PATH}`, E2E_FORGE_STATE: state, E2E_FORGE_LOG: path.join(dir, 'log.jsonl') };
+        const run = spawnSync(process.execPath, [path.join(import.meta.dirname, 'e2e-forge.ts'), 'gh', 'pr', 'list', '--state', 'open', '--json', 'number'], { cwd: work, env, encoding: 'utf8' });
+        expect([run.status, run.stderr]).toEqual([0, '']);
+        expect(prs.map((p) => pull(bare, p.number))).toEqual(prs.map(() => feat));
+        return fs.readFileSync(log, 'utf8').trim().split('\n').length;
       };
       const one = count(1);
       expect(one).toBeGreaterThan(1);

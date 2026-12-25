@@ -166,11 +166,10 @@ export const originPullHeads =
   (heads: Array<{ number: number; sha: string }>): void => {
     const gitDir = localOrigin(cwd);
     if (!gitDir) return;
-    const write = (known: typeof heads) => originGit(gitDir, ['update-ref', '--stdin'], known.map(({ number, sha }) => `update refs/pull/${number}/head ${sha}\n`).join(''));
-    if (write(heads).status === 0) return;
-    // One write is all or nothing: a commit the origin lacks would hold back the refs of the other PRs.
-    const found = originGit(gitDir, ['cat-file', '--batch-check'], heads.map(({ sha }) => `${sha}\n`).join('')).stdout.split('\n');
-    write(heads.filter((_, i) => !/ (missing|ambiguous)$/.test(found[i])));
+    const updates = heads.map(({ number, sha }) => `update refs/pull/${number}/head ${sha}\n`).join('');
+    if (originGit(gitDir, ['update-ref', '--stdin'], updates).status === 0) return;
+    // The write above is all or nothing: one ref that cannot be written would hold back those of the other PRs.
+    for (const { number, sha } of heads) originGit(gitDir, ['update-ref', `refs/pull/${number}/head`, sha]);
   };
 
 /** Tries at a merge whose base a concurrent merge keeps moving. */
