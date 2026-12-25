@@ -24,7 +24,9 @@ const REGEX_PREV_KEYWORDS = new Set([
 
 const CLOSE_FOR: Record<string, string> = { '(': ')', '[': ']', '{': '}' };
 
-const SKIP_RE = /(?:\s+|\/\/[^\n]*|\/\*[\s\S]*?\*\/)+/y;
+const SKIP_RE = /(?:\s+|\/\/[^\n]*|\/\*[\s\S]*?(?:\*\/|$))+/y;
+const COMMENT_RE = /\/\/[^\n]*|\/\*[\s\S]*?(?:\*\/|$)/g;
+const NON_CODE_TOKEN_KINDS = new Set<TsTokenKind>(['string', 'template_head', 'template_middle', 'template_tail', 'regex']);
 const STRING_RE = /'((?:\\[\s\S]|[^'\\])*)'|"((?:\\[\s\S]|[^"\\])*)"/y;
 const REGEX_RE = /\/(?:\\.|\[(?:\\.|[^\]\n])*\]|[^/\\\n])+\/[a-zA-Z]*/y;
 const IDENT_RE = /[A-Za-z_$][\w$]*/y;
@@ -37,6 +39,13 @@ const matchAt = (re: RegExp, src: string, pos: number): RegExpExecArray | null =
 };
 
 const decodeEscape = (ch: string): string => (ch === 't' ? '\t' : ch === 'n' ? '\n' : ch === 'r' ? '\r' : ch);
+
+const decodeString = (raw: string): string => raw.replace(/\\([\s\S])/g, (_, c: string) => decodeEscape(c));
+
+const blankKeepingNewlines = (text: string): string => (text.includes('\n') ? text.replace(/[^\n]/g, '') : ' ');
+
+const stripCommentsFromGap = (gap: string): string =>
+  gap.replace(COMMENT_RE, (comment) => (comment.startsWith('//') ? '' : blankKeepingNewlines(comment)));
 
 const canStartRegex = (prev: TsToken | undefined): boolean =>
   !prev ||
@@ -65,6 +74,61 @@ const readTemplateChunk = (src: string, start: number, isHead: boolean, depths: 
   return [{ kind: isHead ? 'string' : 'template_tail', value }, i];
 };
 
+const readTemplateBrace = (src: string, i: number, depths: number[]): [TsToken, number] => {
+  if (src[i] === '{') {
+    depths[depths.length - 1]++;
+    return [{ kind: 'punct', value: '{' }, i + 1];
+  }
+  if (depths[depths.length - 1] === 0) {
+    depths.pop();
+    return readTemplateChunk(src, i + 1, false, depths);
+  }
+  depths[depths.length - 1]--;
+  return [{ kind: 'punct', value: '}' }, i + 1];
+};
+
+const matchLiteralOrIdent = (src: string, i: number, prev: TsToken | undefined): [TsToken, number] | null => {
+  const str = matchAt(STRING_RE, src, i);
+  if (str) {
+    const raw = str[1] !== undefined ? str[1] : str[2];
+    return [{ kind: 'string', value: decodeString(raw) }, STRING_RE.lastIndex];
+  }
+  if (src[i] === '/' && canStartRegex(prev)) {
+    const rx = matchAt(REGEX_RE, src, i);
+    if (rx) return [{ kind: 'regex', value: rx[0] }, REGEX_RE.lastIndex];
+  }
+  const id = matchAt(IDENT_RE, src, i);
+  if (id) return [{ kind: 'ident', value: id[0] }, IDENT_RE.lastIndex];
+  const num = matchAt(NUMBER_RE, src, i);
+  if (num) return [{ kind: 'number', value: num[0] }, NUMBER_RE.lastIndex];
+  return null;
+};
+
+const scanNextToken = (src: string, i: number, depths: number[], prev: TsToken | undefined): [TsToken, number] => {
+  if (src[i] === '`') return readTemplateChunk(src, i + 1, true, depths);
+  if (depths.length > 0 && (src[i] === '{' || src[i] === '}')) return readTemplateBrace(src, i, depths);
+  const lit = matchLiteralOrIdent(src, i, prev);
+  if (lit) return lit;
+  const pun = matchAt(PUNCT_RE, src, i)!;
+  return [{ kind: 'punct', value: pun[0] }, PUNCT_RE.lastIndex];
+};
+
+const scanTsTokens = (src: string, onToken: (tok: TsToken, start: number, end: number) => void): void => {
+  const depths: number[] = [];
+  let prev: TsToken | undefined;
+  for (let i = 0; i < src.length; ) {
+    const skip = matchAt(SKIP_RE, src, i);
+    if (skip) {
+      i = SKIP_RE.lastIndex;
+      continue;
+    }
+    const [tok, end] = scanNextToken(src, i, depths, prev);
+    onToken(tok, i, end);
+    prev = tok;
+    i = end;
+  }
+};
+
 /**
  * Lightweight TS/JS tokenizer for static checks: drops line/block comments, isolates string and
  * template text tokens so prose cannot match identifier calls, and tokenizes `${...}` expressions
@@ -72,70 +136,25 @@ const readTemplateChunk = (src: string, start: number, isHead: boolean, depths: 
  */
 export function tokenizeTsSource(src: string): TsToken[] {
   const tokens: TsToken[] = [];
-  const depths: number[] = [];
-  for (let i = 0; i < src.length; ) {
-    const skip = matchAt(SKIP_RE, src, i);
-    if (skip) {
-      i = SKIP_RE.lastIndex;
-      continue;
-    }
-    const ch = src[i];
-    if (ch === '`') {
-      const [tok, end] = readTemplateChunk(src, i + 1, true, depths);
-      tokens.push(tok);
-      i = end;
-      continue;
-    }
-    if (depths.length > 0 && ch === '{') {
-      depths[depths.length - 1]++;
-      tokens.push({ kind: 'punct', value: '{' });
-      i++;
-      continue;
-    }
-    if (depths.length > 0 && ch === '}') {
-      if (depths[depths.length - 1] === 0) {
-        depths.pop();
-        const [tok, end] = readTemplateChunk(src, i + 1, false, depths);
-        tokens.push(tok);
-        i = end;
-        continue;
-      }
-      depths[depths.length - 1]--;
-      tokens.push({ kind: 'punct', value: '}' });
-      i++;
-      continue;
-    }
-    const str = matchAt(STRING_RE, src, i);
-    if (str) {
-      tokens.push({ kind: 'string', value: (str[1] ?? str[2] ?? '').replace(/\\([\s\S])/g, (_, c: string) => decodeEscape(c)) });
-      i = STRING_RE.lastIndex;
-      continue;
-    }
-    if (ch === '/' && canStartRegex(tokens[tokens.length - 1])) {
-      const rx = matchAt(REGEX_RE, src, i);
-      if (rx) {
-        tokens.push({ kind: 'regex', value: rx[0] });
-        i = REGEX_RE.lastIndex;
-        continue;
-      }
-    }
-    const id = matchAt(IDENT_RE, src, i);
-    if (id) {
-      tokens.push({ kind: 'ident', value: id[0] });
-      i = IDENT_RE.lastIndex;
-      continue;
-    }
-    const num = matchAt(NUMBER_RE, src, i);
-    if (num) {
-      tokens.push({ kind: 'number', value: num[0] });
-      i = NUMBER_RE.lastIndex;
-      continue;
-    }
-    const pun = matchAt(PUNCT_RE, src, i)!;
-    tokens.push({ kind: 'punct', value: pun[0] });
-    i = PUNCT_RE.lastIndex;
-  }
+  scanTsTokens(src, (tok) => tokens.push(tok));
   return tokens;
+}
+
+/**
+ * Strips comments, string literals, regex literals, and template literal text chunks from TS/JS
+ * source while preserving executable code (including `${...}` template interpolations) and
+ * 1-to-1 line alignment across multiline constructs.
+ */
+export function stripTsCommentsAndStrings(src: string): string {
+  let out = '';
+  let cursor = 0;
+  scanTsTokens(src, (tok, start, end) => {
+    out += stripCommentsFromGap(src.slice(cursor, start));
+    out += NON_CODE_TOKEN_KINDS.has(tok.kind) ? blankKeepingNewlines(src.slice(start, end)) : src.slice(start, end);
+    cursor = end;
+  });
+  out += stripCommentsFromGap(src.slice(cursor));
+  return out;
 }
 
 /** Finds the matching closing `)`, `]`, or `}` for `tokens[openIdx]`, or `-1`. */
