@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 import contextlib
 import io
+import json
 import sys
 import unittest
 from pathlib import Path
@@ -139,6 +140,52 @@ class ClaimRelease(unittest.TestCase):
         self.assertEqual(ac.cmd_release(gh, "o/r", 5, "grokbot"), 0)
         self.assertEqual(gh.removed, [(5, "in-progress:grokbot")])
         self.assertIn("ready", gh.issues[5])
+
+
+class OpenPrsPagination(unittest.TestCase):
+    def test_stops_at_explicit_max_pages(self):
+        calls = []
+
+        def runner(args, stdin=None):
+            calls.append(args)
+            return json.dumps([{"number": len(calls) * 100 + i} for i in range(100)])
+
+        gh = ac.Gh(runner)
+        items = gh.open_prs("o/r", max_pages=3)
+        self.assertEqual(len(calls), 3)
+        self.assertEqual(len(items), 300)
+        self.assertIn("page=1", calls[0][-1])
+        self.assertIn("page=3", calls[2][-1])
+
+    def test_stops_at_default_max_pages(self):
+        calls = []
+
+        def runner(args, stdin=None):
+            calls.append(args)
+            return json.dumps([{"number": i} for i in range(100)])
+
+        gh = ac.Gh(runner)
+        items = gh.open_prs("o/r")
+        self.assertEqual(ac.MAX_PAGES, 50)
+        self.assertEqual(len(calls), 50)
+        self.assertEqual(len(items), 5000)
+
+    def test_stops_early_on_short_page(self):
+        pages = [
+            [{"number": i} for i in range(100)],
+            [{"number": 100 + i} for i in range(42)],
+        ]
+        calls = []
+
+        def runner(args, stdin=None):
+            idx = len(calls)
+            calls.append(args)
+            return json.dumps(pages[idx])
+
+        gh = ac.Gh(runner)
+        items = gh.open_prs("o/r")
+        self.assertEqual(len(calls), 2)
+        self.assertEqual(len(items), 142)
 
 
 if __name__ == "__main__":

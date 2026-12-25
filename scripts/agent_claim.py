@@ -36,6 +36,8 @@ class GhError(RuntimeError):
     pass
 
 
+MAX_PAGES = 50
+
 Runner = Callable[..., str]
 
 
@@ -89,10 +91,10 @@ class Gh:
                 return
             raise
 
-    def open_prs(self, repo: str) -> list[dict[str, Any]]:
+    def open_prs(self, repo: str, max_pages: int = MAX_PAGES) -> list[dict[str, Any]]:
         items: list[dict[str, Any]] = []
         page = 1
-        while True:
+        while page <= max_pages:
             batch = self.api(f"repos/{repo}/pulls?state=open&per_page=100&page={page}")
             if not isinstance(batch, list):
                 break
