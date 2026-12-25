@@ -128,7 +128,7 @@ export const mergeTreeVerdict = (
   appendOnly: ReadonlySet<string> = APPEND_ONLY_PATHS,
   buildOutput = false,
   touched?: ReadonlySet<string>,
-  ownBases?: readonly [string, string],
+  ownBases?: readonly [readonly string[], readonly string[]],
 ): ConflictVerdict => {
   const r = git(['merge-tree', '--write-tree', '--no-messages', '--name-only', a, b]);
   if (r.code === 0) return 'clean';
@@ -169,7 +169,7 @@ const mergeBases = (git: (args: string[]) => GitResult, a: string, b: string): s
 
 /**
  * True when both `a` and `b` only add lines to `file` (`addsLinesSince`), measured against every merge base of the
- * pair and, with `ownBases` (the revisions `a` and `b` are proposed onto), against each side's own merge base. The
+ * pair and, with `ownBases` (`prBaseRevs` of `a` and of `b`), against each side's merge bases with its own. The
  * pair alone is not enough: a row that landed after the older side forked is missing from the pair's merge base, so
  * a younger side that edits or removes it would look like a pure addition. Any doubt is false.
  */
@@ -178,14 +178,14 @@ export const onlyAddsLines = (
   a: string,
   b: string,
   file: string,
-  ownBases?: readonly [string, string],
+  ownBases?: readonly [readonly string[], readonly string[]],
 ): boolean => {
   const pair = mergeBases(git, a, b);
   if (pair.length === 0) return false;
   return [a, b].every((rev, i) => {
-    const own = ownBases ? mergeBases(git, ownBases[i], rev) : [];
-    if (ownBases && own.length === 0) return false;
-    return [...pair, ...own].every((base) => addsLinesSince(git, base, rev, file));
+    const own = ownBases?.[i].map((base) => mergeBases(git, base, rev));
+    if (own && (own.length === 0 || own.some((found) => found.length === 0))) return false;
+    return [...pair, ...(own ?? []).flat()].every((base) => addsLinesSince(git, base, rev, file));
   });
 };
 
@@ -242,15 +242,17 @@ export const verifiedPrMergeTree = (
   refPrefix: string,
   me: { number: number; headSha: string; files?: readonly string[] | null },
   other: { number: number; headSha: string; files?: readonly string[] | null },
+  baseRevsOf: (pr: number) => readonly string[],
   buildOutput = false,
-  baseRevOf?: (pr: number) => string,
 ): ConflictVerdict => {
   for (const pr of [me, other]) {
     const r = git(['rev-parse', '--verify', '--quiet', `${refPrefix}${pr.number}^{commit}`]);
     if (r.code !== 0 || r.stdout.trim() !== pr.headSha) return 'unknown';
   }
-  const ownBases = baseRevOf && ([baseRevOf(me.number), baseRevOf(other.number)] as const);
-  return mergeTreeVerdict(git, `${refPrefix}${me.number}`, `${refPrefix}${other.number}`, REGENERATED_PATHS, APPEND_ONLY_PATHS, buildOutput, sharedFiles(me, other), ownBases);
+  return mergeTreeVerdict(git, `${refPrefix}${me.number}`, `${refPrefix}${other.number}`, REGENERATED_PATHS, APPEND_ONLY_PATHS, buildOutput, sharedFiles(me, other), [
+    baseRevsOf(me.number),
+    baseRevsOf(other.number),
+  ]);
 };
 
 export type StackEdgeFields = { pr?: number | null; stacked_on?: number | null; stacked_on_pr?: number | null };

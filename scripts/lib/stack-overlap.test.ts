@@ -452,14 +452,14 @@ describe('mergeTreeVerdict (real git)', () => {
     const repo = staleBaseFixture(false);
     const { me, other } = prRefs(repo);
     const run = runner(repo);
-    expect(verifiedPrMergeTree(run, 'refs/blackhole/pr/', me, other)).toBe('clean');
-    expect(verifiedPrMergeTree(run, 'refs/blackhole/pr/', { ...me, files: null }, other)).toBe('conflict');
+    expect(verifiedPrMergeTree(run, 'refs/blackhole/pr/', me, other, () => ['main'])).toBe('clean');
+    expect(verifiedPrMergeTree(run, 'refs/blackhole/pr/', { ...me, files: null }, other, () => ['main'])).toBe('conflict');
   });
 
   test('verifiedPrMergeTree still reports a conflict on a file both PRs changed', () => {
     const repo = staleBaseFixture(true);
     const { me, other } = prRefs(repo);
-    expect(verifiedPrMergeTree(runner(repo), 'refs/blackhole/pr/', me, other)).toBe('conflict');
+    expect(verifiedPrMergeTree(runner(repo), 'refs/blackhole/pr/', me, other, () => ['main'])).toBe('conflict');
   });
 
   test('a conflict on a mutually touched file stays a conflict under the touched set', () => {
@@ -728,7 +728,7 @@ describe('mergeTreeVerdict (real git)', () => {
     git(repo, 'commit', '-q', '-am', 'p2 on the new main');
     return repo;
   };
-  const verdictOnMain = (repo: string) => mergeTreeVerdict(runner(repo), 'p1', 'p2', undefined, undefined, false, undefined, ['main', 'main']);
+  const verdictOnMain = (repo: string) => mergeTreeVerdict(runner(repo), 'p1', 'p2', undefined, undefined, false, undefined, [['main'], ['main']]);
 
   test.each([
     ['removes', logText('2026-01-01', '| 3 |')],
@@ -743,10 +743,30 @@ describe('mergeTreeVerdict (real git)', () => {
     expect(verdictOnMain(repo)).toBe('clean');
   });
 
+  // p3 is stacked on p1 and has merged main itself, so row 5 is in neither its parent nor its fork from p2.
+  test('a stacked PR that merged main and removes a landed row still overlaps', () => {
+    const repo = logFixture(logText('2026-01-01', '| 2 |'), logText('2026-01-01', '| 3 |'));
+    const write = (message: string, ...rows: string[]) => {
+      fs.writeFileSync(path.join(repo, LOG), logText('2026-01-01', ...rows));
+      git(repo, 'commit', '-q', '-am', message);
+    };
+    git(repo, 'checkout', '-q', 'main');
+    write('row 5 lands', '| 5 |');
+    git(repo, 'checkout', '-q', '-b', 'p3', 'p1');
+    git(repo, 'merge', '-q', '--no-commit', 'main');
+    write('merge main', '| 2 |', '| 5 |');
+    write('row 5 goes, row 7 comes', '| 2 |', '| 7 |');
+    const verdict = (own: string[]) => mergeTreeVerdict(runner(repo), 'p2', 'p3', undefined, undefined, false, undefined, [['main'], own]);
+    expect(runner(repo)(['merge-tree', '--write-tree', '--no-messages', 'p2', 'p3']).code).toBe(1);
+    expect(verdict(['p1'])).toBe('clean');
+    expect(verdict(['p1', 'main'])).toBe('conflict');
+  });
+
   test('a base that git cannot resolve is an overlap, never a pure addition', () => {
     const run = runner(logFixture(logText('2026-01-01', '| 2 |'), logText('2026-01-01', '| 3 |')));
-    expect(mergeTreeVerdict(run, 'p1', 'p2', undefined, undefined, false, undefined, ['main', 'main'])).toBe('clean');
-    expect(mergeTreeVerdict(run, 'p1', 'p2', undefined, undefined, false, undefined, ['main', ''])).toBe('conflict');
+    expect(mergeTreeVerdict(run, 'p1', 'p2', undefined, undefined, false, undefined, [['main'], ['main']])).toBe('clean');
+    expect(mergeTreeVerdict(run, 'p1', 'p2', undefined, undefined, false, undefined, [['main'], ['gone']])).toBe('conflict');
+    expect(mergeTreeVerdict(run, 'p1', 'p2', undefined, undefined, false, undefined, [['main'], []])).toBe('conflict');
   });
 
   // Branches x (row 2) and y (row 3) are both merged into p1 and p2, so the pair has two merge bases,
@@ -785,7 +805,7 @@ describe('mergeTreeVerdict (real git)', () => {
       git(repo, 'update-ref', `refs/blackhole/pr/${number}`, headSha);
       return { number, headSha, files: [LOG] };
     };
-    expect(verifiedPrMergeTree(runner(repo), 'refs/blackhole/pr/', pr(9, 'p2'), pr(7, 'p1'), false, () => 'main')).toBe('conflict');
+    expect(verifiedPrMergeTree(runner(repo), 'refs/blackhole/pr/', pr(9, 'p2'), pr(7, 'p1'), () => ['main'])).toBe('conflict');
   });
 
   test('at dispatch a parent PR that appends rows and writes the date is a pure row addition', () => {
@@ -846,12 +866,12 @@ describe('verifiedPrMergeTree (real git)', () => {
     const run = runner(repo);
     const pfx = 'refs/blackhole/pr/';
 
-    expect(verifiedPrMergeTree(run, pfx, { number: 1, headSha: newHead }, { number: 2, headSha: newHead })).toBe('clean');
+    expect(verifiedPrMergeTree(run, pfx, { number: 1, headSha: newHead }, { number: 2, headSha: newHead }, () => ['main'])).toBe('clean');
     // The snapshot moved on (a fix-round push) but the ref fetch failed: the stale ref must not certify anything.
-    expect(verifiedPrMergeTree(run, pfx, { number: 1, headSha: 'f'.repeat(40) }, { number: 2, headSha: newHead })).toBe('unknown');
+    expect(verifiedPrMergeTree(run, pfx, { number: 1, headSha: 'f'.repeat(40) }, { number: 2, headSha: newHead }, () => ['main'])).toBe('unknown');
     git(repo, 'update-ref', 'refs/blackhole/pr/2', oldHead);
-    expect(verifiedPrMergeTree(run, pfx, { number: 1, headSha: newHead }, { number: 2, headSha: newHead })).toBe('unknown');
-    expect(verifiedPrMergeTree(run, pfx, { number: 1, headSha: newHead }, { number: 9, headSha: newHead })).toBe('unknown');
+    expect(verifiedPrMergeTree(run, pfx, { number: 1, headSha: newHead }, { number: 2, headSha: newHead }, () => ['main'])).toBe('unknown');
+    expect(verifiedPrMergeTree(run, pfx, { number: 1, headSha: newHead }, { number: 9, headSha: newHead }, () => ['main'])).toBe('unknown');
   });
 });
 

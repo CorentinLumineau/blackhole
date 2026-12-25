@@ -123,12 +123,21 @@ const baseRevOf = (pr: SnapshotPr, byHeadBranch: Map<string, SnapshotPr>): strin
 /** A fork's head branch name is its own: it can never be the base another PR targets. */
 const ownHeadBranches = (prs: SnapshotPr[]): Map<string, SnapshotPr> => new Map(prs.filter((p) => !p.isFork).map((p) => [p.headRefName, p]));
 
-/** The base revision of each PR in `snapshot`, by number; empty, which no git command resolves, for a PR it does not hold. */
-export const prBaseRevs = (snapshot: OpenPrSnapshot): ((pr: number) => string) => {
+/**
+ * The revisions each PR in `snapshot` is proposed onto, by number: its own base and, for a stacked PR, the bases of the
+ * PRs below it down to the target branch, which a child may have merged ahead of its parent. None for a PR it does not hold.
+ */
+export const prBaseRevs = (snapshot: OpenPrSnapshot): ((pr: number) => string[]) => {
   const prs = snapshot.status === 'ok' ? snapshot.prs : [];
   const byHeadBranch = ownHeadBranches(prs);
-  const revs = new Map(prs.map((p) => [p.number, baseRevOf(p, byHeadBranch)]));
-  return (pr) => revs.get(pr) ?? '';
+  const byNumber = new Map(prs.map((p) => [p.number, p]));
+  return (pr) => {
+    const revs = new Set<string>();
+    for (let cur = byNumber.get(pr); cur && !revs.has(baseRevOf(cur, byHeadBranch)); cur = byHeadBranch.get(cur.baseRefName)) {
+      revs.add(baseRevOf(cur, byHeadBranch));
+    }
+    return [...revs];
+  };
 };
 
 const filesFromRefs = (io: SnapshotIo, pr: SnapshotPr, byHeadBranch: Map<string, SnapshotPr>): string[] | null => {

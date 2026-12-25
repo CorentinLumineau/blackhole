@@ -309,10 +309,17 @@ describe('native stacks in the snapshot', () => {
 });
 
 describe('prBaseRevs', () => {
-  test('gives the PR ref for a stacked PR, the origin branch for any other, and nothing git resolves for an unknown one', async () => {
-    const prs = [pr(1), pr(2, { baseRefName: 'feat-1' }), pr(3, { headRefName: 'main', headRepoIsFork: true })];
-    const revOf = prBaseRevs(await buildOpenPrSnapshot(harness({ prs, files: {} }).io));
-    expect([1, 2, 3, 4].map(revOf)).toEqual(['refs/remotes/origin/main', 'refs/blackhole/pr/1', 'refs/remotes/origin/main', '']);
-    expect(prBaseRevs({ status: 'unknown', reason: 'x' })(1)).toBe('');
+  test('gives the origin branch, for a stacked PR every base below it too, and none for an unknown PR', async () => {
+    const prs = [pr(1), pr(2, { baseRefName: 'feat-1' }), pr(3, { headRefName: 'main', headRepoIsFork: true }), pr(4, { baseRefName: 'feat-2' })];
+    const revsOf = prBaseRevs(await buildOpenPrSnapshot(harness({ prs, files: {} }).io));
+    const main = 'refs/remotes/origin/main';
+    expect([1, 2, 3, 4, 5].map(revsOf)).toEqual([[main], ['refs/blackhole/pr/1', main], [main], ['refs/blackhole/pr/2', 'refs/blackhole/pr/1', main], []]);
+    expect(prBaseRevs({ status: 'unknown', reason: 'x' })(1)).toEqual([]);
+  });
+
+  test('two PRs based on each other end the walk', async () => {
+    const prs = [pr(1, { baseRefName: 'feat-2' }), pr(2, { baseRefName: 'feat-1' })];
+    const revsOf = prBaseRevs(await buildOpenPrSnapshot(harness({ prs, files: {} }).io));
+    expect(revsOf(1)).toEqual(['refs/blackhole/pr/2', 'refs/blackhole/pr/1']);
   });
 });

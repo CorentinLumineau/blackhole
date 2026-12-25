@@ -90,11 +90,11 @@ const recheck = async (pr: number): Promise<number> => {
   const snapshot = await snapshotForRun().catch(
     (err: unknown): OpenPrSnapshot => ({ status: 'unknown', reason: err instanceof Error ? err.message : String(err) }),
   );
-  const baseRevOf = prBaseRevs(snapshot);
+  const baseRevsOf = prBaseRevs(snapshot);
   const decision = recheckStack(pr, snapshot, {
     isOwned: (branch) => isOwnedQueueBranch(branch, issues),
     conflicts: (me, other) =>
-      verifiedPrMergeTree(git, PR_REF_PREFIX, me, other, buildOutput, baseRevOf),
+      verifiedPrMergeTree(git, PR_REF_PREFIX, me, other, baseRevsOf, buildOutput),
     buildOutput,
   });
   console.log(JSON.stringify(decision));

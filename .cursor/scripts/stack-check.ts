@@ -23,13 +23,13 @@ type Conflicts = (
   other: { number: number; headSha: string; files?: readonly string[] | null },
 ) => ConflictVerdict;
 
-/** The `conflicts` callback over the PR refs: the merge-tree verdict narrowed to the files both PRs changed, each PR also measured against its own base. */
+/** The `conflicts` callback over the PR refs: the merge-tree verdict narrowed to the files both PRs changed, each PR also measured against its own bases. */
 export const gitConflicts =
-  (git: (args: string[]) => GitResult, buildOutput: boolean, baseRevOf: (pr: number) => string): Conflicts =>
+  (git: (args: string[]) => GitResult, buildOutput: boolean, baseRevsOf: (pr: number) => readonly string[]): Conflicts =>
   (me, other) =>
     mergeTreeVerdict(git, `${PR_REF_PREFIX}${me.number}`, `${PR_REF_PREFIX}${other.number}`, undefined, undefined, buildOutput, sharedFiles(me, other), [
-      baseRevOf(me.number),
-      baseRevOf(other.number),
+      baseRevsOf(me.number),
+      baseRevsOf(other.number),
     ]);
 
 /** Only older open PRs count: a younger overlapping PR is the one that must stack on this one. */
