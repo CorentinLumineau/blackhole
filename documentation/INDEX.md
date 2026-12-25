@@ -370,6 +370,7 @@
 | plans/plan-fix-ledger-an-open-finding-is-marked-resolved-when-the-title-of-the-issue-it-was.md | The title of the issue a finding was found in does not resolve the finding | plan | archived | on issue-close #3269 |
 | plans/plan-fix-merge-a-merge-sweep-merges-individually-green-prs-without-re-verifying-main.md | The file-backed merge train must not merge the next ready PR while the target branch's own checks are red, pending or unreadable. | plan | archived | on issue-close #2116 |
 | plans/plan-fix-merge-gate-cancelled-gate-runs-stale-owner-approvals-and-an-outdated-adr-050.md | fix(merge-gate): cancelled gate runs, stale owner approvals and an outdated ADR-050 line | plan | archived | on issue-close #2888 |
+| plans/plan-fix-merge-risk-a-change-to-a-local-action-under-github-actions-is-not-held-for-t.md | fix(merge-risk): a change to a local action under .github/actions is not held for the owner | plan | archived | on issue-close #3346 |
 | plans/plan-fix-peers-peer-campaigns-detect-is-clone-scoped-and-reports-solo-while-other-lan.md | peer-campaigns detect gains a forge leg (--issue) so an open PR, another lane's claim or a recent issue branch is a peer, not solo | plan | archived | on issue-close #2112 |
 | plans/plan-fix-pipeline-a-ci-verdict-does-not-outlive-its-commit-when-the-drain-cannot-read.md | The forge sync removes a CI watch of an older commit, and the review manifest entry names declared_at | plan | archived | on issue-close #3167 |
 | plans/plan-fix-pipeline-review-follow-ups-of-the-async-ci-drain-and-the-gitlab-adapter-f-02.md | Review follow-ups of the async CI drain and the GitLab adapter: a moved head is unread, no deprecated glab flag, three texts | plan | archived | on issue-close #3161 |
@@ -849,6 +850,7 @@
 | reviews/review-fix-ledger-write-guard-admits-wrong-intentional-not-worth-rows-with-no-reason-so.md | Review artifact for issue #2025 (LGTM) | review | current | on file change |
 | reviews/review-fix-merge-a-merge-sweep-merges-individually-green-prs-without-re-verifying-main.md | Review artifact for issue #2116 (LGTM) | review | current | on file change |
 | reviews/review-fix-merge-gate-review-artifact-content-verification-against-live-ledger.md | Review artifact for issue #806 (LGTM, 2 deferred WARN) | review | current | on file change |
+| reviews/review-fix-merge-risk-a-change-to-a-local-action-under-github-actions-is-not-held-for-t.md | Review artifact for issue #3346 (LGTM) | review | current | on file change |
 | reviews/review-fix-orchestrator-refresh-main-clone-from-origin-main-post-merge-and-turn-start.md | Review artifact for issue #792 (LGTM, 1 deferred WARN) | review | current | on file change |
 | reviews/review-fix-pace-gate-catchup-burn-asap-no-longer-blocked-by-compartment-stop-new.md | Review artifact for issue #1775 (LGTM) | review | current | on file change |
 | reviews/review-fix-peers-peer-campaigns-detect-is-clone-scoped-and-reports-solo-while-other-lan.md | Review artifact for issue #2112 (LGTM) | review | current | on file change |
