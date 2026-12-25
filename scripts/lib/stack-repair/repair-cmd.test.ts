@@ -4,7 +4,7 @@ import * as path from 'path';
 import type { GitRunner } from '../stack-merge.ts';
 import { withTempDir } from '../test-fixtures.ts';
 import type { RepairPlan } from './plan.ts';
-import { applyOneRepair, repair, type RepairApplyContext } from './repair-cmd.ts';
+import { applyOneRepair, handleReplayOutcome, repair, type RepairApplyContext } from './repair-cmd.ts';
 
 const samplePlan: RepairPlan = {
   child: { issue: 2, pr: 20, branch: 'blackhole/issue-2', parentTipSha: 'a'.repeat(40) },
@@ -100,5 +100,71 @@ describe('repair', () => {
         for (const s of spies) s.mockRestore();
       }
     });
+  });
+});
+
+describe('handleReplayOutcome', () => {
+  test('handles conflict (including abandoned note), unsupported, refused, up-to-date, and merged', () => {
+    const logs: string[] = [];
+    const errs: string[] = [];
+    const spies = [
+      spyOn(console, 'log').mockImplementation((m: string) => void logs.push(m)),
+      spyOn(console, 'error').mockImplementation((m: string) => void errs.push(m)),
+    ];
+    const ctx: RepairApplyContext = {
+      base: 'main',
+      repoSlug: 'o/r',
+      repoRoot: '/repo',
+      queue: { issues: {} },
+      parentState: { state: 'closed', merged: true },
+      acceptPatchIdChange: false,
+      forge: 'github',
+      git: (_r, args) =>
+        args[0] === 'diff'
+          ? { ok: true, code: 0, stdout: 'a.ts\nb.ts\n', stderr: '' }
+          : { ok: true, code: 0, stdout: '', stderr: '' },
+    };
+    try {
+      expect(
+        handleReplayOutcome({ status: 'conflict', conflicts: ['x.ts'] }, samplePlan.child, 'abandoned', 'replay', 2, ctx),
+      ).toBe(false);
+      expect(errs.join('\n')).toContain('stack-parent-abandoned:#2');
+
+      expect(
+        handleReplayOutcome({ status: 'unsupported', reason: 'old git' }, samplePlan.child, 'rewrite', 'replay', 2, ctx),
+      ).toBe(false);
+      expect(
+        handleReplayOutcome(
+          { status: 'refused', code: 'unowned', reason: 'foreign' },
+          samplePlan.child,
+          'rewrite',
+          'replay',
+          2,
+          ctx,
+        ),
+      ).toBe(false);
+      expect(handleReplayOutcome({ status: 'up-to-date' }, samplePlan.child, 'rewrite', 'replay', 2, ctx)).toBe(true);
+      expect(
+        handleReplayOutcome(
+          {
+            status: 'merged',
+            sha: 'deadbeef',
+            parents: ['p1', 'p2'],
+            expectedFiles: 2,
+            observedFiles: 2,
+            reviewCarry: true,
+            pushed: true,
+          },
+          samplePlan.child,
+          'rewrite',
+          'replay',
+          2,
+          ctx,
+        ),
+      ).toBe(true);
+      expect(logs.join('\n')).toContain('review_carry: true');
+    } finally {
+      for (const s of spies) s.mockRestore();
+    }
   });
 });
