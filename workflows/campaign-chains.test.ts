@@ -10,6 +10,7 @@ import { needsDesign } from '../scripts/lib/route-flags.ts';
 import { isReviewerInput } from '../scripts/review-aggregate.ts';
 import { auditsProblem, PLAN_CRITIC_LENSES, PLAN_CRITIC_SEVERITIES } from '../scripts/lib/plan-critic.ts';
 import { ROUTER_CONFIDENCE_THRESHOLD } from '../scripts/lib/config-defaults.ts';
+import { chainFor, type ChainStep } from '../scripts/lib/wave-shape.ts';
 import { ROUTER_RATIONALE_MAX_LENGTH, ROUTE_STATUSES, TRACKS } from '../scripts/lib/worker-json/constants.ts';
 import { validateWorker } from '../scripts/validate-worker-json.ts';
 
@@ -103,8 +104,15 @@ const FIXTURES: [string, Record<string, unknown> | null, string][] = [
   ['a low brainstorm confidence', { needs_brainstorm: false, confidence: { brainstorm: 20 } }, 'implement'],
   ['needs_brainstorm', { needs_brainstorm: true }, 'design-concept'],
   ['plain', {}, 'implement'],
-  ['research with design', { needs_research: true, needs_design: true }, 'investigate'],
+  ['research with design', { needs_research: true, needs_design: true }, 'design-concept'],
 ];
+
+// Agent stub whose router answers with the given routes in order; the last one repeats.
+const rerouting = (...routes: object[]) => {
+  const queue = [...routes];
+  return (p: string, o: Record<string, any>) =>
+    String(o.label).startsWith('route') ? { status: 'routed', route: queue.length > 1 ? queue.shift() : queue[0], trigger: 'research-landed', local_analyze: null } : answer({ exit: 0 })(p, o);
+};
 
 describe('argument contract', () => {
   test.each([
@@ -150,12 +158,13 @@ describe('decide mode', () => {
     expect(result.outcomes[0].route).toEqual(route);
   });
 
-  test('investigation runs the investigator then the planner, then re-routes, before any outcome', async () => {
+  test('investigation runs the investigator, re-routes, then plans with the new route', async () => {
     const { calls, result } = await run(
-      { mode: 'decide', ...BASE, issues: [{ issue: 5, route: { needs_research: true, needs_design: true } }] },
-      { agent: answer(null) },
+      { mode: 'decide', ...BASE, issues: [{ issue: 5, route: { needs_research: true } }] },
+      { agent: rerouting({ needs_research: true, plan_mode: 'quick' }) },
     );
-    expect(calls.map(roleOf)).toEqual(['investigator', 'planner', 'router']);
+    expect(calls.map(roleOf)).toEqual(['investigator', 'router', 'planner']);
+    expect(calls[2].prompt).toContain('Plan mode: quick');
     expect(result.outcomes[0].outcome).toBe('investigate');
   });
 
@@ -256,10 +265,12 @@ describe('decide mode', () => {
     expect(prompt).not.toContain('task_type');
   });
 
-  test('the investigate-route planner prompt carries the route flags too', async () => {
-    const route = { needs_research: true, docs_impact: 'minor' };
-    const { calls } = await run({ mode: 'decide', ...BASE, issues: [{ issue: 5, route }] }, { agent: answer(null) });
-    expect(String(byRole(calls, 'planner')[0].prompt)).toContain('docs_impact=minor');
+  test('the planner of an investigated issue gets the flags of the re-routed route', async () => {
+    const issues = [{ issue: 5, route: { needs_research: true, docs_impact: 'minor' } }];
+    const { calls } = await run({ mode: 'decide', ...BASE, issues }, { agent: rerouting({ needs_research: true, docs_impact: 'major' }) });
+    const prompt = String(byRole(calls, 'planner')[0].prompt);
+    expect(prompt).toContain('docs_impact=major');
+    expect(prompt).not.toContain('docs_impact=minor');
   });
 
   test('the investigate-route plan prompt skips the dispatch check too', async () => {
@@ -704,7 +715,7 @@ describe('agent type namespacing', () => {
 
   test('agentPrefix overrides the namespace in one place', async () => {
     const { calls } = await run({ mode: 'decide', ...BASE, agentPrefix: 'x:', issues: [{ issue: 1, route: { needs_research: true } }] }, { agent: answer(null) });
-    expect(calls.map((c) => c.opts.agentType)).toEqual(['x:investigator', 'x:planner', 'x:router']);
+    expect(calls.map((c) => c.opts.agentType)).toEqual(['x:investigator', 'x:router', 'x:planner']);
   });
 });
 
@@ -760,7 +771,7 @@ describe('failed chains surface as error outcomes', () => {
       const stub = (p: string, o: Record<string, any>) => (String(o.label).startsWith('route') ? ret : answer(null)(p, o));
       const { result, calls } = await run({ mode: 'decide', ...BASE, issues: [{ issue: 5, route: { needs_research: true } }] }, { agent: stub });
       expect(result.outcomes).toEqual([{ issue: 5, outcome: 'error', reason }]);
-      expect(roles(calls)).toEqual(['investigator', 'planner', 'router']);
+      expect(roles(calls)).toEqual(['investigator', 'router']);
     });
 
     test('the router schema takes the contract error shape and asks for its text', async () => {
@@ -971,6 +982,103 @@ describe('design-track fan-out', () => {
   });
 });
 
+describe('an investigated design issue', () => {
+  const DESIGN_STEPS = ['design draft #6', 'design critic a #6', 'design critic b #6', 'design aggregate #6', 'design promote #6'];
+  const decide = (issue: object, ...reroutes: object[]) => run({ mode: 'decide', ...BASE, issues: [{ issue: 6, ...issue }] }, { agent: rerouting(...reroutes) });
+  const labels = (calls: Call[]) => calls.map((c) => String(c.opts.label));
+
+  test.each([
+    ['needs_research', 'research'],
+    ['needs_investigation', 'investigate'],
+    ['needs_analysis', 'analyze'],
+  ])('%s runs once, before the design, and no ordinary plan is written', async (flag, subMode) => {
+    const route = { needs_design: true, [flag]: true };
+    const { result, calls } = await decide({ route }, route);
+    expect(labels(calls)).toEqual([`investigate #6 ${subMode}`, 'route #6', ...DESIGN_STEPS]);
+    expect(result.outcomes[0]).toMatchObject({ outcome: 'design-concept', route, router: { route }, design_verdict: { status: 'ready' } });
+  });
+
+  test('a design confidence that is still low after the investigation designs too', async () => {
+    const route = { needs_design: false, needs_research: true, confidence: { design: ROUTER_CONFIDENCE_THRESHOLD - 1 } };
+    const { result, calls } = await decide({ route }, route);
+    expect(labels(calls)).toEqual(['investigate #6 research', 'route #6', ...DESIGN_STEPS]);
+    expect(result.outcomes[0].outcome).toBe('design-concept');
+  });
+
+  test('the draft reads the investigator notes, the blind critics do not hear of them', async () => {
+    const route = { needs_design: true, needs_research: true };
+    const { calls } = await decide({ route }, route);
+    const notes = '/r/.blackhole/plans/issue-6-{research,investigation,analysis}.md';
+    const naming = calls.filter((c) => c.prompt.includes(notes)).map((c) => c.opts.label);
+    expect(naming).toContain('design draft #6');
+    expect(naming.filter((label) => String(label).startsWith('design critic'))).toEqual([]);
+  });
+
+  test('two decide calls: the first designs, the second plans the approved design and investigates nothing', async () => {
+    const route = { needs_design: true, needs_analysis: true };
+    const first = await decide({ route: null }, route);
+    expect(first.result.outcomes[0].outcome).toBe('design-concept');
+    const second = await decide({ route: first.result.outcomes[0].route, design_approved: true }, route);
+    expect(labels(second.calls)).toEqual(['plan #6']);
+    expect(second.result.outcomes[0].outcome).toBe('implement');
+  });
+
+  test('two decide calls without an approval: the second reaches the design again and keeps the evidence it has', async () => {
+    const route = { needs_design: true, needs_analysis: true };
+    const first = await decide({ route }, route);
+    const { calls, result } = await decide({ route: first.result.outcomes[0].route }, route);
+    expect(labels(calls).slice(-DESIGN_STEPS.length)).toEqual(DESIGN_STEPS);
+    expect(result.outcomes[0].outcome).toBe('design-concept');
+    expect(calls[0].prompt).toContain('keep the note and its staged copy and return complete');
+  });
+
+  test('an investigate flag the re-route raises is investigated too, once', async () => {
+    const raised = { needs_design: true, needs_research: true, needs_investigation: true };
+    const { calls } = await decide({ route: { needs_design: true, needs_research: true } }, raised);
+    expect(labels(calls)).toEqual(['investigate #6 research', 'route #6', 'investigate #6 investigate', 'route #6', ...DESIGN_STEPS]);
+    expect(calls[3].prompt).toContain(`<PREVIOUS-ROUTE>\n${JSON.stringify(raised)}\n`);
+  });
+
+  test.each<[string, object, object, string, string[]]>([
+    ['parks', { needs_design: true }, { needs_split: true, needs_design: true, needs_investigation: true }, 'park', []],
+    ['drops the design flag', { needs_design: true }, { needs_research: true }, 'investigate', ['plan #6']],
+    ['raises the design flag', {}, { needs_research: true, needs_design: true }, 'design-concept', DESIGN_STEPS],
+    ['raises the brainstorm flag', {}, { needs_research: true, needs_brainstorm: true }, 'design-concept', DESIGN_STEPS],
+  ])('a re-route that %s decides the outcome', async (_name, flags, rerouted, outcome, next) => {
+    const { result, calls } = await decide({ route: { needs_research: true, ...flags } }, rerouted);
+    expect(result.outcomes[0].outcome).toBe(outcome);
+    expect(result.outcomes[0].route).toEqual(rerouted);
+    expect(labels(calls)).toEqual(['investigate #6 research', 'route #6', ...next]);
+  });
+
+  test.each(['needs_clarification', 'needs_split'])('%s parks the issue before any investigation or design', async (flag) => {
+    const { result, calls } = await decide({ route: { [flag]: true, needs_research: true, needs_design: true } }, {});
+    expect(result.outcomes[0].outcome).toBe('park');
+    expect(calls).toEqual([]);
+  });
+
+  test('the re-route gets what landed and the whole route before it, which nothing has recorded yet', async () => {
+    const route = { needs_design: true, needs_research: true, ui: true, task_type: 'feature' };
+    const { calls } = await decide({ route }, route);
+    const prompt = calls.find((c) => c.opts.label === 'route #6')!.prompt;
+    expect(prompt).toContain('issue-6-{research,investigation,analysis}.md');
+    expect(prompt).toContain('Apply § Re-route checkpoints: keep every field of the route before it that those checkpoints do not re-validate');
+    expect(JSON.parse(/<PREVIOUS-ROUTE>\n(.*)\n<\/PREVIOUS-ROUTE>/.exec(prompt)![1])).toEqual(route);
+  });
+
+  test('decide takes the flags in the order of ROUTE_CHAINS', async () => {
+    const FLAGS = ['needs_brainstorm', 'needs_design', 'needs_investigation', 'needs_research', 'needs_analysis'];
+    const OUTCOME: Partial<Record<ChainStep, string>> = { brainstorm: 'design-concept', design: 'design-concept', investigate: 'investigate', research: 'investigate' };
+    for (let set = 0; set < 2 ** FLAGS.length; set++) {
+      const route = Object.fromEntries(FLAGS.filter((_, i) => set & (1 << i)).map((flag) => [flag, true]));
+      const { result } = await decide({ route }, route);
+      // ROUTE_CHAINS has no row for needs_analysis: alone, it is only known to the workflow.
+      const alone = route.needs_analysis ? 'investigate' : 'implement';
+      expect([route, result.outcomes[0].outcome]).toEqual([route, OUTCOME[chainFor(route).steps[0]] ?? alone]);
+    }
+  });
+});
+
 describe('investigator sub-mode directive', () => {
   test('one investigator per set flag, each naming its sub-mode', async () => {
     const route = { needs_research: true, needs_investigation: true, needs_analysis: true };
@@ -1138,12 +1246,13 @@ describe('decide plan critic', () => {
     expect(outcome).toMatchObject({ outcome: expected, plan_critic: audits([]) });
   });
 
-  test.each<[unknown, string]>([
-    [{ route: { plan_mode: 'full' } }, 'investigate'],
-    [new Error('boom'), 'error'],
-  ])('a re-route answering %p runs after the critic and keeps its result', async (reroute, expected) => {
-    const { outcome, labels } = await decide({ reroute }, { route: { needs_investigation: true } });
-    expect(labels.slice(-2)).toEqual(['plan critic 1 #5', expect.stringContaining('route')]);
+  test.each<[string, unknown, string]>([
+    ['passes', { exit: 0 }, 'investigate'],
+    ['refuses', { exit: 1 }, 'park'],
+    ['throws', new Error('boom'), 'error'],
+  ])('an investigated plan keeps its audits when the plan gate %s', async (_name, gate, expected) => {
+    const { outcome, labels } = await decide({ reroute: { route: { ui: true } }, gate }, { route: { needs_investigation: true } });
+    expect(labels).toEqual(['investigate #5 investigate', 'route #5', 'plan #5', 'plan critic due #5', 'plan critic 1 #5', 'plan gate #5']);
     expect(outcome).toMatchObject({ outcome: expected, plan_critic: audits([]) });
   });
 
@@ -1194,6 +1303,23 @@ describe('decide plan gate', () => {
     expect(result.outcomes[0]).toMatchObject({ outcome: 'park', gate_exit: 1 });
     const prompt = String(calls.find((c) => String(c.opts.label).startsWith('plan gate'))?.prompt);
     expect(prompt).toContain('--ui false --security-review-required true');
+  });
+  test.each<[string, object, object, string]>([
+    ['a flag set from the start', { needs_research: true, ui: true }, { needs_research: true, ui: true }, '--ui true --security-review-required false'],
+    ['a flag the re-route raised', { needs_research: true }, { needs_research: true, security_review_required: true }, '--ui false --security-review-required true'],
+  ])('an investigated issue is gated on %s', async (_name, route, rerouted, flags) => {
+    const outcomeOf = async (exit: number) => {
+      const agent = (p: string, o: Record<string, any>) => (String(o.label).startsWith('plan gate') ? { exit } : rerouting(rerouted)(p, o));
+      const { result, calls } = await run({ mode: 'decide', ...BASE, issues: [{ issue: 5, route }] }, { agent });
+      expect(calls.find((c) => String(c.opts.label).startsWith('plan gate'))?.prompt).toContain(flags);
+      return result.outcomes[0];
+    };
+    expect(await outcomeOf(1)).toMatchObject({ outcome: 'park', gate_exit: 1, route: rerouted, router: { route: rerouted } });
+    expect(await outcomeOf(0)).toMatchObject({ outcome: 'investigate', route: rerouted });
+  });
+  test('a flag the re-route cleared asks for no gate', async () => {
+    const { calls } = await run({ mode: 'decide', ...BASE, issues: [{ issue: 5, route: { needs_research: true, ui: true } }] }, { agent: rerouting({ ui: false }) });
+    expect(calls.map((c) => c.opts.label)).not.toContain('plan gate #5');
   });
   test('a route needing no gate spawns no gate agent', async () => {
     const { result, calls } = await decide({ exit: 1 }, {});
