@@ -72,7 +72,7 @@ Each module keeps the `###` heading shown here, so `§ <Section>` citations reso
 
 ### Docs-Only Execution Mode Compliance (`V-DOC-08`)
 *   **Load when**: the plan at `PLAN_ABSOLUTE_PATH` declares `execution_mode: docs-only`, or the queue entry's `route.task_type` is `docs`, or no plan exists and every changed file is a documentation path (`**/*.md`, `documentation/**`).
-*   **Read**: `{{AGENT_DIR}}/skills/blackhole/references/audit-modules/08-docs-only-execution-mode.md` (codes: `V-DOC-08`)
+*   **Read**: `{{AGENT_DIR}}/skills/blackhole/references/audit-modules/08-docs-only-execution-mode.md`
 
 ### Companion-File Audit (`V-ADA-01/02/03/04/05/06/07/08`)
 *   **Load when**: `.blackhole/config.json` resolves `docs_governance.enabled` to `true`.
