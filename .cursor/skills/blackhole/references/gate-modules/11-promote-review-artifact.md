@@ -46,7 +46,7 @@ PR open. The `reviewer` never authors this artifact (`reviewer.md` denies `Write
     failing check would hold back the push that adds it. Any other PR without the document is warned until `REVIEW_TRACE_FAIL_FROM`
     (2026-12-30) and fails from then on. A PR merged without one says why in its body: `Review: skipped, <reason>`.
 *   **Release the label last**: once the push that carries the document has landed, take `review:pending` off the PR
-    (`gh pr edit <P> --repo <owner/name> --remove-label review:pending`; a PR without the label needs nothing). Never before: the
+    (`gh api -X DELETE repos/<owner/name>/issues/<P>/labels/review:pending`; a PR without the label needs nothing). Never before: the
     check of the head without the document would fail, and CI must be green on the head the promotion push produces (step 2.7).
     Under `merge_mode: leave-open`, or when no document is promoted (`docs_governance.enabled` is not `true`), the label stays until
     the PR says `Review: skipped, <reason>` in its body.
