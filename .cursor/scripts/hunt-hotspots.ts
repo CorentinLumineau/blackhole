@@ -18,18 +18,21 @@ import { git } from './lib/state-branch.ts';
 const USAGE = 'Usage: hunt-hotspots.ts --campaign-dir <dir> --ref <ref> --from <n> --to <n> (at most 100 numbers)';
 const MAX_BAND = 100;
 const HOTSPOT_PRS = 3;
+/** GitHub's merge subject, whose number `parseFirstParentLog` does not read. */
+const MERGE_SUBJECT = /^Merge pull request #(\d+) /;
 
 type Band = { from: number; to: number };
-type Forge = Pick<ForgeAdapter, 'prView' | 'prFiles'>;
+type Forge = Pick<ForgeAdapter, 'prList' | 'prView' | 'prFiles'>;
 
 /** The files of each pull request of the band that the history of `ref` holds, `issues` left out. */
 const readHistory = (repoRoot: string, ref: string, { from, to }: Band, issues: ReadonlySet<number>): Map<number, Set<string>> => {
   // git lists the whole tree for a commit without a parent, and the oldest commit of a shallow clone is one.
   const parentless = new Set(git(repoRoot, ['rev-list', '--max-parents=0', ref]).split('\n'));
-  const log = git(repoRoot, ['-c', 'core.quotePath=off', 'log', '--first-parent', '--name-only', `--format=${FIRST_PARENT_LOG_FORMAT}`, ref]);
+  const log = git(repoRoot, ['-c', 'core.quotePath=off', 'log', '--first-parent', '--name-only', '--no-renames', `--format=${FIRST_PARENT_LOG_FORMAT}`, ref]);
   const files = new Map<number, Set<string>>();
-  for (const { sha, subject, paths, prNumber } of parseFirstParentLog(log)) {
-    if (prNumber === null || prNumber < from || prNumber > to || issues.has(prNumber)) continue;
+  for (const { sha, subject, paths, ...commit } of parseFirstParentLog(log)) {
+    const prNumber = Number(MERGE_SUBJECT.exec(subject)?.[1] ?? commit.prNumber);
+    if (prNumber < from || prNumber > to || issues.has(prNumber)) continue;
     if (parentless.has(sha) || !landedOnBranch(`${sha} ${subject}`, prNumber)) continue;
     files.set(prNumber, new Set([...(files.get(prNumber) ?? []), ...paths]));
   }
@@ -47,10 +50,16 @@ const readForge = async (forge: Forge, number: number): Promise<string[] | null>
   return forge.prFiles(number);
 };
 
+/**
+ * The pull requests of `band` that were read, and the files that `HOTSPOT_PRS` or more of them touch. `issues` are numbers known
+ * to be no pull request. Throws when a number cannot be read, since a band with a gap must not pass for a scanned one.
+ */
 export const findHotspots = async (repoRoot: string, ref: string, band: Band, issues: ReadonlySet<number>, forge: Forge) => {
   const files = readHistory(repoRoot, ref, band, issues);
-  for (let n = band.from; n <= band.to; n++) {
-    if (files.has(n) || issues.has(n)) continue;
+  const unread = Array.from({ length: band.to - band.from + 1 }, (_, i) => band.from + i).filter((n) => !files.has(n) && !issues.has(n));
+  // A repository that is absent or hidden from the token answers 404 for every number, as an issue does; this read fails on it.
+  if (unread.length > 0) await forge.prList({ state: 'all', limit: 1 });
+  for (const n of unread) {
     const paths = await readForge(forge, n);
     if (paths) files.set(n, new Set(paths));
   }

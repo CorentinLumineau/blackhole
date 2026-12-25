@@ -16,6 +16,7 @@ const forgeOf = (prs: Record<number, string[] | null> = {}) => {
   const asked: number[] = [];
   return {
     asked,
+    prList: async () => [],
     prView: async (n: number) => {
       asked.push(n);
       if (!(n in prs)) throw new Error(`gh api failed: HTTP 404: Not Found (pulls/${n})`);
@@ -87,6 +88,33 @@ describe('findHotspots', () => {
       }
     }));
 
+  test('a merge commit of GitHub counts, with the files of its whole branch', () =>
+    inRepo(async (dir, commit) => {
+      runGit(dir, ['checkout', '--quiet', '-b', 'topic']);
+      commit('work in progress', 'a');
+      commit('more work', 'b');
+      runGit(dir, ['checkout', '--quiet', '-']);
+      runGit(dir, ['merge', '--quiet', '--no-ff', '-m', 'Merge pull request #12 from acme/topic', 'topic']);
+      for (const n of [13, 14]) commit(`fix: change (#${n})`, 'a', 'b');
+      const forge = forgeOf();
+      expect((await findHotspots(dir, 'HEAD', BAND, NONE, forge)).hotspots).toEqual([{ file: 'a', prs: [12, 13, 14] }, { file: 'b', prs: [12, 13, 14] }]);
+      expect(forge.asked).not.toContain(12);
+    }));
+
+  test('a rename counts for both names, as it does on the forge', () =>
+    inRepo(async (dir, commit) => {
+      for (const n of [12, 13]) commit(`fix: change (#${n})`, 'old');
+      runGit(dir, ['mv', 'old', 'new']);
+      commit('refactor: rename (#14)');
+      expect((await findHotspots(dir, 'HEAD', BAND, NONE, forgeOf())).hotspots).toEqual([{ file: 'old', prs: [12, 13, 14] }]);
+    }));
+
+  test('a repository that cannot be read fails the band, although each number answers 404', () =>
+    inRepo(async (dir) => {
+      const forge = { ...forgeOf(), prList: async () => Promise.reject(new Error('gh api failed: HTTP 404: Not Found (pulls)')) };
+      await expect(findHotspots(dir, 'HEAD', BAND, NONE, forge)).rejects.toThrow('HTTP 404');
+    }));
+
   test('a number that fails for another reason fails the band', () =>
     inRepo(async (dir) => {
       const forge = { ...forgeOf(), prView: async () => Promise.reject(new Error('gh api failed: HTTP 403: rate limit')) };
@@ -97,23 +125,33 @@ describe('findHotspots', () => {
 describe('the command', () => {
   const run = (...args: string[]) => spawnSync(process.execPath, [path.join(import.meta.dir, 'hunt-hotspots.ts'), ...args], { encoding: 'utf-8', env: cleanGitEnv() });
 
+  const campaignIn = (dir: string, issues: number[]): string => {
+    const campaign = path.join(dir, '.blackhole');
+    fs.mkdirSync(campaign);
+    fs.writeFileSync(path.join(campaign, 'config.json'), JSON.stringify({ repo: 'acme/widgets', forge: 'github' }));
+    fs.writeFileSync(path.join(campaign, 'queue.json'), JSON.stringify({ issues: Object.fromEntries(issues.map((n) => [n, {}])) }));
+    return campaign;
+  };
+
   test.each([
     ['no band', []],
     ['a band above 100 numbers', ['--from', '1', '--to', '101']],
     ['a reversed band', ['--from', '20', '--to', '10']],
-    ['an unknown flag', ['--from', '1', '--to', '100', '--min', '3']],
+    ['an unknown flag', ['--from', '12', '--to', '14', '--min', '3']],
   ])('refuses %s', (_name, band) => {
     expect(run('--campaign-dir', '.blackhole', '--ref', 'HEAD', ...band)).toMatchObject({ status: 2, stdout: '' });
   });
 
+  test('takes a band of 100 numbers', () =>
+    inRepo(async (dir) => {
+      const campaign = campaignIn(dir, Array.from({ length: 100 }, (_, i) => i + 1));
+      expect(run('--campaign-dir', campaign, '--ref', 'HEAD', '--from', '1', '--to', '100')).toMatchObject({ status: 0, stdout: '{"prs_read":[],"hotspots":[]}\n' });
+    }));
+
   test('prints the band of a campaign checkout, and exits 1 on a ref it cannot read', () =>
     inRepo(async (dir, commit) => {
       for (const n of [12, 13, 14]) commit(`fix: change (#${n})`, 'hot');
-      const campaign = path.join(dir, '.blackhole');
-      fs.mkdirSync(campaign);
-      fs.writeFileSync(path.join(campaign, 'config.json'), JSON.stringify({ repo: 'acme/widgets', forge: 'github' }));
-      fs.writeFileSync(path.join(campaign, 'queue.json'), JSON.stringify({ issues: { 15: {} } }));
-      const band = ['--campaign-dir', campaign, '--from', '12', '--to', '15'];
+      const band = ['--campaign-dir', campaignIn(dir, [15]), '--from', '12', '--to', '15'];
       expect(run(...band, '--ref', 'HEAD')).toMatchObject({ status: 0, stdout: '{"prs_read":[12,13,14],"hotspots":[{"file":"hot","prs":[12,13,14]}]}\n' });
       expect(run(...band, '--ref', 'origin/absent')).toMatchObject({ status: 1, stdout: '' });
     }));
