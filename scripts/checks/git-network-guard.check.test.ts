@@ -119,6 +119,14 @@ describe('findUnguardedRemoteGitSpawns', () => {
     ].join('\n');
     expect(findUnguardedRemoteGitSpawns(guarded, 'fixture.ts')).toEqual([]);
   });
+
+  test('flags interpolated git flag options before a remote subcommand and accepts quoted env guard keys', () => {
+    const bad = "execSync(`git --git-dir=${dir} fetch origin`, { stdio: 'pipe' });";
+    expect(findUnguardedRemoteGitSpawns(bad, 'fixture.ts')).toEqual(['fixture.ts:1']);
+
+    const quotedGuard = "spawnSync('git', ['push', 'origin', 'x'], { env: { 'GIT_TERMINAL_PROMPT': '0' }, timeout: 5000 });";
+    expect(findUnguardedRemoteGitSpawns(quotedGuard, 'fixture.ts')).toEqual([]);
+  });
 });
 
 describe('runChecks', () => {

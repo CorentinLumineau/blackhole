@@ -71,7 +71,7 @@ const readTemplateArgv = (tokens: readonly TsToken[], startIdx: number): string[
     .replace(/^git\s+/, '')
     .split(/\s+/)
     .filter(Boolean)
-    .map((part) => (part.includes(DYNAMIC) ? DYNAMIC : part));
+    .map((part) => (!part.startsWith('-') && part.includes(DYNAMIC) ? DYNAMIC : part));
 };
 
 const matchObjectProp = (tokens: readonly TsToken[], i: number, name: string): PropMatch | null => {
@@ -121,14 +121,18 @@ const extractGitArgv = (callTokens: readonly TsToken[]): string[] | null => {
   return first.kind === 'string' ? extractStringGitArgv(callTokens, first.value) : null;
 };
 
+const isIdentOrKey = (tokens: readonly TsToken[], i: number): boolean =>
+  tokens[i].kind === 'ident' || (tokens[i].kind === 'string' && isPunct(tokens[i + 1], ':'));
+
 const hasGuardToken = (callTokens: readonly TsToken[]): boolean => {
   let hasNoPrompt = false;
   let hasTimeout = false;
-  for (const tok of callTokens) {
-    if (tok.kind !== 'ident') continue;
-    if (GUARD_IDENTS.has(tok.value)) return true;
-    if (NOPROMPT_IDENTS.has(tok.value)) hasNoPrompt = true;
-    if (TIMEOUT_IDENTS.has(tok.value)) hasTimeout = true;
+  for (let i = 0; i < callTokens.length; i++) {
+    if (!isIdentOrKey(callTokens, i)) continue;
+    const val = callTokens[i].value;
+    if (GUARD_IDENTS.has(val)) return true;
+    if (NOPROMPT_IDENTS.has(val)) hasNoPrompt = true;
+    if (TIMEOUT_IDENTS.has(val)) hasTimeout = true;
   }
   return hasNoPrompt && hasTimeout;
 };
