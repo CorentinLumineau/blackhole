@@ -55,6 +55,7 @@ describe('re-check', () => {
     const out = await claimMilestone(f.deps, base({ 1: entry({ status: 'blocked', awaiting_acceptance: true }), 2: entry(), 3: entry() }));
     expect(out).toEqual({ claimed: [2, 3], dropped: [], unsynced: [], unaccepted: [1] });
     expect(f.calls.map((c) => c[0])).toEqual([2, 3]);
+    expect(await claimMilestone({ ...fake().deps, waits: async (n) => n === 3 }, base())).toMatchObject({ claimed: [1, 2], unaccepted: [3] });
   });
   test('a foreign lane label and an open PR come back HELD from claimIssue and are dropped', async () => {
     const claim = memoryClaim({ 1: { labels: ['in-progress:other'] }, 2: { pr: '2026-01-01T00:00:00Z' } });

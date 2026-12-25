@@ -3,7 +3,7 @@ import * as fs from 'fs';
 import * as os from 'os';
 import * as path from 'path';
 import { isDeepStrictEqual } from 'util';
-import { asHeld, isAcceptanceNote, OUTSIDE_AUTHOR } from './author-trust.ts';
+import { asHeld, awaitsAcceptance, isAcceptanceNote, OUTSIDE_AUTHOR, withoutHold } from './author-trust.ts';
 import { DONE_STATUSES } from './campaign-status/queue.ts';
 import type { QueueIssue } from './campaign-status/types.ts';
 import { FORGE_CLI_MAX_BUFFER } from './forge-adapter/spawn.ts';
@@ -102,18 +102,21 @@ const mergeRecord3Way = (
 
 const TAG_FIELDS = ['initiative', 'milestone_id'] as const;
 
-/** What the forge sync decided about the author and text of an issue (`acceptanceOf`). */
-const ACCEPTANCE_FIELDS = ['awaiting_acceptance', 'held_from', 'accepted_text', 'waiting_text'] as const;
+/** Queue entry fields the write guard accepts only as one record (`groupError`, `initiativeError`). */
+const COUPLED_ENTRY_FIELDS: ReadonlyArray<readonly string[]> = [TAG_FIELDS, GROUP_FIELDS];
 
-/** Queue entry fields that mean something only together: the write guard accepts the first two only as one record (`groupError`, `initiativeError`). */
-const COUPLED_ENTRY_FIELDS: ReadonlyArray<readonly string[]> = [TAG_FIELDS, GROUP_FIELDS, ACCEPTANCE_FIELDS];
-
-/** `mergeRecord3Way` for a queue entry, with each of `COUPLED_ENTRY_FIELDS` merged as one field. An entry that waits for acceptance on the merged side waits, also when the other side dispatched it. */
+/**
+ * `mergeRecord3Way` for a queue entry, with each of `COUPLED_ENTRY_FIELDS` merged as one field. What lies under a wait for
+ * acceptance (`withoutHold`) is merged first. The wait is then taken from the side that changed it; with no base to tell
+ * (`{}`), the entry waits, and the next sync judges it again.
+ */
 const mergeQueueEntry = (
-  base: Record<string, unknown>,
-  local: Record<string, unknown>,
-  remote: Record<string, unknown>,
+  baseEntry: Record<string, unknown>,
+  localEntry: Record<string, unknown>,
+  remoteEntry: Record<string, unknown>,
 ): Record<string, unknown> => {
+  const [base, local, remote] = [baseEntry, localEntry, remoteEntry].map((e) => withoutHold(e as QueueIssue) as Record<string, unknown>);
+  const [waitedBefore, localWaits, remoteWaits] = [baseEntry, localEntry, remoteEntry].map((e) => awaitsAcceptance(e as QueueIssue));
   const out = mergeRecord3Way(base, local, remote);
   for (const fields of COUPLED_ENTRY_FIELDS) {
     const tupleOf = (side: Record<string, unknown>) => {
@@ -123,8 +126,9 @@ const mergeQueueEntry = (
     for (const f of fields) delete out[f];
     Object.assign(out, mergeRecord3Way(tupleOf(base), tupleOf(local), tupleOf(remote)).tuple);
   }
-  if (out.awaiting_acceptance !== true || DONE_STATUSES.includes(String(out.status))) return out;
-  const note = [local.notes, remote.notes].find((n) => isAcceptanceNote(n as string | null | undefined));
+  const waits = localWaits === remoteWaits ? localWaits : !waitedBefore;
+  if (!waits || DONE_STATUSES.includes(String(out.status))) return out;
+  const note = [localEntry.notes, remoteEntry.notes].find((n) => isAcceptanceNote(n as string | null | undefined));
   return asHeld(out as QueueIssue, (note as string | undefined) ?? OUTSIDE_AUTHOR) as Record<string, unknown>;
 };
 
@@ -290,7 +294,7 @@ export const mergeQueueJson = (
         mergedIssues[key] = l;
       }
     } else if (isPlainObject(l) && isPlainObject(r)) {
-      mergedIssues[key] = { ...r, ...l };
+      mergedIssues[key] = mergeQueueEntry({}, l, r);
     } else {
       mergedIssues[key] = l;
     }

@@ -838,6 +838,11 @@ describe('GitLabForgeAdapter claim and release', () => {
       expect((await adapter.issueView(7))?.author).toBeUndefined();
     });
 
+    test('textTimes takes the last update for an edit and names no label', async () => {
+      mockGlab(() => issue({ labels: ['ready'], updated_at: '2026-11-17T12:00:02Z' }));
+      expect(await adapter.textTimes(7)).toEqual({ edited: '2026-11-17T12:00:00.000Z', labelled: null });
+    });
+
     test('lists oldest first with id, body and createdAt, mapping each access level to an association', async () => {
       mockGlab(serve);
       expect(await adapter.issueComments(7)).toEqual([

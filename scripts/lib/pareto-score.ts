@@ -1,7 +1,7 @@
-import { awaitsAcceptance } from './author-trust.ts';
+import { awaitsAcceptance, isUnacceptedText } from './author-trust.ts';
 import type { QueueIssue, QueueJson, ScoreBasis } from './campaign-status/types.ts';
 import { PARETO_MAX_AGE_DAYS } from './config-defaults.ts';
-import { rescoreIssue } from './forge-adapter/pareto-filing.ts';
+import { labelScore, rescoreIssue } from './forge-adapter/pareto-filing.ts';
 import type { ForgeAdapter, ForgeIssue } from './forge-adapter/types.ts';
 import { paretoLabel, paretoPriority, parseParetoLine, reconcileParetoLabels, upsertRationaleLine, type Pareto } from './pareto.ts';
 
@@ -67,12 +67,13 @@ const scoreOf = (e: QueueIssue, issue: ForgeIssue): Pareto | null | undefined =>
 
 /**
  * Ready entries due a score, lowest number first: those with no stored priority whose forge body
- * carries no valid `Pareto:` line, and, when `opts` is given, scored ones whose score is stale.
+ * carries no valid `Pareto:` line, and, when `opts` is given, scored ones whose score is stale. A
+ * text edited since the owner accepted it is not handed out.
  */
 export function scoreRequests(queue: QueueJson | null, issues: ForgeIssue[], opts?: RescoreOptions): ScoreRequest[] {
   const byNumber = new Map(issues.filter((i) => i.state === 'OPEN').map((i) => [String(i.number), i] as const));
   return Object.entries(queue?.issues ?? {})
-    .filter(([n, e]) => e.status === 'ready' && byNumber.has(n))
+    .filter(([n, e]) => e.status === 'ready' && byNumber.has(n) && !isUnacceptedText(e, byNumber.get(n)!))
     .flatMap(([n, e]): ScoreRequest[] => {
       const issue = byNumber.get(n)!;
       const current = scoreOf(e, issue);
@@ -121,8 +122,8 @@ async function stampAfterWrites(adapter: ForgeAdapter, queue: QueueJson, written
  * valid line is re-scored only when `opts.rescore` is given and its score is stale (`staleness`);
  * otherwise the forge line wins and only its label is reconciled, which heals a run that
  * stopped between the body edit and the label edit. Forge errors propagate, so a score is never
- * recorded in the queue without its forge write. On an issue the owner accepted from an outside author the queue's score wins
- * over the line, and the rationale stays in the queue: in the body it would be a new text, which waits for the owner again.
+ * recorded in the queue without its forge write. On an issue the owner accepted from an outside author the queue's score
+ * counts and the line does not, and only the label is written: an edit of the body would be a text the owner did not accept.
  */
 export async function applyScores(adapter: ForgeAdapter, queue: QueueJson, issues: ForgeIssue[], scores: Score[], opts: { now?: Date; rescore?: { maxAgeDays?: number } } = {}): Promise<{ queue: QueueJson; outcomes: ApplyOutcome[] }> {
   const now = opts.now ?? new Date();
@@ -146,22 +147,22 @@ export async function applyScores(adapter: ForgeAdapter, queue: QueueJson, issue
       outcomes.push({ number: score.number, result: 'skipped', reason: !entry ? 'not in the queue' : 'not an open issue on the forge' });
       continue;
     }
-    if (awaitsAcceptance(entry)) {
+    if (awaitsAcceptance(entry) || isUnacceptedText(entry, issue)) {
       outcomes.push({ number: score.number, result: 'skipped', reason: 'waits for the owner to accept it' });
       continue;
     }
     const outside = entry.accepted_text !== undefined;
     const existing = outside ? scoreOf(entry, issue) : parseParetoLine(issue.body ?? '');
-    const line = ({ gain, effort, rationale }: Pick<Score, 'gain' | 'effort'> & { rationale?: string }) => ({ gain, effort, ...(outside || rationale === undefined ? {} : { rationale }) });
+    const write = outside ? labelScore : rescoreIssue;
     const due = existing && opts.rescore && staleness(entry, issue, now, opts.rescore.maxAgeDays, next.issues);
     if (existing && !due) {
-      if (await rescoreIssue(adapter, issue, line(existing))) written.add(score.number);
+      if (await write(adapter, issue, existing)) written.add(score.number);
       const kept = entry.pareto?.priority === existing.priority ? entry.pareto : undefined;
       next.issues![String(score.number)] = { ...entry, pareto: { ...existing, ...(kept?.scored_at ? { scored_at: kept.scored_at } : {}), ...(kept?.rationale ? { rationale: kept.rationale } : {}), ...(kept?.basis ? { basis: kept.basis } : {}) } };
       outcomes.push({ number: score.number, result: 'already-scored' });
       continue;
     }
-    if (await rescoreIssue(adapter, { ...issue, body: issue.body ?? '' }, line(score))) written.add(score.number);
+    if (await write(adapter, { ...issue, body: issue.body ?? '' }, score)) written.add(score.number);
     store(score.number, { gain: score.gain, effort: score.effort, priority: paretoPriority(score.gain, score.effort) }, score.rationale);
     outcomes.push({ number: score.number, result: due ? 'rescored' : 'scored' });
   }
@@ -169,14 +170,14 @@ export async function applyScores(adapter: ForgeAdapter, queue: QueueJson, issue
   return { queue: next, outcomes };
 }
 
-/** A forge issue reduced to what the Pareto contract reads. */
-export type ForgeIssueView = { number: number; body: string; labels: string[] };
+/** A forge issue reduced to what the Pareto contract reads; `score` is the queue's, on an issue whose body carries none (`applyScores`). */
+export type ForgeIssueView = { number: number; body: string; labels: string[]; score?: Pareto };
 export type ParetoViolation = { number: number; reason: string };
 
 /** Violations of the forge contract (V-PARETO-02): a valid `Pareto:` line plus exactly the one matching `pareto:P*` label. */
 export const findParetoLineViolations = (issues: ForgeIssueView[]): ParetoViolation[] =>
-  issues.flatMap(({ number, body, labels }) => {
-    const scored = parseParetoLine(body);
+  issues.flatMap(({ number, body, labels, score }) => {
+    const scored = score ?? parseParetoLine(body);
     if (!scored) return [{ number, reason: 'missing or invalid `Pareto:` body line' }];
     const { add, remove } = reconcileParetoLabels(labels, scored.priority);
     if (add.length) return [{ number, reason: `missing bucket label ${add[0]} for priority ${scored.priority}` }];

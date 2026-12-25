@@ -16,6 +16,8 @@ export type FakeForge = {
   issueViews?: Record<number, ForgeIssue | null>;
   /** The association `associationReader` answers, by login; a login left out rejects. Without it the fake has no reader, as GitHub. */
   associations?: Record<string, string>;
+  /** What `textTimes` answers, by issue number; a number left out rejects. */
+  textTimes?: Record<number, { edited: string | null; labelled: string | null }>;
 };
 
 /** A `wait` for a forge adapter that counts how often waiting was served: calls made while one is running share it. */
@@ -68,6 +70,10 @@ export function fakeForge(script: FakeForge = {}): FakeForgeAdapter {
     async issueComments(n: number) {
       calls.push(`issueComments:${n}`);
       return script.comments?.[n] ?? missing(`issueComments ${n}`);
+    },
+    async textTimes(n: number) {
+      calls.push(`textTimes:${n}`);
+      return script.textTimes?.[n] ?? missing(`textTimes ${n}`);
     },
     ...(script.associations && {
       associationReader: () => async ({ login }: ForgeAuthor) => {

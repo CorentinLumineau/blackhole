@@ -1691,18 +1691,18 @@ describe('validateStateWrite — wave receipt binding (V-WAVE-02)', () => {
   });
 
   test('a sync that accepts an issue already in flight, holds it when its text changes and takes it back passes the guard', () => {
-    const row = (over: Partial<ForgeIssue> = {}): ForgeIssue => ({ number: 42, title: 'old', body: 'text', labels: [{ name: 'ready' }], milestone: null, state: 'OPEN', author: { login: 'someone' }, authorAssociation: 'NONE', ...over });
-    const sync = (live: Record<string, unknown>, issue: ForgeIssue) =>
-      syncQueue({ queue: { issues: live } as Parameters<typeof syncQueue>[0]['queue'], issues: [issue], prs: [], scope: {}, config: {}, now: '2026-12-04T00:00:00.000Z' }).queue.issues;
-    const steps = [row(), row({ body: 'other text' }), row({ body: 'other text', labels: [] }), row({ body: 'other text' })];
+    const row = (body: string): ForgeIssue => ({ number: 42, title: 'old', body, labels: [], milestone: null, state: 'OPEN', author: { login: 'someone' }, authorAssociation: 'NONE' });
+    const pr: ForgePr = { number: 7, title: 'fix', body: 'Closes #42', headRefName: 'blackhole/issue-42', state: 'OPEN', mergedAt: null };
+    const steps: Array<[string, number[]]> = [['text', [42]], ['other text', []], ['other text', [42]]];
     let live: Record<string, unknown> = { '42': { ...flying['42'], notes: null } };
-    const seen = steps.map((issue) => {
-      const candidate = sync(live, issue);
+    const seen = steps.map(([body, accepted]) => {
+      const queue = { issues: live } as Parameters<typeof syncQueue>[0]['queue'];
+      const candidate = syncQueue({ queue, issues: [row(body)], prs: [pr], scope: {}, config: {}, now: '2026-12-04T00:00:00.000Z', accepted: new Set(accepted) }).queue.issues;
       expect(verdict({ live, candidate, receipt: receiptOf([REVIEW_77]) })).toEqual({ ok: true });
       live = candidate;
-      return candidate['42'].awaiting_acceptance === true;
+      return [candidate['42'].awaiting_acceptance === true, candidate['42'].pr];
     });
-    expect(seen).toEqual([false, true, true, false]);
+    expect(seen).toEqual([[false, 7], [true, 7], [false, 7]]);
   });
 
   test('an entry that waits for the owner to accept its issue may not be ready, in flight or dispatched', () => {

@@ -413,17 +413,45 @@ describe('state branch store (ADR-049)', () => {
     });
   });
 
+  const mergedEntry = (base: object, local: object, remote: object) =>
+    (mergeQueueJson({ issues: { '1': base } }, { issues: { '1': local } }, { issues: { '1': remote } }).issues as Record<string, Record<string, unknown>>)['1'];
+
   test('an entry one clone dispatched while the other began to wait for acceptance waits, whichever side is local', () => {
     const base = { status: 'ready', phase: 'implement', notes: null };
     const dispatched = { ...base, status: 'in-flight', dispatch: { receipt_id: 'r', role: 'implementer', step: 'implement', at: 'x' } };
-    const waiting = asHeld({ ...base, waiting_text: 'd' }, OUTSIDE_AUTHOR);
-    const file = (entry: object) => ({ issues: { '1': entry } });
+    const waiting = asHeld(base, OUTSIDE_AUTHOR);
     for (const [local, remote] of [[dispatched, waiting], [waiting, dispatched]]) {
-      expect((mergeQueueJson(file(base), file(local), file(remote)).issues as Record<string, unknown>)['1']).toEqual(waiting);
+      expect(mergedEntry(base, local, remote)).toMatchObject({ status: 'blocked', awaiting_acceptance: true, notes: OUTSIDE_AUTHOR });
+      expect(mergedEntry(base, local, remote).dispatch).toBeUndefined();
     }
-    const accepted = { ...base, accepted_text: 'd' };
-    expect((mergeQueueJson(file(waiting), file({ ...waiting, waiting_text: 'e' }), file(accepted)).issues as Record<string, unknown>)['1']).toMatchObject({ status: 'blocked', awaiting_acceptance: true });
-    expect((mergeQueueJson(file(waiting), file(waiting), file(accepted)).issues as Record<string, unknown>)['1']).toEqual(accepted);
+  });
+
+  test('an acceptance on one side ends the wait and gives back the wait that lay under it', () => {
+    const gated = { status: 'blocked', phase: 'plan', notes: 'awaiting-user: which one?' };
+    for (const under of [{ status: 'ready', phase: 'plan', notes: null }, gated]) {
+      const waiting = asHeld(under, OUTSIDE_AUTHOR);
+      const accepted = { ...under, accepted_text: 'd' };
+      for (const [local, remote] of [[waiting, accepted], [accepted, waiting]]) expect(mergedEntry(waiting, local, remote)).toEqual(accepted);
+    }
+    // One clone laid the hold over the owner's gate while the other answered that gate.
+    const answered = { ...gated, status: 'ready', notes: null };
+    for (const [local, remote] of [[asHeld(gated, OUTSIDE_AUTHOR), answered], [answered, asHeld(gated, OUTSIDE_AUTHOR)]]) {
+      expect(mergedEntry(gated, local, remote)).toMatchObject({ status: 'blocked', awaiting_acceptance: true, notes: OUTSIDE_AUTHOR });
+    }
+  });
+
+  test('an entry both clones added waits when either one holds it, and the write guard takes it', () => {
+    const accepted = { status: 'ready', phase: 'handle', notes: null, accepted_text: 'd' };
+    const waiting = asHeld({ status: 'ready', phase: 'handle', notes: null }, OUTSIDE_AUTHOR);
+    for (const [local, remote] of [[accepted, waiting], [waiting, accepted]]) {
+      const merged = mergeQueueJson({ issues: {} }, { issues: { '1': local } }, { issues: { '1': remote } });
+      expect((merged.issues as Record<string, unknown>)['1']).toMatchObject({ status: 'blocked', awaiting_acceptance: true, notes: OUTSIDE_AUTHOR });
+      withTempDir('state-merge-', (dir) => {
+        const tmpPath = path.join(dir, 'queue.json.tmp');
+        fs.writeFileSync(tmpPath, JSON.stringify(merged));
+        expect(validateStateWrite({ tmpPath, livePath: path.join(dir, 'queue.json'), entityKey: 'issues' })).toEqual({ ok: true });
+      });
+    }
   });
 
   test('queue merge honours a deletion on only one side and keeps an edit made against a deletion', () => {

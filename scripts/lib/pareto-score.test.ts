@@ -106,20 +106,30 @@ describe('applyScores', () => {
     expect(r.queue.issues!['3']!.pareto).toBeUndefined();
   });
 
-  test('on an issue accepted from an outside author its own line is no score, and the score written keeps the acceptance', async () => {
+  test('on an issue accepted from an outside author its own line is no score, and its body is never edited', async () => {
     const row = issue(3, SCORED, [], { author: { login: 'someone' }, authorAssociation: 'NONE' });
     const accepted = { status: 'ready', accepted_text: textDigest(row) };
     expect(scoreRequests(queue({ '3': accepted }), [row])).toMatchObject([{ number: 3 }]);
     const { adapter, calls } = fake();
     const scored = await applyScores(adapter, queue({ '3': accepted }), [row], [score], { now: NOW });
     expect(scored.queue.issues!['3']!.pareto).toMatchObject({ priority: 42, rationale: 'cheap and broad' });
-    const [[, , edit]] = calls as [[string, number, { body: string }]];
-    expect(edit.body).toBe('x\n\nPareto: gain=7 effort=5 priority=42');
-    const synced = syncQueue({ queue: scored.queue, issues: [{ ...row, body: edit.body }], prs: [], scope: {}, config: {}, now: NOW.toISOString() });
+    expect(calls).toEqual([['labelAdd', { type: 'issue', number: 3 }, ['pareto:P3']]]);
+    const labelled = { ...row, labels: [{ name: 'pareto:P3' }] };
+    const synced = syncQueue({ queue: scored.queue, issues: [labelled], prs: [], scope: {}, config: {}, now: NOW.toISOString() });
     expect(synced.queue.issues['3']).toMatchObject({ status: 'ready', pareto: { priority: 42, rationale: 'cheap and broad' } });
     const again = fake();
-    await applyScores(again.adapter, scored.queue, [{ ...row, labels: [{ name: 'pareto:P3' }] }], [{ ...score, gain: 1 }]);
-    expect(again.calls).toEqual([['issueEdit', 3, { body: edit.body }]]);
+    await applyScores(again.adapter, scored.queue, [labelled], [{ ...score, gain: 1 }]);
+    expect(again.calls).toEqual([]);
+  });
+
+  test('a text edited since the owner accepted it is neither handed out nor scored', async () => {
+    const row = issue(3, 'x', [], { author: { login: 'someone' }, authorAssociation: 'NONE' });
+    const accepted = queue({ '3': { status: 'ready', accepted_text: textDigest(row) } });
+    const edited = { ...row, body: 'y' };
+    expect(scoreRequests(accepted, [edited])).toEqual([]);
+    const { adapter, calls } = fake();
+    expect((await applyScores(adapter, accepted, [edited], [score])).outcomes).toMatchObject([{ number: 3, result: 'skipped' }]);
+    expect(calls).toEqual([]);
   });
 
   test('skips an issue outside the queue or not open, writing nothing', async () => {

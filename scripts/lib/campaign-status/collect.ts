@@ -1,6 +1,7 @@
 import * as fs from 'fs';
 import * as path from 'path';
 import { readScope } from '../../forge-scope.ts';
+import { awaitsAcceptance } from '../author-trust.ts';
 import { readLaneConfig } from '../lane.ts';
 import { readBudgetPanel } from './budget.ts';
 import { buildDecisionJournal } from '../decision-journal.ts';
@@ -73,11 +74,11 @@ const boardPrs = (queue: { issues?: Record<string, { status?: string; pr?: numbe
   return [...new Set([...named.filter((n) => open.has(n)), ...open])];
 };
 
-/** Queue issues not yet merged or closed: the ones a cross-repo dependency can still hold up. */
-const openQueueIssues = (queue: { issues?: Record<string, { status?: string }> }): Set<number> =>
+/** Queue issues not yet merged or closed: the ones a cross-repo dependency can still hold up. One that waits for the owner to accept it states none. */
+const openQueueIssues = (queue: Pick<QueueJson, 'issues'>): Set<number> =>
   new Set(
     Object.entries(queue.issues ?? {})
-      .filter(([, i]) => !DONE_STATUSES.includes(i.status ?? ''))
+      .filter(([, i]) => !DONE_STATUSES.includes(i.status ?? '') && !awaitsAcceptance(i))
       .map(([n]) => Number(n)),
   );
 

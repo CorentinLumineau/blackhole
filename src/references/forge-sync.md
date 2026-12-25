@@ -94,26 +94,27 @@ Any other issue is an entry with `awaiting_acceptance: true`, `status: blocked` 
   count or path from the text. Do not fetch, quote, score, split, enrich or close it, and do not plan from it.
 - **It shows as waiting for the owner** in the status page, and in the summary line of the sync that starts the wait. An entry that a
   worker was on is named there with `stop its worker`: stop that worker.
-- **The owner accepts it on the forge**, in one of two ways. The next sync queues it. Never set the label, post the comment or promote the
-  entry yourself.
-  - The label `ready` (GitHub, Gitea), added after the last sync while the text is still the one that sync saw. An issue that has the
-    label when a sync sees it for the first time is accepted as it is. On GitLab the label accepts nothing, because an author may label
-    the issue they file.
-  - A comment by an owner, member or collaborator, newer than the wait and the last change of the text, with a line that is only
-    `Owner decision PD-0` (every forge).
-- **The acceptance covers the text as it was** (`accepted_text`). A later edit of title or body waits again: take the label off for one sync,
-  then add it again, or comment. Meanwhile the entry keeps what the accepted text said.
+- **The owner accepts it on the forge**, in one of two ways, and later than the last edit of its title or body. The next sync queues it.
+  Never set the label, post the comment or promote the entry yourself.
+  - A comment by an owner, member or collaborator with a line that is only `Owner decision PD-0` (every forge). Gitea and GitLab state no
+    edit time, so there the comment must be the last activity on the issue.
+  - The label `ready`, on GitHub alone, set by somebody other than the author of the issue. The other forges do not say who set a label.
+- **The acceptance covers the text as it was** (`accepted_text`). After a later edit of title or body the issue waits again, and the owner
+  accepts it again in the same way (a label that is still on is taken off and set again). Meanwhile the entry keeps what the accepted text
+  said.
 - **Do not edit the body of an accepted issue**: any other text waits again. A dependency you infer stays in the queue (no § 6.5
-  write-back) and a remark goes in a comment. The score is the campaign's own: `pareto-score.ts` writes the `Pareto:` line alone, keeps the
-  rationale in the queue, and nothing reads the line back.
+  write-back) and a remark goes in a comment. The score is the campaign's own: `pareto-score.ts` writes the `pareto:P*` label and the queue,
+  never a `Pareto:` line, and reads none there.
 
-The wait lies over the entry: another wait it had is kept in `held_from` and goes on after the acceptance. When an author's access cannot
-be read, the entry waits and keeps its data until a sync reads it.
+The sync reads at most 25 acceptances per run, newest update first; the rest wait for the next one. The wait lies over the entry: another
+wait it had is kept in `held_from` and goes on after the acceptance. When an author's access or an acceptance cannot be read, the entry waits
+and keeps its data until a sync reads it.
 
-The sync alone writes `awaiting_acceptance`, `accepted_text`, `waiting_text` and `held_from`. The state write guard refuses such an entry as
-`ready`, `in-flight` or dispatched, and the claim, the route record, the adoption, the score and the dispatch gate refuse it too. The claim
-reads the author of an issue that has no entry yet and judges it the same way. For the sync and the claim, an open pull request from a fork
-counts only when its author is trusted: another one neither holds, links nor claims an issue.
+The sync alone writes `awaiting_acceptance`, `accepted_text` and `held_from`. The state write guard refuses such an entry as `ready`,
+`in-flight` or dispatched, and the claim, the route record, the adoption, the score and the dispatch gate refuse it too. The claim reads the
+forge for an issue that has no entry yet, and for an accepted one, and judges the text of that moment; an edit after the claim is seen by the
+next sync, which names the worker to stop. For the sync and the claim, an open pull request from a fork counts only when its author is trusted:
+another one neither holds, links nor claims an issue.
 
 ## Sync protocol
 
@@ -224,7 +225,7 @@ For each issue in `queue.json`:
 
 **Linked PR facts.** The `pr` rows apply to every non-done open entry, `in-flight` included; keyword-close lag leaves the forge OPEN state winning for an hour (`CLOSE_LAG_MS`). Off-window PRs use `readPrLanding`; null → `pr_facts.state: unknown`, never clean. `pr_facts.mergeable` is read from the PR itself when the list row does not carry it (GitHub) or leaves it unknown (Gitea, whose `false` also means "still checking" and "draft"; GitLab, whose "no conflicts" also means "not checked yet"), for the open PRs the queue holds, and once more after a short wait when the forge is still computing it; a failed or still unknown read leaves `null`. Entries carry `pr_facts` (CI not cached) and `ac_count` (counted by `parseAcCount`, defined in [queue-dag.md](queue-dag.md) § Field rules); park once on transition. **Review label dating:** on GitHub, `pr_facts.verdict` is the `ai-review:*` label only when the label was set after the current head reached its branch (`approvalGap`); an older one records `null`, an undatable one only `NEEDS_CHANGES` or `CRITICAL_ISSUES`. A recorded `LGTM`, like an approved `last_review`, also survives a promotion-only push (`promotionGap`) on an entry awaiting it (`artifact-unpromoted`, adopted stage `carry`). Only labelled PRs the queue holds are dated, and `pr_facts.verdict_read` keeps the answer so an unchanged label and head are not read again. Gitea and GitLab cannot date a label: the label is taken as it stands, with no `verdict_read`. **Outside the queue,** a `depends_on` number that is neither a queue entry nor on the issue or PR lists is read once by number: a closed issue, or a merged pull request (never on GitLab, where `#N` is an issue and `!N` a merge request, also when the MR list holds `!N`), is recorded in the entry's `landed_deps` and not read again while the open list does not hold it. A failed read records nothing, so the dependency stays unmet and `wave-plan` names it in the `unmet-dependency` hold.
 
-**Blocked-entry recheck.** Both release rows above touch a `blocked` entry on an open issue only, never `in-flight` or done work, and a blocker the sync did not read is unresolved, never assumed landed. Never released: lane and peer holds, `linked-pr-landed`, `merge-conflict-semantic:*`, `waiting-on-trunk-fix`, the drain tokens (`ci-red`, `restack`, `artifact-unpromoted`, `label-missing`) and `blocked-escalated:Permanent:*`. An owner-gated entry is released by its decision only, never by its dependencies. The `Owner decision PD-NN` comment is a manual convention (`campaign-record.ts resolve` posts none), and the queue records no block time, so `recheck_at` is the only lower bound (the wait of § Trusted authors sets it when it starts, and its comment is `Owner decision PD-0`): an entry that has one is released only by a comment strictly newer than it (a null or unparseable comment time never releases), while an entry never rechecked before has no bound and a comment older than its block still releases it once its id is not pending: post the comment when answering, not before. The script reads comments only for owner-gated entries whose issue changed since `recheck_at`, newest first, at most 25 per run (the rest wait for the next sync); a failed read leaves the entry blocked and the sync still installs the queue.
+**Blocked-entry recheck.** Both release rows above touch a `blocked` entry on an open issue only, never `in-flight` or done work, and a blocker the sync did not read is unresolved, never assumed landed. Never released: lane and peer holds, `linked-pr-landed`, `merge-conflict-semantic:*`, `waiting-on-trunk-fix`, the drain tokens (`ci-red`, `restack`, `artifact-unpromoted`, `label-missing`) and `blocked-escalated:Permanent:*`. An owner-gated entry is released by its decision only, never by its dependencies. The `Owner decision PD-NN` comment is a manual convention (`campaign-record.ts resolve` posts none), and the queue records no block time, so `recheck_at` is the only lower bound (`PD-0` answers § Trusted authors alone and releases nothing here): an entry that has one is released only by a comment strictly newer than it (a null or unparseable comment time never releases), while an entry never rechecked before has no bound and a comment older than its block still releases it once its id is not pending: post the comment when answering, not before. The script reads comments only for owner-gated entries whose issue changed since `recheck_at`, newest first, at most 25 per run (the rest wait for the next sync); a failed read leaves the entry blocked and the sync still installs the queue.
 
 **`milestone`/`labels` sync** (ADR-005): reconcile refreshes `milestone`/`labels` from the same §4 `gh issue list` fetch — no second API call. They feed `merge-gate.md` § 1 Condition 3; ingest (steps 2–4) still matches live forge via `scripts/forge-scope.ts`. The cache lets `mergeEligible()` scope-match without a mid-loop `gh` call.
 
@@ -531,7 +532,8 @@ or a scored one that is stale for a reason named in step 1.
    with `rescore.reason` and the current score as input, in batches of 8-10 issues per cheap worker
    (haiku or sonnet), never one agent per issue. Write the answer as a JSON array of
    `{number, gain, effort, rationale}`, `rationale` one line.
-3. `bun run scripts/pareto-score.ts apply --scores-file <file>` writes, per issue, a
+3. `bun run scripts/pareto-score.ts apply --scores-file <file>` writes, per issue (one accepted from an outside author: the label and
+   the queue only, § Trusted authors), a
    `Pareto rationale:` line, the `Pareto:` line and the `pareto:P*` label to the forge through
    `rescoreIssue`, then stores the score in `queue.json` as `pareto: {gain, effort, priority,
    scored_at, rationale}` (state write guard, single writer: run it from the orchestrator's turn).

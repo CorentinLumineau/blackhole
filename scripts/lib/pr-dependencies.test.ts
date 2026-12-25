@@ -71,6 +71,13 @@ describe('native blocked_by only where a stack cannot express the dependency', (
     expect(p.dependsOn).toEqual([]);
   });
 
+  test('where the owner has not accepted the body, the cross-repo edges stay as they are', () => {
+    const forge_deps = { synced: ['other/lib#185'], body_cross: ['other/lib#185'] };
+    const input = base({ '4': open(104, { forge_deps }) }, { reads: { '4': { ...onMain, blockedBy: [nat(185, 'pr', 'other/lib')] } }, crossRepoBody: { '4': null } });
+    expect(planOf(input, 4)).toMatchObject({ blockedBy: [{ repo: 'other/lib', number: 185 }], write: false, forgeDeps: forge_deps });
+    expect(planOf({ ...input, crossRepoBody: {} }, 4)).toMatchObject({ blockedBy: [], write: true });
+  });
+
   test('GitLab blocks merge requests: an open-PR dependency is its MR, an issue with no PR stays an issue', () => {
     const p = planOf(base({ '4': open(104, { depends_on: [1, 2, 5] }) }, { forge: 'gitlab', reads: { '4': onMain } }), 4);
     expect(p.blockedBy).toEqual([ref(101, 'pr'), ref(102, 'pr'), ref(5)]);
@@ -269,6 +276,14 @@ describe('syncPrDependencies (fake adapter)', () => {
     expect(f.writes).toEqual([]);
     expect(f.reads).toEqual([{ issue: 1, pr: 101 }, { issue: 2, pr: 102 }]);
     expect(r.rows.find((x) => x.issue === 2)).toMatchObject({ blocked_by: ['acme/app#5', 'other/lib#185'], write: true, applied: false, native: true });
+  });
+
+  test('the body of an issue the owner has not accepted, or that changed since, states no dependency', async () => {
+    for (const waits of [{ awaiting_acceptance: true }, { accepted_text: 'another text' }]) {
+      const { issues } = queue();
+      const r = await syncPrDependencies(fakeAdapter().adapter, { issues: { ...issues, '2': { ...issues['2'], ...waits } } }, { apply: false, repo: REPO, queuePath: 'q.json' });
+      expect(r.rows.find((x) => x.issue === 2)).toMatchObject({ blocked_by: ['acme/app#5'] });
+    }
   });
 
   test('apply writes on the issue target, then a second sync from the new queue writes nothing', async () => {

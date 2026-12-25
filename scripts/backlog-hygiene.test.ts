@@ -218,6 +218,14 @@ describe('scripts/backlog-hygiene.ts', () => {
     expect(detected.labels).toEqual([{ number: 1, add: ['kind/feature'], unresolved: ['app'] }]);
   });
 
+  test('an issue that waits for the owner to accept it gets no label from its title', async () => {
+    fs.writeFileSync(path.join(dir, 'queue.json'), JSON.stringify({ issues: { '1': { status: 'blocked', awaiting_acceptance: true } } }));
+    const fake = makeFakeForge({ issues: [makeIssue(1, { title: 'feat: item' })] });
+    expect((await runDetect(dir, { adapter: fake.adapter, now: NOW, peers: soloPeers })).labels).toEqual([]);
+    await runHygiene(dir, { adapter: fake.adapter, now: NOW, peers: soloPeers });
+    expect(fake.writes.filter((w) => w.op === 'labelAdd')).toEqual([]);
+  });
+
   test.each([
     ['a disabled block', { enabled: false, close_mode: 'off' }],
     ['a wrong-typed block', []],

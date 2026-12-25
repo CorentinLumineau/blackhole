@@ -340,6 +340,16 @@ describe('GitHubForgeAdapter (REST)', () => {
       await expect(adapter.issueComments(78)).rejects.toThrow('HTTP 404');
     });
 
+    test('textTimes asks for the edits and labels of the issue in one read, and throws when it fails', async () => {
+      const nodes = [{ __typename: 'LabeledEvent', createdAt: '2026-11-12T00:00:00Z', actor: { login: 'boss' }, label: { name: 'ready' } }];
+      mockApi(() => ({ stdout: { data: { repository: { issue: { lastEditedAt: '2026-11-11T00:00:00Z', author: { login: 'someone' }, timelineItems: { nodes } } } } } }));
+      expect(await adapter.textTimes(78, 'ready')).toEqual({ edited: '2026-11-11T00:00:00Z', labelled: '2026-11-12T00:00:00Z' });
+      expect(calls).toHaveLength(1);
+      expect(calls[0]).toMatchObject({ method: 'POST', endpoint: 'graphql', body: { variables: { owner: 'owner', name: 'repo', number: 78 } } });
+      mockApi(() => ({ status: 1, stderr: 'HTTP 502' }));
+      await expect(adapter.textTimes(78, 'ready')).rejects.toThrow('HTTP 502');
+    });
+
     test('upsertStateComment still finds its marker comment through the shared list call', async () => {
       mockApi((method) => (method === 'GET' ? { stdout: [comment(7, 'blackhole:state wave=1 old')] } : { stdout: {} }));
       expect(await adapter.upsertStateComment(78, 'blackhole:state', 'blackhole:state wave=2 new')).toBe('updated');

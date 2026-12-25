@@ -1,6 +1,7 @@
 import { describe, expect, test } from 'bun:test';
-import { acceptanceOf, asHeld, awaitsAcceptance, INGEST_NOTE, isAcceptComment, isOutsidePr, isTrustedAuthor, OUTSIDE_AUTHOR, OUTSIDE_AUTHOR_NO_LABEL, readTrustedAuthors, TEXT_CHANGED, textDigest, withAssociations, withoutHold, withoutText } from './author-trust.ts';
-import type { ForgeIssue, ForgePr } from './forge-adapter/types.ts';
+import { acceptanceOf, asHeld, awaitsAcceptance, INGEST_NOTE, isAcceptComment, isAcceptedOnForge, isOutsidePr, isTrustedAuthor, isUnacceptedText, OUTSIDE_AUTHOR, OUTSIDE_AUTHOR_NO_LABEL, readTrustedAuthors, TEXT_CHANGED, textDigest, waitsOnForge, withAssociations, withoutHold, withoutText } from './author-trust.ts';
+import type { QueueIssue } from './campaign-status/types.ts';
+import type { ForgeAdapter, ForgeIssue, ForgePr } from './forge-adapter/types.ts';
 
 const trusted = readTrustedAuthors({ trusted_authors: ['Helper[bot]'] });
 const issue = (extra: Partial<ForgeIssue> = {}): ForgeIssue => ({ number: 1, title: 'Add export', body: 'As CSV.', labels: [], milestone: null, state: 'OPEN', author: { login: 'someone' }, authorAssociation: 'NONE', ...extra });
@@ -37,32 +38,25 @@ test('only a pull request from a fork by an author who is not trusted is an outs
 });
 
 describe('acceptanceOf', () => {
-  const rules = { trusted, labelAccepts: true };
-
+  const rules = { trusted };
+  const accepting = { trusted, accepted: new Set([1]) };
   const text = textDigest(issue());
-  const changed = issue({ body: 'As PDF.' });
-  const newText = textDigest(changed);
+  const changed = issue({ body: 'As PDF.', labels: READY });
 
-  test('the label accepts the text it was put on, and that acceptance outlives the label', () => {
-    expect(acceptanceOf(issue(), undefined, rules)).toEqual({ held: true, note: OUTSIDE_AUTHOR, waiting_text: text });
-    for (const seen of [undefined, { waiting_text: text, labels: ['bug'] }]) {
-      expect(acceptanceOf(issue({ labels: READY }), seen, rules)).toEqual({ held: false, accepted_text: text });
-    }
+  test('an acceptance read on the forge covers the text it was given for, and outlives the label', () => {
+    expect(acceptanceOf(issue({ labels: READY }), undefined, rules)).toEqual({ held: true, note: OUTSIDE_AUTHOR });
+    expect(acceptanceOf(issue(), undefined, { trusted, accepted: new Set([2]) })).toEqual({ held: true, note: OUTSIDE_AUTHOR });
+    expect(acceptanceOf(issue(), undefined, accepting)).toEqual({ held: false, accepted_text: text });
     expect(acceptanceOf(issue(), { accepted_text: text }, rules)).toEqual({ held: false, accepted_text: text });
   });
 
-  test('a text changed beside or after the label waits, until the label was off for one sync and is back', () => {
-    const labelled = { ...changed, labels: READY };
-    const again = { held: true, note: TEXT_CHANGED, waiting_text: newText } as const;
-    expect(acceptanceOf(labelled, { accepted_text: text, labels: ['ready'] }, rules)).toEqual(again);
-    expect(acceptanceOf(labelled, { waiting_text: text, labels: [] }, rules)).toEqual(again);
-    expect(acceptanceOf(labelled, { waiting_text: newText, labels: ['ready'] }, rules)).toEqual(again);
-    expect(acceptanceOf(changed, { accepted_text: text, waiting_text: newText, labels: ['ready'] }, rules)).toEqual({ held: true, note: OUTSIDE_AUTHOR, waiting_text: newText });
-    expect(acceptanceOf(labelled, { accepted_text: text, waiting_text: newText, labels: [] }, rules)).toEqual({ held: false, accepted_text: newText });
+  test('a changed text waits until it is accepted itself', () => {
+    expect(acceptanceOf(changed, { accepted_text: text }, rules)).toEqual({ held: true, note: TEXT_CHANGED });
+    expect(acceptanceOf(changed, { accepted_text: text }, accepting)).toEqual({ held: false, accepted_text: textDigest(changed) });
   });
 
-  test('a label accepts nothing where an author may set it', () => {
-    expect(acceptanceOf(issue({ labels: READY }), undefined, { trusted, labelAccepts: false })).toEqual({ held: true, note: OUTSIDE_AUTHOR_NO_LABEL, waiting_text: text });
+  test('where the forge does not say who set a label, the note asks for a comment', () => {
+    expect(acceptanceOf(issue(), undefined, { trusted, commentOnly: true })).toEqual({ held: true, note: OUTSIDE_AUTHOR_NO_LABEL });
   });
 
   test('a closed issue is not judged, unless it was waiting', () => {
@@ -76,12 +70,92 @@ describe('acceptanceOf', () => {
   });
 });
 
-test('the digest ignores a scored Pareto line and spacing, and nothing else', () => {
+test('the digest ignores spacing and nothing else', () => {
   const plain = textDigest(issue());
-  expect(textDigest(issue({ body: 'As CSV.\r\n\r\nPareto: gain=6 effort=3 priority=48' }))).toBe(plain);
-  expect(textDigest(issue({ body: 'As CSV.\n\nPareto: do this first' }))).not.toBe(plain);
-  expect(textDigest(issue({ body: 'As CSV.\n\nPareto rationale: do this first' }))).not.toBe(plain);
+  expect(textDigest(issue({ body: 'As  CSV.\r\n' }))).toBe(plain);
+  expect(textDigest(issue({ body: 'As CSV.\n\nPareto: gain=6 effort=3 priority=48' }))).not.toBe(plain);
   expect(textDigest(issue({ title: 'Other' }))).not.toBe(plain);
+  expect(isUnacceptedText({ accepted_text: plain }, issue())).toBe(false);
+  expect(isUnacceptedText({ accepted_text: plain }, issue({ title: 'Other' }))).toBe(true);
+  expect(isUnacceptedText({}, issue())).toBe(false);
+  expect(isUnacceptedText(undefined, issue())).toBe(false);
+});
+
+const EDITED = '2026-11-17T12:00:00Z';
+const BEFORE = '2026-11-17T11:59:59Z';
+const AFTER = '2026-11-17T12:00:01Z';
+type Said = { createdAt: string | null; authorAssociation?: string; body?: string };
+const forge = (opts: { edited?: string | null; labelled?: string | null; said?: Said[]; row?: ForgeIssue | null } = {}) => {
+  const calls: string[] = [];
+  const adapter = {
+    issueView: async () => (calls.push('issueView'), opts.row === undefined ? issue() : opts.row),
+    issueComments: async () => (calls.push('issueComments'), (opts.said ?? []).map((c) => ({ body: 'Owner decision PD-0', authorAssociation: 'OWNER', ...c }))),
+    textTimes: async () => (calls.push('textTimes'), { edited: opts.edited ?? null, labelled: opts.labelled ?? null }),
+  };
+  return { adapter: adapter as unknown as ForgeAdapter, calls };
+};
+
+describe('isAcceptedOnForge', () => {
+  const labelled = issue({ labels: READY });
+  test.each([
+    ['a label on a text never edited', labelled, { labelled: BEFORE }, true],
+    ['a label after the edit', labelled, { edited: EDITED, labelled: AFTER }, true],
+    ['a label before the edit', labelled, { edited: EDITED, labelled: BEFORE }, false],
+    ['a label in the second of the edit', labelled, { edited: EDITED, labelled: EDITED }, false],
+    ['a label nobody but the author is known to have set', labelled, { labelled: null }, false],
+    ['a label that is off again', issue(), { labelled: AFTER }, false],
+    ['a comment after the edit', issue(), { edited: EDITED, said: [{ createdAt: AFTER }] }, true],
+    ['a comment before the edit', issue(), { edited: EDITED, said: [{ createdAt: BEFORE }] }, false],
+    ['a newer remark behind an accepting comment', issue(), { edited: EDITED, said: [{ createdAt: AFTER }, { createdAt: AFTER, body: 'Thanks' }] }, true],
+    ['a comment of a contributor', issue(), { said: [{ createdAt: AFTER, authorAssociation: 'CONTRIBUTOR' }] }, false],
+    ['a comment with another text', issue(), { said: [{ createdAt: AFTER, body: 'Owner decision PD-3' }] }, false],
+    ['a comment with no time', issue(), { said: [{ createdAt: null }] }, false],
+    ['no answer of the owner', issue(), {}, false],
+  ])('%s', async (_name, row, state, expected) => expect(await isAcceptedOnForge(forge(state).adapter, row)).toBe(expected));
+
+  test('a forge that states no times accepts nothing, and a failed read throws', async () => {
+    const { adapter } = forge({ labelled: AFTER });
+    expect(await isAcceptedOnForge({ ...adapter, textTimes: undefined }, labelled)).toBe(false);
+    await expect(isAcceptedOnForge({ ...adapter, textTimes: async () => Promise.reject(new Error('HTTP 500')) }, labelled)).rejects.toThrow('HTTP 500');
+  });
+
+  test('the times are asked only where a label or comment may accept', async () => {
+    const f = forge();
+    await isAcceptedOnForge(f.adapter, issue());
+    expect(f.calls).toEqual(['issueComments']);
+  });
+});
+
+describe('waitsOnForge', () => {
+  const text = textDigest(issue());
+  const waits = async (entry: QueueIssue | undefined, opts: Parameters<typeof forge>[0] = {}, extra: Partial<ForgeAdapter> = {}) => {
+    const f = forge(opts);
+    const unread: string[] = [];
+    return { waits: await waitsOnForge({ ...f.adapter, ...extra }, 1, entry, trusted, (what) => unread.push(what)), calls: f.calls, unread };
+  };
+
+  test('an entry that waits, or one of a trusted author, is not asked about', async () => {
+    expect(await waits({ awaiting_acceptance: true })).toEqual({ waits: true, calls: [], unread: [] });
+    expect(await waits({ status: 'ready' })).toEqual({ waits: false, calls: [], unread: [] });
+  });
+
+  test.each([
+    ['the accepted text', { accepted_text: text }, {}, false],
+    ['a text edited since', { accepted_text: text }, { row: issue({ body: 'As PDF.' }), edited: EDITED, said: [{ createdAt: BEFORE }] }, true],
+    ['an edited text accepted again', { accepted_text: text }, { row: issue({ body: 'As PDF.' }), edited: EDITED, said: [{ createdAt: AFTER }] }, false],
+    ['an outside issue with no entry', undefined, {}, true],
+    ['a trusted issue with no entry', undefined, { row: issue({ authorAssociation: 'OWNER' }) }, false],
+    ['an issue of a listed bot with no entry', undefined, { row: issue({ author: { login: 'helper[bot]' } }) }, false],
+    ['an issue with no author and no entry', undefined, { row: issue({ author: undefined, authorAssociation: undefined }) }, true],
+    ['a number the forge does not know', undefined, { row: null }, false],
+  ])('%s', async (_name, entry, opts, expected) => expect((await waits(entry, opts)).waits).toBe(expected));
+
+  test('what cannot be read is reported and waits', async () => {
+    const down = async () => Promise.reject(new Error('HTTP 500'));
+    expect(await waits(undefined, {}, { issueComments: down })).toMatchObject({ waits: true, unread: ['the acceptance of #1'] });
+    const row = issue({ authorAssociation: undefined });
+    expect(await waits(undefined, { row }, { associationReader: () => down })).toMatchObject({ waits: true, unread: ['the access of someone'] });
+  });
 });
 
 test('withoutText keeps the author and none of the text', () => {

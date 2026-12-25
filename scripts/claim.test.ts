@@ -4,6 +4,7 @@ import * as fs from 'fs';
 import * as os from 'os';
 import * as path from 'path';
 import { probeIssue, runClaim, UsageError, type GitRunner } from './claim.ts';
+import { textDigest } from './lib/author-trust.ts';
 import { claimHolder } from './lib/claim-ref.ts';
 import { claimRecord, memoryStore } from './lib/claim-ref-fake.ts';
 import type { ForgeAdapter, ForgePr } from './lib/forge-adapter/types.ts';
@@ -51,15 +52,19 @@ describe('runClaim', () => {
     ['the owner', { authorAssociation: 'OWNER' }, 'CLAIMED'],
     ['a listed bot', { author: { login: 'helper[bot]' }, authorAssociation: 'NONE' }, 'CLAIMED'],
     ['an outside account', { authorAssociation: 'NONE' }, 'HELD'],
-    ['an outside account, accepted by label', { authorAssociation: 'NONE', labels: [{ name: 'ready' }] }, 'CLAIMED'],
+    ['an outside account, accepted by label', { authorAssociation: 'NONE', labels: [{ name: 'ready' }], lastEdit: '2026-11-17T11:00:00Z' }, 'CLAIMED'],
+    ['an outside account, edited after the label', { authorAssociation: 'NONE', labels: [{ name: 'ready' }], lastEdit: '2026-11-17T13:00:00Z' }, 'HELD'],
     ['a member, by a read of the access', { author: { login: 'dev' } }, 'CLAIMED'],
     ['an account whose access cannot be read', { author: { login: 'down' } }, 'HELD'],
     ['an unknown author', { author: undefined }, 'HELD'],
   ])('an issue with no queue entry, by %s, is judged on the forge', async (_name, row, verdict) => {
     writeConfig({ catchup: { lane: 'acct-a' }, trusted_authors: ['helper[bot]'] });
     const f = fakeAdapter();
+    const { lastEdit, ...shown } = row as { lastEdit?: string };
     const adapter = Object.assign(f.adapter, {
-      issueView: async (number: number) => ({ number, title: 't', body: '', labels: [], milestone: null, state: 'OPEN' as const, author: { login: 'someone' }, ...row }),
+      issueView: async (number: number) => ({ number, title: 't', body: '', labels: [], milestone: null, state: 'OPEN' as const, author: { login: 'someone' }, ...shown }),
+      issueComments: async () => [],
+      textTimes: async () => ({ edited: lastEdit ?? null, labelled: '2026-11-17T12:00:00Z' }),
       associationReader: () => async ({ login }: { login: string }) => {
         if (login === 'down') throw new Error('HTTP 500');
         return login === 'dev' ? 'MEMBER' : 'NONE';
@@ -72,6 +77,19 @@ describe('runClaim', () => {
       errors.mockRestore();
     }
     expect(f.calls).toHaveLength(verdict === 'HELD' ? 0 : 1);
+    if (verdict === 'CLAIMED') expect(f.calls[0][4]).toMatchObject({ guard: { trusted: new Set(['helper[bot]']) } });
+  });
+
+  test('an accepted entry whose text was edited since is HELD, before anything is written', async () => {
+    writeConfig({ catchup: { lane: 'acct-a' } });
+    const row = { number: 70, title: 't', body: 'As CSV.', labels: [], milestone: null, state: 'OPEN' as const, author: { login: 'someone' }, authorAssociation: 'NONE' };
+    writeQueue({ '70': { status: 'ready', accepted_text: textDigest(row) } });
+    for (const [body, verdict] of [['As CSV.', 'CLAIMED'], ['As PDF.', 'HELD']]) {
+      const f = fakeAdapter();
+      const adapter = Object.assign(f.adapter, { issueView: async () => ({ ...row, body }), issueComments: async () => [] });
+      expect(await runClaim(args('--claim', '70'), { adapter, git: noGit })).toMatchObject({ verdict, issue: 70 });
+      expect(f.calls).toHaveLength(verdict === 'HELD' ? 0 : 1);
+    }
   });
 
   test('no lane and no repo prints SKIP, probed false, and never calls the forge', async () => {

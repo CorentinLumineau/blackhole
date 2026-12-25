@@ -828,6 +828,11 @@ describe('GiteaForgeAdapter claim and release', () => {
       expect((await adapter.issueView(5))?.author).toBeUndefined();
     });
 
+    test('textTimes takes the last update for an edit and names no label', async () => {
+      mock$(() => ({ number: 5, title: 't', body: '', labels: [{ name: 'ready' }], state: 'open', updated_at: '2026-11-17T12:00:02Z' }));
+      expect(await adapter.textTimes(5)).toEqual({ edited: '2026-11-17T12:00:00.000Z', labelled: null });
+    });
+
     test('lists oldest first with id, body and createdAt, mapping each author permission to an association', async () => {
       mock$(serve);
       expect(await adapter.issueComments(78)).toEqual([

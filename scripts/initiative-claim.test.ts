@@ -4,6 +4,7 @@ import * as fs from 'fs';
 import * as os from 'os';
 import * as path from 'path';
 import { runInitiativeClaim } from './initiative-claim.ts';
+import { textDigest } from './lib/author-trust.ts';
 import { UsageError } from './lib/claim-cli.ts';
 import { claimIssue, releaseIssue, type ClaimOps, type ClaimSnapshot } from './lib/forge-adapter/claim.ts';
 import type { ClaimLease, ForgeAdapter } from './lib/forge-adapter/types.ts';
@@ -41,6 +42,16 @@ describe('runInitiativeClaim', () => {
     const q = JSON.parse(fs.readFileSync(queuePath(), 'utf8'));
     expect(q.issues['1']).toMatchObject({ initiative: 'x', milestone_id: 'M1' });
     expect(q.initiatives.x.milestones[0]).toMatchObject({ status: 'in-flight', dropped: [{ issue: 2, reason: 'closed' }] });
+  });
+
+  test('an accepted issue whose text was edited since is not claimed, and the listed authors reach the claim', async () => {
+    const row = { number: 1, title: 't', body: 'As CSV.', labels: [], milestone: null, state: 'OPEN' as const, author: { login: 'someone' }, authorAssociation: 'NONE' };
+    write({ issues: { 1: { status: 'ready', accepted_text: textDigest(row) }, 2: { status: 'ready' } } }, {}, { trusted_authors: ['helper[bot]'] });
+    const f = fakeAdapter();
+    Object.assign(f.adapter, { issueView: async () => ({ ...row, body: 'As PDF.' }), issueComments: async () => [] });
+    expect(await runInitiativeClaim(args(), { adapter: f.adapter, remoteBranches: noHeads })).toMatchObject({ claimed: [2], unaccepted: [1] });
+    expect(f.calls).toHaveLength(1);
+    expect(f.calls[0][4]).toMatchObject({ guard: { trusted: new Set(['helper[bot]']) } });
   });
 
   test('a linked milestone that somebody took in the plan file meanwhile is not claimed', async () => {
