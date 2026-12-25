@@ -46,7 +46,7 @@ Binding: [review-core.md](review-core.md), [reviewer-schemas.md](reviewer-schema
 1. Count the spawn first: `bun run "${BLACKHOLE_PLUGIN_ROOT:-.cursor}"/scripts/record-route.ts attempt --campaign-dir <abs .blackhole> --issue <N>` (counter and park semantics: `queue-dag.md` § `route` row).
 2. Spawn `router` at the `adoption` checkpoint with `gh pr diff <P> --name-only` as evidence.
 3. Record the return: `bun run "${BLACKHOLE_PLUGIN_ROOT:-.cursor}"/scripts/record-route.ts --campaign-dir <abs .blackhole> --issue <N> --route-file <path>` (the queue entry then carries `route`).
-4. Any park or thinking flag (`needs_split`, `needs_clarification`, `needs_design` (set, or design confidence below 70), `needs_brainstorm`, `needs_research`, `needs_investigation`, `needs_analysis`) parks the entry through `askOrPark()` (`awaiting-owner-on-return`) instead of reviewing. After the owner's answer, repeat steps 1 to 3 with that answer as evidence: only the new route clears the flag, or raises the design confidence.
+4. Any park or thinking flag (`needs_split`, `needs_clarification`, `needs_design` (set, or design confidence below 70), `needs_brainstorm`, `needs_research`, `needs_investigation`, `needs_analysis`) parks the entry through `askOrPark()` (`awaiting-owner-on-return`) instead of reviewing. After the owner's answer, repeat steps 2 and 3 with that answer as evidence: only the new route clears the flag, or raises the design confidence.
 5. Otherwise the next `drainStep` falls through to `review`.
 
 ## Reviewer prompt must include
