@@ -38,15 +38,17 @@ Constraints: the threshold stays the fixed `ROUTER_CONFIDENCE_THRESHOLD`. A rout
 - `src/references/decision-parking.md`
 - `src/references/orchestrator-dispatch.md`
 - `src/references/claude-code-native.md`
-- `src/references/blackhole-vcodes.md`
 - `src/references/phase-catchup.md`
 - `src/references/phase-review.md`
 - plus all generated dist trees per `scripts/lib/build/targets.ts`
 
 Not touched: `scripts/lib/campaign-status/queue.ts` (the route line of the text dashboard, display only; open pull request 3196 holds it, finding F-02191 keeps it), `documentation/reference/decision-log.md` (same pull request).
 
+## Scope Amendments
+- 2026-12-25 — narrow — `src/references/blackhole-vcodes.md` — a new wording of the V-AUTO-03 row makes five recorded evaluations stale; the row names the flag and `queue-dag.md` says how it is read.
+
 ## Documentation Impact
-`orchestrator-delegation.md` names the function that is the rule. `queue-dag.md`, row `needs_design`, says what a low confidence does. `decision-parking.md` and V-AUTO-03 say for which issues an approval is recorded and asked. `phase-catchup.md` and `phase-review.md` park an adopted or recovered pull request on the resolved flag. `orchestrator-dispatch.md` and `claude-code-native.md` tie `design_approved` to the approved design, not to the stored flag.
+`orchestrator-delegation.md` names the function that is the rule. `queue-dag.md`, row `needs_design`, says what a low confidence does. `decision-parking.md` says for which issues an approval is recorded and asked. `phase-catchup.md` and `phase-review.md` park an adopted or recovered pull request on the resolved flag, and say how it goes on after the owner's answer. `orchestrator-dispatch.md` and `claude-code-native.md` tie `design_approved` to the approved design, not to the stored flag.
 
 ## Critical Files
 - `scripts/lib/route-artifacts.ts` (the dispatch gate, V-AUTO-03)
@@ -92,7 +94,7 @@ The delegation text resolves the flag by confidence before it is read. Every scr
 ## Task Breakdown
 - [ ] **Specs**: the threshold table, the verdict, the approval card on `resolve` and on `decide`, the chain, the finished design, the adoption check, the workflow's route table. — **AC**: the cases at 55 fail before the change; those at 70 and with no confidence pass before and after.
 - [ ] **Change**: `route-flags.ts`, its five readers and the workflow. — **AC**: `dispatchVerdict` refuses `needs_design: false` with confidence 55 until an approval for the issue and body hash is recorded (with docs governance on, the design is staged as well); the `Approve` answer on the card is that approval; typecheck passes.
-- [ ] **Texts**: the eight references. — **AC**: each names the threshold and matches the function; the build leaves no drift.
+- [ ] **Texts**: the seven references. — **AC**: each names the threshold and matches the function; the build leaves no drift.
 
 ## Execution Strategy & Stop Conditions
 - If a spec for a route at or above the threshold changes its result, stop: AC 3 is broken.

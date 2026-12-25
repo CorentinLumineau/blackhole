@@ -190,7 +190,7 @@ const REVIEW_SCHEMA = {
   required: ['status', 'findings'],
 }
 
-// Repeats needsDesign (scripts/lib/route-flags.ts): a low-confidence `false` counts as `true`. A parity test pins them.
+// Repeats needsDesign (scripts/lib/route-flags.ts): a low-confidence `false` counts as `true`. The spec runs both on one table.
 const lowDesignConfidence = (route) => typeof route.confidence?.design === 'number' && route.confidence.design < ROUTER_CONFIDENCE_THRESHOLD
 const flagged = (route, names) => names.some((name) => route[name] === true || (name === 'needs_design' && lowDesignConfidence(route)))
 

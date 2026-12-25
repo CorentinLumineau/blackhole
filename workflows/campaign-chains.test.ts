@@ -6,6 +6,7 @@ import { lintWaiverText } from '../scripts/lib/dispatch-waiver-lint.ts';
 import { findUnloadedAuditModules, requiredAuditModules } from '../scripts/lib/audit-module-triggers.ts';
 import { planRecordRoute } from '../scripts/lib/record-route.ts';
 import { DEFAULT_RESOURCE_GATE, evaluateResourceGate } from '../scripts/lib/resource-gate.ts';
+import { needsDesign } from '../scripts/lib/route-flags.ts';
 import { isReviewerInput } from '../scripts/review-aggregate.ts';
 import { auditsProblem, PLAN_CRITIC_LENSES, PLAN_CRITIC_SEVERITIES } from '../scripts/lib/plan-critic.ts';
 import { ROUTER_CONFIDENCE_THRESHOLD } from '../scripts/lib/config-defaults.ts';
@@ -94,6 +95,11 @@ const FIXTURES: [string, Record<string, unknown> | null, string][] = [
   ['needs_design', { needs_design: true }, 'design-concept'],
   ['a design confidence under the threshold', { needs_design: false, confidence: { design: ROUTER_CONFIDENCE_THRESHOLD - 1 } }, 'design-concept'],
   ['a design confidence at the threshold', { needs_design: false, confidence: { design: ROUTER_CONFIDENCE_THRESHOLD } }, 'implement'],
+  // One reading in two places: the workflow cannot import needsDesign.
+  ...[0, 69.9, null, '55', undefined].map((design): [string, Record<string, unknown>, string] => {
+    const route = { needs_design: false, confidence: { design } };
+    return [`design confidence ${JSON.stringify(design)}, read as needsDesign reads it`, route, needsDesign(route) ? 'design-concept' : 'implement'];
+  }),
   ['a low brainstorm confidence', { needs_brainstorm: false, confidence: { brainstorm: 20 } }, 'implement'],
   ['needs_brainstorm', { needs_brainstorm: true }, 'design-concept'],
   ['plain', {}, 'implement'],
