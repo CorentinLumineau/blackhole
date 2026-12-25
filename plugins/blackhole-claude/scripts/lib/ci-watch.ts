@@ -2,7 +2,7 @@ import { isDeepStrictEqual } from 'util';
 import type { CiWatch, QueueIssue, QueueJson } from './campaign-status/types.ts';
 import type { ForgeCheck } from './forge-adapter/types.ts';
 import { ciVerdict, gateCheck, PASSING, type CiVerdict } from './merge-gate/ci-verdict.ts';
-import { drainStep } from './pareto-order.ts';
+import { isCiRead } from './pareto-order.ts';
 
 // `pipeline.ci_mode: async` (`ci-pipeline.md`): what a campaign remembers about the remote CI of its open pull
 // requests, so no turn waits for it. `scripts/ci-drain.ts` does the reads and is the only writer of `ci_watch`; the forge
@@ -68,13 +68,11 @@ export function drainVerdict(checks: ForgeCheck[], options: { requiredChecks?: s
   });
 }
 
-/** The campaign's own open pull requests with the issues each closes; another lane's, an audit's and a landed one are left out. */
+/** The campaign's own open pull requests with the issues each closes, as far as `isCiRead` counts them. */
 export function watchedPrs(issues: Record<string, QueueIssue>): Map<number, number[]> {
   const out = new Map<number, number[]>();
   for (const [key, issue] of Object.entries(issues)) {
-    const step = drainStep(issue);
-    if (!step || typeof issue.pr !== 'number' || issue.kind === 'audit') continue;
-    if (step.kind === 'held' && (step.reason === 'foreign' || step.reason === 'pr-state-unknown')) continue;
+    if (typeof issue.pr !== 'number' || !isCiRead(issue)) continue;
     out.set(issue.pr, [...(out.get(issue.pr) ?? []), Number(key)]);
   }
   return out;

@@ -1,7 +1,7 @@
 import { BEING_RESOLVED, DEFAULT_OWNER_GATE_LABEL, waitReason } from './campaign-status/blocked-classes.ts';
 import { DONE_STATUSES, openIssuesOfPr, unmetDependencies } from './campaign-status/queue.ts';
 import type { Initiative, QueueIssue } from './campaign-status/types.ts';
-import { mergeNextOrder, trunkFixIssues } from './merge-next.ts';
+import { mergeNextOrder, trunkFixIssues, trunkFixOf } from './merge-next.ts';
 import type { PaceGateVerdict } from './pace-gate.ts';
 import type { GhBudgetInput } from './pace-log.ts';
 import { ROUTER_ATTEMPT_LIMIT } from './record-route.ts';
@@ -80,6 +80,9 @@ const isOwnerHeld = (issue: QueueIssue, notes: string): boolean =>
 export const reviewVerdict = (issue: QueueIssue) => issue.pr_facts?.verdict ?? (issue.last_review ? CAMPAIGN_VERDICT[issue.last_review.status] : null);
 const isRethink = (issue: QueueIssue): boolean => (issue.pr_facts?.verdict ?? null) === null && issue.last_review?.status === 'rethink';
 
+/** The CI state read on the entry's present PR; a watch of an earlier one says nothing. */
+const ciStateOf = (issue: QueueIssue) => (issue.ci_watch?.pr === issue.pr ? issue.ci_watch?.state : undefined);
+
 /**
  * What an open own PR needs next, from its notes and `pr_facts`; first match wins. Null when the
  * entry is done or has neither a PR nor a live `dispatch` stamp. An absent `pr_facts` reads as an
@@ -113,7 +116,7 @@ export function drainStep(issue: QueueIssue): DrainStep | null {
   const verdict = reviewVerdict(issue);
   if (verdict !== 'LGTM' && verdict !== 'NEEDS_CHANGES' && verdict !== 'CRITICAL_ISSUES') return worker('review', 'light');
   if (verdict !== 'LGTM') return issue.status === 'blocked' && BEING_RESOLVED.test(notes) ? held('running') : worker('fix-round', 'heavy');
-  const ci = issue.ci_watch?.pr === issue.pr ? issue.ci_watch?.state : undefined;
+  const ci = ciStateOf(issue);
   if (CI_RED.test(notes) || ci === 'needs-fix') return worker('ci-fix', 'heavy');
   if (issue.pr_facts?.mergeable === false || REBASE.test(notes)) return worker('rebase', 'heavy');
   if (ARTIFACT_UNPROMOTED.test(notes)) return worker('promote-artifact', 'light');
@@ -135,16 +138,33 @@ const prStepOf = (issue: QueueIssue): number => {
 };
 
 /**
- * Whether the owner holds every step of this issue's PR. A missing route, a lane claim and a trunk wait stay with their own entry.
+ * Whether the owner holds every step of this issue's PR. A missing route and a lane claim stay with their own entry.
  * An entry that still has a step of its own, as an adopted one has beside a `rethink`, holds nothing: two of them would wait for each other.
  */
 export const isPrHeld = (issue: QueueIssue): boolean =>
   drainStep(issue)?.kind === 'held' && (isOwnerHeld(issue, issue.notes ?? '') || DELIVERED.test(issue.notes ?? '') || isRethink(issue));
 
+/** Held for a trunk fix that another PR brings; one that names an issue of this PR (`siblings`) would make the PR wait for itself. */
+const isTrunkHeld = (issue: QueueIssue, siblings: readonly number[]): boolean => {
+  const step = drainStep(issue);
+  return step?.kind === 'held' && step.reason === 'trunk-fix' && !siblings.some((m) => m === trunkFixOf(issue));
+};
+
+/**
+ * Whether the CI drain reads this entry's PR for it. It leaves out an entry of another lane or session, an audit's
+ * draft and a PR not known to be open, so a `ci_watch` on such an entry is never updated again.
+ */
+export const isCiRead = (issue: QueueIssue): boolean => {
+  const step = drainStep(issue);
+  if (!step || typeof issue.pr !== 'number' || issue.kind === 'audit') return false;
+  return step.kind !== 'held' || (step.reason !== 'foreign' && step.reason !== 'pr-state-unknown');
+};
+const stopsMerge = (issue: QueueIssue): boolean => issue.merge_hold === true || (ciStateOf(issue) === 'awaiting-ci' && isCiRead(issue));
+
 /**
  * A PR that closes several issues is worked on once. For an issue whose next step is on such a PR: the other issue that
  * carries it, or null when this one does. A sibling with a live worker carries it, then one whose hold stops the step
- * (`isPrHeld` any step, `merge_hold` the merge alone), else the one with the earliest step, since a note such as `ci-red` may
+ * (`isPrHeld` or a trunk wait any step, `merge_hold` or a CI wait the merge alone), else the one with the earliest step, since a note such as `ci-red` may
  * be on one entry only.
  */
 export function prCarrier(issues: Issues, n: number): number | null {
@@ -153,10 +173,10 @@ export function prCarrier(issues: Issues, n: number): number | null {
   const siblings = openIssuesOfPr(issues, pr);
   const entry = (m: number): QueueIssue => issues[String(m)];
   const others = siblings.filter((m) => m !== n);
-  const stops = others.find((m) => entry(m).dispatch) ?? others.find((m) => isPrHeld(entry(m)));
+  const stops = others.find((m) => entry(m).dispatch) ?? others.find((m) => isPrHeld(entry(m)) || isTrunkHeld(entry(m), siblings));
   if (stops !== undefined) return stops;
   const [lead] = siblings.filter((m) => prStepOf(entry(m)) !== -1).sort((a, b) => prStepOf(entry(a)) - prStepOf(entry(b)) || a - b);
-  const holder = PR_STEPS[prStepOf(entry(lead))] === 'merge-gate' ? siblings.find((m) => entry(m).merge_hold === true) : undefined;
+  const holder = PR_STEPS[prStepOf(entry(lead))] === 'merge-gate' ? siblings.find((m) => stopsMerge(entry(m))) : undefined;
   return holder ?? (lead === n ? null : lead);
 }
 
