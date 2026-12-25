@@ -9,7 +9,7 @@ import {
   REQUIRED_REFERENCES,
   VCODE_TABLE_ROW_COUNT,
 } from '../lib/build/facts.ts';
-import { listFiles } from '../lib/check-common.ts';
+import { listFiles, parseVcodeTableRows } from '../lib/check-common.ts';
 
 // ADR-007 T5/R2' — ground-truth.check.ts: two-sided facts-conformance (declared § facts vs.
 // filesystem scan) + doc-table conformance (AGENTS.md roster, README.md count) — split from
@@ -161,18 +161,8 @@ const checkDocTables = (): CheckResult => {
 // consolidated the prior `adr-status.check.ts`/`doc-health.check.ts` duplicate pair into that
 // shared helper; V-INT-01/V-INT-02 — not a divergent pipe-table parser). Header/separator rows
 // are skipped because their first cell never starts with `V-`.
-export const parseVcodeEnforcementSites = (vcodesContent: string): { code: string; site: string }[] => {
-  const rows: { code: string; site: string }[] = [];
-  for (const line of vcodesContent.split('\n')) {
-    if (!line.trim().startsWith('|')) continue;
-    const cells = line.split('|').map((c) => c.trim());
-    if (cells.length < 6) continue;
-    const code = cells[1];
-    if (!code.startsWith('V-')) continue;
-    rows.push({ code, site: cells[4] });
-  }
-  return rows;
-};
+export const parseVcodeEnforcementSites = (vcodesContent: string): { code: string; site: string }[] =>
+  parseVcodeTableRows(vcodesContent).map(({ code, site }) => ({ code, site }));
 
 // Leg A ships an explicit `none` sentinel for the six codes leg B (issue #509) has not yet
 // resolved — `none` is a non-empty string and therefore passes here by construction. Only a

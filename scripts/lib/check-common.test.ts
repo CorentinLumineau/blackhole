@@ -48,10 +48,24 @@ describe('parseVcodeTableRows', () => {
 | V-FAKE-02 / V-FAKE-03 | Combined rule | WARN | fake.md §2 (Fake Section) |
 `;
 
-  test('parses code/severity/site triples, skipping header and separator rows', () => {
+  test('parses code, rule, severity, site, 1-indexed line, and rawLine, skipping header and separator rows', () => {
     expect(parseVcodeTableRows(FIXTURE_TABLE)).toEqual([
-      { code: 'V-FAKE-01', severity: 'BLOCK', site: 'fake.md §1' },
-      { code: 'V-FAKE-02 / V-FAKE-03', severity: 'WARN', site: 'fake.md §2 (Fake Section)' },
+      {
+        code: 'V-FAKE-01',
+        rule: 'Test rule one',
+        severity: 'BLOCK',
+        site: 'fake.md §1',
+        line: 3,
+        rawLine: '| V-FAKE-01 | Test rule one | BLOCK | fake.md §1 |',
+      },
+      {
+        code: 'V-FAKE-02 / V-FAKE-03',
+        rule: 'Combined rule',
+        severity: 'WARN',
+        site: 'fake.md §2 (Fake Section)',
+        line: 4,
+        rawLine: '| V-FAKE-02 / V-FAKE-03 | Combined rule | WARN | fake.md §2 (Fake Section) |',
+      },
     ]);
   });
 
@@ -59,11 +73,25 @@ describe('parseVcodeTableRows', () => {
     expect(parseVcodeTableRows('# No table here\n\nJust prose.\n')).toEqual([]);
   });
 
-  test('ignores non-table prose lines interleaved with real rows', () => {
+  test('ignores non-table prose lines interleaved with real rows and tracks 1-indexed line offsets', () => {
     const content = `Some prose before.\n${FIXTURE_TABLE}Some prose after.\n`;
     expect(parseVcodeTableRows(content)).toEqual([
-      { code: 'V-FAKE-01', severity: 'BLOCK', site: 'fake.md §1' },
-      { code: 'V-FAKE-02 / V-FAKE-03', severity: 'WARN', site: 'fake.md §2 (Fake Section)' },
+      {
+        code: 'V-FAKE-01',
+        rule: 'Test rule one',
+        severity: 'BLOCK',
+        site: 'fake.md §1',
+        line: 4,
+        rawLine: '| V-FAKE-01 | Test rule one | BLOCK | fake.md §1 |',
+      },
+      {
+        code: 'V-FAKE-02 / V-FAKE-03',
+        rule: 'Combined rule',
+        severity: 'WARN',
+        site: 'fake.md §2 (Fake Section)',
+        line: 5,
+        rawLine: '| V-FAKE-02 / V-FAKE-03 | Combined rule | WARN | fake.md §2 (Fake Section) |',
+      },
     ]);
   });
 });
