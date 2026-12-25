@@ -16,6 +16,7 @@ import { parseParkJson, parseResolveJson, readJsonIn, readSource } from './lib/c
 import { conceptApprovalsFor, DESIGN_NEXT_STEP, designAnswerKind, isDesignApproval, isTwinAsk, questionOf, shareItem } from './lib/concept-approval.ts';
 import { heldDesigns } from './lib/design-approval.ts';
 import { latestRoute } from './lib/route-artifacts.ts';
+import { needsDesign } from './lib/route-flags.ts';
 import {
   addPendingDecision,
   askOrPark,
@@ -215,7 +216,7 @@ function designTargets(campaignDir: string, decision: Pick<PendingDecision, 'gat
   const ledger = readOptionalJson(path.join(campaignDir, 'findings-ledger.json')) as Parameters<typeof latestRoute>[0];
   const queue = readOptionalJson(path.join(campaignDir, 'queue.json')) as Parameters<typeof latestRoute>[1];
   const routes = decision.blocks.map((issue) => ({ issue, route: latestRoute(ledger, queue, issue) }));
-  const flagged = routes.filter(({ route }) => route?.needs_design === true || route?.needs_brainstorm === true);
+  const flagged = routes.filter(({ route }) => needsDesign(route) || route?.needs_brainstorm === true);
   const targets = flagged.length || decision.gate === 'design-approval' ? flagged : routes.slice(0, 1);
   return targets.map(({ issue, route }) => ({ issue, bodyHash: typeof route?.body_hash === 'string' ? route.body_hash.trim() : '' }));
 }

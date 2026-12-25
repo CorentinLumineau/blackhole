@@ -39,6 +39,9 @@ describe('promisedRoutes', () => {
   test('all-false route promises only plan', () => {
     expect(promisedRoutes({ needs_design: false })).toEqual(['plan']);
   });
+  test('a design confidence below the threshold promises the design', () => {
+    expect(promisedRoutes({ needs_design: false, confidence: { design: 55 } })).toEqual(['plan', 'design']);
+  });
   test('each flag adds its route', () => {
     expect(promisedRoutes({ needs_design: true, needs_analysis: true, needs_investigation: true, needs_research: true }))
       .toEqual(['plan', 'design', 'analyze', 'investigate', 'research']);
@@ -169,6 +172,31 @@ describe('dispatchVerdict', () => {
       ok: false,
       reasons: ['needs_design: no owner concept approval for this issue and body hash'],
     });
+  });
+
+  test('refuses an unset needs_design below the confidence threshold until the approval is recorded', () => {
+    const verdict = (design: number, approvals: { issue: number; body_hash: string }[] = []) =>
+      dispatchVerdict({ ...base, issue: 9, route: { needs_design: false, confidence: { design }, body_hash: 'h1' }, approvals });
+    const refused = {
+      ok: false,
+      reasons: ['needs_design (design confidence 55 is below 70): no owner concept approval for this issue and body hash'],
+    };
+    expect(verdict(55)).toEqual(refused);
+    expect(verdict(55, [{ issue: 9, body_hash: 'h-old' }])).toEqual(refused);
+    expect(verdict(55, [{ issue: 9, body_hash: 'h1' }])).toEqual({ ok: true, reasons: [] });
+    expect(verdict(70)).toEqual({ ok: true, reasons: [] });
+  });
+
+  test('with docs governance a low design confidence asks for the staged design too, like a set flag', () => {
+    const governed = (...entries: unknown[]) =>
+      dispatchVerdict({ ...base, docsGovernance: true, issue: 9, route: { needs_design: false, confidence: { design: 55 }, body_hash: 'h1' }, approvals: [{ issue: 9, body_hash: 'h1' }], manifest: manifest(...entries) });
+    const plan = entry('plan', 'documentation/plans/p.md');
+    expect(governed(plan)).toEqual({ ok: false, reasons: ['route "design" has no staged manifest entry'] });
+    expect(governed(plan, entry('design', 'documentation/decisions/ADR-900-x.md'))).toEqual({ ok: true, reasons: [] });
+  });
+
+  test('a low brainstorm confidence asks for no approval: that dispatch is always off', () => {
+    expect(dispatchVerdict({ ...base, issue: 9, route: { needs_brainstorm: false, confidence: { brainstorm: 20 }, body_hash: 'h1' } })).toEqual({ ok: true, reasons: [] });
   });
 
   test('refuses malformed approval rows even if passed directly', () => {

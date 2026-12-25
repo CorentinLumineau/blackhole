@@ -337,6 +337,7 @@
 | plans/plan-fix-decisions-journal-breaks-same-day-ties-as-text-so-owner-decisions-list-oldes.md | Plan: decision journal breaks same-day ties on numeric owner index, not id text (issue 2074) | plan | archived | on issue-close #2074 |
 | plans/plan-fix-decisions-route-rationale-and-roadmap-why-cell-show-security-text-2073-withh.md | Withhold route-record reason and roadmap Why rationale for security-named issues | plan | archived | on issue-close #2077 |
 | plans/plan-fix-decisions-the-journal-shows-the-pareto-rationale-of-an-issue-filed-from-a-v.md | Plan to withhold the Pareto rationale of a queue issue naming a V-SEC code from the decision journal unless --include-security-text is passed | plan | archived | on issue-close #2073 |
+| plans/plan-fix-dispatch-a-design-run-for-low-confidence-reaches-the-implement-step-with-no.md | A design run for low confidence waits for the recorded owner approval | plan | archived | on issue-close #3203 |
 | plans/plan-fix-docs-condense-src-references-merge-gate-md-within-the-606-loc-v-contentgate.md | Condense src/references/merge-gate.md to <= 600 LOC within V-CONTENTGATE-01 without dropping rules or citations | plan | archived | on issue-close #2145 |
 | plans/plan-fix-e2e-the-test-forge-keeps-no-refs-pull-n-head-so-two-conflicting-pull-request.md | The test forge keeps refs/pull/N/head on a local origin, as GitHub does | plan | archived | on issue-close #3193 |
 | plans/plan-fix-eval-body-file-is-checked-and-read-as-two-different-paths-when-a-link-comes.md | fix(eval): --body-file is checked and read as two different paths when a link comes before .. | plan | archived | on issue-close #2975 |
@@ -545,6 +546,7 @@
 | plans/plan-test-eval-re-record-clean-utility-refactor-against-the-current-reviewer-prompt.md | test(eval): re-record clean-utility-refactor against the current reviewer prompt | plan | archived | on issue-close #2891 |
 | plans/plan-test-eval-the-router-fixture-does-not-notice-a-wrong-body-hash.md | test(eval): the router fixture does not notice a wrong body_hash | plan | archived | on issue-close #2846 |
 | plans/plan-test-forge-adapter-gitea-gitlab-adapters-are-thin-tested-and-gitlab-prchecks-div.md | Implementation plan for issue #868 — extend value-pinning test coverage across the gitea/gitlab/github forge adapters and their CLI wrapper layers, and fix GitLabForgeAdapter.prChecks's V-SOLID-03 substitutability bug (a single synthetic 'pipeline' row instead of one ForgeCheck per real CI job) | plan | current | on ADR-027 amendment or a new prChecks() caller |
+| plans/plan-test-keep-awake-the-killed-process-check-waits-a-fixed-200-ms-and-fails-on-a-bus.md | The keep-awake specs wait for the process state instead of a fixed time | plan | archived | on issue-close #3202 |
 | plans/plan-test-merge-gate-the-producer-check-of-the-403-fallback-and-the-red-stop-of-the-w.md | Specs for the producer check of the 403 fallback and the red stop of the target walk-back | plan | archived | on issue-close #3191 |
 | plans/plan-test-pace-gate-make-the-weekly-only-catchup-test-falsifiable-2004-part-1.md | Make the weekly-only --catchup pace-gate test falsifiable | plan | archived | on issue-close #2008 |
 | plans/plan-test-pin-expectlineartime-s-1-ms-floor-from-both-sides.md | Pin expectLinearTime's 1 ms floor from both sides with an injected-clock test (issue 1376) | plan | archived | on file change |
@@ -779,6 +781,7 @@
 | reviews/review-fix-decisions-journal-breaks-same-day-ties-as-text-so-owner-decisions-list-oldes.md | Review artifact for issue #2074 (LGTM) | review | current | on file change |
 | reviews/review-fix-decisions-route-rationale-and-roadmap-why-cell-show-security-text-2073-withh.md | Review artifact for issue #2077 (LGTM) | review | current | on file change |
 | reviews/review-fix-decisions-the-journal-shows-the-pareto-rationale-of-an-issue-filed-from-a-v.md | Review artifact for issue #2073 (LGTM) | review | current | on file change |
+| reviews/review-fix-dispatch-a-design-run-for-low-confidence-reaches-the-implement-step-with-no.md | Review artifact for issue #3203 (LGTM) | review | current | on file change |
 | reviews/review-fix-docs-condense-src-references-merge-gate-md-within-the-606-loc-v-contentgate.md | Review artifact for issue #2145 (LGTM) | review | current | on file change |
 | reviews/review-fix-docs-contract-use-the-resolved-archive-rule-in-index-generator-carry-step-an.md | Review artifact for issue #1803 (LGTM) | review | current | on file change |
 | reviews/review-fix-doctor-detect-inherited-git-dir-git-work-tree-git-index-file.md | Review artifact for issue #1777 (LGTM) | review | current | on file change |
@@ -902,6 +905,7 @@
 | reviews/review-test-eval-add-live-eval-fixtures-for-the-six-agent-roles-that-have-none-and-meas.md | Review artifact for issue #2820 (LGTM) | review | current | on file change |
 | reviews/review-test-harden-expectlineartime-factor-2-row-headroom-pin-the-default-cover-the-ret.md | Review artifact for issue #1369 (LGTM) | review | current | on file change |
 | reviews/review-test-hooks-hook-event-triage-test-ts-asserts-a-clean-repo-root-3-tests-fail-on-a.md | Review artifact for issue #981 (LGTM) | review | current | on file change |
+| reviews/review-test-keep-awake-the-killed-process-check-waits-a-fixed-200-ms-and-fails-on-a-bus.md | Review artifact for issue #3202 (LGTM) | review | current | on file change |
 | reviews/review-test-merge-gate-the-producer-check-of-the-403-fallback-and-the-red-stop-of-the-w.md | Review artifact for issue #3191 (LGTM) | review | current | on file change |
 | reviews/review-test-pace-gate-make-the-weekly-only-catchup-test-falsifiable-2004-part-1.md | Review artifact for issue #2008 (LGTM) | review | current | on file change |
 | reviews/review-test-pin-expectlineartime-s-1-ms-floor-from-both-sides.md | Review artifact for issue #1376 (LGTM) | review | current | on file change |
