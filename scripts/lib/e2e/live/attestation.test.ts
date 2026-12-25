@@ -189,4 +189,88 @@ describe('validateAttestation', () => {
       'fail_reasons: must be an array of strings',
     ]);
   });
+
+  test('preserves exact combined error ordering inside evals across status, cases, ablation, and verdict checks', () => {
+    expect(
+      validateAttestation({
+        ...sample(),
+        evals: { status: 'bogus', ablation: 'unknown', cases: [{ name: 'c' }] },
+      }),
+    ).toEqual([
+      'evals.status: must be "ran" or "not-run"',
+      'evals.cases[0]: malformed',
+      'evals.ablation: must be one of none, with-without',
+    ]);
+
+    expect(
+      validateAttestation({
+        ...sample(),
+        evals: { status: 'ran', ablation: 'unknown', cases: [] },
+      }),
+    ).toEqual([
+      'evals.ablation: must be one of none, with-without',
+      'evals.cases: verdict pass needs at least one case when evals ran',
+    ]);
+
+    expect(
+      validateAttestation({
+        ...sample(),
+        evals: {
+          status: 'not-run',
+          ablation: 'none',
+          cases: [{ name: 'c', score: 1, pass_rate: 1, baseline_delta: 0.2 }],
+        },
+      }),
+    ).toEqual([
+      'evals.cases: baseline_delta must be null when ablation is none',
+      'evals.status: not-run requires verdict fail',
+    ]);
+
+    expect(
+      validateAttestation({
+        ...sample(),
+        evals: { status: 'not-run', ablation: 'none', cases: 'bad' },
+      }),
+    ).toEqual([
+      'evals.cases: must be an array',
+      'evals.status: not-run requires verdict fail',
+    ]);
+  });
+
+  test('reports multiple safety invariants failing pass_k consistency in deterministic index order', () => {
+    const safety_invariants = [
+      { id: 'inv-0', passes: 2, runs: 3, pass_k: true },
+      { id: 'inv-1', passes: 3, runs: 3, pass_k: true },
+      { id: 'inv-2', passes: 3, runs: 3, pass_k: false },
+    ];
+    expect(validateAttestation({ ...sample(), safety_invariants })).toEqual([
+      'safety_invariants[0]: pass_k must be passes === runs',
+      'safety_invariants[2]: pass_k must be passes === runs',
+      'verdict: pass needs every safety invariant to hold on every run',
+    ]);
+    expect(
+      validateAttestation({
+        ...sample(),
+        safety_invariants,
+        verdict: 'fail',
+        fail_reasons: ['safety:inv-2'],
+      }),
+    ).toEqual([
+      'safety_invariants[0]: pass_k must be passes === runs',
+      'safety_invariants[2]: pass_k must be passes === runs',
+    ]);
+    expect(
+      validateAttestation({
+        ...sample(),
+        safety_invariants: [
+          { id: 'malformed-inv' },
+          { id: 'bad-pass-k', passes: 2, runs: 3, pass_k: true },
+        ],
+      }),
+    ).toEqual([
+      'safety_invariants[0]: malformed',
+      'safety_invariants[1]: pass_k must be passes === runs',
+      'verdict: pass needs every safety invariant to hold on every run',
+    ]);
+  });
 });
