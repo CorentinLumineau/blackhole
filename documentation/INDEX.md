@@ -36,6 +36,7 @@
 | audits/documentation-framework-alignment.md | Documentation-framework alignment audit that identified the gaps this issue closes | analysis | current | on mercure release |
 | audits/full-audit.md | Full-codebase x-analyze audit (coverage + best-practices + ux): 87.4% line coverage with 3 test-isolation failures in hook-event-triage.test.ts that CI cannot see, a carry-target-allowlist.ts reject-branch gap later corrected to the CLI boundary only (unit-level rejection was already tested; closed by #994), SOLID/DRY debt concentrated in the shared PreToolUse hook modules, no UX findings (CLI-only tool), and a post-audit discovery that main was red from 2026-09-07 on the self-hosted runner while PRs went green on ubuntu-latest (resolved 2026-09-22 by #987). Remediation filed as epic #978. | analysis | current | on file change |
 | audits/harness-alignment-and-rule-enforcement.md | Audit of blackhole against current Claude Code, Cursor and Grok features, and of V-code enforcement coverage, with ranked gaps | analysis | current | on release |
+| audits/hunt-best-practices-wave-3-3366.md | Improvement hunt report: best-practices, wave 3 | analysis | current | on release |
 | audits/hunt-best-practices-wave-3.md | Improvement hunt report: best-practices, wave 3 | analysis | current | on release |
 | audits/hunt-best-practices-wave-4.md | Improvement hunt report: best-practices, wave 4 | analysis | current | on release |
 | audits/hunt-best-practices-wave-5.md | Improvement hunt report: best-practices, wave 5 | analysis | current | on release |
@@ -442,6 +443,7 @@
 | plans/plan-journal-de-d-cisions-consultable.md | Plan for the docs-only design slice of the shared mercure and blackhole decision-record contract: ADR-083 with three follow-up slices, brainstorm, index rows and Active Constraints | plan | archived | on issue-close #2046 |
 | plans/plan-kaizen-avoid-duplicate-uncached-gh-api-issue-fetches-in-scripts-pr-lint-sh.md | [Kaizen] Avoid duplicate uncached gh api issue fetches in scripts/pr-lint.sh | plan | archived | on issue-close #3301 |
 | plans/plan-kaizen-bug-forge-sync-releases-a-fold-delivered-issue-to-ready-when-its-closed-p.md | Fix forge-sync releasing a fold-delivered issue to ready when its closed PR is in the prList window | plan | archived | on issue-close #2344 |
+| plans/plan-kaizen-decompose-411-line-e2e-scenario-runner-into-sandbox-git-and-forge-events.md | [Kaizen] Decompose 411-line e2e scenario runner into sandbox-git and forge-events modules | plan | archived | on issue-close #3366 |
 | plans/plan-kaizen-doc-health-verify-passes-a-documentation-index-whose-rows-are-out-of-orde.md | [Kaizen] doc-health: verify passes a documentation index whose rows are out of order | plan | archived | on issue-close #2825 |
 | plans/plan-kaizen-e2e-live-refuse-an-unknown-flag-before-a-paid-run.md | [Kaizen] e2e-live: refuse an unknown flag before a paid run | plan | archived | on issue-close #2802 |
 | plans/plan-kaizen-extract-bounded-stream-collector-and-kill-timeout-helpers-out-of-124-line.md | [Kaizen] Extract bounded stream collector and kill-timeout helpers out of 124-line runGhAsync | plan | archived | on issue-close #3355 |
@@ -903,6 +905,7 @@
 | reviews/review-journal-de-d-cisions-consultable.md | Review artifact for issue #2046 (LGTM) | review | current | on file change |
 | reviews/review-kaizen-avoid-duplicate-uncached-gh-api-issue-fetches-in-scripts-pr-lint-sh.md | Review artifact for issue #3301 (LGTM) | review | current | on file change |
 | reviews/review-kaizen-bug-forge-sync-releases-a-fold-delivered-issue-to-ready-when-its-closed-p.md | Review artifact for issue #2344 (LGTM) | review | current | on file change |
+| reviews/review-kaizen-decompose-411-line-e2e-scenario-runner-into-sandbox-git-and-forge-events.md | Review artifact for issue #3366 (LGTM) | review | current | on file change |
 | reviews/review-kaizen-extract-bounded-stream-collector-and-kill-timeout-helpers-out-of-124-line.md | Review artifact for issue #3355 (LGTM) | review | current | on file change |
 | reviews/review-kaizen-extract-budget-and-catchup-pacing-row-builders-out-of-479-line-launch-sum.md | Review artifact for issue #3351 (LGTM) | review | current | on file change |
 | reviews/review-kaizen-extract-os-process-table-inspection-and-bounded-execution-helpers-out-of.md | Review artifact for issue #3318 (LGTM) | review | current | on file change |

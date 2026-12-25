@@ -19,7 +19,7 @@ const scriptsDir = path.join(root, 'scripts');
 //   one), so a `push` there never leaves the machine.
 // A pattern, not a list: a new exception list must start empty and carry an approver (V-EXCEPT-01), and
 // a local sandbox is not an exception to the invariant (nothing there reaches a remote).
-const NO_REMOTE_MODULE_RE = /^scripts\/lib\/(?:git-network|eval\/sandbox|e2e\/live\/sandbox|e2e\/runner)\.ts$/;
+const NO_REMOTE_MODULE_RE = /^scripts\/lib\/(?:git-network|eval\/sandbox|e2e\/live\/sandbox|e2e\/sandbox-git)\.ts$/;
 
 const SPAWN_CALL_RE = /\b(?:Bun\.spawnSync|Bun\.spawn|child_process\.\w+|spawnSync|execFileSync|execSync|execFile|spawn)\s*\(/g;
 const GIT_HEAD_RE = /^\(\s*(?:\{[^]*?\bcmd:\s*)?\[?\s*(['"`])git(?:\1|\s)/;
