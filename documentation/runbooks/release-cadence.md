@@ -4,7 +4,7 @@ summary: "Day-2 operations for the every-10-merged-PR release cadence: owner kil
 status: current
 review_trigger: "on release workflow, release-cadence, or release script change"
 created: 2026-11-18
-last_updated: 2026-12-23
+last_updated: 2026-12-25
 ---
 
 # Release cadence
