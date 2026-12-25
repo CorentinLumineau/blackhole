@@ -1,18 +1,22 @@
-import { describe, expect, it } from 'bun:test';
+import { describe, expect, it, spyOn } from 'bun:test';
 import * as fs from 'fs';
 import * as os from 'os';
 import * as path from 'path';
 import {
+  ALWAYS_ON_GLOBS,
   DEFAULT_EVALS_REL,
+  buildEntry,
   buildLock,
   checkLock,
+  createLockBuildCache,
+  discoverFixtures,
   lockPath,
   promptInputs,
   redeclare,
   serializeLock,
   staleFor,
 } from './fixture-lock.ts';
-import { VCODES_PATH } from './enforcement-inventory.ts';
+import { INVENTORY_JSON_PATH, VCODES_PATH } from './enforcement-inventory.ts';
 
 function writeFile(root: string, rel: string, content: string): void {
   const abs = path.join(root, rel);
@@ -280,6 +284,176 @@ describe('fixture-lock targeted staleness & canaries', () => {
       ]);
       expect(digests.length).toBeGreaterThan(0);
       for (const d of digests) expect(d).toMatch(/^sha256:[0-9a-f]{64}$/);
+    } finally {
+      fs.rmSync(dir, { recursive: true, force: true });
+    }
+  });
+});
+
+function makeMultiFixtureRepo(): string {
+  const dir = makeMiniRepo();
+
+  writeFile(
+    dir,
+    INVENTORY_JSON_PATH,
+    JSON.stringify({ schema: 1, rows: [{ id: 'V-SEC-01' }, { id: 'V-UX-01' }] }, null, 2),
+  );
+  writeFile(dir, 'src/agents/implementer.md', '# Implementer\n\nFollow V-SEC-01 strictly.\n');
+  writeFile(dir, 'fixtures/seeds/shared-seed.txt', 'shared seed payload\n');
+
+  for (const id of ['worker-a', 'worker-b']) {
+    writeFile(
+      dir,
+      `${DEFAULT_EVALS_REL}/workers/${id}/fixture.json`,
+      JSON.stringify(
+        {
+          id,
+          agent: 'implementer',
+          prompt: `Run task for ${id}`,
+          turns: 5,
+          model: 'sonnet',
+          seeds: ['fixtures/seeds/shared-seed.txt'],
+          audit_modules: ['src/references/audits/security.md'],
+          rows: ['V-SEC-01'],
+          tier: 1,
+          assertions: { 'V-SEC-01': ['runSucceeded'] },
+        },
+        null,
+        2,
+      ),
+    );
+    writeFile(
+      dir,
+      `${DEFAULT_EVALS_REL}/workers/${id}/transcript.jsonl`,
+      `${JSON.stringify({ type: 'result', subtype: 'success', is_error: false, result: 'ok' })}\n`,
+    );
+  }
+
+  return dir;
+}
+
+function countReadsDuring<T>(fn: () => T): { result: T; counts: Map<string, number> } {
+  const counts = new Map<string, number>();
+  const orig = fs.readFileSync;
+  const spy = spyOn(fs, 'readFileSync').mockImplementation((...args: Parameters<typeof fs.readFileSync>) => {
+    const fileArg = args[0];
+    if (typeof fileArg === 'string' || fileArg instanceof URL) {
+      const key = path.resolve(typeof fileArg === 'string' ? fileArg : fileArg.pathname);
+      counts.set(key, (counts.get(key) ?? 0) + 1);
+    }
+    return (orig as (...a: unknown[]) => ReturnType<typeof fs.readFileSync>)(...args);
+  });
+  try {
+    return { result: fn(), counts };
+  } finally {
+    spy.mockRestore();
+  }
+}
+
+describe('fixture-lock per-run caching (#3293)', () => {
+  it('buildLock and checkLock produce byte-identical output compared to uncached single-fixture buildEntry calls', () => {
+    const dir = makeMultiFixtureRepo();
+    try {
+      const evalsRoot = path.join(dir, DEFAULT_EVALS_REL);
+      const cachedLock = buildLock(dir, evalsRoot);
+
+      const uncachedFixtures: Record<string, ReturnType<typeof buildEntry>> = {};
+      for (const fx of discoverFixtures(evalsRoot)) {
+        uncachedFixtures[fx.id] = buildEntry(dir, fx);
+      }
+      const uncachedLock = { schema: 1 as const, alwaysOn: [...ALWAYS_ON_GLOBS], fixtures: uncachedFixtures };
+
+      expect(serializeLock(cachedLock)).toBe(serializeLock(uncachedLock));
+
+      const fresh = checkLock(dir, evalsRoot, cachedLock);
+      expect(fresh.ok).toBe(true);
+      expect(Object.keys(fresh.fixtures).sort()).toEqual([
+        'canary-clean',
+        'sec-case',
+        'ux-case',
+        'worker-a',
+        'worker-b',
+      ]);
+      for (const item of Object.values(fresh.fixtures)) {
+        expect(item.ok).toBe(true);
+      }
+
+      // Mutating a shared file must be observed by the next checkLock call (no cross-run stale cache).
+      writeFile(
+        dir,
+        'src/references/audits/security.md',
+        '---\nsection: Security Audit\nvcodes: [V-SEC-01]\n---\n### Security Audit\nUpdated.\n',
+      );
+      const afterEdit = checkLock(dir, evalsRoot, cachedLock);
+      expect(afterEdit.ok).toBe(false);
+      expect(afterEdit.fixtures['sec-case'].ok).toBe(false);
+      expect(afterEdit.fixtures['worker-a'].ok).toBe(false);
+      expect(afterEdit.fixtures['worker-b'].ok).toBe(false);
+      expect(afterEdit.fixtures['canary-clean'].ok).toBe(false);
+      expect(afterEdit.fixtures['ux-case'].ok).toBe(true);
+    } finally {
+      fs.rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  it('buildLock reads shared V-code table, audit modules, composed agent docs, and shared file inputs once across all fixtures', () => {
+    const dir = makeMultiFixtureRepo();
+    try {
+      const evalsRoot = path.join(dir, DEFAULT_EVALS_REL);
+      const { counts } = countReadsDuring(() => buildLock(dir, evalsRoot));
+
+      expect(counts.get(path.resolve(dir, VCODES_PATH))).toBe(1);
+      expect(counts.get(path.resolve(dir, 'src/references/audits/security.md'))).toBe(1);
+      expect(counts.get(path.resolve(dir, 'src/references/audits/ux.md'))).toBe(1);
+      expect(counts.get(path.resolve(dir, 'src/agents/reviewer.md'))).toBe(1);
+      expect(counts.get(path.resolve(dir, 'src/agents/implementer.md'))).toBe(1);
+      expect(counts.get(path.resolve(dir, 'fixtures/seeds/shared-seed.txt'))).toBe(1);
+    } finally {
+      fs.rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  it('checkLock reads shared V-code table, audit modules, composed agent docs, and shared file inputs once across all fixtures', () => {
+    const dir = makeMultiFixtureRepo();
+    try {
+      const evalsRoot = path.join(dir, DEFAULT_EVALS_REL);
+      const lock = buildLock(dir, evalsRoot);
+
+      const { result, counts } = countReadsDuring(() => checkLock(dir, evalsRoot, lock));
+      expect(result.ok).toBe(true);
+
+      expect(counts.get(path.resolve(dir, VCODES_PATH))).toBe(1);
+      expect(counts.get(path.resolve(dir, 'src/references/audits/security.md'))).toBe(1);
+      expect(counts.get(path.resolve(dir, 'src/references/audits/ux.md'))).toBe(1);
+      expect(counts.get(path.resolve(dir, 'src/agents/reviewer.md'))).toBe(1);
+      expect(counts.get(path.resolve(dir, 'src/agents/implementer.md'))).toBe(1);
+      expect(counts.get(path.resolve(dir, 'fixtures/seeds/shared-seed.txt'))).toBe(1);
+    } finally {
+      fs.rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  it('buildEntry accepts an optional shared LockBuildCache while staying backward-compatible without one', () => {
+    const dir = makeMultiFixtureRepo();
+    try {
+      const evalsRoot = path.join(dir, DEFAULT_EVALS_REL);
+      const fixtures = discoverFixtures(evalsRoot);
+      const cache = createLockBuildCache();
+
+      const { result: cachedEntries, counts } = countReadsDuring(() =>
+        fixtures.map((fx) => buildEntry(dir, fx, cache)),
+      );
+      const uncachedEntries = fixtures.map((fx) => buildEntry(dir, fx));
+
+      expect(cachedEntries).toEqual(uncachedEntries);
+      expect(cache.vcodeLines?.size).toBe(2);
+      expect(cache.auditModules?.length).toBe(2);
+      expect(cache.composedAgents.has('src/agents/reviewer.md')).toBe(true);
+      expect(cache.composedAgents.has('src/agents/implementer.md')).toBe(true);
+      expect(cache.fileHashes.has(path.resolve(dir, 'fixtures/seeds/shared-seed.txt'))).toBe(true);
+      expect(counts.get(path.resolve(dir, VCODES_PATH))).toBe(1);
+      expect(counts.get(path.resolve(dir, 'src/agents/reviewer.md'))).toBe(1);
+      expect(counts.get(path.resolve(dir, 'fixtures/seeds/shared-seed.txt'))).toBe(1);
     } finally {
       fs.rmSync(dir, { recursive: true, force: true });
     }
