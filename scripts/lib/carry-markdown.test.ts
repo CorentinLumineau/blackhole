@@ -62,7 +62,12 @@ describe('rewriteInvestigatorFrontmatter (direct import)', () => {
     );
   });
 
-  test('defaults unknown or null sub_mode to analysis and omits absent optional keys', () => {
+  test('an unknown sub_mode is written as analysis', () => {
+    const out = rewriteInvestigatorFrontmatter('Body\n', { sub_mode: 'other', declared_at: '2026-12-20T00:00:00.000Z' }, '2026-12-25');
+    expect(out).toStartWith('---\ntype: analysis\n');
+  });
+
+  test('defaults a null sub_mode to analysis and omits absent optional keys', () => {
     const out = rewriteInvestigatorFrontmatter(
       '---\nsub_mode: other\n---\nBody only\n',
       { sub_mode: null, declared_at: '2026-12-20T00:00:00.000Z' },

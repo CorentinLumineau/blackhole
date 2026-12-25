@@ -21,11 +21,10 @@ const PASSTHROUGH_FRONTMATTER_KEYS = ['issue', 'confidence', 'computed_at_revisi
  * The frontmatter rewrite mapping (`implementer.md` § Carry Staged Artifacts) — the investigator
  * working-note schema (`investigator.md` § Note schema) rewritten into the `doc-governance.md`
  * lifecycle schema. `related`/`supersedes` are omitted unless a caller supplies `supersedes` (a
- * search-before-write result — the one step this function does not itself decide). Issue #832
- * (ADR-031 Phase 2, Task 7c): `summary` is written as a JSON-quoted scalar (same convention as
- * `review_trigger`) when the caller's entry carries one — the field the generator
- * (`doc-index-generate.ts`'s `buildDocIndexRows`) reads to reproduce this note's root INDEX.md
- * row automatically, in place of the retired paired `append_row` staging entry.
+ * search-before-write result — the one step this function does not itself decide). `summary` is
+ * written as a JSON-quoted scalar (same convention as `review_trigger`) when the caller's entry
+ * carries one: `buildDocIndexRows` (`doc-index-generate.ts`) reads it to build this note's root
+ * INDEX.md row.
  */
 export const rewriteInvestigatorFrontmatter = (
   stagedContent: string,
@@ -55,9 +54,9 @@ export const rewriteInvestigatorFrontmatter = (
 };
 
 // --- append_row dedup, bullet-list discriminator (`target_path === "ARCHITECTURE.md"`) ---
-// Ported verbatim from the planner near-duplicate check (planner-tracks/04-design-track.md §4.8 Trigger A / planner.md Step 4 Trigger
-// B) — the mandatory trailing `(ADR-{NNN})` / `(analyze: issue #N)` citation suffix — reused
-// rather than a second mechanism (V-INT-02, issue #557).
+// The dedup key is the mandatory trailing `(ADR-{NNN})` / `(analyze: issue #N)` citation suffix, the
+// same key as the planner near-duplicate check (planner-tracks/04-design-track.md §4.8 Trigger A /
+// planner.md Step 4 Trigger B).
 
 /** Trailing `(...)` citation of a constraint bullet, or null when it carries none. */
 export const citationSuffix = (bulletLine: string): string | null => {
