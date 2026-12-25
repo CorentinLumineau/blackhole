@@ -28,6 +28,8 @@ const SUB_MODE_BY_FLAG = { needs_research: 'research', needs_investigation: 'inv
 const DEFAULT_AGENT_PREFIX = 'blackhole:'
 const ROUTE_FLAGS_DESIGN = ['needs_design', 'needs_brainstorm']
 const ROUTE_FLAGS_PARK = ['needs_clarification', 'needs_split']
+// Repeats ROUTER_CONFIDENCE_THRESHOLD (scripts/lib/config-defaults.ts, the SSOT): a parity test pins them.
+const ROUTER_CONFIDENCE_THRESHOLD = 70
 
 const OBJECT = { type: 'object' }
 const STATUS_ENUM = ['complete', 'blocked', 'partial']
@@ -188,7 +190,9 @@ const REVIEW_SCHEMA = {
   required: ['status', 'findings'],
 }
 
-const flagged = (route, names) => names.some((name) => route[name] === true)
+// Repeats needsDesign (scripts/lib/route-flags.ts): a low-confidence `false` counts as `true`. A parity test pins them.
+const lowDesignConfidence = (route) => typeof route.confidence?.design === 'number' && route.confidence.design < ROUTER_CONFIDENCE_THRESHOLD
+const flagged = (route, names) => names.some((name) => route[name] === true || (name === 'needs_design' && lowDesignConfidence(route)))
 
 // A worker sometimes returns the whole return object as a JSON string in `status`; it reads as a
 // failed worker although the work was done. Merge the parsed object over the result; any other
@@ -607,11 +611,9 @@ const auditModuleDirective = (requiredModules) => {
   )
 }
 
-// Repeats ROUTER_CONFIDENCE_THRESHOLD (scripts/lib/config-defaults.ts, the SSOT): a parity test pins them.
-const SECURITY_CONFIDENCE_THRESHOLD = 70
 // review-core.md § Security-mode review: a low-confidence `false` counts as `true`.
 const securityMode = (route) =>
-  route.security_review_required === true || route.confidence?.security < SECURITY_CONFIDENCE_THRESHOLD
+  route.security_review_required === true || route.confidence?.security < ROUTER_CONFIDENCE_THRESHOLD
 
 // model-routing.md § Route-derived tier bumps, the security row: only the explicit flag raises the model, never a low
 // confidence. A parity test pins these models to its tables.

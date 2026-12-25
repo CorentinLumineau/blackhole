@@ -13,6 +13,7 @@ import { isAdrPath, unquote } from './doc-status-vocabulary.ts';
 import { FORGE_CLI_MAX_BUFFER } from './forge-adapter/spawn.ts';
 import { readJsonFile } from './fs.ts';
 import { checkCampaignPlanBase } from './plan-base.ts';
+import { designFlagText, needsDesign } from './route-flags.ts';
 import { NOTE_KINDS, planBody, stagedPlanIsStale } from './stage-document.ts';
 import { bareSize } from './unit-size.ts';
 
@@ -48,10 +49,10 @@ const FLAG_TO_ROUTE: Array<[string, string]> = [
   ['needs_research', 'research'],
 ];
 
-/** Manifest routes the issue's route promises: `plan` always, plus one per set `needs_*` flag. */
+/** Manifest routes the issue's route promises: `plan` always, plus one per set `needs_*` flag (`needsDesign` for the design). */
 export const promisedRoutes = (route: RouteFlags): string[] => [
   'plan',
-  ...FLAG_TO_ROUTE.filter(([flag]) => route[flag] === true).map(([, name]) => name),
+  ...FLAG_TO_ROUTE.filter(([flag]) => (flag === 'needs_design' ? needsDesign(route) : route[flag] === true)).map(([, name]) => name),
 ];
 
 /** Promised routes with no valid manifest entry; a null manifest is every promised route. */
@@ -156,7 +157,8 @@ export const dispatchVerdict = (input: DispatchVerdictInput): DispatchVerdict =>
   if (route.needs_clarification === true) reasons.push('needs_clarification: park');
   if (route.needs_split === true) reasons.push('needs_split: park');
 
-  const conceptFlags = (['needs_design', 'needs_brainstorm'] as const).filter((f) => route[f] === true);
+  const designFlag = designFlagText(route);
+  const conceptFlags = [...(needsDesign(route) ? [designFlag] : []), ...(route.needs_brainstorm === true ? ['needs_brainstorm'] : [])];
   if (conceptFlags.length > 0) {
     const targetHash = resolveTargetHash(route, currentBodyHash);
     const approved =

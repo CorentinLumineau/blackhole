@@ -277,8 +277,8 @@ recorded owner approval (ADR-069): park it (`decision-parking.md` § Design and 
 **After the approval** — once the design is `ready` (promoted here, or by the resume below) and its approval is recorded:
 spawn `planner` with no `track` directive and the design note `plans/issue-N-design.md` as input, then apply the
 Planner gate (`orchestrator-delegation.md`). Never spawn the design track again. `wave-plan.ts` derives this state and drops
-the design step from the unit's chain: in a `campaign-chains` `decide` run, pass `design_approved: true` on a `needs_design`
-issue whose receipt chain starts at `plan`.
+the design step from the unit's chain: in a `campaign-chains` `decide` run, pass `design_approved: true` on an issue
+with an approved design whose receipt chain starts at `plan`.
 
 The orchestrator applies only the worker JSON's `status` field as returned — it never
 re-derives or second-guesses the verdict itself: this dispatch branch has no code path that

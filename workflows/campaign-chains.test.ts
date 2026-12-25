@@ -92,6 +92,9 @@ const FIXTURES: [string, Record<string, unknown> | null, string][] = [
   ['needs_investigation', { needs_investigation: true }, 'investigate'],
   ['needs_analysis', { needs_analysis: true }, 'investigate'],
   ['needs_design', { needs_design: true }, 'design-concept'],
+  ['a design confidence under the threshold', { needs_design: false, confidence: { design: ROUTER_CONFIDENCE_THRESHOLD - 1 } }, 'design-concept'],
+  ['a design confidence at the threshold', { needs_design: false, confidence: { design: ROUTER_CONFIDENCE_THRESHOLD } }, 'implement'],
+  ['a low brainstorm confidence', { needs_brainstorm: false, confidence: { brainstorm: 20 } }, 'implement'],
   ['needs_brainstorm', { needs_brainstorm: true }, 'design-concept'],
   ['plain', {}, 'implement'],
   ['research with design', { needs_research: true, needs_design: true }, 'investigate'],
@@ -1333,7 +1336,7 @@ describe('dispatch reviewer mode and implementer return', () => {
   });
 
   test('the script repeats the router confidence threshold', () => {
-    expect(SOURCE).toContain(`const SECURITY_CONFIDENCE_THRESHOLD = ${ROUTER_CONFIDENCE_THRESHOLD}\n`);
+    expect(SOURCE).toContain(`const ROUTER_CONFIDENCE_THRESHOLD = ${ROUTER_CONFIDENCE_THRESHOLD}\n`);
   });
 
   const returned = (prompt: string) => JSON.parse(/<implementer-return>\n(.*)\n<\/implementer-return>/.exec(prompt)![1]);
