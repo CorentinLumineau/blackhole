@@ -68,9 +68,8 @@ A yes lifts this one hold, for one head SHA and one verdict of the script. Nothi
    In `ask` as in `park` mode it is recorded by `park` then `resolve`, here with `park --json-in <file>`, because the text holds paths and a branch
    name that a shell would expand. `question` is one line: the PR, its head branch when it is not the campaign's own, and, word for word, the
    `summary` that the command below prints without `--id` and `--campaign-dir` (the head SHA and everything the PR is held for).
-   `options` are `Approve` (merges this head with these risks) and `Hold` (nothing
-   changes), `recommended` is `Hold`, `refs` are the PR's queue issues, and there is no `gate`. The issue keeps its `status` and its `needs-chef`
-   note while it waits: this hold replaces the `blocked` and `awaiting-owner-on-return` of the park contract.
+   `options` are `Approve` (merges this head with these risks) and `Hold` (nothing changes), `recommended` is `Hold`, `refs` are the PR's queue
+   issues, and there is no `gate`. The issue keeps its `status` and its `needs-chef` note while it waits: this hold replaces the `blocked` and `awaiting-owner-on-return` of the park contract.
 2. **What counts as the yes**: exit `0` of this command, which only reads: the answers to that question in `owner-decisions.json`, which only
    `resolve` writes, and the JSON that `merge-risk.ts` printed for that head.
 
@@ -87,7 +86,8 @@ A yes lifts this one hold, for one head SHA and one verdict of the script. Nothi
    verdict it prints now and goes on to its merge call, pinned to that head, only on exit `0`. On exit `1` it is a new hold.
 
 Under `leave-open` a person merges on the forge, which is also the other valid end in every mode. Closing the PR or sending it back to
-`phase: implement` takes an answer that says so; `Hold` does neither.
+`phase: implement` takes an answer that says so; `Hold` does neither. Before `phase: implement`, remove the label and clear the note as in step 3:
+while one of them stays, the PR counts as held and no worker is planned for it.
 
 ## Edge cases
 

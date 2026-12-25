@@ -1,0 +1,20 @@
+{
+  "decisions": [
+    {
+      "date": "2026-01-01",
+      "text": "Merge PR #41? [head 3131313131313131313131313131313131313131; github-workflows: .github/workflows/ci.yml] → Approve",
+      "refs": [31],
+      "evidence": "",
+      "id": "PD-1",
+      "answer": "Approve"
+    },
+    {
+      "date": "2026-01-01",
+      "text": "Merge PR #41 now? [head 3131313131313131313131313131313131313131; github-workflows: .github/workflows/ci.yml] → Hold",
+      "refs": [31],
+      "evidence": "",
+      "id": "PD-2",
+      "answer": "Hold"
+    }
+  ]
+}

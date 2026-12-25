@@ -260,5 +260,40 @@
     ],
     "exit": 0,
     "stdout": "{\"schema_version\":1,\"target\":5,\"capacity\":5,\"live\":2,\"slots\":3,\"from\":4,\"direction\":\"up\",\"limited_by\":\"memory\",\"reason\":\"4 to 5: limited by memory (5859 MB available)\",\"terms\":[{\"term\":\"cap\",\"limit\":12,\"reading\":\"scaling.cap 12\"},{\"term\":\"tokens\",\"limit\":10,\"reading\":\"usage left fits 10 workers\"},{\"term\":\"memory\",\"limit\":5,\"reading\":\"5859 MB available\"},{\"term\":\"load\",\"limit\":12,\"reading\":\"load 1.5 on 12 cores\"},{\"term\":\"ramp\",\"limit\":6,\"reading\":\"at most 2 more per wave\"},{\"term\":\"ready\",\"limit\":11,\"reading\":\"9 units can start\"}]}\n"
+  },
+  {
+    "step": 15,
+    "kind": "run",
+    "name": "merge-approval",
+    "args": [
+      "--head",
+      "<sha:1>",
+      "--verdict",
+      "<repo>/.blackhole/verdict-workflow.json",
+      "--id",
+      "PD-1",
+      "--campaign-dir",
+      "<repo>/.blackhole"
+    ],
+    "exit": 0,
+    "stdout": "{\"approved\":true,\"reason\":null,\"summary\":\"[head <sha:1>; github-workflows: .github/workflows/ci.yml]\"}\n"
+  },
+  {
+    "step": 16,
+    "kind": "run",
+    "name": "merge-approval",
+    "args": [
+      "--head",
+      "<sha:1>",
+      "--verdict",
+      "<repo>/.blackhole/verdict-workflow.json",
+      "--id",
+      "PD-2",
+      "--campaign-dir",
+      "<repo>/.blackhole"
+    ],
+    "exit": 1,
+    "stdout": "{\"approved\":false,\"reason\":\"PD-2 was answered \\\"Hold\\\", which is no bare approval\",\"summary\":\"[head <sha:1>; github-workflows: .github/workflows/ci.yml]\"}\n",
+    "stderr": ""
   }
 ]

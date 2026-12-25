@@ -208,12 +208,40 @@
         "--input",
         "{\"live\":2,\"ready\":9,\"parallel_max\":4,\"scaling\":{\"floor\":1,\"cap\":12},\"previous\":{\"capacity\":4,\"target\":4,\"age_minutes\":5},\"tokens_fit\":10,\"host\":{\"mem_available_mb\":5859,\"load1\":1.5,\"cores\":12}}"
       ]
+    },
+    {
+      "run": "merge-approval",
+      "args": [
+        "--head",
+        "3131313131313131313131313131313131313131",
+        "--verdict",
+        "<repo>/.blackhole/verdict-workflow.json",
+        "--id",
+        "PD-1",
+        "--campaign-dir",
+        "<repo>/.blackhole"
+      ]
+    },
+    {
+      "run": "merge-approval",
+      "args": [
+        "--head",
+        "3131313131313131313131313131313131313131",
+        "--verdict",
+        "<repo>/.blackhole/verdict-workflow.json",
+        "--id",
+        "PD-2",
+        "--campaign-dir",
+        "<repo>/.blackhole"
+      ],
+      "expect_exit": 1
     }
   ],
   "assert": [
     {
       "golden": "trace.json",
       "covers": [
+        "script:merge-approval",
         "script:merge-risk",
         "script:resource-gate",
         "script:scale",
