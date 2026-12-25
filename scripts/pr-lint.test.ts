@@ -20,10 +20,15 @@ case "$*" in
   *"contents/e2e/coverage-baseline.json"*)
     if [ -n "$FAKE_BASE_BASELINE_FAIL" ]; then echo "gh: $FAKE_BASE_BASELINE_FAIL" >&2; exit 1; fi
     printf '%s' "$FAKE_BASE_BASELINE" ;;
-  *"/issues/"*"-q .title"*)
-    if [ -n "$FAKE_TITLE_FAIL" ]; then exit 1; fi
-    printf '%s\\n' "$FAKE_TITLE" ;;
-  *"/issues/"*) printf '%s\\n' "$FAKE_LABELS" ;;
+  "issue view "*)
+    echo OPEN ;;
+  *"/issues/"*)
+    if [ -n "$FAKE_ISSUE_FAIL" ]; then exit 1; fi
+    if [ -n "$FAKE_TITLE_FAIL" ]; then
+      jq -n --arg l "$FAKE_LABELS" '{labels: ($l | split("\\n") | map(select(. != "") | {name: .}))}'
+    else
+      jq -n --arg t "$FAKE_TITLE" --arg l "$FAKE_LABELS" '{title: $t, labels: ($l | split("\\n") | map(select(. != "") | {name: .}))}'
+    fi ;;
   *"/files"*)
     printf '%s\\n' "\${FAKE_FILES:-a.txt}" | while IFS= read -r f; do printf 'modified\\t%s\\n' "$f"; done
     if [ -n "$FAKE_REMOVED" ]; then printf 'removed\\t%s\\n' "$FAKE_REMOVED"; fi ;;
@@ -71,6 +76,7 @@ const lint = (labels: string[], env: Record<string, string> = {}) => {
       FAKE_BODY: 'Closes #7',
       FAKE_TITLE: 'fix(x): a title',
       FAKE_TITLE_FAIL: '',
+      FAKE_ISSUE_FAIL: '',
       FAKE_HEAD: 'claude/issue-7',
       FAKE_COMMITS: '',
       FAKE_BASE_BASELINE: '',
@@ -433,5 +439,87 @@ describe.skipIf(IS_WINDOWS)('pr-lint Hook-verdict line', () => {
 
   test('a PR touching neither the patterns nor the corpus skips the replay', () => {
     expect(lint(['ready'], { FAKE_FILES: 'scripts/x.ts', FAKE_HOOK_OUT: FLIP }).code).toBe(0);
+  });
+});
+
+// POSIX-only: spawns bash with #!/usr/bin/env bash stubs to execute scripts/pr-lint.sh.
+describe.skipIf(IS_WINDOWS)('pr-lint per-issue gh api caching', () => {
+  const DOC = 'documentation/reviews/review-fix-x-a-title.md';
+  const issueCalls = (logPath: string, n: number) =>
+    fs
+      .readFileSync(logPath, 'utf8')
+      .split('\n')
+      .filter((line) => new RegExp(`repos/o/r/issues/${n}(\\s|$)`).test(line));
+
+  test('a PR closing one issue calls gh api repos/.../issues/<n> at most once across ready-label and review-trace checks', () => {
+    const log = path.join(dir, 'gh-single.log');
+    const r = lint(['ready'], {
+      GH_LOG: log,
+      READY_LABEL: 'ready',
+      FAKE_FILES: `scripts/x.ts\n${DOC}`,
+      REVIEW_TRACE_TODAY: '2026-12-30',
+    });
+    expect(r.code).toBe(0);
+    expect(r.out).toContain('pr-lint: OK');
+    expect(r.out).not.toContain('Review trace');
+    expect(issueCalls(log, 7)).toHaveLength(1);
+  });
+
+  test('a group PR closing multiple issues calls gh api repos/.../issues/<n> once per issue while checking both labels and titles', () => {
+    const log = path.join(dir, 'gh-group.log');
+    const r = lint(['ready'], {
+      GH_LOG: log,
+      READY_LABEL: 'ready',
+      FAKE_BODY: 'Closes #1\nCloses #2',
+      FAKE_COMMITS: 'feat: a\n\nCloses #1\nfeat: b\n\nCloses #2',
+      FAKE_FILES: 'scripts/x.ts',
+      REVIEW_TRACE_TODAY: '2026-12-23',
+    });
+    expect(r.code).toBe(0);
+    expect(r.out).toContain(`::warning::Review trace: no review document (${DOC} or ${DOC})`);
+    expect(issueCalls(log, 1)).toHaveLength(1);
+    expect(issueCalls(log, 2)).toHaveLength(1);
+  });
+
+  test('a PR linked via Part of #N (closing=0) fetches the referenced issue once for review trace', () => {
+    const log = path.join(dir, 'gh-ref.log');
+    const r = lint(['ready'], {
+      GH_LOG: log,
+      READY_LABEL: 'ready',
+      FAKE_BODY: 'Part of #7',
+      FAKE_FILES: `scripts/x.ts\n${DOC}`,
+      REVIEW_TRACE_TODAY: '2026-12-30',
+    });
+    expect(r.code).toBe(0);
+    expect(r.out).toContain('pr-lint: OK');
+    expect(r.out).not.toContain('Review trace');
+    expect(issueCalls(log, 7)).toHaveLength(1);
+  });
+
+  test('a failed gh api lookup in the ready-label check stops the lint', () => {
+    const r = lint(['ready'], { READY_LABEL: 'ready', FAKE_ISSUE_FAIL: '1' });
+    expect(r.code).not.toBe(0);
+    expect(r.out).not.toContain('pr-lint: OK');
+  });
+
+  test('a failed gh api lookup during review trace (when READY_LABEL is unset) still emits the warning', () => {
+    const r = lint(['ready'], {
+      READY_LABEL: '',
+      FAKE_ISSUE_FAIL: '1',
+      REVIEW_TRACE_TODAY: '2026-12-30',
+    });
+    expect(r.code).toBe(0);
+    expect(r.out).toContain('::warning::Review trace: could not read the title of #7');
+  });
+
+  test('a failed gh api lookup for a Part of #N ref during review trace still emits the warning', () => {
+    const r = lint(['ready'], {
+      READY_LABEL: 'ready',
+      FAKE_BODY: 'Part of #7',
+      FAKE_ISSUE_FAIL: '1',
+      REVIEW_TRACE_TODAY: '2026-12-30',
+    });
+    expect(r.code).toBe(0);
+    expect(r.out).toContain('::warning::Review trace: could not read the title of #7');
   });
 });
