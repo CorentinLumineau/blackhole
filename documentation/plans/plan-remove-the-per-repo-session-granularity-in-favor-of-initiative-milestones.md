@@ -32,7 +32,7 @@ The reference of the layer and its ADR are deleted, and every pointer to them. `
 
 ## Codebase Conventions
 - The planner reads grouping budgets from `pr_sizing` through `resolveEffectiveMode`.
-- A group is `group_id`, `group_lead` and `group_members` on the queue entries. The worktree of a group is the worktree of its `group_lead`; a fix round may be keyed by another member.
+- A group is `group_id`, `group_lead` and `group_members` on the queue entries. The worktree of a group is the worktree of its `group_lead`; a round on its open pull request may be keyed by another member.
 
 ## Dependency Blast-Radius
 The removed module has five importers outside specs. All are rewired or deleted here.
@@ -54,7 +54,7 @@ The removed module has five importers outside specs. All are rewired or deleted 
 ## Risks
 | Risk | Mitigation |
 |------|------------|
-| A config written from the last release's template still carries the block | Nothing reads it any more, so it is inert. The pull request has an upgrade note |
+| A config whose owner added the optional block still carries it | Nothing reads it any more, so it is inert. The pull request has an upgrade note |
 | A repo that relied on the batch default stops grouping | Expected: `pr_sizing.mode: milestone` or an initiative milestone groups now. Named in the upgrade note |
 
 ## Rollback
