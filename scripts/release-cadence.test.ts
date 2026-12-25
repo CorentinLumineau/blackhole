@@ -1,6 +1,5 @@
 import { afterEach, describe, expect, spyOn, test } from 'bun:test';
 import * as childProcess from 'child_process';
-import { execSync } from 'child_process';
 import * as fs from 'fs';
 import * as path from 'path';
 import { GIT_NETWORK_TIMEOUT_MS } from './lib/git-network.ts';
@@ -30,7 +29,7 @@ import {
 import { NOTES_FOOTER, headHasSkipRelease, type MergedPr } from './lib/release-cadence.ts';
 
 const REPO = path.join(import.meta.dirname, '..');
-const REPO_HEAD = execSync('git rev-parse HEAD', { cwd: REPO, encoding: 'utf-8' }).trim();
+const FAKE_HEAD = 'a'.repeat(40);
 const WORKFLOW = path.join(REPO, '.github', 'workflows', 'release-cadence.yml');
 const RELEASE_WORKFLOW = path.join(REPO, '.github', 'workflows', 'release.yml');
 const LIB_SRC = path.join(import.meta.dirname, 'lib', 'release-cadence.ts');
@@ -92,6 +91,7 @@ type MockBits = {
   builtVersions?: string[];
   pkgVersion?: string;
   commitVerified?: (sha: string) => boolean;
+  isAncestor?: (ancestor: string, descendant: string) => boolean;
   commits?: PendingCommit[];
   headSha?: string;
   now?: () => Date;
@@ -107,7 +107,7 @@ function mockDeps(bits: MockBits = {}): ReleaseCadenceDeps & { bits: Required<Pi
   const pushed = bits.pushed ?? [];
   const builtVersions = bits.builtVersions ?? [];
   const logs = bits.logs ?? [];
-  const headSha = bits.headSha ?? REPO_HEAD;
+  const headSha = bits.headSha ?? FAKE_HEAD;
   const verifyRuns =
     bits.verify === false
       ? [{ status: 'completed', conclusion: 'failure', headSha: headSha }]
@@ -136,6 +136,7 @@ function mockDeps(bits: MockBits = {}): ReleaseCadenceDeps & { bits: Required<Pi
     releaseState: () => 'none',
     reportUnpublished: () => undefined,
     isVerified: (sha) => (bits.commitVerified ? bits.commitVerified(sha) : true),
+    isAncestor: (ancestor, descendant) => (bits.isAncestor ? bits.isAncestor(ancestor, descendant) : ancestor === descendant),
     headSha: () => headSha,
     readPkgVersion: () => bits.pkgVersion ?? '0.30.1',
     writeNotes: (tag, markdown) => {

@@ -60,6 +60,7 @@ function makeDeps(overrides: Partial<ReleaseCadenceDeps> = {}) {
     releaseState: () => 'none',
     reportUnpublished: () => undefined,
     isVerified: () => true,
+    isAncestor: (ancestor, descendant) => ancestor === descendant,
     headSha: () => '0'.repeat(40),
     readPkgVersion: () => '1.1.0',
     writeNotes: () => undefined,

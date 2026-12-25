@@ -25,6 +25,7 @@ import {
   validateRelease,
   type ReleaseDeps,
 } from '../../release.ts';
+import { isAncestor } from '../stack-merge.ts';
 import { defaultCommitVerified, listVerifyRuns } from './freshness.ts';
 
 const DEFAULT_ROOT = path.resolve(import.meta.dirname, '..', '..', '..');
@@ -77,6 +78,7 @@ export type ReleaseCadenceDeps = {
   /** Hands a tag to the workflow's `publish` job. */
   reportUnpublished: (tag: string) => void;
   isVerified: (sha: string) => boolean;
+  isAncestor: (ancestor: string, descendant: string) => boolean;
   headSha: () => string;
   readPkgVersion: () => string;
   writeNotes: (tag: string, markdown: string) => void;
@@ -221,7 +223,8 @@ export function createDefaultReleaseCadenceDeps(
     remoteTagExists: (tag) => remoteTagExists(git, tag),
     releaseState: (tag) => releaseStateVia(runGhCmd, tag),
     reportUnpublished: reportUnpublishedOutput,
-    isVerified: (sha) => defaultCommitVerified(sha, git, process.env),
+    isVerified: (sha) => defaultCommitVerified(sha, git, process.env, repoRoot),
+    isAncestor: (ancestor, descendant) => isAncestor(repoRoot, ancestor, descendant),
     headSha: () => git('git rev-parse HEAD'),
     readPkgVersion: () => {
       const pkg = readJsonFile(path.join(repoRoot, 'package.json'), 'package.json') as { version: string };

@@ -18,8 +18,7 @@ import { tagRelease, validateRelease } from './release.ts';
 import { parseFirstParentLog, type PendingCommit } from './lib/release-policy.ts';
 import { cleanGitEnv, withTempGitRepo } from './lib/test-fixtures.ts';
 
-const REPO = path.join(import.meta.dirname, '..');
-const REPO_HEAD = execSync('git rev-parse HEAD', { cwd: REPO, encoding: 'utf-8' }).trim();
+const FAKE_HEAD = 'a'.repeat(40);
 
 class ProcessExitError extends Error {
   constructor(readonly code: number | undefined) {
@@ -83,7 +82,7 @@ function makeDeps(opts: {
     log: (msg) => logs.push(msg),
     error: (msg) => errors.push(msg),
     pendingCommits: () => opts.commits ?? logCommits('chore(release): prepare v1.2.0 [skip release]'),
-    listVerifyRuns: () => [{ status: 'completed', conclusion: 'success', headSha: REPO_HEAD }],
+    listVerifyRuns: () => [{ status: 'completed', conclusion: 'success', headSha: FAKE_HEAD }],
     latestVTag: () => 'v1.1.0',
     tagDateIso: () => '2020-01-01T00:00:00Z',
     tagCreatedIso: () => (opts.tagCreated === undefined ? '2026-12-03T17:29:00Z' : opts.tagCreated),
@@ -94,7 +93,8 @@ function makeDeps(opts: {
       handedOver.push(tag);
     },
     isVerified: () => true,
-    headSha: () => REPO_HEAD,
+    isAncestor: (ancestor, descendant) => ancestor === descendant,
+    headSha: () => FAKE_HEAD,
     readPkgVersion: () => opts.pkgVersion ?? '1.2.0',
     writeNotes: (tag, markdown) => {
       writtenNotes.push(tag);

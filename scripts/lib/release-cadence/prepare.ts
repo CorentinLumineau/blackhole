@@ -1,4 +1,3 @@
-import * as path from 'path';
 import {
   CADENCE_THRESHOLD,
   decideCut,
@@ -14,7 +13,6 @@ import {
   shouldSkipCadenceForParisSunday,
   type MergedPr,
 } from '../release-cadence.ts';
-import { isAncestor } from '../stack-merge.ts';
 import type {
   CadenceAnchor,
   CadenceEvaluation,
@@ -22,8 +20,6 @@ import type {
   CliArgs,
   ReleaseCadenceDeps,
 } from './deps.ts';
-
-const DEFAULT_ROOT = path.resolve(import.meta.dirname, '..', '..', '..');
 
 export function versionFromTag(tag: string | null, pkgVersion: string): string {
   if (!tag) return pkgVersion;
@@ -37,7 +33,7 @@ export function resolveTargetRelease(anchor: CadenceAnchor, commits: PendingComm
 
 function evaluateFreshnessSafe(deps: ReleaseCadenceDeps, tip: string): ReturnType<typeof evaluateFreshness> {
   try {
-    return evaluateFreshness(deps.listVerifyRuns(), (runSha) => isAncestor(DEFAULT_ROOT, runSha, tip));
+    return evaluateFreshness(deps.listVerifyRuns(), (runSha) => deps.isAncestor(runSha, tip));
   } catch (err) {
     return {
       ok: false,
