@@ -815,6 +815,38 @@ describe('deriveParentTips (pure)', () => {
   test('stacked_on_pr names the parent PR when the parent has no queue issue', () => {
     expect(parentPrOf({ '2': { stacked_on_pr: 99 } }, 2, 1)).toBe(99);
   });
+
+  test('memoizes parent PR head fetches across sibling children for both resolved and null responses (#3250)', () => {
+    const siblings: QueueIssues = {
+      '1': { status: 'merged', pr: 41 },
+      '2': { status: 'ready', pr: 42, stacked_on: 1 },
+      '3': { status: 'ready', pr: 43, stacked_on: 1 },
+      '4': { status: 'ready', pr: 44, stacked_on_pr: 99 },
+      '5': { status: 'ready', pr: 45, stacked_on_pr: 99 },
+    };
+    const asked: number[] = [];
+    const out = deriveParentTips(
+      [
+        child({ issue: 2, pr: 42, parentTipSha: null }),
+        child({ issue: 3, pr: 43, parentTipSha: 'b'.repeat(40) }),
+        child({ issue: 4, pr: 44, parentTipSha: null }),
+        child({ issue: 5, pr: 45, parentTipSha: null }),
+      ],
+      siblings,
+      1,
+      'github',
+      'o/r',
+      (_f, _r, pr) => {
+        asked.push(pr);
+        return pr === 41 ? merged : null;
+      },
+    );
+    expect(asked).toEqual([41, 99]);
+    expect(out[0]).toMatchObject({ issue: 2, parentTipSha: HEAD, tipSource: 'merged-parent-head', parentPr: 41, parentHead: HEAD });
+    expect(out[1]).toMatchObject({ issue: 3, parentTipSha: 'b'.repeat(40), parentPr: 41, parentHead: HEAD });
+    expect(out[2]).toMatchObject({ issue: 4, parentTipSha: null });
+    expect(out[3]).toMatchObject({ issue: 5, parentTipSha: null });
+  });
 });
 
 // The squash-replay recovery with no captured tip: a squashed parent, its branch deleted, a child
@@ -1212,6 +1244,18 @@ describe('lane-prefixed branches & PR head.ref resolution (#2096)', () => {
       findStackedChildren(issues, 2065, { repoSlug: 'o/r', forge: 'github', fetchRow, allowForge: true }).map((c) => c.branch),
     ).toEqual(['codex/issue-2066-override', 'cursor/issue-2067', 'blackhole/issue-2068']);
     expect(fetched).toBe(3);
+
+    const askedPrs: number[] = [];
+    const trackingFetch = (_f: unknown, _r: string, pr: number) => {
+      askedPrs.push(pr);
+      return pr === 2070 ? { head: { ref: 'codex/issue-2066-override' } } : null;
+    };
+    expect(
+      findStackedChildren(issues, 2065, { repoSlug: 'o/r', forge: 'github', fetchRow: trackingFetch, allowForge: true, onlyIssue: 2066 }).map(
+        (c) => ({ issue: c.issue, branch: c.branch }),
+      ),
+    ).toEqual([{ issue: 2066, branch: 'codex/issue-2066-override' }]);
+    expect(askedPrs).toEqual([2070]);
   });
 
   test('capture resolves parent branch from queue labels or readPrHeadRef and falls back to origin/<parentBranch>', () => {
