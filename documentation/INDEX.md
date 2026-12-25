@@ -47,6 +47,7 @@
 | audits/hunt-coverage-wave-3.md | Improvement hunt report: coverage, wave 3 | analysis | current | on release |
 | audits/hunt-coverage-wave-5.md | Improvement hunt report: coverage, wave 5 | analysis | current | on release |
 | audits/hunt-coverage-wave-6.md | Improvement hunt report: coverage, wave 6 | analysis | current | on release |
+| audits/hunt-perf-wave-1.md | Improvement hunt report: perf, wave 1 | analysis | current | on release |
 | audits/hunt-quickwins-wave-4.md | Improvement hunt report: quickwins, wave 4 | analysis | current | on release |
 | audits/hunt-quickwins-wave-6.md | Improvement hunt report: quickwins, wave 6 | analysis | current | on release |
 | audits/hunt-refactor-wave-3.md | Improvement hunt report: refactor, wave 3 | analysis | current | on release |
