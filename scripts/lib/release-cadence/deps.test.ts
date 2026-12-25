@@ -116,8 +116,8 @@ describe('createDefaultReleaseCadenceDeps', () => {
     });
   });
 
-  test('evaluates isAncestor and isVerified against the passed repoRoot instead of DEFAULT_ROOT', () => {
-    withTempGitRepo('cadence-deps-root-', (dir) => {
+  test('evaluates isAncestor and isVerified against the passed repoRoot instead of DEFAULT_ROOT', () =>
+    withTempGitRepo('cadence-deps-root-', async (dir) => {
       const runGit = (cmd: string) => execSync(cmd, { cwd: dir, encoding: 'utf-8', env: cleanGitEnv() }).trim();
       fs.writeFileSync(path.join(dir, 'a.txt'), 'one\n');
       runGit('git add a.txt && git commit -m "first"');
@@ -145,6 +145,5 @@ describe('createDefaultReleaseCadenceDeps', () => {
         if (prevRepo === undefined) delete process.env.GITHUB_REPOSITORY;
         else process.env.GITHUB_REPOSITORY = prevRepo;
       }
-    });
-  });
+    }));
 });
