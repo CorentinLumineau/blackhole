@@ -3,7 +3,7 @@ import type { ReplayResult, RestackResult } from '../stack-merge.ts';
 export type MergeOutcome = ReplayResult | RestackResult;
 
 export type MergeOutcomeHandlers<R extends MergeOutcome, T> = {
-  [S in R['status']]: (result: Extract<R, { status: S }>) => T;
+  [S in MergeOutcome['status']]: (result: Extract<R, { status: S }>) => T;
 };
 
 /**
@@ -15,7 +15,8 @@ export function dispatchMergeOutcome<R extends MergeOutcome, T>(
   result: R,
   handlers: MergeOutcomeHandlers<R, T>,
 ): T {
-  switch (result.status) {
+  const outcome: MergeOutcome = result;
+  switch (outcome.status) {
     case 'conflict':
       return handlers.conflict(result as Extract<R, { status: 'conflict' }>);
     case 'unsupported':
@@ -27,7 +28,7 @@ export function dispatchMergeOutcome<R extends MergeOutcome, T>(
     case 'up-to-date':
       return handlers['up-to-date'](result as Extract<R, { status: 'up-to-date' }>);
     default: {
-      const exhaustive: never = result;
+      const exhaustive: never = outcome;
       throw new Error(`Unexpected merge outcome status: ${String((exhaustive as { status?: unknown })?.status)}`);
     }
   }

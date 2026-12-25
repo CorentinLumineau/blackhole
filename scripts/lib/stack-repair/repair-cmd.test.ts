@@ -131,19 +131,19 @@ describe('handleReplayOutcome', () => {
       expect(errs.join('\n')).toContain('stack-parent-abandoned:#2');
 
       expect(
-        handleReplayOutcome({ status: 'unsupported', reason: 'old git' }, samplePlan.child, 'squash', 'replay', 2, ctx),
+        handleReplayOutcome({ status: 'unsupported', reason: 'old git' }, samplePlan.child, 'rewrite', 'replay', 2, ctx),
       ).toBe(false);
       expect(
         handleReplayOutcome(
           { status: 'refused', code: 'unowned', reason: 'foreign' },
           samplePlan.child,
-          'squash',
+          'rewrite',
           'replay',
           2,
           ctx,
         ),
       ).toBe(false);
-      expect(handleReplayOutcome({ status: 'up-to-date' }, samplePlan.child, 'squash', 'replay', 2, ctx)).toBe(true);
+      expect(handleReplayOutcome({ status: 'up-to-date' }, samplePlan.child, 'rewrite', 'replay', 2, ctx)).toBe(true);
       expect(
         handleReplayOutcome(
           {
@@ -156,7 +156,7 @@ describe('handleReplayOutcome', () => {
             pushed: true,
           },
           samplePlan.child,
-          'squash',
+          'rewrite',
           'replay',
           2,
           ctx,
