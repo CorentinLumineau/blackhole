@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'bun:test';
-import { findMatchingClose, scanTopLevelPunct, stripTsCommentsAndStrings, tokenizeTsSource } from './ts-tokens.ts';
+import { findMatchingClose, scanTopLevelPunct, stripTsCommentsAndStrings, tokenizeTsSource, tokenizeTsSpans } from './ts-tokens.ts';
 
 describe('tokenizeTsSource', () => {
   test('strips line and block comments while keeping surrounding code tokens', () => {
@@ -135,5 +135,18 @@ describe('stripTsCommentsAndStrings', () => {
     expect(lines[0]).not.toContain('header');
     expect(lines[1]).toContain('JSON.stringify(data)');
     expect(lines[2]).not.toContain('footer');
+  });
+});
+
+describe('tokenizeTsSpans', () => {
+  test('attaches exact half-open source offsets while skipping comments', () => {
+    const src = "const x = /* block */ spawnSync('git', ['push']);";
+    const spans = tokenizeTsSpans(src);
+    const call = spans.find((t) => t.kind === 'ident' && t.value === 'spawnSync');
+    expect(call).toBeDefined();
+    expect(src.slice(call!.start, call!.end)).toBe('spawnSync');
+    const str = spans.find((t) => t.kind === 'string' && t.value === 'push');
+    expect(str).toBeDefined();
+    expect(src.slice(str!.start, str!.end)).toBe("'push'");
   });
 });
