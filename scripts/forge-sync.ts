@@ -8,6 +8,7 @@ import { REVIEW_LABEL } from './lib/campaign-status/pr-signals.ts';
 import { approvalGap, type ApprovalGap } from './lib/merge-gate/pr-readiness.ts';
 import { adapterForCampaign } from './lib/forge-adapter/for-campaign.ts';
 import type { ForgeAdapter, ForgeIssue, ForgePr } from './lib/forge-adapter/types.ts';
+import { isOwnerAssociation, readTrustedAuthors, withAssociations } from './lib/author-trust.ts';
 import { readJsonFile } from './lib/fs.ts';
 import { GIT_REPO_ENV_VARS } from './lib/git-env-guard.ts';
 import { MERGED_PR_LIMIT } from './lib/campaign-status/forge.ts';
@@ -22,7 +23,7 @@ import { resolveInitiativeLane } from './lib/initiative-claim.ts';
 import { readLaneConfig } from './lib/lane.ts';
 import { repairOrphans, settleInitiatives, type Orphan, type RepairView, type SettleResult } from './lib/lifecycle-repair.ts';
 import { defaultGit } from './lib/merged-branch-cleanup.ts';
-import { BLOCKED_RECHECK_COMMENT_CAP, blockedEntriesToRead, LINKED_PR_LANDED, OWNER_ASSOCIATIONS, OWNER_DECISION_COMMENT, prsOutsideWindow, readPromotedReviews, readVerdictDates, syncQueue, type SyncInput, type SyncResult } from './lib/forge-sync.ts';
+import { BLOCKED_RECHECK_COMMENT_CAP, blockedEntriesToRead, LINKED_PR_LANDED, OWNER_DECISION_COMMENT, prsOutsideWindow, readPromotedReviews, readVerdictDates, syncQueue, type SyncInput, type SyncResult } from './lib/forge-sync.ts';
 import { promotionGap } from './lib/merge-gate/review-independence.ts';
 import { initiativeMembers } from './lib/initiative-members.ts';
 import { campaignLoops } from './lib/initiative-pauses.ts';
@@ -52,7 +53,7 @@ import { reconcileLedgerFromQueue, type LedgerFinding, type QueueReconcileSummar
 
 const USAGE = 'Usage: bun run scripts/forge-sync.ts [--campaign-dir <dir>] [--lane <name>] [--dry-run]';
 
-type Config = { repo?: string; forge?: string; scope_milestone?: string; scope_labels?: string[]; audit_scope_labels?: string[]; default_touch_paths?: string[]; touch_paths_by_label?: Record<string, string[]>; size_label_prefix?: string; catchup?: unknown; decisions?: unknown; merge_mode?: string };
+type Config = { repo?: string; forge?: string; scope_milestone?: string; scope_labels?: string[]; audit_scope_labels?: string[]; default_touch_paths?: string[]; touch_paths_by_label?: Record<string, string[]>; size_label_prefix?: string; trusted_authors?: unknown; catchup?: unknown; decisions?: unknown; merge_mode?: string };
 
 /**
  * Open issues, plus closed ones only when a live queue entry is missing from the open list. A list is read by page, so a
@@ -78,6 +79,20 @@ async function readIssues(adapter: ForgeAdapter, queue: QueueJson | null): Promi
     }
   }
   return { issues, gone };
+}
+
+/** The open issues and open fork pull requests with their authors' association read where the forge's rows leave it out (`associationReader`); no other row is judged by its author. */
+async function withAuthors(adapter: ForgeAdapter, issues: ForgeIssue[], prs: ForgePr[], trusted: ReadonlySet<string>): Promise<{ issues: ForgeIssue[]; prs: ForgePr[] }> {
+  const reader = adapter.associationReader?.();
+  const unread = new Set<string>();
+  const known = async <T extends ForgeIssue | ForgePr>(rows: T[], judged: (row: T) => boolean): Promise<T[]> => {
+    const read = new Map((await withAssociations(rows.filter(judged), reader, trusted, (login, error) => {
+      if (!unread.has(login)) console.error(`forge-sync: the access of ${login} was not read, so what they filed waits for the owner; \`trusted_authors\` can name them: ${oneLine(error instanceof Error ? error.message : String(error))}`);
+      unread.add(login);
+    })).map((row) => [row.number, row] as const));
+    return rows.map((row) => read.get(row.number) ?? row);
+  };
+  return { issues: await known(issues, (i) => i.state === 'OPEN'), prs: await known(prs, (p) => p.state === 'OPEN' && p.headRepoIsFork === true) };
 }
 
 /** How long the forge gets to work out the mergeability a first read found unknown. */
@@ -138,6 +153,7 @@ export function summaryLine(r: ForgeSyncResult, scope: ReturnType<typeof readSco
     r.orphans?.length ? `${r.orphans.length} lost worker${refs(r.orphans.map((o) => o.issue))}` : '',
     r.superseded.length ? `superseded by a merged pull request${refs(r.superseded.map((s) => s.pr))}` : '',
     r.lost.length ? `claim lost to another holder${refs(r.lost)}` : '',
+    r.held.length ? `waits for the owner to accept it (${r.held.map(({ issue, author, stop }) => `#${issue} ${author}${stop ? ', stop its worker' : ''}`).join('; ')})` : '',
     r.unproven?.length ? `in-flight with no worker, pull request or worktree${refs(r.unproven)}` : '',
     r.reopened.length ? `reopened on the forge, still finished here${refs(r.reopened)}` : '',
     ...moved.map((m) => `milestone ${m.initiative}/${m.milestone} ${m.status}`),
@@ -182,7 +198,7 @@ async function readLandings(prs: number[], read: (pr: number) => PrLanding | nul
 /**
  * The owner-decision recheck's reads: the latest `Owner decision PD-NN` comment of each selected
  * blocked entry's issue, read serially, from an owner, member or collaborator only (`OWNER_ASSOCIATIONS`;
- * the repo may be public). Entries a pending decision blocks are not read. Fails closed: a read that throws,
+ * the repo may be public, and a bot in `trusted_authors` files issues but decides nothing). Entries a pending decision blocks are not read. Fails closed: a read that throws,
  * an adapter without `issueComments` (nothing is read, the pending holds still apply) and a malformed
  * `pending-decisions.json` (an answered id cannot be told from a pending one) leave the entries blocked,
  * and a failed read is repeated next sync.
@@ -206,7 +222,7 @@ async function readOwnerDecisions(adapter: ForgeAdapter, campaignDir: string, qu
     try {
       const comments = await (readComments as NonNullable<typeof readComments>)(n);
       read.add(String(n));
-      const latest = [...comments].reverse().find((c) => OWNER_DECISION_COMMENT.test(c.body) && OWNER_ASSOCIATIONS.has((c.authorAssociation ?? '').toUpperCase()));
+      const latest = [...comments].reverse().find((c) => OWNER_DECISION_COMMENT.test(c.body) && isOwnerAssociation(c.authorAssociation));
       if (latest) ownerDecisions[String(n)] = { id: (OWNER_DECISION_COMMENT.exec(latest.body) as RegExpExecArray)[1].toUpperCase(), at: latest.createdAt };
     } catch (error) {
       console.error(`forge-sync: comments of #${n} not read, so it stays blocked until the next sync: ${oneLine(error instanceof Error ? error.message : String(error))}`);
@@ -394,8 +410,11 @@ export async function runForgeSync(
   const first = readQueue(queuePath);
   const adapter = opts.adapter ?? adapterForCampaign(campaignDir, { repo: config.repo as string, forge: config.forge });
   const scope = readScope(config);
-  const { issues, gone } = await readIssues(adapter, first.queue);
-  let prs = await adapter.prList({ state: 'all', limit: MERGED_PR_LIMIT });
+  const trusted = readTrustedAuthors(config);
+  const { issues: listed, gone } = await readIssues(adapter, first.queue);
+  const authored = await withAuthors(adapter, listed, await adapter.prList({ state: 'all', limit: MERGED_PR_LIMIT }), trusted);
+  const { issues } = authored;
+  let { prs } = authored;
   const now = opts.now ?? new Date().toISOString();
   const laneConfig = readLaneConfig(config);
   const lane = opts.lane ?? laneConfig.lane;
@@ -424,7 +443,7 @@ export async function runForgeSync(
   let landedDeps: ReadonlySet<number> | undefined;
   const sync = (queue: QueueJson | null, verdictReads?: SyncInput['verdictReads']): ForgeSyncResult => {
     const loops = campaignLoops(campaignDir, queue ?? {});
-    const read = syncQueue({ queue, loops, issues, prs, scope, config, now, lane, claimLeaseHours: laneConfig.leaseHours, landings, closeIfUnlisted: gone, localBranches, blockedRecheck, claims, verdictReads, promotedReviews, landedDeps, prsNumberedApart: prsNumberedApart(adapter), ...peers });
+    const read = syncQueue({ queue, loops, issues, prs, scope, config, now, lane, claimLeaseHours: laneConfig.leaseHours, landings, closeIfUnlisted: gone, localBranches, blockedRecheck, claims, verdictReads, promotedReviews, landedDeps, prsNumberedApart: prsNumberedApart(adapter), authorsSetLabels: adapter.forge === 'gitlab', ...peers });
     const { issues: repaired, orphans, unproven } = repairOrphans(read.queue.issues, { now, prUpdatedAt: (pr) => updatedAt.get(pr), heldElsewhere: (n) => me.shared === true && (claims === null || claims?.held[n] !== undefined), ...signs });
     const synced: ForgeSyncResult & SyncResult = { ...read, queue: { ...read.queue, issues: repaired }, ...(orphans.length ? { orphans } : {}), ...(unproven.length ? { unproven } : {}) };
     if (!synced.queue.initiatives) return synced;

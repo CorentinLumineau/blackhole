@@ -1,5 +1,6 @@
 import * as fs from 'fs';
 import * as path from 'path';
+import { awaitsAcceptance } from './author-trust.ts';
 import { DONE_STATUSES } from './campaign-status/queue.ts';
 import type { Initiative, QueueIssue } from './campaign-status/types.ts';
 import { branchNamesIssue } from './claim-release.ts';
@@ -26,7 +27,14 @@ export type ClaimDeps = {
   /** The claim refs of the campaign; absent when there are none to take. */
   refs?: { me: ClaimHolder; acquire: (issues: number[]) => AcquireOutcome; release: (issues: number[]) => void };
 };
-export type ClaimOutcome = { claimed: number[]; dropped: Array<{ issue: number; reason: MilestoneDropReason }>; unsynced: number[]; warning?: string };
+export type ClaimOutcome = {
+  claimed: number[];
+  dropped: Array<{ issue: number; reason: MilestoneDropReason }>;
+  unsynced: number[];
+  /** Listed issues that wait for the owner to accept them: not claimed, and still part of the milestone. */
+  unaccepted?: number[];
+  warning?: string;
+};
 export type ClaimArgs = { issues: Issues; initiatives: Record<string, Initiative>; initiative: string; milestone: string; user: string; hostLane?: string | null };
 
 /**
@@ -54,6 +62,7 @@ export async function claimMilestone(deps: ClaimDeps, args: ClaimArgs): Promise<
     if (!entry) out.unsynced.push(n);
     else if (DONE_STATUSES.includes(entry.status ?? '')) out.dropped.push({ issue: n, reason: 'closed' });
     else if (movedAway(entry, initiative, milestone)) out.dropped.push({ issue: n, reason: 'moved' });
+    else if (awaitsAcceptance(entry)) (out.unaccepted ??= []).push(n);
     else open.push(n);
   }
   if (!open.length) return out;

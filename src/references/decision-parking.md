@@ -161,6 +161,8 @@ Schema and fixture: `pending-decisions.ts`, `fixtures/decision-parking/pending-d
      labelled without the owner's answer. **Hold**: nothing changes.
    - `BR-<n>` **Approve** (or the owner's own text): the orchestrator hands the answer to the item
      and promotes it `blocked → ready`. **Hold**: it stays blocked.
+   - **Issue that waits for acceptance** (`BR-<n>`, options Leave it waiting / Accept it on the forge): change nothing in the queue and set no label.
+     The owner accepts on the forge, and the next sync queues it (`forge-sync.md` § Trusted authors).
    - **Merge-order cycle** (`BR-<n>`) **Merge #N first**: remove the `merge_after` or `depends_on` edge that makes #N wait on another issue
      of the cycle, then clear the note of every issue whose own note is `merge-order cycle with #M` and that the card lists, and set each `status: ready`; an issue of the cycle at another gate keeps it. **Hold**: all stay blocked.
    - **Low-ROI question** (`BR-` or `PD-`, options Keep / Archive; `phase-plan.md` § Planner return format), an exception to the

@@ -1,0 +1,7 @@
+{
+  "id": "ingest-outside-author",
+  "forge": "github",
+  "repo": "acme/widgets",
+  "steps": [{ "run": "forge-sync" }],
+  "assert": [{ "golden": "queue.json", "covers": ["behaviour:ingest.outside-author"] }]
+}

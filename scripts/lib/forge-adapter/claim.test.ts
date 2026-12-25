@@ -1,5 +1,6 @@
 import { describe, expect, test } from 'bun:test';
-import { claimIssue, latestClosingPrActivity, recentIssueBranch, releaseIssue, type ClaimOps, type ClaimSnapshot } from './claim.ts';
+import { claimIssue, latestClosingPrActivity, readClosingPrActivity, recentIssueBranch, releaseIssue, type ClaimOps, type ClaimSnapshot } from './claim.ts';
+import type { ForgePr } from './types.ts';
 
 const NOW = Date.parse('2026-11-17T12:00:00Z');
 const ago = (h: number): string => new Date(NOW - h * 3_600_000).toISOString();
@@ -115,6 +116,24 @@ describe('latestClosingPrActivity', () => {
   test('takes the latest open closing PR', () => {
     expect(latestClosingPrActivity([pr(1, 'Closes #5', ago(5)), pr(2, 'Fixes #5', ago(2)), pr(3, 'Closes #6', ago(1)), pr(4, 'Closes #5', ago(0), 'MERGED')], 5)).toBe(ago(2));
     expect(latestClosingPrActivity([], 5)).toBeNull();
+  });
+
+  const fork = (n: number, updatedAt: string, facts: Partial<ForgePr> = {}): ForgePr => ({ ...pr(n, 'Closes #5', updatedAt), headRepoIsFork: true, author: { login: 'someone' }, ...facts });
+
+  test('a fork PR of an author who is not trusted, or not known, holds nothing', () => {
+    expect(latestClosingPrActivity([fork(1, ago(1), { authorAssociation: 'NONE' }), fork(2, ago(1)), pr(3, 'Closes #5', ago(3))], 5)).toBe(ago(3));
+    expect(latestClosingPrActivity([fork(1, ago(1), { authorAssociation: 'MEMBER' })], 5)).toBe(ago(1));
+    expect(latestClosingPrActivity([fork(1, ago(1), { author: { login: 'helper[bot]' } })], 5, new Set(['helper[bot]']))).toBe(ago(1));
+  });
+
+  test('where the rows state no association, it is read for the fork PRs that close the issue alone', async () => {
+    const asked: string[] = [];
+    const lookup = (association: string) => async ({ login }: { login: string }) => (asked.push(login), association);
+    const prs = [fork(1, ago(1)), pr(2, 'Closes #5', ago(4)), fork(3, ago(0), { body: 'Closes #6', author: { login: 'other' } })];
+    expect(await readClosingPrActivity(prs, 5, lookup('NONE'))).toBe(ago(4));
+    expect(await readClosingPrActivity(prs, 5, lookup('COLLABORATOR'))).toBe(ago(1));
+    expect(asked).toEqual(['someone', 'someone']);
+    expect(await readClosingPrActivity(prs, 5, async () => Promise.reject(new Error('HTTP 500')))).toBe(ago(4));
   });
 });
 

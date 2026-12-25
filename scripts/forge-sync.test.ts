@@ -23,7 +23,7 @@ import type { DetectedPeer, DetectResult } from './lib/peer-campaigns.ts';
 import { run as peerCampaigns } from './peer-campaigns.ts';
 
 const NOW = '2026-11-17T12:00:00.000Z';
-const issue = (number: number, extra: Partial<ForgeIssue> = {}): ForgeIssue => ({ number, title: `Issue ${number}`, body: '', labels: [], milestone: null, state: 'OPEN', ...extra });
+const issue = (number: number, extra: Partial<ForgeIssue> = {}): ForgeIssue => ({ number, title: `Issue ${number}`, body: '', labels: [], milestone: null, state: 'OPEN', author: { login: 'owner' }, authorAssociation: 'OWNER', ...extra });
 
 // The landing read of a PR outside the list goes past the fake adapter: without this it would call the instance `gt` is logged in to.
 let gt: ReturnType<typeof spyOn<typeof gtCli, 'runGtApiJson'>>;
@@ -313,6 +313,56 @@ describe('forge-sync from a fresh checkout (only config.json)', () => {
   test('the new ledger is written through the guard too (no stray .tmp left)', async () => {
     await runForgeSync(campaign(), { adapter: forge(), now: NOW });
     expect(fs.readdirSync(campaign()).filter((f) => f.endsWith('.tmp'))).toEqual([]);
+  });
+});
+
+describe('forge-sync of issues by authors who are not trusted', () => {
+  const by = (login: string, extra: Partial<ForgeIssue> = {}) => ({ author: { login }, authorAssociation: undefined, ...extra });
+  const configure = (extra: Record<string, unknown>) => fs.writeFileSync(path.join(campaign(), 'config.json'), JSON.stringify({ repo: 'acme/widgets', forge: 'gitea', merge_mode: 'leave-open', ...extra }));
+
+  test('reads each unlisted author once where the rows state no association, and says who waits', async () => {
+    configure({ trusted_authors: ['helper[bot]'] });
+    const adapter = fakeForge({
+      issues: [issue(1, by('dev')), issue(2, by('someone')), issue(3, by('someone')), issue(4, by('helper[bot]')), issue(5, { author: undefined, authorAssociation: undefined })],
+      prs: { all: [] },
+      associations: { dev: 'COLLABORATOR', someone: 'NONE' },
+    });
+    const r = await runForgeSync(campaign(), { adapter, now: NOW });
+    expect(adapter.calls.filter((c) => c.startsWith('association:'))).toEqual(['association:dev', 'association:someone']);
+    const queue = read('queue.json').issues as Record<string, { status: string }>;
+    expect(Object.entries(queue).filter(([, e]) => e.status === 'ready').map(([n]) => n)).toEqual(['1', '4']);
+    expect(summaryLine(r, {})).toContain('waits for the owner to accept it (#2 Issue by someone; #3 Issue by someone; #5 Issue by an unknown author)');
+    const { report } = await collectStatusReport(campaign(), false, NOW, adapter);
+    expect(report.waiting_on_owner.map((i) => i.issue)).toEqual([2, 3, 5]);
+  });
+
+  test('an access that cannot be read is named once, and what that author filed waits', async () => {
+    const errors = spyOn(console, 'error').mockImplementation(() => {});
+    try {
+      await runForgeSync(campaign(), { adapter: fakeForge({ issues: [issue(1), issue(2, by('someone')), issue(3, by('someone'))], prs: { all: [] }, associations: {} }), now: NOW });
+      const lines = errors.mock.calls.map((call) => String(call[0])).filter((line) => line.includes('the access of'));
+      expect(lines).toHaveLength(1);
+      expect(lines[0]).toContain('trusted_authors');
+    } finally {
+      errors.mockRestore();
+    }
+    const queue = read('queue.json').issues as Record<string, { status: string }>;
+    expect([queue['1'].status, queue['2'].status, queue['3'].status]).toEqual(['ready', 'blocked', 'blocked']);
+  });
+
+  test('a list that is not a list of logins stops the sync', async () => {
+    configure({ trusted_authors: 'helper[bot]' });
+    await expect(runForgeSync(campaign(), { adapter: fakeForge({ issues: [], prs: { all: [] } }), now: NOW })).rejects.toThrow('trusted_authors');
+  });
+
+  test('a worker on an entry that goes back to waiting is named for a stop, and the write passes the guard', async () => {
+    const issues = [issue(1, { author: { login: 'someone' }, authorAssociation: 'NONE' })];
+    fs.writeFileSync(path.join(campaign(), 'queue.json'), JSON.stringify({ issues: { '1': { title: 'Issue 1', status: 'in-flight', phase: 'implement', pr: null, dispatch: { receipt_id: 'r', role: 'implementer', step: 'implement', at: NOW } } } }));
+    const r = await runForgeSync(campaign(), { adapter: fakeForge({ issues, prs: { all: [] } }), now: NOW });
+    expect(summaryLine(r, {})).toContain('#1 Issue by someone, stop its worker');
+    const entry = (read('queue.json').issues as Record<string, Record<string, unknown>>)['1'];
+    expect(entry).toMatchObject({ status: 'blocked', awaiting_acceptance: true });
+    expect(entry.dispatch).toBeUndefined();
   });
 });
 

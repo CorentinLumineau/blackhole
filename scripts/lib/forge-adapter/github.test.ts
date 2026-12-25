@@ -411,12 +411,20 @@ describe('GitHubForgeAdapter (REST)', () => {
     await expect(adapter.labelRemove({ type: 'issue', number: 6 }, ['stale'])).rejects.toThrow('HTTP 403');
   });
 
-  test('an issue carries its author association, a bot none', async () => {
-    const row = (user: object) => JSON.stringify({ number: 3, title: 't', body: '', labels: [], milestone: null, state: 'open', author_association: 'NONE', user });
-    mockApi(() => ({ stdout: row({ type: 'User' }) }));
-    expect((await adapter.issueView(3))?.authorAssociation).toBe('NONE');
-    mockApi(() => ({ stdout: row({ type: 'Bot' }) }));
-    expect((await adapter.issueView(3))?.authorAssociation).toBeUndefined();
+  test('an issue names its author, a bot included, and the association with the repo', async () => {
+    const row = (facts: object) => JSON.stringify({ number: 3, title: 't', body: '', labels: [], milestone: null, state: 'open', ...facts });
+    mockApi(() => ({ stdout: row({ user: { login: 'someone', type: 'User' }, author_association: 'CONTRIBUTOR' }) }));
+    expect(await adapter.issueView(3)).toMatchObject({ author: { login: 'someone' }, authorAssociation: 'CONTRIBUTOR' });
+    mockApi(() => ({ stdout: row({ user: { login: 'helper[bot]', type: 'Bot' }, author_association: 'NONE' }) }));
+    expect(await adapter.issueView(3)).toMatchObject({ author: { login: 'helper[bot]' }, authorAssociation: 'NONE' });
+    mockApi(() => ({ stdout: row({ user: null }) }));
+    const unknown = await adapter.issueView(3);
+    expect([unknown?.author, unknown?.authorAssociation]).toEqual([undefined, undefined]);
+  });
+
+  test('a pull request names its author and the association with the repo', async () => {
+    mockApi(() => ({ stdout: prRow(8, { user: { login: 'someone' }, author_association: 'NONE' }) }));
+    expect(await adapter.prView(8)).toMatchObject({ author: { login: 'someone' }, authorAssociation: 'NONE' });
   });
 
   test('prView maps base ref, fork flag, draft and creation time', async () => {

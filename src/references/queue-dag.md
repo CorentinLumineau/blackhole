@@ -121,6 +121,8 @@ The published JSON Schema is `schemas/queue.json` at the plugin root. A field ad
 | `ci_watch` | `{pr, head, state, awaiting_since, settled_at, stuck?}` \| absent | Optional; the remote CI of `pr` on the commit `head`, written only by `scripts/ci-drain.ts` under `pipeline.ci_mode: async` (`ci-pipeline.md`). `state` is `awaiting-ci` \| `ready` \| `needs-fix` \| `merged`. `drainStep` reads it while `pr` is still the entry's: `awaiting-ci` holds the merge, `needs-fix` plans a `ci-fix`. `stuck: true` (set by `nextCiWatch` once an `awaiting-ci` head has waited `STUCK_AFTER_MS`, cleared by a new state or head) makes `drainStep` hold the entry as `owner`, so `rest` is no longer `wait-ci` for it (`ci-diagnosis.md` § Stuck head) |
 | `recheck_at` | ISO8601 \| absent | Optional; written by the forge sync on an owner-gated blocked entry whose issue comments it read and found no usable `Owner decision` comment (none, the one that already released it, or one not newer than this mark); a comment must be newer than `recheck_at` to release; a later read happens only after the issue changes |
 | `recheck_decision` | `PD-NN` \| absent | Optional; the pending decision whose comment released the entry, so one comment releases an entry once |
+| `awaiting_acceptance` | `true` \| absent | Written by the forge sync alone while the issue's author is not trusted and the owner has not accepted the issue ([forge-sync.md](forge-sync.md) § Trusted authors). The entry stays `blocked`; the state write guard refuses it as `ready`, `in-flight` or with a `dispatch` |
+| `accepted_text` | string \| absent | Digest of the title and body the owner accepted; a different text waits again (same section) |
 | `dispatch` | `{receipt_id, role, step, at}` \| absent | Optional live worker stamp, written through the state guard at spawn and cleared at triage. A stamped entry is held `running` and is never dispatched again. The guard accepts a new or changed stamp only when `wave-receipt.json` holds the unit for that `role` and `step` and the stamp carries that receipt's `receipt_id` (V-WAVE-02) |
 | `ac_count` | number \| absent | Optional; the number of acceptance criteria in the issue body (`parseAcCount`, the length of `acceptanceItems` in `scripts/lib/acceptance-criteria.ts`, whose JSDoc holds the counting rules). Refreshed by the forge sync |
 | `depends_on` | number[] | Issue numbers that must be merged/closed first; bidirectional sync with forge issue bodies via [forge-sync.md](forge-sync.md) §6.5 write-back |
@@ -335,7 +337,7 @@ A cross-repo `Depends on owner/repo#N` line does **not** gate this ready set: it
 issue body, never in `depends_on`, and no queue or board code reads it. Only the status page
 reports it, as the blocker of that issue's PR in "Merge next" ([forge-sync.md](forge-sync.md) § 6.7).
 
-Promote `blocked → ready` when dependencies clear, user gates pass and no `waiting-on-trunk-fix` note remains.
+Promote `blocked → ready` when dependencies clear, user gates pass and no `waiting-on-trunk-fix` note remains. Never promote an entry with `awaiting_acceptance`: only the forge sync does.
 
 ### Trunk-red: base-fix first
 

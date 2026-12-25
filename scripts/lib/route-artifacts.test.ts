@@ -336,6 +336,12 @@ describe('evaluateCampaignDispatch', () => {
     );
   });
 
+  test('an issue that waits for the owner to accept it is refused, whatever its route', () => {
+    const files = (entry: object) => ({ 'config.json': { docs_governance: { enabled: false } }, 'findings-ledger.json': ledger({}), 'queue.json': { issues: { '7': entry } } });
+    withCampaign(files({ status: 'ready' }), (dir) => expect(evaluateCampaignDispatch(dir, 7).ok).toBe(true));
+    withCampaign(files({ status: 'blocked', awaiting_acceptance: true }), (dir) => expect(evaluateCampaignDispatch(dir, 7)).toMatchObject({ ok: false, reasons: [expect.stringContaining('#7 waits for the owner to accept it')] }));
+  });
+
   test('with docs governance it names the command that stages an existing working copy', () => {
     withCampaign(
       {

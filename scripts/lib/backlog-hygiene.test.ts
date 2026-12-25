@@ -303,6 +303,15 @@ describe('gateCloseProposal and closeCandidates', () => {
     expect(gateCloseProposal(dup(999), { issue, duplicateTarget: null, queue: null }).admitted).toBe(false);
   });
 
+  test('an issue that waits for the owner to accept it is neither closed nor the duplicate another one is closed for', () => {
+    const issue = makeIssue(10);
+    const dup: CloseProposal = { number: 10, verdict: 'duplicate', evidence: { duplicate_of: 9, note: 'same work' }, refutations: validDone().refutations };
+    const gate = (held: string) => gateCloseProposal(dup, { issue, duplicateTarget: makeIssue(9), queue: { issues: { [held]: { status: 'blocked', awaiting_acceptance: true } } } });
+    expect(gate('8').admitted).toBe(true);
+    expect(gate('9')).toEqual({ admitted: false, reason: 'duplicate target #9 waits for the owner to accept it' });
+    expect(gate('10')).toEqual({ admitted: false, reason: 'issue #10 waits for the owner to accept it' });
+  });
+
   test('rejects tracking issues (open - [ ] #N children, tracking/epic label) and Dependency Dashboard even with perfect evidence', () => {
     const openChildren = makeIssue(10, { body: '## Tasks\n- [ ] #11\n- [x] #12' });
     const trackingLabel = makeIssue(10, { labels: [{ name: 'tracking' }] });

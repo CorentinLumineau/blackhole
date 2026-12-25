@@ -804,6 +804,21 @@ describe('GiteaForgeAdapter claim and release', () => {
       return who ? { permission: permissions[who] } : comments;
     };
 
+    test('associationReader maps the same permission, asks once per author, and throws when it cannot be read', async () => {
+      mock$(serve);
+      const read = adapter.associationReader();
+      expect([await read({ login: 'boss' }), await read({ login: 'dev' }), await read({ login: 'guest' }), await read({ login: 'boss' })]).toEqual(['OWNER', 'COLLABORATOR', 'NONE', 'OWNER']);
+      expect(permissionCalls()).toHaveLength(3);
+      mock$(serve, () => 'gt api: HTTP 500');
+      await expect(adapter.associationReader()({ login: 'boss' })).rejects.toThrow('HTTP 500');
+    });
+
+    test('an issue names its author and states no association', async () => {
+      mock$(() => ({ number: 5, title: 't', body: '', labels: [], state: 'open', user: { login: 'guest' } }));
+      const read = await adapter.issueView(5);
+      expect([read?.author, read?.authorAssociation]).toEqual([{ login: 'guest' }, undefined]);
+    });
+
     test('lists oldest first with id, body and createdAt, mapping each author permission to an association', async () => {
       mock$(serve);
       expect(await adapter.issueComments(78)).toEqual([

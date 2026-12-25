@@ -816,6 +816,20 @@ describe('GitLabForgeAdapter claim and release', () => {
       return who ? { access_level: levels[who] } : notes;
     };
 
+    test('associationReader maps the same access level, asks once per author, and throws without a user id', async () => {
+      mockGlab(serve);
+      const read = adapter.associationReader();
+      expect([await read({ login: 'u1', id: 1 }), await read({ login: 'u2', id: 2 }), await read({ login: 'u3', id: 3 }), await read({ login: 'u1', id: 1 })]).toEqual(['OWNER', 'COLLABORATOR', 'NONE', 'OWNER']);
+      expect(memberCalls()).toHaveLength(3);
+      await expect(read({ login: 'u4' })).rejects.toThrow('u4');
+    });
+
+    test('an issue names its author and states no association', async () => {
+      mockGlab(() => issue({ author: { id: 3, username: 'u3' } }));
+      const read = await adapter.issueView(7);
+      expect([read?.author, read?.authorAssociation]).toEqual([{ login: 'u3', id: 3 }, undefined]);
+    });
+
     test('lists oldest first with id, body and createdAt, mapping each access level to an association', async () => {
       mockGlab(serve);
       expect(await adapter.issueComments(7)).toEqual([

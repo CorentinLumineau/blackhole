@@ -1,0 +1,46 @@
+---
+type: plan
+summary: "The queue takes issues only from trusted authors; any other issue waits for the owner on every path into the queue"
+status: archived
+outcome: implemented
+review_trigger: "on issue-close #3214"
+created: 2026-12-24
+last_updated: 2026-12-25
+issue: "#3214"
+track: standard
+supersedes_adr: null
+---
+
+# Plan - Issue #3214
+
+## Objective
+An issue becomes ready work only when its author is trusted. Any other issue stays in the queue as waiting for the owner, and nothing of its text is used until the owner accepts it.
+
+## Touch-Paths
+- `scripts/lib/author-trust.ts` (new: the one rule)
+- `scripts/lib/forge-adapter/` (author and association on every adapter)
+- `scripts/lib/forge-sync.ts`, `scripts/forge-sync.ts` (sets and clears the hold)
+- `scripts/lib/state-write-guard.ts` (keeps the hold)
+- `scripts/claim.ts`, `scripts/lib/initiative-claim.ts`, `scripts/initiative-claim.ts`, `scripts/lib/route-artifacts.ts`, `scripts/lib/record-route.ts`, `scripts/lib/record-adoption.ts`, `scripts/lib/pareto-order.ts`, `scripts/lib/pareto-score.ts`, `scripts/lib/pr-drain.ts`, `scripts/lib/backlog-hygiene.ts` (read the hold)
+- `scripts/lib/campaign-status/` (shows the hold)
+- `src/SKILL.md`, `src/references/` (the pages that name these steps)
+- `e2e/scenarios/ingest-outside-author/`, `e2e/behaviours.md`
+
+## Documentation Impact
+- `src/references/forge-sync.md` § Trusted authors is the one description; the other pages point to it.
+- `src/references/config-template.md`: the key `trusted_authors`.
+- `src/references/queue-dag.md`: the fields `awaiting_acceptance` and `accepted_text`.
+
+## Approach
+- **Chosen**: one marker on the queue entry, `awaiting_acceptance`. The forge sync alone sets and clears it, the state write guard refuses work on an entry that has it, and every step that starts work reads it through one function.
+- **Rejected**: leave such an issue out of the queue. The owner would not see it, and a step that names an issue by number would find no entry that says no.
+- **Rejected**: check the author again in every step. Each step would need its own forge read, and one forgotten step would be a different rule.
+- **Rejected**: trust every bot. A bot's name says nothing about who runs it, so a repo lists its own in `trusted_authors`.
+
+## Task Breakdown
+- [ ] **Rule**: association owner, member or collaborator, or a login in `trusted_authors`; anything unknown is not trusted. — **AC**: a trusted author, an untrusted one, a listed and an unlisted bot and a missing author each have a case.
+- [ ] **Adapters**: GitHub states the association; Gitea and GitLab read the author's access once per author and run. — **AC**: a failed read is not trusted, and the sync names it.
+- [ ] **Sync**: an untrusted issue is `blocked` with a neutral title and no field from its text; `ready` (GitHub, Gitea) or an owner decision accepts it; a changed text waits again. — **AC**: an entry that exists already gets the same treatment.
+- [ ] **Guard and steps**: claim, initiative claim, route record, adoption, score, order, dispatch and drain refuse or skip an entry that waits. — **AC**: each step has a case that fails without its check.
+- [ ] **Status**: the entry is shown as waiting for the owner, with the step to take. — **AC**: a report case and an owner-gate case.
+- [ ] **End to end**: one scenario with an outside author and a listed bot. — **AC**: the golden shows the first held without a score and the second ready.

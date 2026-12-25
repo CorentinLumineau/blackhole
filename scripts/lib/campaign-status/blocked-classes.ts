@@ -1,4 +1,5 @@
 import { unmetDependencies } from './queue.ts';
+import { awaitsAcceptance } from '../author-trust.ts';
 import { laneOfLabel, ownLanes } from '../lane.ts';
 import { ownerGateBlock } from './owner-gate-block.ts';
 import { isPeerHold } from '../peer-campaigns.ts';
@@ -14,6 +15,9 @@ const ESCALATED_PREFIX = 'blocked-escalated:';
 export const MERGE_ORDER_CYCLE = /merge-order cycle with #(\d+)/;
 
 export const MERGE_ORDER_CYCLE_WAIT = 'merge-order-cycle';
+
+/** What an entry waits on while its issue is not accepted (`author-trust.ts`), whatever else its note says. */
+export const ACCEPTANCE_WAIT = 'awaiting-acceptance';
 
 /** Someone else is already on the item: the investigator, or the orchestrator that runs the refused gate again. Whoever set the note clears it. */
 export const BEING_RESOLVED = /^(?:investigator-escalated|dispatch-refused)\b/;
@@ -46,8 +50,9 @@ export function waitReason(
   issues: Record<string, QueueIssue>,
   ownerGateLabel: string | null = DEFAULT_OWNER_GATE_LABEL,
 ): WaitReason {
+  if (awaitsAcceptance(issue)) return { waitsOn: ACCEPTANCE_WAIT, owner: true };
   const notes = (issue.notes ?? '').trim();
-  const token = (notes.split(/\s/)[0] ?? '').replace(/:$/, '');
+  const token =(notes.split(/\s/)[0] ?? '').replace(/:$/, '');
   if (token.startsWith('awaiting-')) return { waitsOn: token, owner: true };
   if (notes.startsWith(ESCALATED_PREFIX)) return { waitsOn: 'blocked-escalated', owner: true };
   if (MERGE_ORDER_CYCLE.test(notes)) return { waitsOn: MERGE_ORDER_CYCLE_WAIT, owner: true };

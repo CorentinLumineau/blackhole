@@ -1,3 +1,4 @@
+import { awaitsAcceptance } from './author-trust.ts';
 import type { QueueIssue, QueueJson, ScoreBasis } from './campaign-status/types.ts';
 import { PARETO_MAX_AGE_DAYS } from './config-defaults.ts';
 import { rescoreIssue } from './forge-adapter/pareto-filing.ts';
@@ -139,6 +140,10 @@ export async function applyScores(adapter: ForgeAdapter, queue: QueueJson, issue
     const issue = open.get(score.number);
     if (!entry || !issue) {
       outcomes.push({ number: score.number, result: 'skipped', reason: !entry ? 'not in the queue' : 'not an open issue on the forge' });
+      continue;
+    }
+    if (awaitsAcceptance(entry)) {
+      outcomes.push({ number: score.number, result: 'skipped', reason: 'waits for the owner to accept it' });
       continue;
     }
     const existing = parseParetoLine(issue.body ?? '');

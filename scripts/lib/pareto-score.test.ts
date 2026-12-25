@@ -96,6 +96,14 @@ describe('applyScores', () => {
     expect(calls).toEqual([]);
   });
 
+  test('skips an issue that waits for the owner to accept it, writing nothing', async () => {
+    const { adapter, calls } = fake();
+    const r = await applyScores(adapter, queue({ '3': { status: 'blocked', awaiting_acceptance: true } }), [issue(3, SCORED)], [score]);
+    expect(calls).toEqual([]);
+    expect(r.outcomes).toEqual([{ number: 3, result: 'skipped', reason: 'waits for the owner to accept it' }]);
+    expect(r.queue.issues!['3']!.pareto).toBeUndefined();
+  });
+
   test('skips an issue outside the queue or not open, writing nothing', async () => {
     const { adapter, calls } = fake();
     const r = await applyScores(adapter, queue({ '3': { status: 'ready' } }), [issue(8)], [score, { ...score, number: 8 }]);

@@ -273,6 +273,7 @@ describe('readyHold', () => {
   test('names the gate that holds a ready entry, null when none does', () => {
     expect(readyHold(ready({ notes: 'awaiting-user-clarification' }))).toBe('owner');
     expect(readyHold(ready({ notes: PARK_REASON }))).toBe('owner');
+    expect(readyHold(ready({ awaiting_acceptance: true }))).toBe('owner');
     expect(readyHold(ready({ labels: ['needs-owner'] }))).toBe('owner');
     expect(readyHold(ready({ labels: ['gate:pending'] }), 'gate:pending')).toBe('owner');
     expect(readyHold(ready({ labels: ['needs-owner'] }), 'gate:pending')).toBeNull();

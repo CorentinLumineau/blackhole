@@ -56,6 +56,10 @@ export type QueueIssue = {
   /** The number of acceptance criteria in the issue body (`acceptanceItems`), refreshed by the forge sync. */
   ac_count?: number;
   notes?: string | null;
+  /** The issue waits for the owner to accept its author (`author-trust.ts`): written by the forge sync alone, and never on a `ready`, `in-flight` or dispatched entry. */
+  awaiting_acceptance?: true;
+  /** `textDigest` of the text the owner accepted; absent for a trusted author. */
+  accepted_text?: string;
   /** The park label the campaign wants on this entry while it is blocked (`needs-owner`, `awaiting-decision`, `blocked/<reason>`). */
   park_kind?: string;
   /** Forge labels mirrored by the forge sync; `in-progress:*` / `agent:*` name the lane that owns the issue. */

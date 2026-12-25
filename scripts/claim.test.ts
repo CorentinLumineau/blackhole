@@ -6,7 +6,7 @@ import * as path from 'path';
 import { probeIssue, runClaim, UsageError, type GitRunner } from './claim.ts';
 import { claimHolder } from './lib/claim-ref.ts';
 import { claimRecord, memoryStore } from './lib/claim-ref-fake.ts';
-import type { ForgeAdapter } from './lib/forge-adapter/types.ts';
+import type { ForgeAdapter, ForgePr } from './lib/forge-adapter/types.ts';
 
 let dir: string;
 const writeConfig = (extra: Record<string, unknown> = {}): void => fs.writeFileSync(path.join(dir, 'config.json'), JSON.stringify({ repo: 'o/r', forge: 'github', ...extra }));
@@ -30,6 +30,20 @@ const noGit: GitRunner = () => null;
 const refsGit = (...lines: string[]): GitRunner => (_cwd, a) => (a[0] === 'for-each-ref' ? lines.join('\n') : null);
 
 describe('runClaim', () => {
+  test('an issue the owner has not accepted is HELD, alone or in a group, with or without a lane, and nothing is asked or written', async () => {
+    writeQueue({ '11': { status: 'ready' }, '12': { status: 'blocked', awaiting_acceptance: true } });
+    for (const config of [{}, { repo: undefined }, { catchup: { lane: 'acct-a' } }]) {
+      writeConfig(config);
+      for (const asked of ['12', '11,12']) {
+        const f = fakeAdapter();
+        expect(await runClaim(args('--claim', asked), { adapter: f.adapter, git: noGit })).toMatchObject({ verdict: 'HELD', held_by: 'awaiting-acceptance', issue: 12 });
+        expect(f.calls).toEqual([]);
+      }
+    }
+    const f = fakeAdapter();
+    expect(await runClaim(args('--release', '12'), { adapter: f.adapter, git: noGit })).toMatchObject({ verdict: 'RELEASED' });
+  });
+
   test('no lane and no repo prints SKIP, probed false, and never calls the forge', async () => {
     writeConfig({ repo: undefined });
     const f = fakeAdapter();
@@ -385,7 +399,7 @@ describe('runClaim', () => {
   test('at cap, fixing an existing PR and priority:P0 issues remain allowed', async () => {
     writeConfig({ catchup: { lane: 'antigravity' }, wave_scheduling: { max_open_agent_prs: 1 } });
     writeQueue({ '10': { pr: 200 } });
-    const openPrs = [
+    const openPrs: ForgePr[] = [
       { number: 200, title: 'Existing', body: 'Closes #10', headRefName: 'antigravity/issue-10', state: 'OPEN' as const, mergedAt: null },
     ];
     const adapter = {
@@ -403,6 +417,13 @@ describe('runClaim', () => {
     expect(await runClaim(args('--claim', '10'), { adapter, git: noGit })).toMatchObject({ verdict: 'CLAIMED', issue: 10 });
     // priority:P0 is exempt
     expect(await runClaim(args('--claim', '77'), { adapter, git: noGit })).toMatchObject({ verdict: 'CLAIMED', issue: 77 });
+    // A fork pull request that names the issue is not the campaign's own work, unless its author is trusted.
+    const fork = { number: 300, title: 'Other', body: 'Closes #88', headRefName: 'patch-1', headRepoIsFork: true, author: { login: 'someone' }, authorAssociation: 'NONE', state: 'OPEN' as const, mergedAt: null };
+    openPrs.push(fork);
+    expect(await runClaim(args('--claim', '88'), { adapter, git: noGit })).toMatchObject({ verdict: 'CAP-REACHED', issue: 88 });
+    openPrs[1] = { ...fork, authorAssociation: 'MEMBER' };
+    expect(await runClaim(args('--claim', '88'), { adapter, git: noGit })).toMatchObject({ verdict: 'CLAIMED', issue: 88 });
+    openPrs.pop();
     // Regular new work is refused
     expect(await runClaim(args('--claim', '88'), { adapter, git: noGit })).toMatchObject({ verdict: 'CAP-REACHED', issue: 88, cap: 1 });
     // Release stays allowed

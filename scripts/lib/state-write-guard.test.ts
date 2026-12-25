@@ -1666,7 +1666,7 @@ describe('validateStateWrite — wave receipt binding (V-WAVE-02)', () => {
   });
 
   test('a sync that links the pull request and finds every forge-derived field changed passes the guard', () => {
-    const issue = (over: Partial<ForgeIssue>): ForgeIssue => ({ number: 42, title: 'old', body: 'See src/a.ts', labels: [], milestone: null, state: 'OPEN', ...over });
+    const issue = (over: Partial<ForgeIssue>): ForgeIssue => ({ number: 42, title: 'old', body: 'See src/a.ts', labels: [], milestone: null, state: 'OPEN', authorAssociation: 'OWNER', ...over });
     const pr: ForgePr = { number: 7, title: 'fix', body: 'Closes #42', headRefName: 'blackhole/issue-42', labels: ['needs-chef'], state: 'OPEN', mergedAt: null };
     const sync = (queue: Parameters<typeof syncQueue>[0]['queue'], issues: ForgeIssue[], prs: ForgePr[]) =>
       syncQueue({ queue, issues, prs, scope: { auditLabels: ['audit'] }, config: {}, now: '2026-12-04T00:00:00.000Z' }).queue;
@@ -1688,6 +1688,17 @@ describe('validateStateWrite — wave receipt binding (V-WAVE-02)', () => {
       ['ac_count', 'depends_on', 'epic_parent', 'kind', 'labels', 'landed_deps', 'milestone', 'notes', 'pareto', 'phase', 'pr', 'pr_facts', 'size', 'title', 'touch_paths', 'touch_paths_stamp'],
     );
     expect(verdict({ live, candidate, receipt: receiptOf([REVIEW_77]) })).toEqual({ ok: true });
+  });
+
+  test('an entry that waits for the owner to accept its issue may not be ready, in flight or dispatched', () => {
+    const held = { status: 'blocked', phase: 'handle', awaiting_acceptance: true };
+    expect(verdict({ live: { '42': held }, candidate: { '42': held } })).toEqual({ ok: true });
+    for (const runs of [{ status: 'ready' }, { status: 'in-flight' }, { dispatch: { role: 'implementer' } }]) {
+      const refused = verdict({ live: { '42': held }, candidate: { '42': { ...held, ...runs } } });
+      expect(refused.ok).toBe(false);
+      expect((refused as { reason: string }).reason).toContain('#42');
+      expect((refused as { reason: string }).reason).toContain('awaiting_acceptance');
+    }
   });
 
   test('of the notes, an advance may only set or clear the bare needs-chef hold', () => {
