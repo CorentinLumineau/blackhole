@@ -84,6 +84,41 @@ describe('findUnguardedRemoteGitSpawns', () => {
     const bad = "spawnSync('git', ['push', 'origin', `${sha}:refs/heads/(x)`, \"--\"], { encoding: 'utf-8' });";
     expect(findUnguardedRemoteGitSpawns(bad, 'fixture.ts')).toEqual(['fixture.ts:1']);
   });
+
+  test('handles block comments, regex literals, and nested template quotes inside the spawn call', () => {
+    const blockComment = [
+      "spawnSync('git', [/* ) ' \" */ 'push', 'origin', 'HEAD'], { encoding: 'utf-8' });",
+    ].join('\n');
+    expect(findUnguardedRemoteGitSpawns(blockComment, 'fixture.ts')).toEqual(['fixture.ts:1']);
+
+    const regexLiteral = [
+      "spawnSync('git', ['push', 'origin', ref.replace(/['\")\\]]/g, '')], { encoding: 'utf-8' });",
+    ].join('\n');
+    expect(findUnguardedRemoteGitSpawns(regexLiteral, 'fixture.ts')).toEqual(['fixture.ts:1']);
+
+    const nestedTemplate = [
+      "spawnSync('git', ['push', 'origin', `${map[\"a)b\"]}`], { encoding: 'utf-8' });",
+    ].join('\n');
+    expect(findUnguardedRemoteGitSpawns(nestedTemplate, 'fixture.ts')).toEqual(['fixture.ts:1']);
+  });
+
+  test('does not let a block-comment guard hide an unguarded call, and ignores commented-out calls', () => {
+    const fakeGuard = "spawnSync('git', ['push', 'origin', 'HEAD'], { /* gitSpawnGuard */ encoding: 'utf-8' });";
+    expect(findUnguardedRemoteGitSpawns(fakeGuard, 'fixture.ts')).toEqual(['fixture.ts:1']);
+
+    const commentedCall = [
+      "// spawnSync('git', ['push', 'origin', 'HEAD'], { encoding: 'utf-8' });",
+      "/* Bun.spawnSync({ cmd: ['git', 'fetch', 'origin'] }); */",
+    ].join('\n');
+    expect(findUnguardedRemoteGitSpawns(commentedCall, 'fixture.ts')).toEqual([]);
+  });
+
+  test('still recognizes a real guard after a block comment or regex with unmatched quote/paren', () => {
+    const guarded = [
+      "spawnSync('git', ['push', /* ) ' */ 'origin', ref.replace(/['\")]/g, '')], { ...gitSpawnGuard(args) });",
+    ].join('\n');
+    expect(findUnguardedRemoteGitSpawns(guarded, 'fixture.ts')).toEqual([]);
+  });
 });
 
 describe('runChecks', () => {

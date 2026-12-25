@@ -3,122 +3,181 @@ import * as path from 'path';
 import { root, type CheckResult } from './check-utils.ts';
 import { walkFilesAbs } from '../lib/fs.ts';
 import { gitSubcommand, isGitNetworkCommand } from '../lib/git-network.ts';
+import { findMatchingClose, tokenizeTsSpans, type TsToken, type TsTokenSpan } from '../lib/ts-tokens.ts';
 
-// V-GITNET-01: an unattended campaign turn must never hang on a stalled remote or a git credential
-// prompt. Every `git` spawn under `scripts/**` that can reach a remote (`fetch`, `push`, `ls-remote`,
-// `pull`, `clone`, or a wrapper whose argv is a variable in a file that passes a network subcommand
-// literal to it) must take its `env`/`timeout` from
-// `gitSpawnGuard` / `gitExecGuard` (`scripts/lib/git-network.ts`), or set `GIT_TERMINAL_PROMPT=0`
-// (`gitNoPromptEnv`) beside a `timeout`. A spawn whose argv is a literal local subcommand is fine.
-// A deliberate exception carries `// git-network-guard: local-only` on the spawn line or the line above.
-
+// V-GITNET-01: remote-capable `git` spawns under `scripts/**` (`fetch`, `push`, `ls-remote`, `pull`,
+// `clone`, or dynamic wrappers in files with a network argv literal) must use `gitSpawnGuard` /
+// `gitExecGuard`, or `GIT_TERMINAL_PROMPT=0` (`gitNoPromptEnv`) + `timeout`.
+// Exceptions carry `// git-network-guard: local-only` on the spawn line or the line above.
 const scriptsDir = path.join(root, 'scripts');
 
-// - `scripts/lib/git-network.ts`: the SSOT that defines the guard and spawns nothing itself.
-// - the eval and e2e sandboxes: their `origin` is a local bare repository (or an `insteadOf` rewrite to
-//   one), so a `push` there never leaves the machine.
-// A pattern, not a list: a new exception list must start empty and carry an approver (V-EXCEPT-01), and
-// a local sandbox is not an exception to the invariant (nothing there reaches a remote).
+// Local-only modules: `git-network.ts` defines the guard; eval/e2e sandboxes only target local bare repos.
 const NO_REMOTE_MODULE_RE = /^scripts\/lib\/(?:git-network|eval\/sandbox|e2e\/live\/sandbox|e2e\/sandbox-git)\.ts$/;
 
-const SPAWN_CALL_RE = /\b(?:Bun\.spawnSync|Bun\.spawn|child_process\.\w+|spawnSync|execFileSync|execSync|execFile|spawn)\s*\(/g;
-const GIT_HEAD_RE = /^\(\s*(?:\{[^]*?\bcmd:\s*)?\[?\s*(['"`])git(?:\1|\s)/;
-// `Bun.spawnSync({ cmd, ... })`: a generic wrapper whose argv is a variable.
-const CMD_WRAPPER_RE = /^\(\s*\{\s*(?:cmd\s*[,}]|[^{}]*?\bcmd:\s*[A-Za-z_$][\w$]*\s*[,}])/;
-const GUARD_RE = /\b(?:gitSpawnGuard|gitExecGuard)\b/;
-const NOPROMPT_RE = /\b(?:gitNoPromptEnv|GIT_TERMINAL_PROMPT)\b/;
-const TIMEOUT_RE = /\b(?:timeout|GIT_NETWORK_TIMEOUT_MS)\b/;
-// A literal argv that opens with (or follows `-C <dir>` and then names) a network subcommand, as a wrapper call passes it.
-const NETWORK_ARGV_LITERAL_RE = /\[\s*(?:['"]git['"]\s*,\s*)?(?:'-C'\s*,\s*[^,\]]+,\s*)?['"](?:fetch|push|ls-remote|pull|clone)['"]/;
+const SPAWN_CALLEES = new Set(['spawnSync', 'execFileSync', 'execSync', 'execFile', 'spawn']);
+const GUARD_IDENTS = new Set(['gitSpawnGuard', 'gitExecGuard']);
+const NOPROMPT_IDENTS = new Set(['gitNoPromptEnv', 'GIT_TERMINAL_PROMPT']);
+const TIMEOUT_IDENTS = new Set(['timeout', 'GIT_NETWORK_TIMEOUT_MS']);
 const LOCAL_ONLY_RE = /git-network-guard:\s*local-only/;
+const DYNAMIC = '<dynamic>';
 
-// Index of the `)` closing the call whose `(` is at `open`, skipping string and template literals.
-const closingParen = (src: string, open: number): number => {
-  let depth = 0;
-  for (let i = open; i < src.length; i++) {
-    const ch = src[i];
-    if (ch === "'" || ch === '"' || ch === '`') {
-      for (i++; i < src.length && src[i] !== ch; i++) if (src[i] === '\\') i++;
-      continue;
-    }
-    if (ch === '/' && src[i + 1] === '/') {
-      while (i < src.length && src[i] !== '\n') i++;
-      continue;
-    }
-    if (ch === '(') depth++;
-    else if (ch === ')' && --depth === 0) return i;
-  }
-  return src.length - 1;
+type PropMatch = { kind: 'shorthand' } | { kind: 'value'; index: number };
+
+const isPunct = (tok: TsToken | undefined, value: string): boolean => tok?.kind === 'punct' && tok.value === value;
+const isIdent = (tok: TsToken | undefined, value?: string): boolean =>
+  tok?.kind === 'ident' && (value === undefined || tok.value === value);
+const isStringVal = (tok: TsToken | undefined, value: string): boolean => tok?.kind === 'string' && tok.value === value;
+
+const bracketDelta = (tok: TsToken): number => {
+  if (tok.kind !== 'punct') return 0;
+  if ('([{'.includes(tok.value)) return 1;
+  return ')]}'.includes(tok.value) ? -1 : 0;
 };
 
-// Splits `text` on top-level commas into trimmed parts.
-const splitTopLevel = (text: string): string[] => {
+const arrayElementValue = (tokens: readonly TsToken[], start: number, end: number): string =>
+  end - start === 1 && tokens[start].kind === 'string' ? tokens[start].value : DYNAMIC;
+
+const splitArrayElements = (tokens: readonly TsToken[], openIdx: number): string[] => {
+  const closeIdx = findMatchingClose(tokens, openIdx);
+  if (closeIdx <= openIdx + 1) return [];
   const parts: string[] = [];
   let depth = 0;
-  let start = 0;
-  for (let i = 0; i < text.length; i++) {
-    const ch = text[i];
-    if (ch === "'" || ch === '"' || ch === '`') {
-      for (i++; i < text.length && text[i] !== ch; i++) if (text[i] === '\\') i++;
+  let elemStart = openIdx + 1;
+  for (let i = openIdx + 1; i < closeIdx; i++) {
+    if (depth === 0 && isPunct(tokens[i], ',')) {
+      if (i > elemStart) parts.push(arrayElementValue(tokens, elemStart, i));
+      elemStart = i + 1;
       continue;
     }
-    if ('([{'.includes(ch)) depth++;
-    else if (')]}'.includes(ch)) depth--;
-    else if (ch === ',' && depth === 0) {
-      parts.push(text.slice(start, i).trim());
-      start = i + 1;
+    depth += bracketDelta(tokens[i]);
+  }
+  if (closeIdx > elemStart) parts.push(arrayElementValue(tokens, elemStart, closeIdx));
+  return parts;
+};
+
+const readTemplateArgv = (tokens: readonly TsToken[], startIdx: number): string[] => {
+  let raw = tokens[startIdx].value;
+  let tplDepth = 1;
+  for (let i = startIdx + 1; i < tokens.length && tplDepth > 0; i++) {
+    const tok = tokens[i];
+    if (tok.kind === 'template_head') tplDepth++;
+    else if (tok.kind === 'template_middle' && tplDepth === 1) raw += DYNAMIC + tok.value;
+    else if (tok.kind === 'template_tail') {
+      if (tplDepth === 1) raw += DYNAMIC + tok.value;
+      tplDepth--;
     }
   }
-  parts.push(text.slice(start).trim());
-  return parts.filter(Boolean);
+  return raw
+    .replace(/^git\s+/, '')
+    .split(/\s+/)
+    .filter(Boolean)
+    .map((part) => (part.includes(DYNAMIC) ? DYNAMIC : part));
 };
 
-const DYNAMIC = '<dynamic>';
-const literalOf = (part: string): string => {
-  const m = /^(['"`])([^]*)\1$/.exec(part);
-  return m && !(m[1] === '`' && m[2].includes('${')) ? m[2] : DYNAMIC;
+const matchObjectProp = (tokens: readonly TsToken[], i: number, name: string): PropMatch | null => {
+  if (!isIdent(tokens[i], name) && !isStringVal(tokens[i], name)) return null;
+  if (isPunct(tokens[i + 1], ':')) return { kind: 'value', index: i + 2 };
+  return isPunct(tokens[i + 1], ',') || isPunct(tokens[i + 1], '}') ? { kind: 'shorthand' } : null;
 };
 
-// The argv tokens of a git spawn after `git`, with a placeholder for every non-literal token. A
-// spread, a variable argv or an `execSync` string with an interpolated subcommand reads as dynamic.
-const gitArgvTokens = (call: string): string[] => {
-  const shell = /^\(\s*(['"`])git\s+([^]*)\1/.exec(call);
-  if (shell) return shell[2].split(/\s+/).filter(Boolean).map((t) => (t.includes('${') ? DYNAMIC : t));
-  // `spawnSync('git', [argv...])` or `Bun.spawnSync({ cmd: ['git', argv...] })`.
-  const array = /^\(\s*(['"`])git\1\s*,\s*\[|\[\s*(['"`])git\2\s*(?:,|\])/.exec(call);
-  if (!array) return [DYNAMIC];
-  const start = array.index + array[0].length;
-  let depth = 1;
-  let end = start;
-  for (; end < call.length && depth > 0; end++) {
-    const ch = call[end];
-    if (ch === "'" || ch === '"' || ch === '`') {
-      for (end++; end < call.length && call[end] !== ch; end++) if (call[end] === '\\') end++;
-    } else if (ch === '[') depth++;
-    else if (ch === ']') depth--;
+const findObjectProp = (tokens: readonly TsToken[], openBrace: number, name: string): PropMatch | null => {
+  const closeBrace = findMatchingClose(tokens, openBrace);
+  if (closeBrace === -1) return null;
+  for (let i = openBrace + 1, depth = 0; i < closeBrace; i++) {
+    if (depth === 0 && (i === openBrace + 1 || isPunct(tokens[i - 1], ','))) {
+      const hit = matchObjectProp(tokens, i, name);
+      if (hit) return hit;
+    }
+    depth += bracketDelta(tokens[i]);
   }
-  return splitTopLevel(call.slice(start, end - 1)).map((p) => (p.startsWith('...') ? DYNAMIC : literalOf(p)));
+  return null;
+};
+
+const extractCmdPropArgv = (tokens: readonly TsToken[], openBrace: number): string[] | null => {
+  const prop = findObjectProp(tokens, openBrace, 'cmd');
+  if (!prop) return null;
+  if (prop.kind === 'shorthand') return [DYNAMIC];
+  const val = tokens[prop.index];
+  if (isPunct(val, '[')) {
+    return isStringVal(tokens[prop.index + 1], 'git') ? splitArrayElements(tokens, prop.index).slice(1) : null;
+  }
+  const next = tokens[prop.index + 1];
+  return isIdent(val) && (isPunct(next, ',') || isPunct(next, '}')) ? [DYNAMIC] : null;
+};
+
+const extractStringGitArgv = (callTokens: readonly TsToken[], firstVal: string): string[] | null => {
+  if (firstVal === 'git' && isPunct(callTokens[2], ',')) {
+    return isPunct(callTokens[3], '[') ? splitArrayElements(callTokens, 3) : [DYNAMIC];
+  }
+  return /^git(?:\s|$)/.test(firstVal) ? firstVal.slice(3).trim().split(/\s+/).filter(Boolean) : null;
+};
+
+const extractGitArgv = (callTokens: readonly TsToken[]): string[] | null => {
+  const first = callTokens[1];
+  if (!first) return null;
+  if (isPunct(first, '{')) return extractCmdPropArgv(callTokens, 1);
+  if (isPunct(first, '[')) return isStringVal(callTokens[2], 'git') ? splitArrayElements(callTokens, 1).slice(1) : null;
+  if (first.kind === 'template_head') return /^git\s/.test(first.value) ? readTemplateArgv(callTokens, 1) : null;
+  return first.kind === 'string' ? extractStringGitArgv(callTokens, first.value) : null;
+};
+
+const hasGuardToken = (callTokens: readonly TsToken[]): boolean => {
+  let hasNoPrompt = false;
+  let hasTimeout = false;
+  for (const tok of callTokens) {
+    if (tok.kind !== 'ident') continue;
+    if (GUARD_IDENTS.has(tok.value)) return true;
+    if (NOPROMPT_IDENTS.has(tok.value)) hasNoPrompt = true;
+    if (TIMEOUT_IDENTS.has(tok.value)) hasTimeout = true;
+  }
+  return hasNoPrompt && hasTimeout;
+};
+
+const hasNetworkArgvLiteral = (tokens: readonly TsToken[]): boolean => {
+  for (let i = 0; i < tokens.length; i++) {
+    if (!isPunct(tokens[i], '[')) continue;
+    const elems = splitArrayElements(tokens, i);
+    if (isGitNetworkCommand(elems[0] === 'git' ? elems.slice(1) : elems)) return true;
+  }
+  return false;
+};
+
+const receiverBefore = (tokens: readonly TsTokenSpan[], i: number): TsTokenSpan | null =>
+  isPunct(tokens[i - 1], '.') && isIdent(tokens[i - 2]) ? tokens[i - 2] : null;
+
+const spawnCallStart = (tokens: readonly TsTokenSpan[], i: number): number | null => {
+  if (!isIdent(tokens[i]) || !isPunct(tokens[i + 1], '(') || isIdent(tokens[i - 1], 'function')) return null;
+  const receiver = receiverBefore(tokens, i);
+  if (receiver?.value === 'child_process') return receiver.start;
+  if (!SPAWN_CALLEES.has(tokens[i].value)) return null;
+  return receiver?.value === 'Bun' ? receiver.start : tokens[i].start;
+};
+
+const isLocalOnlyAt = (lines: readonly string[], lineNo: number): boolean =>
+  LOCAL_ONLY_RE.test(lines[lineNo - 1] ?? '') || LOCAL_ONLY_RE.test(lines[lineNo - 2] ?? '');
+
+const isRemoteCapable = (argv: readonly string[], fileHasNetworkArgv: boolean): boolean => {
+  if (isGitNetworkCommand(argv)) return true;
+  const sub = gitSubcommand(argv);
+  return (sub === null || sub === DYNAMIC) && fileHasNetworkArgv;
 };
 
 // Spawn calls whose callee is a `git` invocation that reaches a remote, or might, without a guard.
-// Returns `label:lineNumber` locations. Calls with a literal local subcommand (`rev-parse`, `-C d status`)
-// and calls marked `// git-network-guard: local-only` are ignored.
+// Returns `label:lineNumber` locations; local subcommands and `// git-network-guard: local-only` are ignored.
 export const findUnguardedRemoteGitSpawns = (content: string, label: string): string[] => {
+  const tokens = tokenizeTsSpans(content);
   const lines = content.split('\n');
-  const fileHasNetworkArgv = NETWORK_ARGV_LITERAL_RE.test(content);
+  const fileHasNetworkArgv = hasNetworkArgvLiteral(tokens);
   const violations: string[] = [];
-  for (const match of content.matchAll(SPAWN_CALL_RE)) {
-    const open = match.index + match[0].length - 1;
-    const call = content.slice(open, closingParen(content, open) + 1);
-    if (!GIT_HEAD_RE.test(call) && !CMD_WRAPPER_RE.test(call)) continue;
-    const lineNo = content.slice(0, match.index).split('\n').length;
-    if (LOCAL_ONLY_RE.test(lines[lineNo - 1] ?? '') || LOCAL_ONLY_RE.test(lines[lineNo - 2] ?? '')) continue;
-    const tokens = gitArgvTokens(call);
-    const sub = gitSubcommand(tokens);
-    const remoteCapable = isGitNetworkCommand(tokens) || ((sub === null || sub === DYNAMIC) && fileHasNetworkArgv);
-    if (!remoteCapable) continue;
-    if (GUARD_RE.test(call) || (NOPROMPT_RE.test(call) && TIMEOUT_RE.test(call))) continue;
-    violations.push(`${label}:${lineNo}`);
+  for (let i = 0; i < tokens.length; i++) {
+    const start = spawnCallStart(tokens, i);
+    if (start === null) continue;
+    const closeIdx = findMatchingClose(tokens, i + 1);
+    const callTokens = tokens.slice(i + 1, closeIdx === -1 ? tokens.length : closeIdx + 1);
+    const argv = extractGitArgv(callTokens);
+    if (!argv || !isRemoteCapable(argv, fileHasNetworkArgv) || hasGuardToken(callTokens)) continue;
+    const lineNo = content.slice(0, start).split('\n').length;
+    if (!isLocalOnlyAt(lines, lineNo)) violations.push(`${label}:${lineNo}`);
   }
   return violations;
 };

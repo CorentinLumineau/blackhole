@@ -5,6 +5,11 @@ export type TsToken = {
   value: string;
 };
 
+export type TsTokenSpan = TsToken & {
+  start: number;
+  end: number;
+};
+
 const REGEX_PREV_KEYWORDS = new Set([
   'return',
   'typeof',
@@ -140,6 +145,13 @@ export function tokenizeTsSource(src: string): TsToken[] {
   return tokens;
 }
 
+/** Tokenizes TS/JS source with half-open character offsets `[start, end)` in `src`. */
+export function tokenizeTsSpans(src: string): TsTokenSpan[] {
+  const tokens: TsTokenSpan[] = [];
+  scanTsTokens(src, (tok, start, end) => tokens.push({ ...tok, start, end }));
+  return tokens;
+}
+
 /**
  * Strips comments, string literals, regex literals, and template literal text chunks from TS/JS
  * source while preserving executable code (including `${...}` template interpolations) and
@@ -158,7 +170,7 @@ export function stripTsCommentsAndStrings(src: string): string {
 }
 
 /** Finds the matching closing `)`, `]`, or `}` for `tokens[openIdx]`, or `-1`. */
-export const findMatchingClose = (tokens: TsToken[], openIdx: number): number => {
+export const findMatchingClose = (tokens: readonly TsToken[], openIdx: number): number => {
   const open = tokens[openIdx]?.value;
   const close = CLOSE_FOR[open];
   if (!close) return -1;
@@ -171,7 +183,7 @@ export const findMatchingClose = (tokens: TsToken[], openIdx: number): number =>
 };
 
 /** Scans forward at nesting depth 0 for `target` punctuator, stopping on `;` or unmatched close. */
-export const scanTopLevelPunct = (tokens: TsToken[], start: number, target: string, includeAngles = true): number => {
+export const scanTopLevelPunct = (tokens: readonly TsToken[], start: number, target: string, includeAngles = true): number => {
   const opens = includeAngles ? '([{<' : '([{';
   const closes = includeAngles ? ')]}>' : ')]}';
   for (let i = start, depth = 0; i < tokens.length; i++) {
