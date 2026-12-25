@@ -15,15 +15,18 @@ export type ClosedIssueRow = { number: number; state_reason?: string | null; pul
 export type ClosedIssuePager = (page: number, perPage: number) => ClosedIssueRow[];
 
 export const CLOSED_ISSUES_PAGE_SIZE = 100;
+export const CLOSED_ISSUES_MAX_PAGES = 50;
 
+/** Last changed first: an issue the campaign just closed is on the first pages, however old it is. */
 export const makeGhClosedIssuePager =
   (repo: string): ClosedIssuePager =>
   (page, perPage) =>
-    runGhApiRestJson<ClosedIssueRow[]>('GET', `repos/${repo}/issues?state=closed&per_page=${perPage}&page=${page}`);
+    runGhApiRestJson<ClosedIssueRow[]>('GET', `repos/${repo}/issues?state=closed&sort=updated&per_page=${perPage}&page=${page}`);
 
 /**
  * Close reason (`state_reason`) of each wanted issue the forge lists as closed. Pages until every
- * wanted number is seen or a short page ends the list; pull requests share the endpoint and are
+ * wanted number is seen, a short page ends the list or `maxPages` are read: one wanted issue that is
+ * not closed would otherwise read the whole history. Pull requests share the endpoint and are
  * dropped. An issue absent from the result is not confirmed closed. With nothing wanted the pager
  * is never called.
  */
@@ -31,10 +34,11 @@ export const confirmClosedIssues = (
   pager: ClosedIssuePager,
   wanted: Iterable<number>,
   perPage = CLOSED_ISSUES_PAGE_SIZE,
+  maxPages = CLOSED_ISSUES_MAX_PAGES,
 ): Map<number, string | null> => {
   const pending = new Set(wanted);
   const reasons = new Map<number, string | null>();
-  for (let page = 1; pending.size > 0; page++) {
+  for (let page = 1; pending.size > 0 && page <= maxPages; page++) {
     const rows = pager(page, perPage);
     for (const row of rows) {
       if (row.pull_request || !pending.has(row.number)) continue;
@@ -65,7 +69,7 @@ const writeAtomic = (file: string, content: string): void => {
 };
 
 const describeReason = (reason: string | null | undefined, listed: boolean): string =>
-  listed ? `forge close reason: ${reason ?? 'none'}` : 'not in the forge closed-issue list';
+  listed ? `forge close reason: ${reason ?? 'none'}` : `not found in the forge closed-issue list (at most ${CLOSED_ISSUES_MAX_PAGES} pages read)`;
 
 /**
  * Archives, in place, the stale `current` docs whose single issue the forge confirms closed, sets
