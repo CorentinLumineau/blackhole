@@ -27,6 +27,7 @@ import {
   formatCheckLine,
   formatDoctorSummary,
   isBlackholeCheckout,
+  parseVerifyWarnings,
   checkoutSkipNote,
   resolveCheckStatus,
   runDoctorChecks,
@@ -366,6 +367,50 @@ describe('runDoctorChecks repo root', () => {
       const checks = withEnv({ DOCTOR_SKIP_VERIFY: undefined, CAMPAIGN_CONFIG: undefined }, () => runDoctorChecks(checkout));
       expect(checks[0]).toMatchObject({ id: 'D-VERIFY-01', severity: 'BLOCK', ok: false });
       expect(checks[0].detail).toContain('boom');
+    });
+  }, 60_000);
+
+  test('verify advisory warnings (e.g. untracked local V-CONFIG-02) surface as WARN rows and doctor still exits 0', () => {
+    const parsed = parseVerifyWarnings(
+      'blackhole verify\n\n  ✓ V-BUILD-01\n  ⚠ V-CONFIG-02 — keys in untracked local .blackhole/config.json absent from config-template.md: reason\n\n2/2 checks passed (1 warning)\n',
+    );
+    expect(parsed).toEqual([
+      {
+        id: 'V-CONFIG-02',
+        severity: 'WARN',
+        ok: false,
+        detail: 'keys in untracked local .blackhole/config.json absent from config-template.md: reason',
+      },
+    ]);
+
+    withCheckout((checkout) => {
+      fs.writeFileSync(
+        path.join(checkout, 'package.json'),
+        JSON.stringify({
+          name: 'blackhole',
+          scripts: {
+            verify: "bun -e \"console.log('  \\u26a0 V-CONFIG-02 \\u2014 keys in untracked local .blackhole/config.json absent from config-template.md: reason')\"",
+          },
+        }),
+      );
+      const agentsDir = path.join(checkout, '.cursor', 'agents');
+      fs.mkdirSync(agentsDir, { recursive: true });
+      for (const name of EXPECTED_BC_AGENTS) {
+        fs.writeFileSync(path.join(agentsDir, name), '# agent\n');
+      }
+      const home = fs.mkdtempSync(path.join(os.tmpdir(), 'doctor-verify-warn-home-'));
+      try {
+        const checks = withEnv({ DOCTOR_SKIP_VERIFY: undefined, CAMPAIGN_CONFIG: undefined }, () =>
+          runDoctorChecks(checkout, { homeDir: home }),
+        );
+        expect(checks[0]).toEqual({ id: 'D-VERIFY-01', severity: 'BLOCK', ok: true });
+        const warnRow = checks.find((c) => c.id === 'V-CONFIG-02');
+        expect(warnRow).toMatchObject({ id: 'V-CONFIG-02', severity: 'WARN', ok: false });
+        expect(warnRow?.detail).toContain('reason');
+        expect(exitCodeFromChecks(checks)).toBe(0);
+      } finally {
+        fs.rmSync(home, { recursive: true, force: true });
+      }
     });
   }, 60_000);
 

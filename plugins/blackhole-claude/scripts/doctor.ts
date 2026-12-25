@@ -534,9 +534,26 @@ function resolveConfigPath(repoRoot: string): string {
   return path.join(repoRoot, DEFAULT_CONFIG_PATH);
 }
 
-function runVerify(repoRoot: string): DoctorCheck {
+/** Extracts advisory `⚠ <id> — <detail>` warning rows emitted by `bun run verify` when it exits 0. */
+export function parseVerifyWarnings(stdout: string): DoctorCheck[] {
+  const warnings: DoctorCheck[] = [];
+  for (const line of stdout.split(/\r?\n/)) {
+    const match = line.match(/^\s*⚠\s+([^\s]+)(?:\s+—\s+(.+))?$/);
+    if (!match) continue;
+    const [, id, detail] = match;
+    warnings.push({
+      id,
+      severity: 'WARN',
+      ok: false,
+      ...(detail?.trim() ? { detail: detail.trim() } : {}),
+    });
+  }
+  return warnings;
+}
+
+function runVerify(repoRoot: string): DoctorCheck[] {
   if (process.env.DOCTOR_SKIP_VERIFY === '1') {
-    return { id: 'D-VERIFY-01', severity: 'BLOCK', ok: true };
+    return [{ id: 'D-VERIFY-01', severity: 'BLOCK', ok: true }];
   }
 
   const result = spawnSync('bun', ['run', 'verify'], {
@@ -548,10 +565,13 @@ function runVerify(repoRoot: string): DoctorCheck {
   if (result.status !== 0) {
     const detail =
       result.stderr?.trim() || result.stdout?.trim() || `verify exited with code ${result.status}`;
-    return { id: 'D-VERIFY-01', severity: 'BLOCK', ok: false, detail };
+    return [{ id: 'D-VERIFY-01', severity: 'BLOCK', ok: false, detail }];
   }
 
-  return { id: 'D-VERIFY-01', severity: 'BLOCK', ok: true };
+  return [
+    { id: 'D-VERIFY-01', severity: 'BLOCK', ok: true },
+    ...parseVerifyWarnings(result.stdout ?? ''),
+  ];
 }
 
 function checkConfigExists(configPath: string): DoctorCheck {
@@ -780,7 +800,7 @@ export function runDoctorChecks(
   if (gitEnv) checks.push(gitEnv);
 
   const inCheckout = isBlackholeCheckout(repoRoot);
-  if (inCheckout) checks.push(runVerify(repoRoot));
+  if (inCheckout) checks.push(...runVerify(repoRoot));
 
   const configPath = resolveConfigPath(repoRoot);
   const hasExplicitConfig = Boolean(process.env.CAMPAIGN_CONFIG);
