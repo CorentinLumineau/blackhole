@@ -136,8 +136,9 @@ bun run "${BLACKHOLE_PLUGIN_ROOT:-${CLAUDE_PLUGIN_ROOT:?blackhole plugin root un
      stamp go on every open issue of the PR; the token and the routing go on the named one only, which then carries the PR.
    - **Round limit**: with `review_iteration` already at `MAX_REVIEW_ITERATIONS` (`review-core.md` § Review
      convergence) it starts no other round: the row is still appended and the entry gets an
-     `awaiting-user:` note, after an owner note it already has, so `drainStep` holds it for the owner (`round: "exhausted"`).
+     `awaiting-user:` note, before an owner note it already has, so `drainStep` holds it for the owner (`round: "exhausted"`).
    - **PR handed over** (`delivered-at-LGTM`, `needs-chef`): a red head takes that back, so the note goes from every issue of the PR.
+     While the PR still has the `needs-chef` label, the next forge sync writes that note again and holds the fix: remove the label first.
    - **Once per head**: the same PR and head recorded twice counts once (`recorded: false`).
    - **Refusals** (exit 1, nothing written): an `undiagnosed` result, an `environment` one unless
      `--environment-rerun-used` says the one repair rerun was spent, and a named issue that waits for the owner below the

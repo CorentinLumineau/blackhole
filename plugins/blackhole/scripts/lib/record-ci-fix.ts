@@ -59,7 +59,7 @@ export const planRecordCiFix = ({ diagnosis, ledger, queue, issue, pr, head, env
   const members = [...new Set([issue, ...openIssuesOfPr(queue.issues, pr)])];
   // A second record of the same red head, through whichever issue of the PR, would double the iteration count and the rows.
   if (members.map((n) => queue.issues[String(n)].last_ci_fix).some((fix) => fix?.pr === pr && fix.head_sha === head)) return { ok: true, recorded: false };
-  const { review_iteration: iteration } = prReviewOf(members.map((n) => queue.issues[String(n)]));
+  const { review_iteration: iteration } = prReviewOf(members.map((n) => queue.issues[String(n)]), pr);
   const exhausted = iteration >= MAX_REVIEW_ITERATIONS;
   // The routing of a round would replace the note and the block the owner's answer is read from. At the limit nothing is routed.
   // A red head takes a hand-over back, on whichever issue of the PR it is noted.
@@ -90,8 +90,11 @@ export const planRecordCiFix = ({ diagnosis, ledger, queue, issue, pr, head, env
   // (`prCarrier`): on the others they would overwrite a note or a block that is about that issue.
   const shared = { review_iteration: reviewIteration, last_ci_fix: { pr, head_sha: head, at: now } };
   // The limit is written beside an owner note, never instead of it: the once-per-head stamp keeps this head from being recorded again after the answer.
-  const limit = [held ? entry.notes : null, exhaustedNote(pr, iteration)].filter(Boolean).join('; ');
-  const routed = exhausted ? { notes: limit } : { phase: 'implement', status: 'ready', notes: CI_RED_NOTE };
+  // It comes first, since a reader takes the kind of wait from the start of the note (`waitReason`): a cycle or a park would be over without an answer to the limit.
+  const limit = exhaustedNote(pr, iteration);
+  const ownNote = held ? (entry.notes ?? '') : '';
+  const stopped = ownNote.includes(limit) ? ownNote : [limit, ownNote].filter(Boolean).join('; ');
+  const routed = exhausted ? { notes: stopped } : { phase: 'implement', status: 'ready', notes: CI_RED_NOTE };
   const written = members.map((n) => [String(n), { ...queue.issues[String(n)], ...(n === issue ? routed : isHandOverNote(queue.issues[String(n)].notes) ? { notes: null } : {}), ...shared }]);
   const nextQueue = { ...queue, refreshed_at: now, issues: { ...queue.issues, ...Object.fromEntries(written) } };
   return {

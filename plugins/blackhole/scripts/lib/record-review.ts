@@ -52,7 +52,7 @@ export const planRecordReview = ({ aggregate, reviewer, ledger, queue, issue, pr
   const entry = queue?.issues?.[String(issue)];
   if (!queue || !entry) return { ok: false, reason: `issue #${issue} is not in queue.json` };
   const members = [...new Set([issue, ...openIssuesOfPr(queue.issues, pr)])];
-  const before = prReviewOf(members.map((n) => queue.issues[String(n)]));
+  const before = prReviewOf(members.map((n) => queue.issues[String(n)]), pr);
   // A second record of the same verdict on the same head, through whichever issue of the PR, would double the iteration count and the rows.
   if (before.last_review?.status === agg.status && before.last_review?.head_sha === head) return { ok: true, recorded: false };
 

@@ -59,8 +59,12 @@ export const openIssuesOfPr = (issues: Record<string, QueueIssue>, pr: number): 
     .map(Number)
     .sort((a, b) => a - b);
 
-/** The review state of one pull request, read off its entries: the newest verdict and the highest round count. An unreadable date is the oldest. */
-export const prReviewOf = (entries: QueueIssue[]): { last_review?: LastReview; review_iteration: number } => {
+/**
+ * The review state of pull request `pr`, read off its entries: the newest verdict and the highest round count. An unreadable date is the oldest.
+ * An entry still linked to another pull request gives nothing: its verdict and rounds are of that one.
+ */
+export const prReviewOf = (members: QueueIssue[], pr: number): { last_review?: LastReview; review_iteration: number } => {
+  const entries = members.filter((e) => (e.pr ?? pr) === pr);
   const time = (review: LastReview): number => Date.parse(review.at) || 0;
   const [newest] = entries.flatMap((e) => e.last_review ?? []).sort((a, b) => time(b) - time(a));
   return { ...(newest ? { last_review: newest } : {}), review_iteration: Math.max(0, ...entries.map((e) => Number(e.review_iteration) || 0)) };
