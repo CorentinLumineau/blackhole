@@ -12,11 +12,13 @@ import {
 } from './lib/build/targets.ts';
 import { finalizeSkillsRootTrees, skillsRootInvocationErrors } from './lib/build/plugin-runtime.ts';
 import { copyBundledSkills } from './lib/build/trees.ts';
+import { syncStatusDashboardTemplate } from './lib/build/status-dashboard.ts';
 import { root } from './lib/build/paths.ts';
 
 const main = () => {
   const targets = determineBuildTargets();
   cleanBuildDirectories(targets);
+  syncStatusDashboardTemplate();
   compileSkillsTarget();
   compileCursorTarget();
   finalizeSkillsRootTrees();

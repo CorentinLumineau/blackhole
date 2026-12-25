@@ -46,6 +46,11 @@ describe('detectBuildOutputDrift', () => {
     const porcelain = ' M .agents/build/agents/coordinator.md\n';
     expect(detectBuildOutputDrift(porcelain)).toEqual([' M .agents/build/agents/coordinator.md']);
   });
+
+  test('flags dirty assembled templates/status-dashboard/index.html without flagging authoring src/ edits', () => {
+    const porcelain = ' M templates/status-dashboard/index.html\n M templates/status-dashboard/src/styles.css\n';
+    expect(detectBuildOutputDrift(porcelain)).toEqual([' M templates/status-dashboard/index.html']);
+  });
 });
 
 describe('evaluateBuildCheck', () => {
