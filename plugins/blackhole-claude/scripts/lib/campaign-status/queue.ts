@@ -66,6 +66,15 @@ export const prReviewOf = (entries: QueueIssue[]): { last_review?: LastReview; r
   return { ...(newest ? { last_review: newest } : {}), review_iteration: Math.max(0, ...entries.map((e) => Number(e.review_iteration) || 0)) };
 };
 
+/** The entry without its review state, for a change of its pull request: a verdict and a round count belong to the PR they were given for. */
+export const withoutPrReview = <T extends QueueIssue>(entry: T): T => {
+  const { last_review: _review, ...rest } = entry;
+  return { ...rest, ...(entry.review_iteration ? { review_iteration: 0 } : {}) } as T;
+};
+
+/** A note the merge protocol leaves when it hands the merge of a green PR to a person. It writes it again at its next pass, so it is no open question. */
+export const isHandOverNote = (notes: string | null | undefined): boolean => /^(?:delivered-at-LGTM|needs-chef)\b/.test(notes ?? '');
+
 export const crossRepoKeys = (issues: Record<string, QueueIssue>): string[] =>
   Object.keys(issues).filter((key) => !isSameRepoKey(key));
 

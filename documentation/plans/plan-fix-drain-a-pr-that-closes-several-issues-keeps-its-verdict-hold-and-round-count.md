@@ -5,7 +5,7 @@ status: archived
 outcome: implemented
 review_trigger: "on issue-close #3183"
 created: 2026-12-24
-last_updated: 2026-12-24
+last_updated: 2026-12-25
 issue: "#3183"
 track: quick
 supersedes_adr: null
@@ -42,3 +42,10 @@ Three facts about a pull request are stored on a queue entry, which stands for a
 - [ ] **State**: `openIssuesOfPr` and `prReviewOf`, used by both recorders and the forge sync. — **AC**: a verdict or a round is on every open issue of the pull request after one write, and the same head counts once through whichever issue.
 - [ ] **Order**: the holds in `prCarrier`. — **AC**: no merge action and no worker for a pull request the owner holds; a `ci-fix` still starts beside a `merge_hold`.
 - [ ] **Text**: the five references. — **AC**: `mergeEligible` reads the hold on every member.
+
+## Scope Amendments
+- 2026-12-25 — widen — `e2e/scenarios/ci-fix-rounds/**` — the scenario puts two issues on one pull request, so its seed and golden files follow the shared round count.
+- 2026-12-25 — widen — `scripts/lib/record-adoption.ts` — an issue that adopts another pull request must leave its old verdict and round count behind.
+- 2026-12-25 — widen — `scripts/lib/record-adoption.test.ts` — the spec of that change.
+- 2026-12-25 — widen — `scripts/lib/promote-review-artifact.ts` — one review is recorded on one issue, so the review document reads the rows of the pull request.
+- 2026-12-25 — widen — `scripts/promote-review-artifact.test.ts` — the spec of that change.
