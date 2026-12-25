@@ -100,7 +100,7 @@ entry for it; a `not_fixed` entry that names no prior row lands in `unresolved_r
 
 ## Review convergence
 
-SSOT for how a PR's review rounds end. `review_iteration` (integer, default 0) is tracked on the queue entry and incremented after each aggregate run that returns `changes_requested`; reset to 0 when the PR merges or the issue returns to plan phase. CI-genuine failures diagnosed per `ci-diagnosis.md` consume the same counter — no separate CI-fix budget.
+SSOT for how a PR's review rounds end. `review_iteration` (integer, default 0) is tracked on the queue entry and incremented after each aggregate run that returns `changes_requested`; reset to 0 when the PR merges or closes unmerged, when the issue gets another PR, or when it returns to plan phase. It is one count per PR: on a PR that closes several issues every open entry carries the same number, so a reset is written on all of them, or the forge sync restores the highest. CI-genuine failures diagnosed per `ci-diagnosis.md` consume the same counter — no separate CI-fix budget.
 
 1. **Max 3 rounds.** Rounds 1–3: BLOCK → implementer fix → re-review, automatically. Round 4 does **not** re-review: it returns a `rethink` verdict naming the open findings and asks the author to re-plan or escalate to the user via the coordinator (`AskQuestion` via `askOrPark()`, `clarify-gates.md` § C3 adapter). There is no "one more auto pass" and no hard-ceiling tier above it.
 2. **Round ≥2 is interdiff-only.** Review the fix commits since the last reviewed head SHA, plus the objective-fulfilment check § Recheck mode already performs. Untouched code is not re-reviewed.

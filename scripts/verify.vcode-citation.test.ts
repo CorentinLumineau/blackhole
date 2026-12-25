@@ -1,4 +1,4 @@
-import { afterEach, describe, expect, test } from 'bun:test';
+import { afterEach, describe, expect, spyOn, test } from 'bun:test';
 import * as fs from 'fs';
 import * as path from 'path';
 import { makeTempDir } from './lib/fs.ts';
@@ -183,6 +183,22 @@ describe('scanVcodeCitations (fixtures)', () => {
     const scan = scanVcodeCitations([{ code: 'V-FAKE-01', site: 'fixture.md §1' }], idx);
     expect(scan.unresolved).toEqual([]);
     expect(scan.codeAbsent).toEqual([]);
+  });
+
+  test('a file that several rows cite is read once, and each row still gets its own section', () => {
+    const filePath = makeFixtureFile('fixture.md', '## 1. First\n\nV-FAKE-01\n\n## 2. Second\n\nV-FAKE-02\n');
+    const idx = new Map([['fixture.md', filePath]]);
+    const read = spyOn(fs, 'readFileSync');
+    try {
+      const scan = scanVcodeCitations(
+        [{ code: 'V-FAKE-01', site: 'fixture.md §1' }, { code: 'V-FAKE-02', site: 'fixture.md §2' }, { code: 'V-FAKE-01', site: 'fixture.md §2' }],
+        idx,
+      );
+      expect(scan).toEqual({ unresolved: [], codeAbsent: ['V-FAKE-01'] });
+      expect(read.mock.calls.filter(([file]) => file === filePath)).toHaveLength(1);
+    } finally {
+      read.mockRestore();
+    }
   });
 
   test('exemption: a named-exempted code with an absent string is skipped, not reported', () => {

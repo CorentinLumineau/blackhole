@@ -1,5 +1,3 @@
-# Documentation Index
-
 | path | summary | type | status | review_trigger |
 |------|---------|------|--------|----------------|
 | architecture.md | Architecture entry point pointing to the durable ARCHITECTURE.md narrative | reference | current | on build target change |
@@ -47,6 +45,7 @@
 | audits/hunt-coverage-wave-3.md | Improvement hunt report: coverage, wave 3 | analysis | current | on release |
 | audits/hunt-coverage-wave-5.md | Improvement hunt report: coverage, wave 5 | analysis | current | on release |
 | audits/hunt-coverage-wave-6.md | Improvement hunt report: coverage, wave 6 | analysis | current | on release |
+| audits/hunt-perf-wave-1.md | Improvement hunt report: perf, wave 1 | analysis | current | on release |
 | audits/hunt-quickwins-wave-4.md | Improvement hunt report: quickwins, wave 4 | analysis | current | on release |
 | audits/hunt-quickwins-wave-6.md | Improvement hunt report: quickwins, wave 6 | analysis | current | on release |
 | audits/hunt-refactor-wave-3.md | Improvement hunt report: refactor, wave 3 | analysis | current | on release |
@@ -67,6 +66,7 @@
 | investigations/bootstrap-does-not-detect-a-second-live-campaign-on-the-same-repo-account.md | Root cause of issue #1267: no bootstrap step reads another campaign session's existence, the Peers row renders only the configured coordination role, and the per-account lane makes forge-sync link a same-account peer's PR as its own and claim.ts answer ALREADY-OWN | analysis | current | on rule update |
 | investigations/campaign-pr-documentation-carry-stopped-after-1018.md | Why campaign PRs stopped carrying documentation/ artifacts: no manifest since 2026-10-14 because the dispatch path skipped the plan step, and V-AUTO-02 passes vacuously on an absent manifest | analysis | current | on rule update |
 | investigations/discovery-campaign-scripts-resolve-lib-imports-against-cwd-so-promotions-run-sta.md | Investigation for issue #798: confirms `bun run scripts/<name>.ts` loads its whole `./lib` module graph from whichever tree cwd points into, that neither #792 (main-clone freshness) nor #806 (absolute CLI paths) closes it, and that AC2's HEAD-SHA check misses dirty working trees; proceed to plan | analysis | current | on file change |
+| investigations/docs-merge-gate-show-that-every-merge-passes-the-one-gate-and-what-it-covers-wit.md | docs(merge-gate): show that every merge passes the one gate, and what it covers without branch protection | analysis | current | on file change |
 | investigations/hook-event-fail-open-visibility.md | Investigation for issue #893: the PreToolUse fail-open (`hook-exec-failure`) contract is confirmed live on current `main`, its 2026-08-12 storm best-explained by a concurrent-merge resource-contention spike (unconfirmed), the `CLAUDE_PROJECT_DIR` sink-hole (ADR-041) is not reachable in this campaign's subagent topology, and `ingestHookEvents`'s per-file dedup key would append ~338 new BLOCK-severity ledger rows on a naive first run over the 388-event backlog | analysis | current | on file change |
 | investigations/investigate-config-optional-surface-live-readers.md | Live-reader audit of catchup.*, ci_capacity, claim_labels, release, display_targets and resource_policy.gate for issue 1868: every key has a defaulted reader, none is set in the four local campaign configs | analysis | current | on issue-close #1868 |
 | investigations/investigate-release-cadence-tag-push.md | Root cause of release-cadence run 46688738994: v1.2.0 tag push rejected after main push | analysis | current | on file change |
@@ -209,6 +209,7 @@
 | plans/plan-docs-lifecycle-no-shared-machine-readable-doc-contract-blackhole-side.md | Slice 1 of the doc contract (issue 1402): bundled contract, one loader, and every archive-predicate and lifecycle-key consumer wired to it | plan | archived | on issue-close #1402 |
 | plans/plan-docs-lifecycle-status-vocabularies-diverge-and-lifecycle-states-are-never-transi.md | Slice 1 of doc status lifecycle ownership: alias normalization at carry, plans archived in place with outcome implemented in the PR that closes their issue, a doc-health advisory for non-enum status, and the transition-owner contract (ADR-075) | plan | archived | on issue-close #1404 |
 | plans/plan-docs-map-each-t3-loop-prompt-to-a-hunt-kind-or-catchup-behaviour.md | Map each of the 10 T3 loop prompts to a plugin hunt kind, phase or script (or no equivalent) in the dev-process-skills reference doc (issue #2306) | plan | archived | on issue-close #2306 |
+| plans/plan-docs-merge-gate-show-that-every-merge-passes-the-one-gate-and-what-it-covers-wit.md | Every merge path runs the whole merge gate, and the gate says what it does not cover without branch protection | plan | archived | on issue-close #3210 |
 | plans/plan-docs-merge-gate-target-health-bullet-understates-the-fail-closed-missing-config.md | Reword the merge-gate Target health bullet to state the fail-closed missing_config rule for a tip with none of the required checks present. | plan | archived | on issue-close #2140 |
 | plans/plan-docs-phase-review-mirror-reviewer-agent-and-the-recheck-clears-closure-checklist.md | Mirror --reviewer-agent and the recheck-clears-closure checklist item into phase-review and three aggregate-invocation docs | plan | archived | on issue-close #2125 |
 | plans/plan-docs-phase-review-name-record-route-ts-attempt-in-the-no-route-recovery-steps.md | Plan to name record-route.ts attempt before the router spawn in phase-review's no-route recovery steps | plan | archived | on issue-close #2630 |
@@ -340,6 +341,7 @@
 | plans/plan-fix-decisions-the-journal-shows-the-pareto-rationale-of-an-issue-filed-from-a-v.md | Plan to withhold the Pareto rationale of a queue issue naming a V-SEC code from the decision journal unless --include-security-text is passed | plan | archived | on issue-close #2073 |
 | plans/plan-fix-dispatch-a-design-run-for-low-confidence-reaches-the-implement-step-with-no.md | A design run for low confidence waits for the recorded owner approval | plan | archived | on issue-close #3203 |
 | plans/plan-fix-docs-condense-src-references-merge-gate-md-within-the-606-loc-v-contentgate.md | Condense src/references/merge-gate.md to <= 600 LOC within V-CONTENTGATE-01 without dropping rules or citations | plan | archived | on issue-close #2145 |
+| plans/plan-fix-drain-a-pr-that-closes-several-issues-keeps-its-verdict-hold-and-round-count.md | The review verdict, the merge hold and the round count belong to the pull request, not to one of its issues | plan | archived | on issue-close #3183 |
 | plans/plan-fix-e2e-the-test-forge-keeps-no-refs-pull-n-head-so-two-conflicting-pull-request.md | The test forge keeps refs/pull/N/head on a local origin, as GitHub does | plan | archived | on issue-close #3193 |
 | plans/plan-fix-eval-body-file-is-checked-and-read-as-two-different-paths-when-a-link-comes.md | fix(eval): --body-file is checked and read as two different paths when a link comes before .. | plan | archived | on issue-close #2975 |
 | plans/plan-fix-eval-drop-the-seed-label-of-a-recorded-worker-fixture-and-make-the-score-bas.md | fix(eval): drop the seed label of a recorded worker fixture, and make the score baseline match main | plan | archived | on issue-close #3023 |
@@ -432,6 +434,7 @@
 | plans/plan-kaizen-nested-o-i-m-loop-in-closecandidates-compiles-regexp-and-re-parses-every.md | closeCandidates reads each merged pull request once instead of once per open issue | plan | archived | on issue-close #3225 |
 | plans/plan-kaizen-release-cadence-decide-whether-the-model-token-for-release-notes-goes-awa.md | [Kaizen] release-cadence: decide whether the model token for release notes goes away | plan | archived | on issue-close #2750 |
 | plans/plan-kaizen-release-cadence-publish-a-pushed-tag-that-has-no-release.md | [Kaizen] release-cadence: publish a pushed tag that has no release | plan | archived | on issue-close #2760 |
+| plans/plan-kaizen-repeated-uncached-fs-readfilesync-expandincludes-and-heading-parsing-per.md | The V-code citation check reads and expands each cited file once | plan | archived | on issue-close #3224 |
 | plans/plan-kaizen-the-forge-adapter-exports-command-runners-nobody-imports-from-it.md | The forge adapter index exports only what is imported from it, and runGtText is gone | plan | archived | on issue-close #3173 |
 | plans/plan-kaizen-the-status-page-is-called-current-after-a-question-was-parked-or-the-scop.md | The status page is stale when a parked question, the config or the checkpoint is newer than it | plan | archived | on issue-close #3172 |
 | plans/plan-kaizen-worker-json-validators-name-the-object-a-missing-field-belongs-to.md | Worker-JSON validators name the object a missing or wrong field belongs to | plan | archived | on issue-close #3170 |
@@ -589,6 +592,7 @@
 | reference/state-schemas.md | Published JSON Schemas for the campaign queue, findings ledger, session heartbeat and lifecycle: where to find them, version rule, read-only use, and how to tell an issue is held | reference | current | on a change to schemas/ or to the queue, ledger or session record fields |
 | reference/stitch-contribution-rules.md | Rules a Google Labs Stitch Loop PR (stitch/* branch) must follow to be mergeable in blackhole | reference | current | on rule update |
 | reviews/release-v0.13.1-to-head-audit.md | Release audit covering all changes from v0.13.1 to HEAD | review | current | on release |
+| reviews/review-a-pr-that-closes-several-issues-keeps-its-verdict-hold-and-round-count.md | Review artifact for issue #3183 (LGTM) | review | current | on file change |
 | reviews/review-adr-082-state-label-repair.md | Readiness report for ADR-082 PR A (planStateLabels planner, capped executor, run wiring): approved after two fix rounds; first pass found 3 HIGH and 12 MEDIUM | review | current | on file change |
 | reviews/review-agent-claim-apply-claim-labels-job-fails-with-http-403-on-campaign-prs.md | Review artifact for issue #1728 (LGTM) | review | current | on file change |
 | reviews/review-atomic-push-and-resume-for-untagged-cadence-releases.md | Review artifact for issue #1826 (CHANGES REQUESTED) | review | current | on file change |
@@ -671,6 +675,7 @@
 | reviews/review-docs-lifecycle-mercure-adr-frontmatter-classified-ambiguous-by-blackhole.md | Review artifact for issue #1398 (LGTM) | review | current | on file change |
 | reviews/review-docs-lifecycle-summary-key-required-by-blackhole-absent-from-mercure-blackhole-s.md | Review artifact for issue #1403 (LGTM) | review | current | on file change |
 | reviews/review-docs-map-each-t3-loop-prompt-to-a-hunt-kind-or-catchup-behaviour.md | Review artifact for issue #2306 (LGTM) | review | current | on file change |
+| reviews/review-docs-merge-gate-show-that-every-merge-passes-the-one-gate-and-what-it-covers-wit.md | Review artifact for issue #3210 (LGTM) | review | current | on file change |
 | reviews/review-docs-merge-gate-target-health-bullet-understates-the-fail-closed-missing-config.md | Review artifact for issue #2140 (LGTM) | review | current | on file change |
 | reviews/review-docs-phase-review-name-record-route-ts-attempt-in-the-no-route-recovery-steps.md | Review artifact for issue #2630 (LGTM) | review | current | on file change |
 | reviews/review-docs-philosophy-philosophy-md-plugin-philosophy-sheet-epic-1518-step-0.md | Review artifact for issue #1857 (LGTM) | review | current | on file change |
@@ -862,8 +867,10 @@
 | reviews/review-initiatives-take-milestones-from-a-plan-file-in-the-repo-and-write-their-results.md | Review artifact for issue #2724 (LGTM) | review | current | on file change |
 | reviews/review-journal-de-d-cisions-consultable.md | Review artifact for issue #2046 (LGTM) | review | current | on file change |
 | reviews/review-kaizen-bug-forge-sync-releases-a-fold-delivered-issue-to-ready-when-its-closed-p.md | Review artifact for issue #2344 (LGTM) | review | current | on file change |
+| reviews/review-kaizen-n-1-git-cat-file-blob-subprocess-spawn-per-state-file-in-pullstate-and-ta.md | Review artifact for issue #3222 (LGTM) | review | current | on file change |
 | reviews/review-kaizen-nested-o-i-m-loop-in-closecandidates-compiles-regexp-and-re-parses-every.md | Review artifact for issue #3225 (LGTM) | review | current | on file change |
 | reviews/review-kaizen-release-cadence-publish-a-pushed-tag-that-has-no-release.md | Review artifact for issue #2760 (LGTM) | review | current | on file change |
+| reviews/review-kaizen-repeated-uncached-fs-readfilesync-expandincludes-and-heading-parsing-per.md | Review artifact for issue #3224 (LGTM) | review | current | on file change |
 | reviews/review-kaizen-the-forge-adapter-exports-command-runners-nobody-imports-from-it.md | Review artifact for issue #3173 (LGTM) | review | current | on file change |
 | reviews/review-kaizen-the-status-page-is-called-current-after-a-question-was-parked-or-the-scop.md | Review artifact for issue #3172 (LGTM) | review | current | on file change |
 | reviews/review-kaizen-worker-json-validators-name-the-object-a-missing-field-belongs-to.md | Review artifact for issue #3170 (LGTM) | review | current | on file change |
