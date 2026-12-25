@@ -58,6 +58,7 @@ A verdict and a round count are cleared by one event only: a new head. Two answe
 - 2026-12-25 — widen — `scripts/lib/record-adoption.ts` — an adoption of an unlinked entry kept the question about another pull request (review round 2)
 - 2026-12-25 — widen — `scripts/lib/record-adoption.test.ts` — the spec of that case
 - 2026-12-25 — widen — `scripts/record-adoption.ts` — its header names the exception
+- 2026-12-25 — widen — `scripts/lib/pareto-order.ts` — one predicate for a note that somebody still has to answer, read by the two writers of the limit (review round 2)
 - 2026-12-25 — widen — `scripts/lib/campaign-status/types.ts` — the once-per-head stamp was not declared on the queue entry, and the command reads it
 
 ## Dependency Blast-Radius
