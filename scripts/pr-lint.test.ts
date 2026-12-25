@@ -21,7 +21,7 @@ case "$*" in
     if [ -n "$FAKE_BASE_BASELINE_FAIL" ]; then echo "gh: $FAKE_BASE_BASELINE_FAIL" >&2; exit 1; fi
     printf '%s' "$FAKE_BASE_BASELINE" ;;
   "issue view "*)
-    printf '%s\n' "\${FAKE_REF_STATE:-OPEN}" ;;
+    echo OPEN ;;
   *"/issues/"*)
     if [ -n "$FAKE_ISSUE_FAIL" ]; then exit 1; fi
     if [ -n "$FAKE_TITLE_FAIL" ]; then
@@ -77,7 +77,6 @@ const lint = (labels: string[], env: Record<string, string> = {}) => {
       FAKE_TITLE: 'fix(x): a title',
       FAKE_TITLE_FAIL: '',
       FAKE_ISSUE_FAIL: '',
-      FAKE_REF_STATE: 'OPEN',
       FAKE_HEAD: 'claude/issue-7',
       FAKE_COMMITS: '',
       FAKE_BASE_BASELINE: '',
@@ -495,6 +494,12 @@ describe.skipIf(IS_WINDOWS)('pr-lint per-issue gh api caching', () => {
     expect(r.out).toContain('pr-lint: OK');
     expect(r.out).not.toContain('Review trace');
     expect(issueCalls(log, 7)).toHaveLength(1);
+  });
+
+  test('a failed gh api lookup in the ready-label check stops the lint', () => {
+    const r = lint(['ready'], { READY_LABEL: 'ready', FAKE_ISSUE_FAIL: '1' });
+    expect(r.code).not.toBe(0);
+    expect(r.out).not.toContain('pr-lint: OK');
   });
 
   test('a failed gh api lookup during review trace (when READY_LABEL is unset) still emits the warning', () => {
