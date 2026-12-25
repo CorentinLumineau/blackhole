@@ -1,4 +1,5 @@
 import { isDeepStrictEqual } from 'node:util';
+import { withoutPrReview } from './campaign-status/queue.ts';
 import type { QueueIssue } from './campaign-status/types.ts';
 import type { Manifest } from './carry-staged-artifacts.ts';
 import { checkRouteArtifacts, dispatchGaps } from './route-artifacts.ts';
@@ -50,7 +51,7 @@ export function planAdopt({ queue, issue, pr, headRef, prView, now }: AdoptInput
   const existing = entry.adopted;
   if (existing && existing.pr === pr && existing.head_ref === headRef && entry.pr === pr) return { ok: true, recorded: false };
 
-  const next: QueueIssue = { ...entry, pr, adopted: { pr, head_ref: headRef, at: now, stage: 'plan' } };
+  const next: QueueIssue = { ...(typeof entry.pr === 'number' && entry.pr !== pr ? withoutPrReview(entry) : entry), pr, adopted: { pr, head_ref: headRef, at: now, stage: 'plan' } };
   if (ADOPTION_NOTE.test(entry.notes ?? '')) next.notes = null;
   return withEntry(queue, issue, next, now);
 }
