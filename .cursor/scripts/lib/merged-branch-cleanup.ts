@@ -290,7 +290,8 @@ const cleanupRemoteBranch = (
   if (pushRes.stderr.includes('stale info')) {
     // Git answers the same for a branch that moved and one that is gone, so read this one again.
     const now = fetchRemoteHeads([branch], remote, repoRoot, git).get(branch);
-    return now?.ok && now.sha === null ? { outcome: 'already-absent' } : { outcome: 'refused', reason: 'remote-tip-mismatch' };
+    if (!now?.ok) return { outcome: 'failed', reason: now?.reason ?? 'ls-remote-failed' };
+    return now.sha === null ? { outcome: 'already-absent' } : { outcome: 'refused', reason: 'remote-tip-mismatch' };
   }
   return { outcome: 'failed', reason: pushRes.stderr.trim() || 'remote-delete-failed' };
 };

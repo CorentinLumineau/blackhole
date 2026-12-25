@@ -937,7 +937,7 @@ describe('sweepMergedBranches against real throwaway git repos', () => {
     const { repo, origin, prHead } = setup();
     let reads = 0;
     const racing: GitRunner = (cwd, args) => {
-      if (args[0] === 'ls-remote' && reads++ > 0) return { ok: false, status: 128, stdout: '', stderr: 'fatal: could not read from remote\n' };
+      if (args[0] === 'ls-remote' && reads++ > 0) return { ok: false, code: 128, stdout: '', stderr: 'fatal: could not read from remote\n' };
       const run = defaultGit(cwd, args);
       if (args[0] === 'ls-remote') git(origin, 'update-ref', '-d', 'refs/heads/antigravity/issue-10');
       return run;
