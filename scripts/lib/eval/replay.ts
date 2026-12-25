@@ -8,6 +8,7 @@ import {
   runAssertion,
 } from './assertions.ts';
 import { INVENTORY_JSON_PATH } from './enforcement-inventory.ts';
+import { discoverEvalFixtures } from './fixture-discovery.ts';
 import {
   loadReviewerMeta,
   loadWorkerSpec,
@@ -166,32 +167,20 @@ export function replayReviewerFixture(
   }
 }
 
-function listSubdirsWith(parent: string, markerFile: string): string[] {
-  if (!fs.existsSync(parent)) return [];
-  return fs
-    .readdirSync(parent)
-    .sort()
-    .map((name) => path.join(parent, name))
-    .filter((d) => fs.statSync(d).isDirectory() && fs.existsSync(path.join(d, markerFile)));
-}
-
 export function replayAll(
   evalsRoot: string,
   options: { repoRoot?: string; inventoryPath?: string } = {},
 ): AllReplayResults {
   const severityByRow = loadSeverityMap(options.repoRoot, options.inventoryPath);
+  const discovered = discoverEvalFixtures(evalsRoot, 'replayable');
 
-  const workerDirs = listSubdirsWith(path.join(evalsRoot, 'workers'), 'transcript.jsonl');
-  const workers = workerDirs.map((d) => replayWorkerFixture(d, options));
+  const workers = discovered
+    .filter((f) => f.kind === 'worker')
+    .map((f) => replayWorkerFixture(f.dir, options));
 
-  const reviewerDirs = [
-    ...listSubdirsWith(path.join(evalsRoot, 'incidents'), 'meta.json'),
-    ...listSubdirsWith(path.join(evalsRoot, 'clean'), 'meta.json'),
-  ].filter((d) => fs.existsSync(path.join(d, 'transcript.jsonl')));
-
-  const reviewers = reviewerDirs.map((d) =>
-    replayReviewerFixture(d, { ...options, severityByRow }),
-  );
+  const reviewers = discovered
+    .filter((f) => f.kind === 'reviewer')
+    .map((f) => replayReviewerFixture(f.dir, { ...options, severityByRow }));
 
   return {
     workers,
