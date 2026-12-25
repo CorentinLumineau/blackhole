@@ -743,6 +743,7 @@
 | reviews/review-feat-findings-ledger-deferred-finding-reconciliation-on-target-closure.md | Review artifact for issue #809 (LGTM, 0 deferred WARN) | review | current | on file change |
 | reviews/review-feat-forge-sync-ingest-audit-issues-outside-the-scope-filter.md | Review artifact for issue #1858 (LGTM) | review | current | on file change |
 | reviews/review-feat-forge-sync-mirror-the-queue-dag-to-github-native-issue-dependencies-and-sub.md | Review artifact for issue #1630 (LGTM) | review | current | on file change |
+| reviews/review-feat-forge-sync-queue-only-issues-from-trusted-authors.md | Review artifact for issue #3214 (LGTM) | review | current | on file change |
 | reviews/review-feat-gh-budget-github-rest-rate-limit-verdict-ok-back-off-stop.md | Review artifact for issue #1870 (LGTM) | review | current | on file change |
 | reviews/review-feat-hooks-an-opt-in-pre-push-hook-runs-the-secret-scan-and-a-fast-typecheck.md | Review artifact for issue #3209 (LGTM) | review | current | on file change |
 | reviews/review-feat-host-introduce-hostadapter-interface-and-supported-host-matrix-1754.md | Review artifact for issue #1754 (LGTM) | review | current | on file change |
