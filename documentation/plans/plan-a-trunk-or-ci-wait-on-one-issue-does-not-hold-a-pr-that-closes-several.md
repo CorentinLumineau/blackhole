@@ -35,3 +35,8 @@ A wait that belongs to a pull request holds it, whichever of its issues carries 
 - [x] **Specs first**: a trunk wait next to each step, a CI wait and a stuck one next to a merge and next to a red head, a wait read on another pull request; both orders. — **AC**: the hold cases fail before the change.
 - [x] **Change**: the two checks in `prCarrier`. — **AC**: a lane note or a missing route still stays with its own issue.
 - [x] **Text**: `queue-dag.md`. — **AC**: it says which wait stops what.
+
+## Scope Amendments
+- 2026-12-25 — widen — `scripts/lib/ci-watch.ts` — the drain and the planner share one rule for the entries whose CI is still read (review round 1)
+- 2026-12-25 — widen — `scripts/lib/merge-next.ts` — it exports the parser of the trunk wait note
+- 2026-12-25 — widen — `src/references/merge-gate.md` — it lists the waits that stop a merge plan

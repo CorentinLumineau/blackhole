@@ -1,7 +1,7 @@
 import { BEING_RESOLVED, DEFAULT_OWNER_GATE_LABEL, waitReason } from './campaign-status/blocked-classes.ts';
 import { DONE_STATUSES, openIssuesOfPr, unmetDependencies } from './campaign-status/queue.ts';
 import type { Initiative, QueueIssue } from './campaign-status/types.ts';
-import { mergeNextOrder, trunkFixIssues } from './merge-next.ts';
+import { mergeNextOrder, trunkFixIssues, trunkFixOf } from './merge-next.ts';
 import type { PaceGateVerdict } from './pace-gate.ts';
 import type { GhBudgetInput } from './pace-log.ts';
 import { ROUTER_ATTEMPT_LIMIT } from './record-route.ts';
@@ -144,11 +144,22 @@ const prStepOf = (issue: QueueIssue): number => {
 export const isPrHeld = (issue: QueueIssue): boolean =>
   drainStep(issue)?.kind === 'held' && (isOwnerHeld(issue, issue.notes ?? '') || DELIVERED.test(issue.notes ?? '') || isRethink(issue));
 
-const isTrunkHeld = (issue: QueueIssue): boolean => {
+/** Held for a trunk fix that another PR brings; one that names an issue of this PR (`siblings`) would make the PR wait for itself. */
+const isTrunkHeld = (issue: QueueIssue, siblings: readonly number[]): boolean => {
   const step = drainStep(issue);
-  return step?.kind === 'held' && step.reason === 'trunk-fix';
+  return step?.kind === 'held' && step.reason === 'trunk-fix' && !siblings.some((m) => m === trunkFixOf(issue));
 };
-const stopsMerge = (issue: QueueIssue): boolean => issue.merge_hold === true || (ciStateOf(issue) === 'awaiting-ci' && drainStep(issue)?.kind === 'held');
+
+/**
+ * Whether the CI drain reads this entry's PR for it. It leaves out an entry of another lane or session, an audit's
+ * draft and a PR not known to be open, so a `ci_watch` on such an entry is never updated again.
+ */
+export const isCiRead = (issue: QueueIssue): boolean => {
+  const step = drainStep(issue);
+  if (!step || typeof issue.pr !== 'number' || issue.kind === 'audit') return false;
+  return step.kind !== 'held' || (step.reason !== 'foreign' && step.reason !== 'pr-state-unknown');
+};
+const stopsMerge = (issue: QueueIssue): boolean => issue.merge_hold === true || (ciStateOf(issue) === 'awaiting-ci' && isCiRead(issue));
 
 /**
  * A PR that closes several issues is worked on once. For an issue whose next step is on such a PR: the other issue that
@@ -162,7 +173,7 @@ export function prCarrier(issues: Issues, n: number): number | null {
   const siblings = openIssuesOfPr(issues, pr);
   const entry = (m: number): QueueIssue => issues[String(m)];
   const others = siblings.filter((m) => m !== n);
-  const stops = others.find((m) => entry(m).dispatch) ?? others.find((m) => isPrHeld(entry(m)) || isTrunkHeld(entry(m)));
+  const stops = others.find((m) => entry(m).dispatch) ?? others.find((m) => isPrHeld(entry(m)) || isTrunkHeld(entry(m), siblings));
   if (stops !== undefined) return stops;
   const [lead] = siblings.filter((m) => prStepOf(entry(m)) !== -1).sort((a, b) => prStepOf(entry(a)) - prStepOf(entry(b)) || a - b);
   const holder = PR_STEPS[prStepOf(entry(lead))] === 'merge-gate' ? siblings.find((m) => stopsMerge(entry(m))) : undefined;
