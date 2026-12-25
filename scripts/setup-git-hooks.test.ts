@@ -145,8 +145,12 @@ describe.skipIf(IS_WINDOWS)('install-hook.sh', () => {
       git('config', 'core.hooksPath', '.githooks');
       const r = install();
       expect(r.status).toBe(1);
-      expect(r.stderr).toContain('core.hooksPath is set');
+      expect(r.stderr).toContain('core.hooksPath is set to another directory');
       expect(fs.existsSync(hook)).toBe(false);
+
+      git('config', 'core.hooksPath', path.join(repo, '.git', 'hooks'));
+      expect(install().status).toBe(0);
+      expect(fs.existsSync(hook)).toBe(true);
     });
   });
 });

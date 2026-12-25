@@ -9,29 +9,40 @@ skip() { say "typecheck NOT RUN: $*"; exit 0; }
 
 # Lists of commits stay unquoted below: one word per commit, and none when the list is empty.
 tips= pushed=
-while read -r ref sha _; do
+while IFS= read -r line; do
+  line=${line% * *} sha=${line##* } ref=${line% *} # git writes the source as typed, and `HEAD^{/some words}` holds spaces
   case $sha in *[!0]*) ;; *) continue ;; esac # a deletion sends no commit
   tip=$(git rev-parse -q --verify "$sha^{commit}") || refuse "$ref is not a commit, so it cannot be scanned"
   tips="$tips $tip"
-  pushed="$pushed$ref $tip
+  pushed="$pushed$tip $ref
 "
 done
 [ -n "$tips" ] || exit 0
 
 # What is published comes from the remote itself: the remote-tracking refs may still describe the URL it had before.
-heads=$(git ls-remote --heads "$2") || refuse "cannot read the branches of $1, so it is unknown which commits are new"
+# No message holds $1 or $2: a URL can hold a password.
+[ "$(git ls-remote --get-url "$2")" = "$2" ] || refuse "an insteadOf rule reads the push URL from another place, so it is unknown which commits are new"
+heads=$(git ls-remote --heads "$2") || refuse "cannot read the branches of the remote, so it is unknown which commits are new"
 heads=$(printf '%s\n' "$heads" | cut -f1)
 missing=$(printf '%s\n' "$heads" | git cat-file --batch-check | sed -n 's/ missing$//p')
 [ -z "$missing" ] || git fetch -q --no-tags --no-write-fetch-head --no-auto-gc --no-recurse-submodules "$2" $missing >&2 ||
-  refuse "cannot fetch the branches of $1, so it is unknown which commits are new"
+  refuse "cannot fetch the branches of the remote, so it is unknown which commits are new"
 listed=$({ printf '%s\n' $tips; printf '%s\n' "$heads" | sed -n 's/^./^&/p'; } | git rev-list --boundary --stdin) || refuse "cannot list the new commits"
 new=$(printf '%s\n' "$listed" | sed '/^-/d')
 old=$(printf '%s\n' "$listed" | sed -n 's/^-//p') # the published parents of the new commits
 [ -n "$new" ] || exit 0
 
+# A published tip has published parents that $old does not name, so it would bring old commits into the scan.
+all=$tips tips=
+for tip in $all; do
+  case $new in *"$tip"*) tips="$tips $tip" ;; esac
+done
+files=$(git log --diff-merges=separate --root --no-relative --format= --name-only $tips --not $old) || refuse "cannot read the new commits"
+[ -n "$files" ] || exit 0
+
 typecheck=
 head=$(git rev-parse -q --verify HEAD) || head=none
-while read -r ref tip; do
+while read -r tip ref; do
   case "$new" in *"${tip:-none}"*) ;; *) continue ;; esac
   if [ "$tip" = "$head" ]; then typecheck=1
   elif [ -n "$(git ls-tree "$tip")" ]; then say "typecheck NOT RUN for $ref: it is not the checked-out commit"
@@ -40,9 +51,7 @@ done <<EOF
 $pushed
 EOF
 
-files=$(git log --diff-merges=separate --root --no-relative --format= --name-only $tips --not $old) || refuse "cannot read the new commits"
-if [ -z "$files" ]; then exit 0
-elif [ -f scripts/gitleaks-scan.sh ]; then
+if [ -f scripts/gitleaks-scan.sh ]; then
   rc=0
   sh scripts/gitleaks-scan.sh --revs $tips --not $old </dev/null >&2 || rc=$?
   case $rc in

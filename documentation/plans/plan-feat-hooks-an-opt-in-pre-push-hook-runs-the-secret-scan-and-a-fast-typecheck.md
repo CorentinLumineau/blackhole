@@ -23,14 +23,14 @@ Constraints: nothing is enabled without the command. The hook and its docs name 
 |---|---|
 | a deletion; no commit the remote lacks; new commits that change no file (a claim commit) | passes, no message |
 | a pushed ref that is not a commit (a tag on a blob) | refused |
-| the branches of the remote cannot be read or fetched | refused |
+| the branches of the remote cannot be read or fetched, or an `insteadOf` rule reads the push URL from another place | refused; no message holds the URL, which can hold a password |
 | a secret in any new commit, an allowlist file in one, or a scan that could not run | refused; the text says which of finding or not run |
 | no `scripts/gitleaks-scan.sh` | `secret scan NOT RUN`, passes |
 | `HEAD` is a new pushed commit and its typecheck fails | refused |
 | another new commit is pushed | `typecheck NOT RUN` for that ref, passes |
 | changed or untracked files, no `typecheck` script, no lockfile, no package manager on `PATH`, no installed dependencies | `typecheck NOT RUN` with the reason, passes |
 
-- **New commits**: the pushed tips without what `git ls-remote --heads <push URL>` lists. Branch tips this clone lacks are fetched by sha, without writing a ref. The scanner gets the tips and, as exclusions, only the published parents of the new commits. All tips go to one scan.
+- **New commits**: the pushed tips without what `git ls-remote --heads <push URL>` lists. Branch tips this clone lacks are fetched by sha, without writing a ref. The scanner gets the tips that are new and, as exclusions, only the published parents of the new commits. All tips go to one scan.
 - **Four gaps the last review of #3216 named**, closed here for both forms: a file whose name ends with a backslash, which gitleaks skips without a word, exits 4; gitleaks scans an empty directory, so a `.gitleaksignore` in the git directory is not honored either; a relative `diff.orderFile` does not refuse a clean range; the header names a file that a merge moves out of an allowed path.
 - **Typecheck**: the script has to be a string under the key `typecheck` in `package.json`. The lockfile names the package manager: `bun.lock` or `bun.lockb`, `pnpm-lock.yaml`, `yarn.lock`, `package-lock.json`, in this order.
 
@@ -70,19 +70,19 @@ None.
 ## Threat Model
 | Threat | Description | Severity | Status |
 |---|---|---|---|
-| Spoofing | The push goes to another repository than the remote-tracking refs describe, so commits count as published that are not | High | Mitigated: published is only what the push URL itself lists; specs for a push URL and for a changed URL |
+| Spoofing | The push goes to another repository than the remote-tracking refs describe, so commits count as published that are not | High | Mitigated: published is only what the push URL itself lists, and a push URL that an `insteadOf` rule reads from another place is refused; specs for a push URL, a changed URL and such a rule |
 | Tampering | A git setting, an attribute, a textconv, a replace ref or a merge commit hides lines from the scanner | High | Mitigated: #3216 for both forms; the hook ignores replace refs and grafts for its own lists too; specs for root commit, merge edit and replace ref |
 | Tampering | The setup switches off a hook the person already has | High | Mitigated: it refuses on any other `core.hooksPath` at any scope and on an active hook in the common hooks directory, and writes nothing |
 | Repudiation | A check that did not run looks like a pass | Medium | Mitigated: each skipped check prints NOT RUN with its reason; the scanner's "could not run" refuses the push with its own text |
 | Information Disclosure | The scan output shows the secret | Medium | Mitigated: the scanner already runs with `--redact` |
 | Denial of Service | No network, an old git or an unsupported platform refuses every push | Medium | Accepted Risk: a scan that did not happen is no pass; the README names the needs, and the person can turn the hook off |
-| Elevation of Privilege | A checked-out branch of somebody else brings its own `.githooks/` and git runs it | High | Accepted Risk: this is how `core.hooksPath` with a path in the tree works, and the owner's issue asks for it; opt-in only, the setup prints it and the README puts it first |
+| Elevation of Privilege | A checked-out branch of somebody else brings its own `.githooks/` and git runs it | Medium: nothing runs before a person opts in, the setup says so when they do, and the README says not to opt in on a clone where branches of others are checked out | Accepted Risk: this is how `core.hooksPath` with a path in the tree works, and the owner's issue names that path. Decision of 2026-12-25 in the campaign record; the pull request keeps it on the list for the owner |
 
 ## Dependency Blast-Radius
 | Consumer | Class | Note | Verification |
 |---|---|---|---|
 | `.github/workflows/secret-scan.yml` and `scripts/push-recovered.ts` (two-argument form) | TRANSPARENT | same range and exit codes; only the four gaps give another result | executed: the cases of #3216 and of the four gaps with the real gitleaks |
-| `scripts/install-hook.sh` with `core.hooksPath` set | BREAKING, wanted | exit 1 and no file; before, it reported a hook that git ignores | reasoned: a spec |
+| `scripts/install-hook.sh` with `core.hooksPath` set | BREAKING, wanted | exit 1 and no file when it names another directory; before, it reported a hook that git ignores | reasoned: a spec |
 | claim pushes on an opted-in clone (`scripts/lib/claim-ref.ts` reads the output of `git push --porcelain`) | TRANSPARENT | the hook writes only to stderr; a claim commit with an empty tree is not scanned | reasoned: a spec reads stdout of a `--porcelain` push |
 | worker and recovery pushes on an opted-in clone (`scripts/lib/recovered-push.ts`) | CHANGED, accepted | a second scan; unfinished work that fails the typecheck is refused as `push-failed` and stays local; the 120 s limit of `scripts/lib/git-network.ts` covers the checks too. The README says so | reasoned |
 | a clone that did not opt in | TRANSPARENT | git does not read `.githooks/` | reasoned: git's own rule |

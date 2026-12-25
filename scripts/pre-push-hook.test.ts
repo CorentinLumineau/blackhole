@@ -192,6 +192,17 @@ describe.skipIf(IS_WINDOWS)('.githooks/pre-push', () => {
       });
     });
 
+    for (const source of ['HEAD^{/merge main into feat}', ':/retry 0 times']) {
+      test(`in a commit that is pushed as "${source}", whose spaces end up in the input of the hook`, () => {
+        withClone((f) => {
+          f.git('switch', '-q', '-c', 'feat');
+          f.commit({ 'a.ts': `${LEAK}\n` });
+          f.git('commit', '-q', '--allow-empty', '-m', 'merge main into feat, retry 0 times');
+          refused(f, ['origin', `${source}:refs/heads/new`], 'refs/heads/new');
+        });
+      });
+    }
+
     test('only in what a merge commit changes by hand', () => {
       withClone((f) => {
         f.git('switch', '-q', '-c', 'side');
@@ -249,6 +260,51 @@ describe.skipIf(IS_WINDOWS)('.githooks/pre-push', () => {
     });
   });
 
+  describe('a remote whose branches are unknown refuses the push', () => {
+    /** Pushes a leak to `origin` over a stand-in for ssh, on which the reads from number `failAt` on fail. */
+    const pushOverSsh = (f: Fixture, failAt: number): Push => {
+      const origin = path.join(f.work, '..', 'origin.git');
+      const reads = path.join(f.work, '..', 'reads');
+      const ssh = path.join(f.work, '..', 'bin', 'ssh-stub');
+      fs.writeFileSync(
+        ssh,
+        `#!/bin/sh\ncase $2 in git-upload-pack*) echo >> "${reads}"; [ "$(wc -l < "${reads}")" -lt ${failAt} ] || exit 1 ;; esac\neval "git \${2#git-}"\n`,
+        { mode: 0o755 },
+      );
+      return f.push([`ssh://user:hidden-word@host${origin}`, 'main'], { GIT_SSH: ssh, GIT_SSH_VARIANT: 'simple' });
+    };
+
+    for (const [step, failAt] of [['read', 1], ['fetch', 2]] as const) {
+      test(`a failed ${step}, and the message holds no password`, () => {
+        withClone((f) => {
+          const bare = path.join(f.work, '..', 'origin.git');
+          f.git('-C', bare, 'update-ref', 'refs/heads/other', f.git('-C', bare, 'commit-tree', '-m', 'x', 'main^{tree}'));
+          const before = f.remoteSha('refs/heads/main');
+          f.commit({ 'a.ts': `${LEAK}\n` });
+          const r = pushOverSsh(f, failAt);
+          expect(r.status).toBe(1);
+          expect(r.stderr).toContain(`refused: cannot ${step} the branches of the remote`);
+          expect(r.stderr).not.toContain('hidden-word');
+          expect(f.remoteSha('refs/heads/main')).toBe(before);
+        });
+      });
+    }
+
+    test('an insteadOf rule that reads the push URL from another repository', () => {
+      withClone((f) => {
+        const [target, mirror] = [f.addBareRemote('target'), f.addBareRemote('mirror')];
+        f.commit({ 'a.ts': `${LEAK}\n` });
+        f.git('push', '-q', '--no-verify', 'mirror', 'main');
+        f.git('config', `url.${target}.pushInsteadOf`, path.join(f.work, '..', 'origin.git'));
+        f.git('config', `url.${mirror}.insteadOf`, target);
+        const r = f.push(['origin', 'main']);
+        expect(r.status).toBe(1);
+        expect(r.stderr).toContain('an insteadOf rule');
+        expect(f.git('--git-dir', target, 'for-each-ref')).toBe('');
+      });
+    });
+  });
+
   for (const code of ['2', '3', '6']) {
     test(`a scanner that ends with exit ${code} refuses the push as not run, not as a finding`, () => {
       withClone(({ commit, push, remoteSha }) => {
@@ -300,6 +356,12 @@ describe.skipIf(IS_WINDOWS)('.githooks/pre-push', () => {
         silent(push(['origin', `${claim}:refs/heads/claim`], { DOWNLOAD_EXIT: '6' }));
       });
     });
+
+    test('an empty commit on a branch that is not checked out', () => {
+      withClone(({ git, push }) => {
+        silent(push(['origin', `${git('commit-tree', '-m', 'empty', '-p', 'main', 'main^{tree}')}:refs/heads/empty`]));
+      });
+    });
   });
 
   test('a branch that merges a published commit is not scanned for the files of that commit', () => {
@@ -333,6 +395,21 @@ describe.skipIf(IS_WINDOWS)('.githooks/pre-push', () => {
     });
   });
 
+  test('a tag on a published commit does not bring the history of that commit into the scan', () => {
+    withClone(({ git, commit, push }) => {
+      git('branch', 'feature');
+      commit({ 'a.ts': `${LEAK}\n` });
+      commit({ 'a.ts': 'clean\n' });
+      git('push', '-q', '--no-verify', 'origin', 'main');
+      git('tag', 'v2');
+      git('switch', '-q', 'feature');
+      commit({ 'b.ts': 'b\n' });
+      const r = push(['--tags', 'origin', 'feature']);
+      expect(r.status).toBe(0);
+      expect(r.scans).toHaveLength(1);
+    });
+  });
+
   test('several new refs are scanned in one run', () => {
     withClone(({ git, commit, push }) => {
       git('switch', '-q', '-c', 'one');
@@ -357,6 +434,20 @@ describe.skipIf(IS_WINDOWS)('.githooks/pre-push', () => {
     });
   });
 
+  const { 'bun.lock': _lock, ...unlocked } = PROJECT;
+  for (const [lockfile, manager] of [['bun.lockb', 'bun'], ['pnpm-lock.yaml', 'pnpm'], ['yarn.lock', 'yarn'], ['package-lock.json', 'npm']]) {
+    test(`${lockfile} runs the typecheck with ${manager}`, () => {
+      withClone(({ work, commit, push }) => {
+        const bin = path.join(work, '..', 'bin');
+        if (manager !== 'bun') fs.renameSync(path.join(bin, 'bun'), path.join(bin, manager));
+        commit({ 'a.ts': 'a\n' });
+        const r = push(['origin', 'main']);
+        expect(r.status).toBe(0);
+        expect(r.typechecks).toHaveLength(1);
+      }, { ...unlocked, [lockfile]: '{}\n' });
+    });
+  }
+
   describe('a check that does not run says so', () => {
     const notRun = (r: Push, reason: string): void => {
       expect(r.status).toBe(0);
@@ -370,6 +461,19 @@ describe.skipIf(IS_WINDOWS)('.githooks/pre-push', () => {
         const r = push(['origin', 'main']);
         notRun(r, 'secret scan NOT RUN: no scripts/gitleaks-scan.sh');
         expect(r.typechecks).toHaveLength(1);
+      }, rest);
+    });
+
+    test('no lockfile, or a package manager that is not on PATH', () => {
+      const { 'scripts/gitleaks-scan.sh': _scanner, ...rest } = unlocked;
+      withClone(({ work, commit, push }) => {
+        commit({ 'a.ts': 'a\n' });
+        notRun(push(['origin', 'main']), 'typecheck NOT RUN: no lockfile names the package manager');
+        commit({ 'bun.lock': '{}\n' });
+        const tools = path.join(work, '..', 'tools');
+        fs.mkdirSync(tools);
+        for (const tool of ['cut', 'git', 'grep', 'sed', 'sh']) fs.symlinkSync(Bun.which(tool)!, path.join(tools, tool));
+        notRun(push(['origin', 'main'], { PATH: tools }), 'typecheck NOT RUN: bun is not on PATH');
       }, rest);
     });
 

@@ -302,8 +302,10 @@ On each push, `.githooks/pre-push` asks the remote for its branches, and looks a
 
 - **Needs**: git 2.36 or newer, Linux x64 or macOS arm64, and access to github.com, from where the pinned scanner is downloaded on each
   push that changes files. Where one of them is missing, those pushes are refused, so do not opt in there.
-- **Not checked**: a checkout without `.githooks/`, and a push started from inside `.git`, push with no check and no message. Commit and tag
-  messages, UTF-16 text, and the paths that the default ruleset of gitleaks allows (lockfiles, images) are not scanned.
+- **Also refused**: a pushed ref that is not a commit, a commit that touches a file whose name ends with a backslash (gitleaks cannot read
+  it), and a push URL that an `insteadOf` rule reads from another place.
+- **Not checked**: a checkout without `.githooks/`, a push started from inside `.git`, and one that names the repository with
+  `git --git-dir` from another directory push with no check and no message. Commit and tag messages, UTF-16 text, and the paths that the default ruleset of gitleaks allows (lockfiles, images) are not scanned.
 - **Campaign pushes** on such a clone run the hook too. A recovered push (`scripts/push-recovered.ts`) is then scanned twice, and one that
   fails the typecheck is reported as `push-failed`. Git commands of a campaign end after two minutes, checks included.
 - **Setup refuses**, and changes nothing, when another hooks path is set or a hook in `.git/hooks` is active, because that hook would stop
