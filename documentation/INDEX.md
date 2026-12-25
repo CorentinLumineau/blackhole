@@ -585,6 +585,7 @@
 | reference/state-schemas.md | Published JSON Schemas for the campaign queue, findings ledger, session heartbeat and lifecycle: where to find them, version rule, read-only use, and how to tell an issue is held | reference | current | on a change to schemas/ or to the queue, ledger or session record fields |
 | reference/stitch-contribution-rules.md | Rules a Google Labs Stitch Loop PR (stitch/* branch) must follow to be mergeable in blackhole | reference | current | on rule update |
 | reviews/release-v0.13.1-to-head-audit.md | Release audit covering all changes from v0.13.1 to HEAD | review | current | on release |
+| reviews/review-a-pr-that-closes-several-issues-keeps-its-verdict-hold-and-round-count.md | Review artifact for issue #3183 (LGTM) | review | current | on file change |
 | reviews/review-adr-082-state-label-repair.md | Readiness report for ADR-082 PR A (planStateLabels planner, capped executor, run wiring): approved after two fix rounds; first pass found 3 HIGH and 12 MEDIUM | review | current | on file change |
 | reviews/review-agent-claim-apply-claim-labels-job-fails-with-http-403-on-campaign-prs.md | Review artifact for issue #1728 (LGTM) | review | current | on file change |
 | reviews/review-atomic-push-and-resume-for-untagged-cadence-releases.md | Review artifact for issue #1826 (CHANGES REQUESTED) | review | current | on file change |
