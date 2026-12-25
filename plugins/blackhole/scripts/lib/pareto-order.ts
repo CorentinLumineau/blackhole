@@ -77,12 +77,12 @@ const isOwnerHeld = (issue: QueueIssue, notes: string): boolean =>
   OWNER_GATE.test(notes) || (issue.status === 'blocked' && waitReason(issue, {}, null).owner);
 
 /**
- * The note when somebody still has to answer it, or a trunk fix has to land, whatever happens to the CI rounds of the pull request; else null. A drain
- * token only names the next step, and a hand-over is written again by the merge protocol.
+ * The note when somebody still has to answer it, or a trunk fix has to land, whatever happens to the CI rounds of the pull request; else null. A merge
+ * conflict is such a question while it blocks the entry. A drain token only names the next step, and a hand-over is written again by the merge protocol.
  */
 export const standingNoteOf = (issue: QueueIssue): string | null => {
   const notes = issue.notes ?? '';
-  return !isHandOverNote(notes) && (isOwnerHeld(issue, notes) || TRUNK_GATE.test(notes) || DELIVERED.test(notes)) ? notes : null;
+  return !isHandOverNote(notes) && (isOwnerHeld(issue, notes) || TRUNK_GATE.test(notes) || DELIVERED.test(notes) || (issue.status === 'blocked' && /merge-conflict-semantic/.test(notes))) ? notes : null;
 };
 
 /** An `ai-review:*` label verdict wins (ADR-026); the campaign's own `last_review` is the fallback for a repo with no such labels. */

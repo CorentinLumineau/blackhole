@@ -253,6 +253,7 @@ describe('planSplitMember', () => {
   test.each<[string, Record<string, unknown>, string]>([
     ['an owner question on a lead that is not blocked', { status: 'in-flight', notes: 'awaiting-user: scope' }, '; awaiting-user: scope'],
     ['a trunk wait', { status: 'in-flight', notes: 'waiting-on-trunk-fix #6' }, '; waiting-on-trunk-fix #6'],
+    ['a merge conflict the owner has to decide', { status: 'blocked', notes: 'merge-conflict-semantic:a.ts' }, '; merge-conflict-semantic:a.ts'],
     ['a drain token', { status: 'blocked', notes: 'ci-red' }, ''],
   ])('the limit that moves to the lead keeps what somebody still has to answer there: %s', (_name, own, beside) => {
     const queue = groupOf(11, 12);

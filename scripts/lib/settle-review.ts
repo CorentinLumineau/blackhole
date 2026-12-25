@@ -41,7 +41,7 @@ export function planSettleReview({ queue, pr, answer, now }: { queue: State | nu
   if (!queue || !members.length) return { ok: false, reason: `no open issue of PR #${pr} is in queue.json: when a round was recorded before the entry got its link, run the forge sync first` };
   const entries: QueueIssue[] = members.map((n) => queue.issues[String(n)]);
   const [unlinked] = unlinkedOf(queue.issues, pr, entries.flatMap((entry) => entry.last_review?.head_sha ?? []));
-  if (unlinked !== undefined) return { ok: false, reason: `issue #${unlinked} holds a round of PR #${pr} and is not linked to it yet, so the next sync would undo the answer: run the forge sync first` };
+  if (unlinked !== undefined) return { ok: false, reason: `issue #${unlinked} holds a round of PR #${pr} and is not linked to it yet, so the next sync would undo the answer: run the forge sync first; when that does not link it, record the pull request on it with \`record-adoption.ts adopt\`` };
   const settled = (settle: (entry: QueueIssue) => QueueIssue): SettlePlan => ({
     ok: true,
     issues: members,

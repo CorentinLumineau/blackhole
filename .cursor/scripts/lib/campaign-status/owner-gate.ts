@@ -206,6 +206,8 @@ export function blockedReturnDecisions(issues: Record<string, QueueIssue> | null
       // The note must still name the halt: the marker outlives it, and a later gate on the entry is a plain approval.
       const lowRoi = i.low_roi_asked === true && /\blow ROI\b/.test(i.notes ?? '');
       const limit = ciLimitOf(i.notes);
+      const rest = limit && withoutCiLimit(i.notes);
+      const after = !rest ? '' : waitReason({ ...i, notes: rest }, all, ownerGateLabel).owner ? `; the other question about ${subject} stays open and is asked next` : `; ${subject} then still waits: ${oneLine(rest)}`;
       return {
         id: `BR-${n}`,
         question: `${subject}${title ? ` (${title})` : ''} waits on you: ${note}`,
@@ -215,7 +217,7 @@ export function blockedReturnDecisions(issues: Record<string, QueueIssue> | null
           ? [
               {
                 label: 'More rounds',
-                consequence: `the orchestrator records \`settle-review.ts --answer more-rounds\` for PR #${limit.pr ?? i.pr} (review-core.md § Settling a verdict on the same head) and the count starts again at 0${withoutCiLimit(i.notes) ? `; the other question about ${subject} stays open and is asked next` : ''}`,
+                consequence: `the orchestrator records \`settle-review.ts --answer more-rounds\` for PR #${limit.pr ?? i.pr} (review-core.md § Settling a verdict on the same head) and the count starts again at 0${after}`,
               },
               { label: 'Hold', consequence: `${subject} stays blocked` },
             ]

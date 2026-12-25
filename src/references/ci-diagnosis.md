@@ -206,7 +206,7 @@ Do not stack environment reruns across turns — one per diagnosis invocation, i
 
 ## Orchestrator notes field
 
-When diagnosis runs, append a one-line note to the issue's `queue.json` `notes` (or orchestrator
+When diagnosis runs, append a one-line note to the issue's `queue.json` `notes`, after `; ` (or to the orchestrator
 turn log): `ci-diagnosis: <classification> pr=<n> jobs=<names>` — aids checkpoint recovery without
 mutating `status` prematurely.
 

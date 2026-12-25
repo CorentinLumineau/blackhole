@@ -163,7 +163,7 @@ Schema and fixture: `pending-decisions.ts`, `fixtures/decision-parking/pending-d
    - `BR-<n>` **Approve** (or the owner's own text): the orchestrator hands the answer to the item
      and promotes it `blocked → ready`. **Hold**: it stays blocked.
    - **Exhausted CI fix rounds** (`BR-<n>`) **More rounds**: run `settle-review.ts --answer more-rounds` for the PR the card names (`review-core.md` § Settling a verdict on the same head).
-     It writes the entry itself: change neither its note nor its status by hand. When the note also asks something else, the entry stays blocked on that and the next round asks it. **Hold**: it stays blocked.
+     It writes the entry itself: change neither its note nor its status by hand. When the note also asks something else, the entry stays blocked on that and the next round asks it; a trunk wait, a merge conflict or a `needs-owner:` file stays too, without a card. **Hold**: it stays blocked.
    - **Merge-order cycle** (`BR-<n>`) **Merge #N first**: remove the `merge_after` or `depends_on` edge that makes #N wait on another issue
      of the cycle, then clear the note of every issue whose own note is `merge-order cycle with #M` and that the card lists, and set each `status: ready`; an issue of the cycle at another gate keeps it. **Hold**: all stay blocked.
    - **Low-ROI question** (`BR-` or `PD-`, options Keep / Archive; `phase-plan.md` § Planner return format), an exception to the

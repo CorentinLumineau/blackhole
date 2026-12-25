@@ -136,6 +136,28 @@ describe('planRecordCiFix', () => {
     }
   });
 
+  test.each<[string, string | undefined]>([
+    ['awaiting-user: scope', 'stays open and is asked next'],
+    ['waiting-on-trunk-fix #6', '#7 then still waits: waiting-on-trunk-fix #6'],
+    ['needs-owner: workflow file', '#7 then still waits: needs-owner: workflow file'],
+  ])('the card says what follows the answer when the note also says "%s"', (notes, says) => {
+    const [card] = blockedReturnDecisions(recorded({ queue: queue({ notes, review_iteration: MAX_REVIEW_ITERATIONS }) }).queue.issues, [], now);
+    expect(card!.options[0]!.consequence).toContain(says!);
+    expect(card!.options[0]!.consequence.includes('asked next')).toBe(notes.startsWith('awaiting-'));
+  });
+
+  test('an entry whose limit was noted without a block is blocked by the next red head', () => {
+    const p = recorded({ queue: queue({ status: 'in-flight', notes: exhaustedNote(12, MAX_REVIEW_ITERATIONS), review_iteration: MAX_REVIEW_ITERATIONS }) });
+    expect(blockedReturnDecisions(p.queue.issues, [], now).map((c) => c.id)).toEqual(['BR-7']);
+  });
+
+  test('an issue that is not linked yet can hold the question for the pull request', () => {
+    const first = recorded({ queue: several({ '8': { pr: null, review_iteration: MAX_REVIEW_ITERATIONS } }), issue: 8 });
+    first.queue.issues['7'].review_iteration = MAX_REVIEW_ITERATIONS;
+    const second = recorded({ queue: first.queue, ledger: first.ledger, issue: 7, head: 'b'.repeat(40) });
+    expect(blockedReturnDecisions(second.queue.issues, [], now).map((c) => c.id)).toEqual(['BR-8']);
+  });
+
   test('a red head recorded through another issue at the limit is no second question about one pull request', () => {
     const first = recorded({ queue: several({ '7': { review_iteration: MAX_REVIEW_ITERATIONS } }) });
     const second = recorded({ queue: first.queue, ledger: first.ledger, issue: 8, head: 'b'.repeat(40) });

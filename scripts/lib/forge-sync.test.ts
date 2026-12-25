@@ -800,6 +800,13 @@ describe('syncQueue — linked PR reconcile', () => {
     expect(linked.queue.issues['42']).toMatchObject({ pr: 5825, status: 'blocked', notes: ciLimit, review_iteration: 3 });
   });
 
+  test('rounds that name another pull request are not those of the one that finishes the issue', () => {
+    const entry = { pr: null, status: 'blocked', notes: ciLimit, review_iteration: 3, last_ci_fix: { pr: 5825, head_sha: 'zzz', at: 't' } };
+    const done = sync({ queue: queue(entry), issues: [issue(42, { state: 'CLOSED' })], prs: [pr(5830, { state: 'MERGED', body: 'Closes #42', mergedAt: NOW })] });
+    expect(done.queue.issues['42']).toMatchObject({ status: 'merged', pr: 5830, review_iteration: 0 });
+    expect(done.queue.issues['42']).not.toHaveProperty('rounds_to_lgtm');
+  });
+
   const parkedSync = (entry: Record<string, unknown>, pendingBlocks: string[] = []) =>
     sync({
       queue: queue({ last_review: { status: 'approved' }, pr_facts: { state: 'open', verdict: null, mergeable: null, read_at: 'old' }, ...entry }),

@@ -94,6 +94,12 @@ describe('planSettleReview', () => {
     expect(plan({ '7': entry(verdict('rethink')), '8': { ...dropped, pr: null } }, 'accept').ok).toBe(true);
   });
 
+  test.each([' ', '\n', '; '])('a diagnosis line behind the limit is no other question (joined by %j)', (join) => {
+    const notes = `${exhaustedNote(12, MAX_REVIEW_ITERATIONS)}${join}ci-diagnosis: genuine pr=12 jobs=test`;
+    const after = settled({ '7': entry({ ...verdict('approved'), status: 'blocked', notes, review_iteration: MAX_REVIEW_ITERATIONS }) }, 'more-rounds');
+    expect(after['7']).toMatchObject({ status: 'ready', notes: 'ci-red' });
+  });
+
   test('a limit of another pull request is not the one the answer is about', () => {
     const p = plan({ '7': entry({ status: 'blocked', notes: exhaustedNote(11, MAX_REVIEW_ITERATIONS) }) }, 'more-rounds');
     expect(p.ok ? 'settled' : p.reason).toContain('not exhausted');
@@ -105,7 +111,7 @@ describe('planSettleReview', () => {
     ['the limit', { status: 'blocked', notes: exhaustedNote(12, MAX_REVIEW_ITERATIONS) }],
   ])('an issue that holds %s of the pull request without a link to it is named, since the sync would bring it back', (_name, own) => {
     const p = plan({ '7': entry({ ...verdict('rethink'), review_iteration: MAX_REVIEW_ITERATIONS }), '8': entry({ ...own, pr: null }) }, 'accept');
-    expect(p.ok ? 'settled' : p.reason).toMatch(/#8 .*run the forge sync first/);
+    expect(p.ok ? 'settled' : p.reason).toMatch(/#8 .*run the forge sync first.*record-adoption\.ts adopt/);
     expect(plan({ '7': entry(verdict('rethink')), '8': entry({ pr: null }) }, 'accept').ok).toBe(true);
   });
 

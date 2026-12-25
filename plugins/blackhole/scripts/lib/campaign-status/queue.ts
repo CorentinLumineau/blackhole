@@ -84,11 +84,11 @@ const isCiLimit = (part: string): boolean => part.startsWith(CI_ROUNDS_EXHAUSTED
 /** The part of a note that asks about exhausted CI fix rounds, with the pull request it names, or null. */
 export const ciLimitOf = (notes: string | null | undefined): { note: string; pr: number | null } | null => {
   const note = (notes ?? '').split(NOTE_JOIN).find(isCiLimit);
-  return note === undefined ? null : { note, pr: Number(/ on PR #(\d+)$/.exec(note)?.[1]) || null };
+  return note === undefined ? null : { note, pr: Number(/ on PR #(\d+)/.exec(note)?.[1]) || null };
 };
 
-/** The note without that question, or null when it says nothing else. */
-export const withoutCiLimit = (notes: string | null | undefined): string | null => (notes ?? '').split(NOTE_JOIN).filter((part) => !isCiLimit(part)).join(NOTE_JOIN) || null;
+/** The note without that question and without a `ci-diagnosis:` line, which only informs, or null when it says nothing else. */
+export const withoutCiLimit = (notes: string | null | undefined): string | null => (notes ?? '').split(NOTE_JOIN).filter((part) => !isCiLimit(part) && !part.startsWith('ci-diagnosis:')).join(NOTE_JOIN) || null;
 
 /** The note with that question once, before what it says already: a reader takes the kind of wait from the start (`waitReason`). */
 export const withCiLimit = (limit: string, notes: string | null | undefined): string => [limit, withoutCiLimit(notes)].filter(Boolean).join(NOTE_JOIN);
@@ -101,12 +101,15 @@ export const withoutPrReview = <T extends QueueIssue>(entry: T): T => {
   return { ...rest, ...(entry.review_iteration ? { review_iteration: 0 } : {}), ...released } as T;
 };
 
+/** The pull request the rounds of an entry belong to: its own, or the one that the limit or a CI round names before the forge sync has linked the entry. */
+export const roundsPrOf = (entry: QueueIssue): number | undefined => (typeof entry.pr === 'number' ? entry.pr : ciLimitOf(entry.notes)?.pr ?? entry.last_ci_fix?.pr);
+
 /**
- * The entry as pull request `pr` takes it: with its review state when that is about `pr`, else without. A recorder may write before the forge sync
- * links the entry. The limit and a CI round then name their pull request; a verdict alone names none and counts for the first one linked.
+ * The entry as pull request `pr` takes it: with its review state when that is about `pr`, else without. A verdict
+ * recorded before the link names no pull request and, without a round that does, counts for the first one linked.
  */
 export const takenBy = <T extends QueueIssue>(entry: T, pr: number): T => {
-  const named = typeof entry.pr === 'number' ? entry.pr : ciLimitOf(entry.notes)?.pr ?? entry.last_ci_fix?.pr;
+  const named = roundsPrOf(entry);
   return named === pr || (named === undefined && entry.last_review !== undefined) ? entry : withoutPrReview(entry);
 };
 

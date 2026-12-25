@@ -13,7 +13,7 @@ import type { ClaimView } from './claim-sync.ts';
 import { DEFAULT_CLAIM_LEASE_HOURS, isClaimStale, LANE_LABEL_PREFIX, laneLabel, laneOfLabel } from './lane.ts';
 import { parseParetoLine } from './pareto.ts';
 import { liveMarker } from './record-adoption.ts';
-import { ciLimitOf, DONE_STATUSES, isActiveHoldNote, NEEDS_CHEF_LABEL, openIssuesOfPr, prReviewOf, takenBy, unmetDependencies, withoutPrReview } from './campaign-status/queue.ts';
+import { ciLimitOf, DONE_STATUSES, isActiveHoldNote, NEEDS_CHEF_LABEL, openIssuesOfPr, prReviewOf, roundsPrOf, takenBy, unmetDependencies, withoutPrReview } from './campaign-status/queue.ts';
 import { hasNeedsChefLabel } from './merge-gate/merge-risk.ts';
 import { ANOTHER_SESSION, isPeerHold } from './peer-campaigns.ts';
 import { PARK_REASON } from './campaign-status/pending-decisions.ts';
@@ -523,7 +523,7 @@ const isReopened = (entry: SyncedEntry, issue: number, closing: ForgePr | undefi
 const countedRounds = (entry: SyncedEntry, pr: number | null | undefined): Partial<SyncedEntry> => {
   const rounds = Number(entry.review_iteration) || 0;
   if (rounds === 0) return {};
-  return { review_iteration: 0, ...(typeof entry.pr === 'number' && entry.pr !== pr ? {} : { rounds_to_lgtm: entry.rounds_to_lgtm ?? rounds }) };
+  return { review_iteration: 0, ...((roundsPrOf(entry) ?? pr) !== pr ? {} : { rounds_to_lgtm: entry.rounds_to_lgtm ?? rounds }) };
 };
 
 export function syncQueue(input: SyncInput): SyncResult {
