@@ -670,6 +670,7 @@
 | reviews/review-docs-lifecycle-mercure-adr-frontmatter-classified-ambiguous-by-blackhole.md | Review artifact for issue #1398 (LGTM) | review | current | on file change |
 | reviews/review-docs-lifecycle-summary-key-required-by-blackhole-absent-from-mercure-blackhole-s.md | Review artifact for issue #1403 (LGTM) | review | current | on file change |
 | reviews/review-docs-map-each-t3-loop-prompt-to-a-hunt-kind-or-catchup-behaviour.md | Review artifact for issue #2306 (LGTM) | review | current | on file change |
+| reviews/review-docs-merge-gate-show-that-every-merge-passes-the-one-gate-and-what-it-covers-wit.md | Review artifact for issue #3210 (LGTM) | review | current | on file change |
 | reviews/review-docs-merge-gate-target-health-bullet-understates-the-fail-closed-missing-config.md | Review artifact for issue #2140 (LGTM) | review | current | on file change |
 | reviews/review-docs-phase-review-name-record-route-ts-attempt-in-the-no-route-recovery-steps.md | Review artifact for issue #2630 (LGTM) | review | current | on file change |
 | reviews/review-docs-philosophy-philosophy-md-plugin-philosophy-sheet-epic-1518-step-0.md | Review artifact for issue #1857 (LGTM) | review | current | on file change |
