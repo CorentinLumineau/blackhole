@@ -1,6 +1,6 @@
 import { MAX_REVIEW_ITERATIONS } from '../review-aggregate.ts';
 import { CI_ROUNDS_EXHAUSTED } from './campaign-status/blocked-classes.ts';
-import { isHandOverNote, openIssuesOfPr, prReviewOf } from './campaign-status/queue.ts';
+import { isHandOverNote, openIssuesOfPr, otherPrReason, prReviewOf } from './campaign-status/queue.ts';
 import { isPrHeld } from './pareto-order.ts';
 
 // Pure planning for scripts/record-ci-fix.ts: the `ci-diagnosis.ts` output plus the two parsed state
@@ -57,14 +57,17 @@ export const planRecordCiFix = ({ diagnosis, ledger, queue, issue, pr, head, env
   }
   const entry = queue?.issues?.[String(issue)];
   if (!queue || !entry) return { ok: false, reason: `issue #${issue} is not in queue.json` };
+  const otherPr = otherPrReason(issue, entry, pr);
+  if (otherPr) return { ok: false, reason: otherPr };
   const members = [...new Set([issue, ...openIssuesOfPr(queue.issues, pr)])];
   // A second record of the same red head, through whichever issue of the PR, would double the iteration count and the rows.
   if (members.map((n) => queue.issues[String(n)].last_ci_fix).some((fix) => fix?.pr === pr && fix.head_sha === head)) return { ok: true, recorded: false };
-  const { review_iteration: iteration } = prReviewOf(members.map((n) => queue.issues[String(n)]), pr);
+  const { review_iteration: iteration } = prReviewOf(members.map((n) => queue.issues[String(n)]));
   const exhausted = iteration >= MAX_REVIEW_ITERATIONS;
   // The routing of a round would replace the note and the block the owner's answer is read from. At the limit nothing is routed.
   // A red head takes a hand-over back, on whichever issue of the PR it is noted.
-  const held = isPrHeld(entry) && !isHandOverNote(entry.notes);
+  // With `pr`, since an entry the sync has not linked yet has no step to hold.
+  const held = isPrHeld({ ...entry, pr }) && !isHandOverNote(entry.notes);
   if (held && !exhausted) return { ok: false, reason: `issue #${issue} waits for the owner (${entry.notes ?? 'rethink'}): name another issue of PR #${pr}, or record the round after the answer` };
 
   const base: State = ledger ?? { next_id: 1, findings: [] };

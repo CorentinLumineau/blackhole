@@ -719,7 +719,7 @@ export function syncQueue(input: SyncInput): SyncResult {
     }
     const members = openIssuesOfPr(read, pr);
     if (members.length < 2) continue;
-    const { review_iteration: rounds, ...verdict } = prReviewOf(members.map((n) => read[String(n)]), pr);
+    const { review_iteration: rounds, ...verdict } = prReviewOf(members.map((n) => read[String(n)]));
     for (const n of members) issues[String(n)] = { ...read[String(n)], ...verdict, ...(rounds > 0 ? { review_iteration: rounds } : {}) };
   }
 

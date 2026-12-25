@@ -131,10 +131,19 @@ describe('planRecordCiFix', () => {
     }
   });
 
-  test('the rounds of an issue still linked to an earlier pull request are not counted', () => {
-    const p = recorded({ queue: several({ '6': { review_iteration: MAX_REVIEW_ITERATIONS } }), issue: 6 });
-    expect(p.round).toBe('started');
-    for (const n of ['6', '7', '8']) expect(p.queue.issues[n].review_iteration).toBe(1);
+  test('an issue linked to another pull request is refused: its rounds are of that one', () => {
+    expect(plan({ queue: several({ '6': { review_iteration: MAX_REVIEW_ITERATIONS } }), issue: 6 })).toEqual({ ok: false, reason: expect.stringContaining('linked to PR #11, not #12') });
+  });
+
+  test('before the sync has linked the issue, its rounds count and its open question stays', () => {
+    let q = queue({ pr: null });
+    const rounds = ['a', 'b', 'c', 'd'].map((sha) => {
+      const p = recorded({ queue: q, head: sha.repeat(40) });
+      q = p.queue as typeof q;
+      return p.round;
+    });
+    expect(rounds).toEqual(['started', 'started', 'started', 'exhausted']);
+    expect(plan({ queue: queue({ pr: null, status: 'blocked', notes: 'awaiting-user: scope' }) })).toMatchObject({ ok: false });
   });
 
   const handOvers = ['delivered-at-LGTM (leave-open) — awaiting human merge', 'needs-chef: ci'];

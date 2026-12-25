@@ -1640,6 +1640,7 @@ describe('validateStateWrite — wave receipt binding (V-WAVE-02)', () => {
     const linked = { status: 'in-flight', phase: 'review', pr: 7 };
     expect(verdict({ live: flying, candidate: { '42': { ...linked, last_review, review_iteration: 1 } } })).toEqual({ ok: true });
     expect(verdict({ live: { '42': { ...flying['42'], last_review, review_iteration: 2 } }, candidate: { '42': { ...linked, review_iteration: 0 } } })).toEqual({ ok: true });
+    expect(verdict({ live: { '42': { ...flying['42'], ci_watch: { pr: 3, head: 'abc' } } }, candidate: { '42': linked } })).toEqual({ ok: true });
     // Without the link it is no advance.
     expect(verdict({ live: flying, candidate: { '42': { status: 'in-flight', phase: 'review', last_review } } }).ok).toBe(false);
   });
