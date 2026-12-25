@@ -207,8 +207,7 @@ multi-PR operation. Compute the merge order and execute sequentially:
    stack on a red base.
 4. If the merged PR had open stacked children, run step 4.6's recovery (§ 7) for each of them
    inside this loop, before the next issue's turn. A recovered child gets a new head, so it must
-   re-reach CI green before its own turn in the batch. That costs one CI cycle per stack level;
-   collapsing a chain into one merge is a follow-up, not part of this procedure.
+   re-reach CI green before its own turn in the batch: one CI cycle per stack level.
 
 Persisting after each merge — rather than issuing every `gh pr merge` as one batch — makes a mid-batch failure resumable: the next orchestrator turn picks up `mergeEligible()` right where it left off (merged predecessors stay resolved), with no rollback logic needed for already-landed PRs.
 
@@ -223,19 +222,14 @@ for the lock, the classification (ready, waiting, stuck, blocked) and the state 
   array with `{pr}` and `{head}`, spawned without a shell), optional `stuck_after_minutes`,
   `drift_exit_code`, `transient_exit_code` (opt-in, no default; must not collide with `drift_exit_code`
   or `124`) and `target_branch` (default `main`), and `prs[]` (an entry may carry `stacked_into`, § 8's
-  stacked-merge opt-in for that one PR; remove it once the child is retargeted to `target_branch`, or
-  the assertion refuses it). § 8 keeps that opt-in out of campaign state; the queue file holds it
-  because it names one PR and one base, and any other base is refused. The caller orders `prs[]`; `mergeNextOrder` can feed it.
-- **Reads stop at the PR it merges**: a step reads landing and readiness in queue order and stops at
-  the first `ready` PR that is not the retry of an expired block, the one `nextReady` picks, once the
-  target branch lets it merge (target health is then read once, at that point). Later PRs get no forge
-  read that step and are reported `waiting` (`not read: #N merges first`), or `blocked` with their stored
-  reason; the next step reads from the front again. A held target merges nothing, so it reads the whole
-  queue as before (#3238).
+  stacked-merge opt-in for that one PR and that one base, which § 8 keeps out of campaign state; remove it once the child is
+  retargeted to `target_branch`, or the assertion refuses it). The caller orders `prs[]`; `mergeNextOrder` can feed it.
+- **Reads stop at the PR it merges**: a step reads the queue in order up to the first `ready` PR that is not the retry of an
+  expired block, if the target branch lets it merge. Later PRs get no forge read: they are reported `waiting` (`not read: #N merges first`),
+  or `blocked` with their stored reason, and the next step starts at the front again. Under a held target the whole queue is read.
 - **PR readiness & stuck timer**: `pr-readiness.ts` checks every configured gate workflow
-  (`gate_workflow` plus optional `gate_workflows`) and emits `checks-pending` by default whenever any
-  other non-ignored check run is not `COMPLETED` (configure `merge_ready.ignored_checks` to exclude
-  noisy checks). A non-gate check or workflow run that failed (`ci-verdict.ts` rules, ignored and
+  (`gate_workflow` plus optional `gate_workflows`) and emits `checks-pending` while any other check run
+  outside `merge_ready.ignored_checks` is not `COMPLETED`. A non-gate check or workflow run that failed (`ci-verdict.ts` rules, ignored and
   replaced runs excluded) is `checks-failed:<names>`, which `classifyPr` blocks. Cancelled counts as
   failed, except when a successful run of the same workflow, event, branch and PR passed that job name, or
   what an unexpanded name stands for. When only workflow runs are readable (check runs refused), a job the

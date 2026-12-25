@@ -143,7 +143,7 @@ const step = (queuePath: string, deps: StepDeps): StepResult => {
   };
   // A ready PR that is not the retry of an expired block is the one nextReady picks: nothing later in the
   // queue can come before it. When the target lets it merge, the PRs after it are not read this step (no
-  // landing, no readiness): a step merges at most one PR and each read costs several forge calls (#3238).
+  // landing, no readiness): a step merges at most one PR and each read costs several forge calls.
   // A held target merges nothing, so the whole queue is read as before.
   let chosen: number | null = null;
   for (const queued of queue.prs) {
