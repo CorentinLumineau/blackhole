@@ -45,7 +45,7 @@ report. The wave plan then acts on it:
   (`ci-diagnosis.md` § Stuck head), do not wait longer. Only a green or red read or a push clears `stuck`; a rerun that stays pending keeps the head held for the owner.
 - `started_meanwhile` names the units started while the head waited, from `pace-log.jsonl`: the evidence that nothing waited.
 - `ci_queue` is the runner load (`null` unless `ci_capacity.enabled`). When `queued_jobs` is above `queue_allowance`,
-  prefer fewer and larger pull requests for the next units (`orchestrator-session.md`). The number of open pull requests stays bounded by
+  prefer fewer and larger pull requests for the next units (`queue-dag.md`). The number of open pull requests stays bounded by
   `wave_scheduling.max_open_agent_prs`, and the usage gate already lowers the worker count for a long queue.
 
 ## Merge protocol under `async`

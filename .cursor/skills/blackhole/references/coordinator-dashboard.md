@@ -164,7 +164,7 @@ definition of the shape; bump `schema_version` on a breaking change):
 | `moves` | `{text, url, ref}`: PRs delivered at LGTM or held for the owner, then owner gates, then other ready PRs. Additive |
 | `streams` | Per workstream (`status_page.streams`, `config-template.md`): `done`, `in_review`, `left` (not parked), `next` (the first card still to move). Additive |
 | `links` | The forge's PR, issue and CI pages (GitHub, or Gitea with a known host), then `status_page.links` (http(s) only). Additive |
-| `config_rows` | Merge mode, PR sizing, orchestrator session, autonomy, concurrency, verification, issue filter, kaizen and plugin version, read from `config.json`. Additive |
+| `config_rows` | Merge mode, PR sizing, CI mode, autonomy, concurrency, verification, issue filter, kaizen and plugin version, read from `config.json`. Additive |
 
 The text dashboard prints the same `alerts` lines above its output, and `--html` prints them on stderr (stdout stays the page path). `--html` leads with a state banner (turn, state, last activity relative and in UTC, the owner's
 next action), then the sections of `status-page.md` § Page layout (headline, board counts and quick links; **Your move**; **Blocking the run**; the five-column **Stage board**; **Decisions**; **Workstreams**; **Scope**, **Config**), then **In progress**, **Waiting on you** (PRs ready to merge with their links, and
