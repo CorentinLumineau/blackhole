@@ -3,8 +3,7 @@ import * as fs from 'fs';
 import * as path from 'path';
 import { booleanFlag, parseFlags } from './lib/argv-flags.ts';
 import { readJsonFile } from './lib/fs.ts';
-import { createForgeAdapter } from './lib/forge-adapter/index.ts';
-import { isForgeType, resolveForgeForRepo } from './lib/forge-detection.ts';
+import { adapterForCampaign } from './lib/forge-adapter/for-campaign.ts';
 import { syncPrDependencies } from './lib/pr-dependencies.ts';
 
 // Two-way PR-dependency sync (forge-sync.md § 6.8): mirrors each open queue PR's dependencies
@@ -53,10 +52,7 @@ async function main(): Promise<number> {
     console.error('config.json has no repo');
     return 2;
   }
-  const checkout = path.dirname(path.resolve(dir));
-  const resolved = resolveForgeForRepo(checkout, config.forge);
-  const forge = resolved.ok ? resolved.forge : config.forge && isForgeType(config.forge) ? config.forge : 'github';
-  const adapter = createForgeAdapter({ repo: config.repo, forge, checkout });
+  const adapter = adapterForCampaign(dir, { repo: config.repo, forge: config.forge });
   // Gitea's repo string may carry the host; dependency refs name `owner/name`.
   const repo = config.repo.split('/').slice(-2).join('/');
   const result = await syncPrDependencies(adapter, queue, { apply, repo, queuePath });
