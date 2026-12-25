@@ -18,7 +18,13 @@ export type GitTargetRunner = (args: string[]) => GitTargetCommandResult;
 
 const defaultGitTargetRunner = (repoRoot: string): GitTargetRunner => (args) => {
   const r = spawnSync('git', ['-C', repoRoot, ...args], { encoding: 'utf8', maxBuffer: 16 * 1024 * 1024 });
+  if (r.error) return { status: null, stdout: '' };
   return { status: r.status, stdout: r.stdout ?? '' };
+};
+
+const normalizeGitTargetPath = (target: string): string | null => {
+  const normalized = path.posix.normalize(target.replace(/\\/g, '/'));
+  return normalized === '' || normalized === '.' ? null : normalized;
 };
 
 /**
@@ -48,24 +54,28 @@ export const createGitTargetReader = (
   };
 
   const targetExists = (target: string): boolean => {
+    const normalized = normalizeGitTargetPath(target);
+    if (normalized === null) return false;
     const paths = loadTree();
-    if (paths !== null) return paths.has(target);
-    const cached = existsCache.get(target);
+    if (paths !== null) return paths.has(normalized);
+    const cached = existsCache.get(normalized);
     if (cached !== undefined) return cached;
-    const ok = runGit(['cat-file', '-e', `${ref}:${target}`]).status === 0;
-    existsCache.set(target, ok);
+    const ok = runGit(['cat-file', '-e', `${ref}:${normalized}`]).status === 0;
+    existsCache.set(normalized, ok);
     return ok;
   };
 
   const readTarget = (target: string): string | null => {
-    if (readCache.has(target)) return readCache.get(target)!;
-    if (treeLoaded && treePaths !== null && !treePaths.has(target)) {
-      readCache.set(target, null);
+    const normalized = normalizeGitTargetPath(target);
+    if (normalized === null) return null;
+    if (readCache.has(normalized)) return readCache.get(normalized)!;
+    if (treeLoaded && treePaths !== null && !treePaths.has(normalized)) {
+      readCache.set(normalized, null);
       return null;
     }
-    const r = runGit(['show', `${ref}:${target}`]);
+    const r = runGit(['show', `${ref}:${normalized}`]);
     const body = r.status === 0 ? r.stdout : null;
-    readCache.set(target, body);
+    readCache.set(normalized, body);
     return body;
   };
 

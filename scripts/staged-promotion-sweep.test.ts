@@ -206,18 +206,43 @@ describe('createGitTargetReader (#3248)', () => {
 
     expect(calls).toEqual([]);
     expect(reader.targetExists('documentation/a.md')).toBe(true);
+    expect(reader.targetExists('./documentation/a.md')).toBe(true);
+    expect(reader.targetExists('documentation//sub/../a.md')).toBe(true);
+    expect(reader.targetExists('documentation\\a.md')).toBe(true);
     expect(reader.targetExists('documentation/with spaces.md')).toBe(true);
     expect(reader.targetExists('documentation/missing.md')).toBe(false);
+    expect(reader.targetExists('.')).toBe(false);
+    expect(reader.targetExists('')).toBe(false);
     expect(calls).toEqual([['ls-tree', '-r', '-z', '--name-only', 'origin/main']]);
 
     expect(reader.readTarget('documentation/decisions/INDEX.md')).toBe('# Index\n');
-    expect(reader.readTarget('documentation/decisions/INDEX.md')).toBe('# Index\n');
+    expect(reader.readTarget('./documentation/decisions/INDEX.md')).toBe('# Index\n');
     expect(reader.readTarget('documentation/missing.md')).toBeNull();
     expect(reader.readTarget('documentation/missing.md')).toBeNull();
+    expect(reader.readTarget('.')).toBeNull();
     expect(calls).toEqual([
       ['ls-tree', '-r', '-z', '--name-only', 'origin/main'],
       ['show', 'origin/main:documentation/decisions/INDEX.md'],
     ]);
+  });
+
+  test('handles empty trees without cat-file fallback and memoizes empty-string file bodies', () => {
+    const calls: string[][] = [];
+    const emptyTreeReader = createGitTargetReader('/repo', 'HEAD', (args) => {
+      calls.push(args);
+      return { status: 0, stdout: '' };
+    });
+    expect(emptyTreeReader.targetExists('documentation/a.md')).toBe(false);
+    expect(calls).toEqual([['ls-tree', '-r', '-z', '--name-only', 'HEAD']]);
+
+    const showCalls: string[][] = [];
+    const emptyFileReader = createGitTargetReader('/repo', 'HEAD', (args) => {
+      showCalls.push(args);
+      return { status: 0, stdout: '' };
+    });
+    expect(emptyFileReader.readTarget('documentation/empty.md')).toBe('');
+    expect(emptyFileReader.readTarget('./documentation/empty.md')).toBe('');
+    expect(showCalls).toEqual([['show', 'HEAD:documentation/empty.md']]);
   });
 
   test('falls back to memoized cat-file -e when ls-tree fails and caches null git show results', () => {
