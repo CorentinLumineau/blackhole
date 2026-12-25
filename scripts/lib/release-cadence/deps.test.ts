@@ -6,6 +6,7 @@ import { MANIFEST_PATHS } from '../../release.ts';
 import * as forgeCli from '../forge-adapter/cli.ts';
 import { cleanGitEnv, withTempDir, withTempGitRepo } from '../test-fixtures.ts';
 import {
+  CadenceAbortError,
   createDefaultReleaseCadenceDeps,
   parseCadenceArgs,
   parseLatestVTagList,
@@ -13,22 +14,15 @@ import {
   releaseStateVia,
 } from './deps.ts';
 
-class ProcessExitError extends Error {
-  constructor(readonly code: number | undefined) {
-    super(`process.exit(${code})`);
-  }
-}
-
-function expectExitOne(run: () => void): void {
-  const exitSpy = spyOn(process, 'exit').mockImplementation(((code?: number) => {
-    throw new ProcessExitError(code);
-  }) as never);
+function expectCadenceAbort(run: () => void): CadenceAbortError {
   try {
-    expect(run).toThrow(ProcessExitError);
-    expect(exitSpy).toHaveBeenCalledWith(1);
-  } finally {
-    exitSpy.mockRestore();
+    run();
+  } catch (error) {
+    expect(error).toBeInstanceOf(CadenceAbortError);
+    expect((error as CadenceAbortError).exitCode).toBe(1);
+    return error as CadenceAbortError;
   }
+  throw new Error('Expected CadenceAbortError to be thrown');
 }
 
 describe('parseCadenceArgs', () => {
@@ -38,20 +32,16 @@ describe('parseCadenceArgs', () => {
     expect(parseCadenceArgs(['--cut', '--force'])).toEqual({ prepare: false, cut: true, force: true, json: false });
   });
 
-  test('prints Usage and exits 1 on --help or unknown flag', () => {
-    const log = spyOn(console, 'log').mockImplementation(() => {});
-    const err = spyOn(console, 'error').mockImplementation(() => {});
-    try {
-      expectExitOne(() => parseCadenceArgs(['--help']));
-      expect(String(log.mock.calls[0]![0])).toContain('Usage:');
-      expect(String(log.mock.calls[0]![0])).toContain('bun run release-cadence --cut --force');
+  test('throws CadenceAbortError with usageText on --help or unknown flag', () => {
+    const helpErr = expectCadenceAbort(() => parseCadenceArgs(['--help']));
+    expect(helpErr.alreadyLogged).toBe(true);
+    expect(helpErr.usageText).toContain('Usage:');
+    expect(helpErr.usageText).toContain('bun run release-cadence --cut --force');
 
-      expectExitOne(() => parseCadenceArgs(['--bogus']));
-      expect(String(err.mock.calls[0]![0])).toBe('Unknown argument: --bogus');
-    } finally {
-      log.mockRestore();
-      err.mockRestore();
-    }
+    const badErr = expectCadenceAbort(() => parseCadenceArgs(['--bogus']));
+    expect(badErr.alreadyLogged).toBe(false);
+    expect(badErr.message).toBe('Unknown argument: --bogus');
+    expect(badErr.usageText).toContain('Usage:');
   });
 });
 

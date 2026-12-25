@@ -1,7 +1,9 @@
 import { CADENCE_THRESHOLD } from './lib/release-policy.ts';
 import { commitVerified, verifyFreshness } from './lib/release-cadence/freshness.ts';
 import {
+  CadenceAbortError,
   createDefaultReleaseCadenceDeps,
+  formatCadenceUsage,
   parseCadenceArgs,
   parseLatestVTagList,
   releaseCommitPaths,
@@ -22,6 +24,8 @@ import { cutRelease } from './lib/release-cadence/cut.ts';
 
 export {
   CADENCE_THRESHOLD,
+  CadenceAbortError,
+  formatCadenceUsage,
   verifyFreshness,
   commitVerified,
   parseCadenceArgs,
@@ -59,6 +63,11 @@ async function main(): Promise<void> {
 
 if (import.meta.main) {
   main().catch((error) => {
+    if (error instanceof CadenceAbortError) {
+      if (!error.alreadyLogged && error.message) console.error(error.message);
+      if (error.usageText) console.log(error.usageText);
+      process.exit(error.exitCode);
+    }
     const message = error instanceof Error ? error.message : String(error);
     console.error(message);
     process.exit(1);

@@ -13,18 +13,19 @@ import {
   shouldSkipCadenceForParisSunday,
   type MergedPr,
 } from '../release-cadence.ts';
-import type {
-  CadenceAnchor,
-  CadenceEvaluateDeps,
-  CadenceEvaluation,
-  CadenceJsonStatus,
-  CadenceLogDeps,
-  CadencePrepareDeps,
-  CadencePreparedCheckDeps,
-  CadenceQueryDeps,
-  CadenceReleaseStateDeps,
-  CadencePrepareWriteDeps,
-  CliArgs,
+import {
+  abortCadence,
+  type CadenceAnchor,
+  type CadenceEvaluateDeps,
+  type CadenceEvaluation,
+  type CadenceJsonStatus,
+  type CadenceLogDeps,
+  type CadencePrepareDeps,
+  type CadencePreparedCheckDeps,
+  type CadenceQueryDeps,
+  type CadenceReleaseStateDeps,
+  type CadencePrepareWriteDeps,
+  type CliArgs,
 } from './deps.ts';
 
 export function versionFromTag(tag: string | null, pkgVersion: string): string {
@@ -158,12 +159,10 @@ function assertReleaseNotYetPrepared(
     Pick<CadencePrepareWriteDeps, 'notesExist'>,
 ): void {
   if (deps.tagExists(tag) || deps.remoteTagExists(tag)) {
-    deps.error(`Tag ${tag} already exists. Refusing to retag.`);
-    process.exit(1);
+    abortCadence(deps, `Tag ${tag} already exists. Refusing to retag.`);
   }
   if (deps.notesExist(tag)) {
-    deps.error(`Release notes already exist: .github/releases/${tag}.md`);
-    process.exit(1);
+    abortCadence(deps, `Release notes already exist: .github/releases/${tag}.md`);
   }
 }
 
@@ -182,8 +181,7 @@ export async function prepareCadenceRelease(
     return null;
   }
   if (!evald.anchor.latestTag) {
-    deps.error('No v* tag found — refusing to prepare. Create a baseline release first.');
-    process.exit(1);
+    abortCadence(deps, 'No v* tag found — refusing to prepare. Create a baseline release first.');
   }
 
   const commits = deps.pendingCommits(evald.anchor.latestTag);
