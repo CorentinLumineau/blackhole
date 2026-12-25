@@ -1,0 +1,448 @@
+import * as path from 'path';
+
+// Markdown pipe-table and INDEX/ADR-index engine extracted from scripts/lib/check-common.ts
+// (issue #3315). Kept free of check-common.ts and *.check.ts imports so check-common.ts can
+// re-export every symbol below without forming an import cycle.
+
+// Issue #573 (#498 deferral): `documentation/**/INDEX.md`'s 5-column `| path | summary | type |
+// status | review_trigger |` schema (doc-health.check.ts's parseRootIndexRows; the decisions
+// index is read by header name instead, readIndexColumns). Same split('|').map(trim) +
+// length-guard idiom as check-common.ts's parseVcodeTableRows (V-INT-02) — the row-splitting
+// *technique* is shared; the path column's *interpretation* is not (folder-prefixed vs. bare
+// filename) and stays with each caller. Header/separator rows are skipped by the generic 'path'
+// header value and the dash-only separator pattern — both live INDEX.md files use the literal
+// 'path' header cell. Cells split on unescaped pipes only and come back unescaped, so a value
+// renderIndexRowLine wrote with an escaped `|` reads back to the value it was given.
+export const parseIndexTableRows = (
+  content: string,
+): { path: string; summary: string; type: string; status: string; reviewTrigger: string }[] => {
+  const rows: { path: string; summary: string; type: string; status: string; reviewTrigger: string }[] = [];
+  for (const line of content.split('\n')) {
+    if (!line.trim().startsWith('|')) continue;
+    const cells = splitUnescapedPipes(line).map((c) => unescapeTableCell(c.trim()));
+    if (cells.length < 6) continue;
+    const p = cells[1];
+    if (!p || p.toLowerCase() === 'path' || /^:?-+:?$/.test(p)) continue;
+    rows.push({ path: p, summary: cells[2], type: cells[3], status: cells[4], reviewTrigger: cells[5] });
+  }
+  return rows;
+};
+
+// Lives under scripts/lib/ rather than in doc-health.check.ts: a `*.check.ts` extension makes a
+// module unimportable from lib/ (to avoid import cycles), and companion-file-sync.ts (lib/) needs
+// this same idempotent-append primitive for the journeys.md INDEX row repair. doc-health.check.ts
+// and check-common.ts re-export both names, so their own importers keep working.
+export type RootIndexRow = { path: string; summary: string; type: string; status: string; reviewTrigger: string };
+
+// Issue #941: extracted from decision-log-append.ts's local function of the same name and
+// signature (issue #940) — that file's own carve-out for keeping it unexported was conditioned
+// on "exactly one call site" (V-YAGNI-03); renderIndexRowLine below is a second real production
+// consumer, so the guard moves here rather than being duplicated. escapeCell-style rendering
+// (decision-log-append.ts) escapes `|` only, so a cell value carrying a real embedded
+// newline/carriage-return (e.g. a JSON string whose `\n` escape became a literal newline before
+// reaching this function) is written verbatim, splitting a pipe-table row across two physical
+// lines. findTableBlock's blockEnd walk then treats the orphaned tail as "outside the table", so
+// every insert made afterward silently corrupts the table further. Reject, don't escape: throw
+// as soon as the first bad field is found, before any output is built.
+export const assertNoEmbeddedNewline = (value: string, id: number | string, field: string): void => {
+  if (/[\r\n]/.test(value)) {
+    throw new Error(`record ${id} field "${field}" contains an embedded newline/carriage-return character`);
+  }
+};
+
+// Issue #811 (ADR-031 Phase 1): exported for reuse by scripts/lib/doc-index-generate.ts, which
+// needs the identical row-render shape and sort order the root-INDEX carry-step already
+// produces — no second sort/render implementation (V-INT-02).
+//
+// Issue #941: guarded by assertNoEmbeddedNewline (above) for all five fields before any output is
+// built — covers both of appendIndexRowIfAbsent's write branches below and
+// doc-index-generate.ts's direct calls, since every one of them renders through this one
+// function.
+//
+// Every cell goes through escapeTableCell, so a `|` in a frontmatter value stays inside its cell
+// and parseIndexTableRows reads it back unchanged.
+export const renderIndexRowLine = (row: RootIndexRow): string => {
+  assertNoEmbeddedNewline(row.path, row.path, 'path');
+  assertNoEmbeddedNewline(row.summary, row.path, 'summary');
+  assertNoEmbeddedNewline(row.type, row.path, 'type');
+  assertNoEmbeddedNewline(row.status, row.path, 'status');
+  assertNoEmbeddedNewline(row.reviewTrigger, row.path, 'reviewTrigger');
+  const cells = [row.path, row.summary, row.type, row.status, row.reviewTrigger].map(escapeTableCell);
+  return `| ${cells.join(' | ')} |`;
+};
+
+// Byte-order (UTF-16 code-unit) comparator, deliberately not String.prototype.localeCompare —
+// localeCompare uses the runtime's default-locale ICU collation, which can diverge from byte
+// order on real path shapes (e.g. case variants, "_" vs "-") and is not guaranteed identical
+// across machines/Node builds. The sorted-insert guarantee this file exists to provide only
+// holds if two machines compute the same position for the same row, so the comparator must not
+// depend on locale.
+export const byPathByteOrder = (a: Pick<RootIndexRow, 'path'>, b: Pick<RootIndexRow, 'path'>): number => (a.path < b.path ? -1 : a.path > b.path ? 1 : 0);
+
+// Locates a pipe-table's header-separator line and the contiguous block of `|`-prefixed row
+// lines that follows it, in a raw line array. Schema-agnostic — it never inspects row content,
+// only table structure (`/^:?-+:?$/` on the second cell marks the separator; a row block is the
+// run of `|`-prefixed lines immediately after it) — so it is shared, not reimplemented, by
+// every row-schema-specific rebuild that needs the same block boundary:
+// `appendIndexRowIfAbsent` below (5-column INDEX.md rows) and `decision-log-append.ts`'s
+// `insertRecordRowsSorted` (5-column Records-table rows, a different schema entirely — V-DRY-01,
+// issue #887 review). `separatorIdx: -1` signals no parseable table was found; `blockEnd` is
+// meaningless in that case and callers must not read it.
+export const findTableBlock = (lines: string[]): { separatorIdx: number; blockEnd: number } => {
+  let separatorIdx = -1;
+  for (let i = 0; i < lines.length; i++) {
+    const line = lines[i];
+    if (!line.trim().startsWith('|')) continue;
+    const cells = line.split('|').map((c) => c.trim());
+    if (cells.length >= 2 && /^:?-+:?$/.test(cells[1])) {
+      separatorIdx = i;
+      break;
+    }
+  }
+
+  if (separatorIdx === -1) return { separatorIdx: -1, blockEnd: -1 };
+
+  let blockEnd = separatorIdx + 1;
+  while (blockEnd < lines.length && lines[blockEnd].trim().startsWith('|')) blockEnd++;
+
+  return { separatorIdx, blockEnd };
+};
+
+// A repo may render the same INDEX.md path two different ways — blackhole's own bare-path
+// form, or mercure's self-referential markdown-link form (`[path](path)`, per a target repo's
+// own convention — `doc-governance.md` § Repo Convention Precedence). Strips the link wrapper
+// so both forms compare by the same underlying path string. The href group is greedy (`(.*)`),
+// not an excluded-character class, because a repo-relative path can itself contain a literal
+// `)` (e.g. `notes(final).md`); the `$` anchor is what makes greedy safe, forcing the match to
+// the link's actual closing paren rather than the first one encountered — an excluded-character
+// class stops at that first `)` and fails to match such a path at all, silently falling through
+// to the "not a link" branch below. Anchored `^...$` so a non-link cell that merely contains a
+// literal `[`/`]`/`)` character is returned unchanged rather than partial-matched.
+const canonicalIndexPath = (cell: string): string => {
+  const trimmed = cell.trim();
+  const link = trimmed.match(/^\[([^\]]*)\]\((.*)\)$/);
+  return link ? link[2] : trimmed;
+};
+
+// Extracts a row line's path cell directly from raw text — `line.split('|')[1]` trimmed —
+// rather than via parseIndexTableRows's full-row reconstruction, so a later cell's GFM-escaped
+// pipe (`\|`) can never shift this column. Safe even then, because a repo-relative path never
+// itself contains a literal `|` character — the first two `|` delimiters in any row line always
+// bound exactly the path column no matter what a later cell contains. Canonicalized via
+// canonicalIndexPath so a link-wrapped and bare rendering of the same path compare equal for
+// both dedup and sort.
+const rowPathFromRawLine = (line: string): string => canonicalIndexPath(line.split('|')[1] ?? '');
+
+// Idempotent, path-sorted row-insert primitive (issue #490, ADR-021 D2 carry-step; sorted
+// insert per issue #743). Built on findTableBlock above for row-block boundary detection.
+// Guards a duplicate row on implementer re-spawn, then rebuilds the entire row block in path
+// order — [...existing, new].sort(...) — rather than appending at the end, so concurrent
+// carry/promotion PRs land their new rows at different offsets instead of the same anchor line
+// (the guaranteed-collision failure mode this issue closes).
+//
+// Dedups and sorts via canonicalIndexPath / rowPathFromRawLine above, operating on raw
+// row-line text rather than parseIndexTableRows's field-level reconstruction, so an untouched
+// row survives byte-for-byte no matter what any of its cells contain. Same raw-line-preserving
+// technique as `decision-log-append.ts`'s `insertRecordRowsSorted` — reused, not reinvented
+// (V-INT-02); that function's own sort key (a numeric id, no rendering-style ambiguity) does
+// not generalize here, so `canonicalIndexPath` is new.
+export const appendIndexRowIfAbsent = (indexContent: string, row: RootIndexRow): { content: string; appended: boolean } => {
+  const canonicalNewPath = canonicalIndexPath(row.path);
+  if (parseIndexTableRows(indexContent).some((r) => canonicalIndexPath(r.path) === canonicalNewPath)) {
+    return { content: indexContent, appended: false };
+  }
+
+  const lines = indexContent.split('\n');
+  const { separatorIdx, blockEnd } = findTableBlock(lines);
+
+  // No parseable table (e.g. a fresh/malformed doc with no header separator) — fall back to
+  // plain append-at-end, same behavior as before this change.
+  if (separatorIdx === -1) {
+    const line = renderIndexRowLine(row);
+    return { content: `${indexContent}${indexContent.endsWith('\n') ? '' : '\n'}${line}\n`, appended: true };
+  }
+
+  return { content: insertRowSorted(lines, separatorIdx, blockEnd, renderIndexRowLine(row), rowPathFromRawLine), appended: true };
+};
+
+// Shared tail of both index appenders: rebuilds the row block with the new line inserted and the
+// block ordered by `keyOf` (byte order, never localeCompare — see byPathByteOrder above), leaving
+// every line outside the block, and every untouched row, byte-for-byte as it was.
+const insertRowSorted = (
+  lines: string[],
+  separatorIdx: number,
+  blockEnd: number,
+  newLine: string,
+  keyOf: (rawLine: string) => string,
+): string => {
+  const sortedLines = [...lines.slice(separatorIdx + 1, blockEnd), newLine].sort((a, b) => {
+    const ka = keyOf(a);
+    const kb = keyOf(b);
+    return ka < kb ? -1 : ka > kb ? 1 : 0;
+  });
+  return [...lines.slice(0, separatorIdx + 1), ...sortedLines, ...lines.slice(blockEnd)].join('\n');
+};
+
+// Splits a GFM table line on its cell delimiters only: a pipe preceded by an odd run of
+// backslashes is escaped cell content and stays in its cell verbatim; after an even run (`\\|`,
+// an escaped backslash) it is a real delimiter.
+export const splitUnescapedPipes = (line: string): string[] => {
+  const cells: string[] = [];
+  let start = 0;
+  let backslashes = 0;
+  for (let i = 0; i < line.length; i++) {
+    const ch = line[i];
+    if (ch === '|' && backslashes % 2 === 0) {
+      cells.push(line.slice(start, i));
+      start = i + 1;
+    }
+    backslashes = ch === '\\' ? backslashes + 1 : 0;
+  }
+  cells.push(line.slice(start));
+  return cells;
+};
+
+// Escapes a cell value for a GFM pipe-table row: each `|` becomes `\|`, and the backslashes
+// directly before it are doubled so they cannot pair up with the escape. Other backslashes are
+// left alone, so a value with no pipe renders exactly as before.
+export const escapeTableCell = (value: string): string =>
+  value.replace(/(\\*)\|/g, (_m, bs: string) => `${bs}${bs}\\|`);
+
+// Inverse of escapeTableCell, for a cell already split by splitUnescapedPipes (every pipe left in
+// it is preceded by an odd run of backslashes).
+export const unescapeTableCell = (cell: string): string =>
+  cell.replace(/(\\+)\|/g, (_m, bs: string) => `${'\\'.repeat((bs.length - 1) / 2)}|`);
+
+const splitRowCells = (line: string): string[] => {
+  const cells = splitUnescapedPipes(line).map((c) => c.trim());
+  return cells.slice(1, cells[cells.length - 1] === '' ? -1 : undefined);
+};
+
+const isSeparatorRow = (line: string): boolean => {
+  const cells = line.split('|').map((c) => c.trim());
+  return cells.length >= 2 && /^:?-+:?$/.test(cells[1]);
+};
+
+// The header is the table's first non-separator pipe row. Column names are lowercased.
+const indexHeaderColumns = (indexContent: string): string[] => {
+  const header = indexContent.split('\n').find((l) => l.trim().startsWith('|') && !isSeparatorRow(l));
+  return header ? splitRowCells(header).map((c) => c.toLowerCase()) : [];
+};
+
+// A decisions INDEX whose first column is `ADR` (mercure `ADR | Title | Status | Date`, invest
+// adds `Traceability`) uses a different row schema than blackhole's `path | summary | ...`;
+// column-name detection is the only signal the carry step has for which one it is appending to.
+export const isAdrIndexHeader = (indexContent: string): boolean => indexHeaderColumns(indexContent)[0] === 'adr';
+
+export class IndexFragmentShapeError extends Error {
+  override name = 'IndexFragmentShapeError';
+}
+
+const BLACKHOLE_INDEX_COLUMNS = ['path', 'summary', 'type', 'status', 'review_trigger'];
+
+// Refuses a staged row fragment whose shape does not match the blackhole-schema table it is about
+// to be appended to (the target's own header, or blackhole's five columns when it has none).
+// parseIndexTableRows reads any row of five or more cells positionally, so a four-cell foreign
+// fragment (mercure `ADR | Title | Status | Date`) would otherwise come back with its cells in the
+// wrong columns and an empty review_trigger. A cell-count mismatch, or an `adr` type value sitting
+// outside the type column (a shifted row), throws before anything is written. Converting a foreign
+// fragment by column name is not attempted: it carries no summary/review_trigger to map from.
+export const assertIndexFragmentShape = (indexContent: string, fragment: string): void => {
+  const header = indexHeaderColumns(indexContent);
+  const columns = header.length > 0 ? header : BLACKHOLE_INDEX_COLUMNS;
+  const line = fragment.split('\n').find((l) => l.trim().startsWith('|'));
+  const cells = line ? splitRowCells(line) : [];
+  if (cells.length !== columns.length) {
+    throw new IndexFragmentShapeError(
+      `staged append_row fragment has ${cells.length} cells but the target table has ${columns.length} columns (${columns.join(' | ')}); refusing to append it misaligned: ${fragment}`,
+    );
+  }
+  const typeIdx = columns.indexOf('type');
+  const strayAdr = cells.findIndex((c, i) => i !== typeIdx && c.toLowerCase() === 'adr');
+  if (typeIdx !== -1 && strayAdr !== -1) {
+    throw new IndexFragmentShapeError(
+      `staged append_row fragment carries the \`adr\` type value in column ${strayAdr + 1} (${columns[strayAdr]}), not the type column; refusing to append a shifted row: ${fragment}`,
+    );
+  }
+};
+
+// Reads two columns of an INDEX table by header name rather than by position, so one reader works
+// on blackhole's `path | summary | type | status | review_trigger` and on the ADR-style
+// `ADR | Title | Status | Date [| Traceability]` header alike. Column names match lowercased; a
+// missing column yields no rows. Only the first table's row block (findTableBlock) is read.
+// Cells come back trimmed and unescaped, as parseIndexTableRows returns them.
+export const readIndexColumns = (
+  indexContent: string,
+  keyColumn: string,
+  valueColumn: string,
+): { key: string; value: string }[] => {
+  const columns = indexHeaderColumns(indexContent);
+  const keyIdx = columns.indexOf(keyColumn.toLowerCase());
+  const valueIdx = columns.indexOf(valueColumn.toLowerCase());
+  if (keyIdx === -1 || valueIdx === -1) return [];
+  const lines = indexContent.split('\n');
+  const { separatorIdx, blockEnd } = findTableBlock(lines);
+  if (separatorIdx === -1) return [];
+  const rows: { key: string; value: string }[] = [];
+  for (const line of lines.slice(separatorIdx + 1, blockEnd)) {
+    const cells = splitRowCells(line).map(unescapeTableCell);
+    if (cells[keyIdx]) rows.push({ key: cells[keyIdx], value: cells[valueIdx] ?? '' });
+  }
+  return rows;
+};
+
+// adr-status.check.ts's V-ADR-02 reader (issue #1411): the decisions INDEX status column, found
+// by header name. A blackhole header (`path | ... | status | ...`) is keyed by the ADR filename
+// and keeps its status cell verbatim, since V-ADR-02 requires the exact bare token there. An
+// ADR-style header (mercure `ADR | Title | Status | Date`, invest adds `Traceability`) is keyed
+// by the linked filename, or by the bare `ADR-NNN` id when the cell has no link, and its status
+// is the cell's leading word lowercased, past any `*`/`_`/backtick emphasis
+// (`**Superseded by ADR-003**` reads `superseded`).
+export const parseDecisionsIndexStatusMap = (indexContent: string): Map<string, string> => {
+  const rows = new Map<string, string>();
+  if (isAdrIndexHeader(indexContent)) {
+    for (const { key, value } of readIndexColumns(indexContent, 'adr', 'status')) {
+      const link = key.match(/^\[[^\]]*\]\(([^)]*)\)$/);
+      const target = link ? path.basename(link[1]) : key;
+      const id = target.match(/^ADR-\d+(?:-[^\s]*\.md)?/)?.[0];
+      if (!id) continue;
+      rows.set(id, (value.match(/^[\s*_`]*([A-Za-z]+)/)?.[1] ?? value).toLowerCase());
+    }
+    return rows;
+  }
+  for (const { key, value } of readIndexColumns(indexContent, 'path', 'status')) {
+    if (!key.startsWith('ADR-')) continue;
+    rows.set(key, value);
+  }
+  return rows;
+};
+
+// An ADR-style index may key a row by its bare `ADR-NNN` id instead of the filename. The id
+// fallback applies only when exactly one of `filenames` carries that id, so a V-ADR-05 number
+// collision is never covered by one shared row.
+export const lookupIndexStatus = (
+  indexMap: Map<string, string>,
+  filename: string,
+  filenames: string[],
+): string | undefined => {
+  const direct = indexMap.get(filename);
+  const id = filename.match(/^ADR-\d+/)?.[0];
+  if (direct !== undefined || !id) return direct;
+  const sameId = filenames.filter((f) => f.match(/^ADR-\d+/)?.[0] === id);
+  return sameId.length === 1 ? indexMap.get(id) : undefined;
+};
+
+const ADR_TOKEN = /ADR-\d+/;
+
+// Dedup and sort key: the ADR id, which is the one value every rendering of the same row shares
+// (`ADR-001`, `[ADR-001](./ADR-001-x.md)`, `ADR-001-x.md`). A row with no token keys on its raw
+// first cell.
+const adrRowKey = (rawLine: string): string => {
+  const first = splitRowCells(rawLine)[0] ?? '';
+  return first.match(ADR_TOKEN)?.[0] ?? first;
+};
+
+export class UnclassifiableAdrFragmentError extends Error {
+  override name = 'UnclassifiableAdrFragmentError';
+}
+
+type AdrFragment = { id: string; file: string; title: string; status: string; date: string };
+
+// A staged fragment is either blackhole's 5-cell shape (`file | title | adr | status | trigger`,
+// recognised by `adr` in the type column) or already in the foreign schema (`adr | title |
+// status | date`, extra trailing cells ignored). Anything else is unclassifiable and refused: a
+// type value of `adr` anywhere but the type column, or a type column with the wrong cell count,
+// means the columns are shifted and a best-effort render would corrupt the row.
+const parseAdrFragment = (fragment: string): AdrFragment => {
+  const line = fragment.split('\n').find((l) => l.trim().startsWith('|'));
+  const cells = line ? splitRowCells(line) : [];
+  const id = cells[0]?.match(ADR_TOKEN)?.[0];
+  if (!id) throw new UnclassifiableAdrFragmentError(`staged append_row fragment did not parse as a table row: ${fragment}`);
+  const link = cells[0].match(/^\[[^\]]*\]\((.*)\)$/);
+  const file = (link ? link[1] : cells[0]).replace(/^\.\//, '');
+  const typeIdx = cells.findIndex((c, i) => i > 0 && c.toLowerCase() === 'adr');
+  if (typeIdx === 2 && cells.length === 5) return { id, file, title: cells[1], status: cells[3], date: '' };
+  if (typeIdx === -1 && cells.length >= 4) return { id, file, title: cells[1], status: cells[2], date: cells[3] };
+  throw new UnclassifiableAdrFragmentError(
+    `staged append_row fragment fits neither the 5-cell \`file | title | adr | status | trigger\` shape nor the \`adr | title | status | date\` shape (${cells.length} cells): ${fragment}`,
+  );
+};
+
+const renderAdrCell = (column: string, f: AdrFragment, today: string): string => {
+  switch (column) {
+    case 'adr':
+      return f.file.endsWith('.md') ? `[${f.id}](./${f.file})` : f.id;
+    case 'title':
+      return f.title;
+    case 'status':
+      return f.status.charAt(0).toUpperCase() + f.status.slice(1);
+    case 'date':
+      return f.date || today;
+    default:
+      return '';
+  }
+};
+
+// ADR-schema counterpart of appendIndexRowIfAbsent: renders the row by the target header's own
+// column names instead of blackhole's fixed 5 cells, dedups and sorts on the ADR id, and falls
+// back to a plain append when the table has no separator row.
+export const appendAdrIndexRowIfAbsent = (
+  indexContent: string,
+  fragment: string,
+  opts: { today: string },
+): { content: string; appended: boolean } => {
+  const parsed = parseAdrFragment(fragment);
+  const lines = indexContent.split('\n');
+  const { separatorIdx, blockEnd } = findTableBlock(lines);
+  const columns = indexHeaderColumns(indexContent);
+
+  const cells = columns.map((column) => {
+    const value = renderAdrCell(column, parsed, opts.today);
+    assertNoEmbeddedNewline(value, parsed.id, column);
+    return value;
+  });
+  const newLine = `| ${cells.join(' | ')} |`;
+
+  if (separatorIdx === -1) {
+    return { content: `${indexContent}${indexContent.endsWith('\n') ? '' : '\n'}${newLine}\n`, appended: true };
+  }
+  if (lines.slice(separatorIdx + 1, blockEnd).some((l) => adrRowKey(l) === parsed.id)) {
+    return { content: indexContent, appended: false };
+  }
+  return { content: insertRowSorted(lines, separatorIdx, blockEnd, newLine, adrRowKey), appended: true };
+};
+
+// Issue #941 leg 2: passive, exported structural-violation check — mirrors
+// decision-log-append.ts's findRecordsTableViolations (issue #940), applied to any pipe table
+// findTableBlock can locate rather than one file's specific Records schema. Schema-agnostic
+// ("row found past the block" is the same signature for the INDEX.md 5-column schema and the
+// vcodes 4-column schema, V-DRY-01) and deliberately does not modify findTableBlock itself — see
+// the invariance pin in check-common.test.ts's findTableBlock describe block. Never wired into
+// any write path (same judgment #940 made and rejected for findRecordsTableViolations): the
+// guard above (assertNoEmbeddedNewline) is what prevents new corruption; this is what proves a
+// table is currently well-formed, exercised only by bun test.
+//
+// Deliberately more permissive than findRecordsTableViolations: an ordinary non-blank,
+// non-`|`-prefixed line after the block end (e.g. blackhole-vcodes.md's trailing
+// "**BLOCK** = ..." / "**WARN** = ..." legend prose) is not a violation and does not stop the
+// scan — only a resumed `|`-prefixed line is the tell-tale signature of an orphaned row
+// continuation. Residual, explicitly out of scope: a split on a table's last row produces no
+// further `|`-prefixed line and is therefore undetectable by this signature — the same class of
+// blind spot #940 accepted for findRecordsTableViolations.
+export const findPipeTableViolations = (content: string): string[] => {
+  const lines = content.split('\n');
+  const { separatorIdx, blockEnd } = findTableBlock(lines);
+  if (separatorIdx === -1) return [];
+
+  const violations: string[] = [];
+  for (let i = blockEnd; i < lines.length; i++) {
+    const line = lines[i];
+    if (line.trim() === '') continue;
+    if (line.trim().startsWith('|')) {
+      violations.push(
+        `line ${i + 1}: pipe-table row found after the table's detected block end (line ${blockEnd}) — likely an orphaned continuation of a row split by an embedded newline: ${line}`,
+      );
+    }
+  }
+  return violations;
+};
