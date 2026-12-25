@@ -15,31 +15,54 @@ export type ParsedEval = {
   noResult: boolean;
 };
 
+export type ParsedEvalCase = {
+  evalCase: EvalCase;
+  judgeCost: number;
+  missingResult: boolean;
+};
+
 type Obj = Record<string, unknown>;
 const isObj = (v: unknown): v is Obj => typeof v === 'object' && v !== null && !Array.isArray(v);
+const asObj = (v: unknown): Obj => (isObj(v) ? v : {});
 const num = (v: unknown): number | undefined => (typeof v === 'number' && Number.isFinite(v) ? v : undefined);
+const numOrZero = (v: unknown): number => num(v) ?? 0;
 const runs = (arm: unknown): Obj[] => (Array.isArray(arm) ? arm.filter(isObj) : []);
-const mean = (rs: Obj[]): number => rs.reduce((sum, r) => sum + (num(r.score) ?? 0), 0) / rs.length;
+const mean = (rs: Obj[]): number => rs.reduce((sum, r) => sum + numOrZero(r.score), 0) / rs.length;
+const sumJudgeCost = (rs: Obj[]): number => rs.reduce((sum, r) => sum + numOrZero(r.judgeCostUsd), 0);
+const computeBaselineDelta = (ablation: Ablation, withRuns: Obj[], withoutRuns: Obj[]): number | null =>
+  ablation === 'with-without' && withRuns.length > 0 && withoutRuns.length > 0 ? mean(withRuns) - mean(withoutRuns) : null;
+
+export function parseEvalCase(rawCase: Obj, ablation: Ablation): ParsedEvalCase {
+  const arms = asObj(rawCase.arms);
+  const withRuns = runs(arms.with);
+  const withoutRuns = runs(arms.without);
+  const aggregates = asObj(rawCase.aggregates);
+  const score = num(aggregates.score);
+  return {
+    evalCase: {
+      name: String(rawCase.name ?? 'unnamed'),
+      score: score ?? 0,
+      pass_rate: numOrZero(aggregates.passRate),
+      baseline_delta: computeBaselineDelta(ablation, withRuns, withoutRuns),
+    },
+    judgeCost: sumJudgeCost([...withRuns, ...withoutRuns]),
+    missingResult: score === undefined || withRuns.length === 0,
+  };
+}
 
 export function parseEvalResult(json: unknown, ablation: Ablation): ParsedEval {
-  if (!isObj(json) || json.schemaVersion !== EVAL_SCHEMA_VERSION) return { cases: [], costUsd: 0, partial: false, schemaKnown: false, noResult: false };
+  if (!isObj(json) || json.schemaVersion !== EVAL_SCHEMA_VERSION) {
+    return { cases: [], costUsd: 0, partial: false, schemaKnown: false, noResult: false };
+  }
   const rawCases = Array.isArray(json.cases) ? json.cases.filter(isObj) : [];
-  let noResult = rawCases.length === 0;
-  let judgeCost = 0;
-  const cases = rawCases.map((c): EvalCase => {
-    const arms = isObj(c.arms) ? c.arms : {};
-    const withRuns = runs(arms.with);
-    const withoutRuns = runs(arms.without);
-    for (const r of [...withRuns, ...withoutRuns]) judgeCost += num(r.judgeCostUsd) ?? 0;
-    const aggregates = isObj(c.aggregates) ? c.aggregates : {};
-    const score = num(aggregates.score);
-    if (score === undefined || withRuns.length === 0) noResult = true;
-    return {
-      name: String(c.name ?? 'unnamed'),
-      score: score ?? 0,
-      pass_rate: num(aggregates.passRate) ?? 0,
-      baseline_delta: ablation === 'with-without' && withRuns.length > 0 && withoutRuns.length > 0 ? mean(withRuns) - mean(withoutRuns) : null,
-    };
-  });
-  return { cases, costUsd: (num(json.costUsd) ?? 0) + judgeCost, partial: json.partial === true, schemaKnown: true, noResult };
+  const parsedCases = rawCases.map((rawCase) => parseEvalCase(rawCase, ablation));
+  const judgeCost = parsedCases.reduce((sum, entry) => sum + entry.judgeCost, 0);
+  const noResult = parsedCases.length === 0 || parsedCases.some((entry) => entry.missingResult);
+  return {
+    cases: parsedCases.map((entry) => entry.evalCase),
+    costUsd: numOrZero(json.costUsd) + judgeCost,
+    partial: json.partial === true,
+    schemaKnown: true,
+    noResult,
+  };
 }
