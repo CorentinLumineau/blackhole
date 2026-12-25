@@ -737,6 +737,7 @@
 | reviews/review-feat-forge-sync-ingest-audit-issues-outside-the-scope-filter.md | Review artifact for issue #1858 (LGTM) | review | current | on file change |
 | reviews/review-feat-forge-sync-mirror-the-queue-dag-to-github-native-issue-dependencies-and-sub.md | Review artifact for issue #1630 (LGTM) | review | current | on file change |
 | reviews/review-feat-gh-budget-github-rest-rate-limit-verdict-ok-back-off-stop.md | Review artifact for issue #1870 (LGTM) | review | current | on file change |
+| reviews/review-feat-hooks-an-opt-in-pre-push-hook-runs-the-secret-scan-and-a-fast-typecheck.md | Review artifact for issue #3209 (LGTM) | review | current | on file change |
 | reviews/review-feat-host-introduce-hostadapter-interface-and-supported-host-matrix-1754.md | Review artifact for issue #1754 (LGTM) | review | current | on file change |
 | reviews/review-feat-launch-gate-release-contract-card-to-confirm-edit-or-keep-undeclared.md | Review artifact for issue #2292 (LGTM) | review | current | on file change |
 | reviews/review-feat-merge-gate-opt-in-batched-verification-with-per-pr-fallback-1853.md | Review artifact for issue #1853 (LGTM) | review | current | on file change |
