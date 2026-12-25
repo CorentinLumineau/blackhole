@@ -266,6 +266,8 @@
     "kind": "run",
     "name": "merge-approval",
     "args": [
+      "--pr",
+      "41",
       "--head",
       "<sha:1>",
       "--verdict",
@@ -276,13 +278,15 @@
       "<repo>/.blackhole"
     ],
     "exit": 0,
-    "stdout": "{\"approved\":true,\"reason\":null,\"summary\":\"[head <sha:1>; github-workflows: .github/workflows/ci.yml]\"}\n"
+    "stdout": "{\"approved\":true,\"reason\":null,\"question\":\"Merge PR #41 at head <sha:1>? Held for: github-workflows (.github/workflows/ci.yml)\"}\n"
   },
   {
     "step": 16,
     "kind": "run",
     "name": "merge-approval",
     "args": [
+      "--pr",
+      "42",
       "--head",
       "<sha:1>",
       "--verdict",
@@ -293,7 +297,7 @@
       "<repo>/.blackhole"
     ],
     "exit": 1,
-    "stdout": "{\"approved\":false,\"reason\":\"PD-2 was answered \\\"Hold\\\", which is no bare approval\",\"summary\":\"[head <sha:1>; github-workflows: .github/workflows/ci.yml]\"}\n",
+    "stdout": "{\"approved\":false,\"reason\":\"PD-2 was answered \\\"Hold\\\", which is no bare approval\",\"question\":\"Merge PR #42 at head <sha:1>? Held for: github-workflows (.github/workflows/ci.yml)\"}\n",
     "stderr": ""
   }
 ]

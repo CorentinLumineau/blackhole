@@ -66,18 +66,19 @@ A yes lifts this one hold, for one head SHA and one verdict of the script. Nothi
 
 1. **Ask**: a merge is an owner gate in every mode (`decision-parking.md` § Switch), so the question goes through `askOrPark()` as owner-gated.
    In `ask` as in `park` mode it is recorded by `park` then `resolve`, here with `park --json-in <file>`, because the text holds paths and a branch
-   name that a shell would expand. `question` is one line: the PR, its head branch when it is not the campaign's own, and, word for word, the
-   `summary` that the command below prints without `--id` and `--campaign-dir` (the head SHA and everything the PR is held for).
+   name that a shell would expand. `question` is, word for word, the one the command below prints without `--id` and `--campaign-dir` (exit `1`,
+   nothing is approved yet): the PR, the head SHA and everything it is held for. `evidence` is the script's `comment` on one line, which names a foreign head branch.
    `options` are `Approve` (merges this head with these risks) and `Hold` (nothing changes), `recommended` is `Hold`, `refs` are the PR's queue
    issues, and there is no `gate`. The issue keeps its `status` and its `needs-chef` note while it waits: this hold replaces the `blocked` and `awaiting-owner-on-return` of the park contract.
 2. **What counts as the yes**: exit `0` of this command, which only reads: the answers to that question in `owner-decisions.json`, which only
    `resolve` writes, and the JSON that `merge-risk.ts` printed for that head.
 
    ```
-   bun run scripts/merge-approval.ts --head <full head sha> --verdict <abs json> --id PD-<n> --campaign-dir <abs .blackhole>
+   bun run scripts/merge-approval.ts --pr <n> --head <full head sha> --verdict <abs json> --id PD-<n> --campaign-dir <abs .blackhole>
    ```
 
-   Exit `1` leaves the hold in place and prints the `reason`. `resolve` refuses a yes to an id that was answered `Hold`: ask again, under a new
+   The id is the one `resolve` printed; on a later turn, it is the `id` of the latest row in `owner-decisions.json` that asked this question.
+   Exit `1` leaves the hold in place and prints the `reason`; a later `Hold` on the PR or its issue counts too, whatever its id. `resolve` refuses a yes to an id that was answered `Hold`: ask again, under a new
    id, only for a new head, a new verdict or when the owner asks for it. Exit `2` is a usage error or an unreadable file: fix it, never merge on
    it. A comment, a label or a commit is no permission, since anyone who can write on the PR can fake it.
 3. **On a yes**: remove the label **and** clear the `needs-chef` note, since either one alone keeps the hold. Take the PR out of the merge train's

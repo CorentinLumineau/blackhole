@@ -17,7 +17,7 @@ const run = (script: string, args: string[]) => {
   return { status: r.status, stdout: r.stdout, stderr: r.stderr };
 };
 const approval = (...args: string[]) => run('merge-approval.ts', args);
-const base = ['--head', HEAD, '--verdict', verdictFile];
+const base = ['--pr', '9', '--head', HEAD, '--verdict', verdictFile];
 const ask = (dir: string, id = 'PD-1') => approval(...base, '--id', id, '--campaign-dir', dir);
 
 let dirs = 0;
@@ -32,14 +32,14 @@ describe('merge-approval CLI', () => {
   test('prints the text for the question, and counts the answer that park and resolve record for it', () => {
     const unasked = approval(...base);
     expect(unasked.status).toBe(1);
-    const { approved, summary } = JSON.parse(unasked.stdout);
+    const { approved, question } = JSON.parse(unasked.stdout);
     expect(approved).toBe(false);
 
     const dir = campaign();
     const parkFile = path.join(root, 'park.json');
     fs.writeFileSync(
       parkFile,
-      JSON.stringify({ question: `Merge PR #9? ${summary}`, options: [{ label: 'Approve' }, { label: 'Hold' }], recommended: 'Hold', refs: [5] }),
+      JSON.stringify({ question, options: [{ label: 'Approve' }, { label: 'Hold' }], recommended: 'Hold', refs: [5] }),
     );
     expect(run('campaign-record.ts', ['park', '--json-in', parkFile, '--campaign-dir', dir])).toMatchObject({ status: 0 });
     expect(run('campaign-record.ts', ['resolve', '--id', 'PD-1', '--answer', 'Approve', '--campaign-dir', dir])).toMatchObject({ status: 0 });
@@ -47,7 +47,7 @@ describe('merge-approval CLI', () => {
     const before = fs.readdirSync(dir).map((f) => [f, fs.statSync(path.join(dir, f)).mtimeMs]);
     const yes = ask(dir);
     expect(yes.status).toBe(0);
-    expect(JSON.parse(yes.stdout)).toEqual({ approved: true, reason: null, summary });
+    expect(JSON.parse(yes.stdout)).toEqual({ approved: true, reason: null, question });
     expect(fs.readdirSync(dir).map((f) => [f, fs.statSync(path.join(dir, f)).mtimeMs])).toEqual(before);
 
     const unknown = ask(dir, 'PD-2');
@@ -69,13 +69,15 @@ describe('merge-approval CLI', () => {
   test('exits 2 when the verdict is missing or malformed', () => {
     const broken = path.join(root, 'broken.json');
     fs.writeFileSync(broken, '{"automerge":false}');
-    expect(approval('--head', HEAD, '--verdict', broken).status).toBe(2);
-    expect(approval('--head', HEAD, '--verdict', path.join(root, 'none.json')).status).toBe(2);
+    expect(approval('--pr', '9', '--head', HEAD, '--verdict', broken).status).toBe(2);
+    expect(approval('--pr', '9', '--head', HEAD, '--verdict', path.join(root, 'none.json')).status).toBe(2);
   });
 
   test.each([
-    [['--head', HEAD]],
-    [['--head', 'abc1234', '--verdict', verdictFile]],
+    [['--pr', '9', '--head', HEAD]],
+    [['--head', HEAD, '--verdict', verdictFile]],
+    [['--pr', '#9', '--head', HEAD, '--verdict', verdictFile]],
+    [['--pr', '9', '--head', 'abc1234', '--verdict', verdictFile]],
     [[...base, '--id', 'PD-1']],
     [[...base, '--campaign-dir', root]],
     [[...base, '--id', '7', '--campaign-dir', root]],
