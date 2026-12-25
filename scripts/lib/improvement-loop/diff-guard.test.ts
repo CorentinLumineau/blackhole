@@ -72,4 +72,16 @@ describe('findGamedChanges allows', () => {
     ['tsconfig flags that are not strictness', [{ path: 'tsconfig.json', add: ['"noEmit": false,'] }]],
     ['documentation that names a suppression', [{ path: 'docs/lint.md', add: ['Never write eslint-disable.'] }]],
   ])('%s', (_, changes) => expect(rulesOf(changes)).toEqual([]));
+
+  test('reports both floor-lowered and baseline-raised on dual-semantics coverage-baseline.json', () => {
+    expect(
+      rulesOf([
+        {
+          path: 'coverage-baseline.json',
+          del: ['  "lines": 80,'],
+          add: ['  "lines": 70,', '  "exempt:extra",'],
+        },
+      ]),
+    ).toEqual(['floor-lowered', 'baseline-raised']);
+  });
 });
