@@ -7,7 +7,7 @@ import { BUNDLED_DOC_CONTRACT, type ArchiveRule, type DocContract } from './doc-
 import { isArchivedDocPath } from './doc-index-generate.ts';
 
 // Pure doc-governance evaluators (V-DOC-GOV-02 frontmatter presence, V-DOC-GOV-03 canonical
-// filename) and the shared doc-file collector split out of scripts/checks/doc-health.check.ts (#3426).
+// filename) and the shared doc-file collector used by scripts/checks/doc-health.check.ts.
 
 export type DocFile = { relPath: string; content: string };
 

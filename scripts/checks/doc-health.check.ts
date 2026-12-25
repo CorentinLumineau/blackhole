@@ -6,9 +6,9 @@ import { evaluateDocTreeHealth } from '../lib/doc-health-tree.ts';
 import { root, type CheckResult } from './check-utils.ts';
 
 // Issue #462 (ADR-021 D6 Scope 1) — doc-health.check.ts: matches verify.doc-health.test.ts.
-// Delivers owner ruling R-001: INDEX.md upkeep (V-DOCHEALTH-01/02/04), the doc-tree health
-// signal (V-DOCHEALTH-03), and reuse of the two existing WARN V-DOC-GOV codes (frontmatter, naming).
-// Pure evaluators live in scripts/lib/doc-health-{governance,index,tree}.ts (#3426).
+// Delivers owner ruling R-001: INDEX.md upkeep (V-DOCHEALTH-01, V-DOCHEALTH-02, V-DOCHEALTH-04),
+// the doc-tree health signal (V-DOCHEALTH-03), and reuse of V-DOC-GOV-02 (frontmatter) and
+// V-DOC-GOV-03 (naming). Pure evaluators live in scripts/lib/doc-health-{governance,index,tree}.ts.
 
 const DOCS_DIR = path.join(root, 'documentation');
 

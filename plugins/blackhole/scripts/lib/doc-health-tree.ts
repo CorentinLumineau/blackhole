@@ -10,8 +10,8 @@ import { FOREIGN_INDEX_NOTE, isArchivedDocPath, isRegenerableRootIndex } from '.
 import { adrStatusDetail, docTypeDetail, nonEnumStatusDetail } from './doc-status-vocabulary.ts';
 import { malformedTriggerDetail } from './review-trigger-grammar.ts';
 
-// Pure doc-tree health evaluators (V-DOCHEALTH-03, advisory — never blocking) split out of
-// scripts/checks/doc-health.check.ts (#3426). Thresholds, types and statuses come from the doc
+// Pure doc-tree health evaluators (V-DOCHEALTH-03, advisory — never blocking) used by
+// scripts/checks/doc-health.check.ts. Thresholds, types and statuses come from the doc
 // contract, never hardcoded here.
 
 export type ParsedDoc = { relPath: string; fm: Record<string, string> };
