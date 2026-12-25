@@ -22,7 +22,7 @@ const forgeOf = (prs: Record<number, string[] | null> = {}) => {
       if (!(n in prs)) throw new Error(`gh api failed: HTTP 404: Not Found (pulls/${n})`);
       return { mergedAt: prs[n] ? '2026-01-01T00:00:00Z' : null } as ForgePr;
     },
-    prFiles: async (n: number) => prs[n]!,
+    prFiles: async (n: number) => prs[n] ?? ['a', 'b'],
   };
 };
 
