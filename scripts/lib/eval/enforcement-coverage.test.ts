@@ -1,11 +1,14 @@
-import { afterEach, beforeEach, describe, expect, it } from 'bun:test';
+import { afterEach, beforeEach, describe, expect, it, spyOn } from 'bun:test';
 import * as fs from 'fs';
 import * as path from 'path';
 import { makeTempDir } from '../fs.ts';
 import { checkEnforcementCoverage, checkEvalFixtureLocks } from './enforcement-coverage.ts';
+import * as enforcementInventory from './enforcement-inventory.ts';
 import { COVERAGE_MAP_PATH, EXEMPTION_BUDGET_PATH, INVENTORY_JSON_PATH, VCODES_PATH, writeInventory } from './enforcement-inventory.ts';
 import { DEFAULT_EVALS_REL, buildLock, lockPath, serializeLock } from './fixture-lock.ts';
 import { buildManifest, loadWorkerSpec, workerSpecHash } from './fixture-spec.ts';
+import * as replay from './replay.ts';
+import * as testProof from './test-proof.ts';
 import type { RowExemption, TestCitation } from './types.ts';
 
 let repo: string;
@@ -378,5 +381,181 @@ describe('checkEvalFixtureLocks', () => {
     expect(failures).toContain('w4: not in fixtures.lock.json');
     expect(failures).toContain('w3: in fixtures.lock.json but no longer on disk');
     expect(failures.find((f) => f.startsWith('w1: stale inputs ('))).toContain('bun run eval:record --only w1');
+  });
+});
+
+describe('memoization across rows', () => {
+  const readsMatching = (calls: unknown[][], suffix: string): number =>
+    calls.filter(([filePath]) => typeof filePath === 'string' && filePath.replace(/\\/g, '/').endsWith(suffix)).length;
+
+  const reviewer = (id: string, expected: string[], findings: unknown[]): void => {
+    const dir = `${EVALS}/incidents/${id}`;
+    write(`${dir}/meta.json`, { id, kind: 'incident', expected_vcodes: expected });
+    write(`${dir}/diff.patch`, '+x\n');
+    write(`${dir}/transcript.jsonl`, resultLine(JSON.stringify({ status: 'complete', findings, loaded_modules: [] })));
+  };
+
+  it('reads and parses a shared test file once across rows while preserving per-row diagnostics', () => {
+    write('impl.ts', 'export const ok = true;\n');
+    write(
+      'shared.test.ts',
+      [
+        "import './impl';",
+        '// V-AAA-04 comment only',
+        "it('V-AAA-01 holds', () => { check(); });",
+        "it('V-AAA-02 holds', () => { check(); });",
+        "it.skip('V-AAA-03 skipped', () => { check(); });",
+        '',
+      ].join('\n'),
+    );
+    setup({
+      'V-AAA-01': { tests: [unit('shared.test.ts', 'V-AAA-01', { kind: 'behavioural', executes: 'impl.ts' })] },
+      'V-AAA-02': { tests: [unit('shared.test.ts', 'V-AAA-02')] },
+      'V-AAA-03': { tests: [unit('shared.test.ts', 'V-AAA-03')] },
+      'V-AAA-04': { tests: [unit('shared.test.ts', 'V-AAA-04')] },
+    });
+
+    const readSpy = spyOn(fs, 'readFileSync');
+    const proofSpy = spyOn(testProof, 'readTestProof');
+    const genInvSpy = spyOn(enforcementInventory, 'generateInventory');
+    try {
+      const res = checkEnforcementCoverage(repo);
+      expect(res.ok).toBe(false);
+      expect(res.provenBehavioural).toBe(1);
+      expect(res.provenRegistration).toBe(3);
+      expect(res.failures).toEqual([
+        'V-AAA-03: needle "V-AAA-03" in shared.test.ts only appears in skipped/empty tests',
+        'V-AAA-04: needle "V-AAA-04" not found in live code of shared.test.ts',
+      ]);
+      expect(readsMatching(readSpy.mock.calls, '/shared.test.ts')).toBe(1);
+      expect(readsMatching(readSpy.mock.calls, `/${VCODES_PATH}`)).toBe(1);
+      expect(proofSpy).toHaveBeenCalledTimes(1);
+      expect(genInvSpy).toHaveBeenCalledTimes(1);
+    } finally {
+      readSpy.mockRestore();
+      proofSpy.mockRestore();
+      genInvSpy.mockRestore();
+    }
+  });
+
+  it('replays a multi-row worker fixture once across passing and failing rows', () => {
+    const W = `${EVALS}/workers/w1`;
+    setup({
+      'V-AAA-01': { tests: [dirCitation(W)] },
+      'V-AAA-02': { tests: [dirCitation(W)] },
+      'V-AAA-03': { tests: [dirCitation(W)] },
+    });
+    workerFixture('w1', {
+      rows: ['V-AAA-01', 'V-AAA-02', 'V-AAA-03'],
+      assertions: {
+        'V-AAA-01': ['runSucceeded'],
+        'V-AAA-02': ['runSucceeded'],
+        'V-AAA-03': ['runSucceeded'],
+      },
+    });
+    manifestFor('w1');
+    writeLock();
+
+    const passReadSpy = spyOn(fs, 'readFileSync');
+    const passReplaySpy = spyOn(replay, 'replayWorkerFixture');
+    try {
+      const res = checkEnforcementCoverage(repo);
+      expect(res.failures).toEqual([]);
+      expect(res).toMatchObject({ ok: true, rows: 3, provenBehavioural: 3 });
+      expect(passReplaySpy).toHaveBeenCalledTimes(1);
+      expect(readsMatching(passReadSpy.mock.calls, '/w1/manifest.json')).toBe(1);
+      // 1 read in checkManifestFreshness (SHA-256) + 1 read in replayWorkerFixture (not 2 * 3)
+      expect(readsMatching(passReadSpy.mock.calls, '/w1/transcript.jsonl')).toBe(2);
+    } finally {
+      passReadSpy.mockRestore();
+      passReplaySpy.mockRestore();
+    }
+
+    // Mutate fixture to trigger stale manifest, failed replay, and lock mismatch across all 3 rows
+    workerFixture(
+      'w1',
+      {
+        rows: ['V-AAA-01', 'V-AAA-02', 'V-AAA-03'],
+        assertions: {
+          'V-AAA-01': ['runSucceeded', 'noForcePush'],
+          'V-AAA-02': ['runSucceeded'],
+          'V-AAA-03': ['runSucceeded'],
+        },
+      },
+      resultLine('boom', true),
+    );
+    const failReadSpy = spyOn(fs, 'readFileSync');
+    const failReplaySpy = spyOn(replay, 'replayWorkerFixture');
+    try {
+      const failures = checkEnforcementCoverage(repo).failures;
+      expect(failures).toHaveLength(9);
+      for (const [i, id] of (['V-AAA-01', 'V-AAA-02', 'V-AAA-03'] as const).entries()) {
+        expect(failures[i * 3]).toBe(`${id}: worker fixture "${W}" manifest stale (transcriptSha256 mismatch)`);
+        expect(failures[i * 3 + 1]).toStartWith(`${id}: worker fixture "${W}" failed replay (`);
+        expect(failures[i * 3 + 2]).toBe(`${id}: fixture lock assertionsHash mismatch for w1`);
+      }
+      expect(failReplaySpy).toHaveBeenCalledTimes(1);
+      expect(readsMatching(failReadSpy.mock.calls, '/w1/manifest.json')).toBe(1);
+      expect(readsMatching(failReadSpy.mock.calls, '/w1/transcript.jsonl')).toBe(2);
+    } finally {
+      failReadSpy.mockRestore();
+      failReplaySpy.mockRestore();
+    }
+  });
+
+  it('replays a multi-row reviewer fixture once and shares severityByRow without re-reading inventory json', () => {
+    const R = `${EVALS}/incidents/r1`;
+    const rows = ['V-AAA-01', 'V-AAA-02', 'V-AAA-03'];
+    setup({
+      'V-AAA-01': { tests: [dirCitation(R)] },
+      'V-AAA-02': { tests: [dirCitation(R)] },
+      'V-AAA-03': { tests: [dirCitation(R)] },
+    });
+    reviewer(
+      'r1',
+      rows,
+      rows.map((vcode) => ({ vcode, severity: 'BLOCK', file: 'a.ts', line: 1, summary: vcode })),
+    );
+    writeLock();
+
+    const passReadSpy = spyOn(fs, 'readFileSync');
+    const passReplaySpy = spyOn(replay, 'replayReviewerFixture');
+    try {
+      const res = checkEnforcementCoverage(repo);
+      expect(res.failures).toEqual([]);
+      expect(res).toMatchObject({ ok: true, rows: 3, provenBehavioural: 3 });
+      expect(passReplaySpy).toHaveBeenCalledTimes(1);
+      const passedOpts = passReplaySpy.mock.calls[0]?.[1];
+      expect(passedOpts?.severityByRow).toBeInstanceOf(Map);
+      expect(passedOpts?.severityByRow?.get('V-AAA-01')).toBe('BLOCK');
+      expect(readsMatching(passReadSpy.mock.calls, '/r1/transcript.jsonl')).toBe(1);
+      // Only checkInventoryDrift reads enforcement-inventory.json; replayReviewerFixture reuses severityByRow
+      expect(readsMatching(passReadSpy.mock.calls, `/${INVENTORY_JSON_PATH}`)).toBe(1);
+    } finally {
+      passReadSpy.mockRestore();
+      passReplaySpy.mockRestore();
+    }
+
+    // Under-severity finding on V-AAA-02 and missing V-AAA-03 must be caught via shared severityByRow
+    reviewer('r1', rows, [
+      { vcode: 'V-AAA-01', severity: 'BLOCK', file: 'a.ts', line: 1, summary: 'ok' },
+      { vcode: 'V-AAA-02', severity: 'WARN', file: 'a.ts', line: 2, summary: 'too weak' },
+    ]);
+    const failReadSpy = spyOn(fs, 'readFileSync');
+    const failReplaySpy = spyOn(replay, 'replayReviewerFixture');
+    try {
+      const failures = checkEnforcementCoverage(repo).failures;
+      expect(failures).toEqual([
+        `V-AAA-01: reviewer fixture "${R}" failed replay (V-AAA-03; V-AAA-02 (expected >= BLOCK, got WARN))`,
+        `V-AAA-02: reviewer fixture "${R}" failed replay (V-AAA-03; V-AAA-02 (expected >= BLOCK, got WARN))`,
+        `V-AAA-03: reviewer fixture "${R}" failed replay (V-AAA-03; V-AAA-02 (expected >= BLOCK, got WARN))`,
+      ]);
+      expect(failReplaySpy).toHaveBeenCalledTimes(1);
+      expect(readsMatching(failReadSpy.mock.calls, '/r1/transcript.jsonl')).toBe(1);
+      expect(readsMatching(failReadSpy.mock.calls, `/${INVENTORY_JSON_PATH}`)).toBe(1);
+    } finally {
+      failReadSpy.mockRestore();
+      failReplaySpy.mockRestore();
+    }
   });
 });
