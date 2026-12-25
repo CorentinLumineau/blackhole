@@ -121,7 +121,6 @@ function mockDeps(bits: MockBits = {}): ReleaseCadenceDeps & { bits: Required<Pi
       if (cmd === 'git rev-parse HEAD') return headSha;
       return '';
     },
-    exec: () => '',
     log: (msg) => {
       logs.push(msg);
     },

@@ -5,7 +5,14 @@ import {
   releasePrepareSubject,
   TRACKING_ISSUE_TITLE,
 } from '../release-cadence.ts';
-import type { ReleaseCadenceDeps } from './deps.ts';
+import type {
+  CadenceCutStateDeps,
+  CadenceGitPublishDeps,
+  CadenceLogDeps,
+  CadencePrepareWriteDeps,
+  CadenceReleaseStateDeps,
+  CadenceTagPushDeps,
+} from './deps.ts';
 import { versionFromTag } from './prepare.ts';
 
 export type CutContext = {
@@ -14,12 +21,12 @@ export type CutContext = {
   pkgVersion: string;
   headSubject: string;
   latestTag: string | null;
-  deps: ReleaseCadenceDeps;
+  deps: CadenceCutStateDeps;
 };
 
 export type M8DispatchResult = { handled: true; tag: string | null } | { handled: false };
 
-function deleteLocalTagBestEffort(tag: string, deps: ReleaseCadenceDeps): void {
+function deleteLocalTagBestEffort(tag: string, deps: Pick<CadenceGitPublishDeps, 'git'> & Pick<CadenceLogDeps, 'error'>): void {
   try {
     deps.git(`git tag -d ${tag}`);
     deps.error(`Deleted local tag ${tag} — no manual cleanup needed.`);
@@ -29,7 +36,7 @@ function deleteLocalTagBestEffort(tag: string, deps: ReleaseCadenceDeps): void {
 }
 
 /** The tag once it is on origin, or null when main moved during the cut. */
-export function tagAndPush(tag: string, deps: ReleaseCadenceDeps, rev?: string): string | null {
+export function tagAndPush(tag: string, deps: CadenceTagPushDeps, rev?: string): string | null {
   deps.validateRelease(tag);
 
   try {
@@ -56,7 +63,7 @@ export function tagAndPush(tag: string, deps: ReleaseCadenceDeps, rev?: string):
   return null;
 }
 
-export async function tagReleaseOnceOrFail(tag: string, deps: ReleaseCadenceDeps, rev?: string): Promise<string | null> {
+export async function tagReleaseOnceOrFail(tag: string, deps: CadenceTagPushDeps, rev?: string): Promise<string | null> {
   try {
     return tagAndPush(tag, deps, rev);
   } catch (error) {
@@ -66,7 +73,11 @@ export async function tagReleaseOnceOrFail(tag: string, deps: ReleaseCadenceDeps
   }
 }
 
-function isPreparedTagReady(tag: string, pkgVersion: string, deps: ReleaseCadenceDeps): boolean {
+function isPreparedTagReady(
+  tag: string,
+  pkgVersion: string,
+  deps: Pick<CadencePrepareWriteDeps, 'notesExist'> & Pick<CadenceReleaseStateDeps, 'readPkgVersion'>,
+): boolean {
   const ver = versionFromTag(tag, pkgVersion);
   return Boolean(ver && deps.notesExist(tag) && deps.readPkgVersion() === ver);
 }
@@ -132,7 +143,10 @@ export async function dispatchM8State(m8: CutState, ctx: CutContext): Promise<M8
   }
 }
 
-export function resumeHeadOrphan(headSubject: string, deps: ReleaseCadenceDeps): M8DispatchResult {
+export function resumeHeadOrphan(
+  headSubject: string,
+  deps: CadenceTagPushDeps & Pick<CadenceReleaseStateDeps, 'tagExists' | 'remoteTagExists'>,
+): M8DispatchResult {
   const orphan = orphanReleaseTag(headSubject);
   if (!orphan || deps.tagExists(orphan) || deps.remoteTagExists(orphan)) {
     return { handled: false };
