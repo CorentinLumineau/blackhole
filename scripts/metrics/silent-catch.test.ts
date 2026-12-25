@@ -73,6 +73,20 @@ describe("blackhole silent-catch AST scanner", () => {
       fs.rmSync(tmp, { recursive: true, force: true });
     }
   });
+
+  test("does not create scripts/metrics/__pycache__ when scanning Python files", () => {
+    const pycacheDir = path.join(import.meta.dirname, "__pycache__");
+    fs.rmSync(pycacheDir, { recursive: true, force: true });
+    withTempDir("bh-sc-pycache-", (root) => {
+      fs.writeFileSync(
+        path.join(root, "sample.py"),
+        "def f():\n    try:\n        work()\n    except Exception:\n        pass\n",
+      );
+      const report = measureSilentCatch({ root, includeTests: true });
+      expect(report.value).toBe(1);
+      expect(fs.existsSync(pycacheDir)).toBe(false);
+    });
+  });
 });
 
 describe("silent-catch classification", () => {
