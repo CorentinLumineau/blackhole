@@ -10,7 +10,7 @@
 // prevents both concurrent filesystem races against sibling workers (e.g. `scripts/e2e-live.test.ts`)
 // and premature mirror regeneration before `verify.hooks.test.ts` runs.
 import { parseFlags, unknownFlagKeys } from './argv-flags.ts';
-import { spawnBounded } from './bounded-process.ts';
+import { spawnBounded } from './test-ci.process.ts';
 
 export {
   EXIT_POLL_MS,
@@ -26,7 +26,7 @@ export {
   wrapCommand,
   type PsRow,
   type SpawnBoundedOptions,
-} from './bounded-process.ts';
+} from './test-ci.process.ts';
 
 export const TEST_TIMEOUT_MS = 60_000;
 export const DEFAULT_WORKERS = 4;

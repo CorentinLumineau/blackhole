@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'bun:test';
-import * as boundedProcess from './bounded-process.ts';
+import * as testCiProcess from './test-ci.process.ts';
 import {
   EXIT_POLL_MS,
   KILL_GRACE_MS,
@@ -11,10 +11,10 @@ import {
   runningRows,
   spawnBounded,
   wrapCommand,
-} from './bounded-process.ts';
+} from './test-ci.process.ts';
 import * as testCi from './test-ci.ts';
 
-describe('bounded-process direct exports', () => {
+describe('test-ci.process direct exports', () => {
   test('exports expected timing and exit constants', () => {
     expect(PASS_TIMEOUT_EXIT).toBe(124);
     expect(KILL_GRACE_MS).toBe(5_000);
@@ -87,16 +87,16 @@ describe('bounded-process direct exports', () => {
 
 describe('test-ci re-exports preserve reference identity', () => {
   test('all extracted functions and constants are identical references on test-ci', () => {
-    expect(testCi.PASS_TIMEOUT_EXIT).toBe(boundedProcess.PASS_TIMEOUT_EXIT);
-    expect(testCi.KILL_GRACE_MS).toBe(boundedProcess.KILL_GRACE_MS);
-    expect(testCi.EXIT_POLL_MS).toBe(boundedProcess.EXIT_POLL_MS);
-    expect(testCi.LOST_EXIT_GRACE_MS).toBe(boundedProcess.LOST_EXIT_GRACE_MS);
-    expect(testCi.descendantPids).toBe(boundedProcess.descendantPids);
-    expect(testCi.runningRows).toBe(boundedProcess.runningRows);
-    expect(testCi.psRows).toBe(boundedProcess.psRows);
-    expect(testCi.describeStall).toBe(boundedProcess.describeStall);
-    expect(testCi.wrapCommand).toBe(boundedProcess.wrapCommand);
-    expect(testCi.readRecordedExit).toBe(boundedProcess.readRecordedExit);
-    expect(testCi.spawnBounded).toBe(boundedProcess.spawnBounded);
+    expect(testCi.PASS_TIMEOUT_EXIT).toBe(testCiProcess.PASS_TIMEOUT_EXIT);
+    expect(testCi.KILL_GRACE_MS).toBe(testCiProcess.KILL_GRACE_MS);
+    expect(testCi.EXIT_POLL_MS).toBe(testCiProcess.EXIT_POLL_MS);
+    expect(testCi.LOST_EXIT_GRACE_MS).toBe(testCiProcess.LOST_EXIT_GRACE_MS);
+    expect(testCi.descendantPids).toBe(testCiProcess.descendantPids);
+    expect(testCi.runningRows).toBe(testCiProcess.runningRows);
+    expect(testCi.psRows).toBe(testCiProcess.psRows);
+    expect(testCi.describeStall).toBe(testCiProcess.describeStall);
+    expect(testCi.wrapCommand).toBe(testCiProcess.wrapCommand);
+    expect(testCi.readRecordedExit).toBe(testCiProcess.readRecordedExit);
+    expect(testCi.spawnBounded).toBe(testCiProcess.spawnBounded);
   });
 });
