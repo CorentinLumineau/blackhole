@@ -108,19 +108,29 @@ export const resolveIssueBranch = (input: ResolveIssueBranchInput): string => {
   return childBranchFor(input.issueId, uniqueLaneFromLabels(input.entry?.labels));
 };
 
+export type FindStackedChildrenOptions = ResolveBranchOptions & {
+  onlyIssue?: number | null;
+};
+
 /**
  * Open children stacked on `parentIssue`, ascending by issue number. A child whose own status is
  * already `merged`/`closed` needs no repair; everything else does, including one whose
  * `parent_tip_sha` was never recorded — that child is reported with a null tip so `planRepair`
- * can refuse loudly instead of the caller never learning it exists.
+ * can refuse loudly instead of the caller never learning it exists. When `opts.onlyIssue` is set,
+ * other siblings are filtered out before resolving branches via the forge.
  */
 export const findStackedChildren = (
   issues: QueueIssues,
   parentIssue: number,
-  opts: ResolveBranchOptions = {},
+  opts: FindStackedChildrenOptions = {},
 ): StackedChild[] =>
   Object.entries(issues)
-    .filter(([, issue]) => effectiveParent(issues, issue) === parentIssue && !OPEN_STATUSES_EXCLUDED.has(issue.status ?? ''))
+    .filter(
+      ([id, issue]) =>
+        (opts.onlyIssue == null || Number(id) === opts.onlyIssue) &&
+        effectiveParent(issues, issue) === parentIssue &&
+        !OPEN_STATUSES_EXCLUDED.has(issue.status ?? ''),
+    )
     .map(([id, issue]) => ({
       issue: Number(id),
       pr: issue.pr ?? null,
@@ -146,13 +156,23 @@ export const deriveParentTips = (
   forge: ForgeType,
   repoSlug: string,
   fetchRow?: PrRowFetcher,
-): StackedChild[] =>
-  children.map((child) => {
+): StackedChild[] => {
+  const headByPr = new Map<number, string | null>();
+  return children.map((child) => {
     const parentPr = parentPrOf(issues, child.issue, parentIssue);
-    const head = parentPr === null ? null : readPrHeadSha(forge, repoSlug, parentPr, fetchRow);
+    let head: string | null = null;
+    if (parentPr !== null) {
+      if (headByPr.has(parentPr)) {
+        head = headByPr.get(parentPr)!;
+      } else {
+        head = readPrHeadSha(forge, repoSlug, parentPr, fetchRow);
+        headByPr.set(parentPr, head);
+      }
+    }
     if (child.parentTipSha !== null) return { ...child, parentPr, parentHead: head };
     return head === null ? child : { ...child, parentTipSha: head, tipSource: 'merged-parent-head', parentPr, parentHead: head };
   });
+};
 
 /** The tip input for a child: a recorded tip is `captured`, a derived one is the head alone. */
 const tipInputOf = (child: StackedChild, target: string) => ({
@@ -616,13 +636,13 @@ const repair = (flags: Flags, fetchRow?: PrRowFetcher, git: GitRunner = realGit)
   const queue = readQueue(queuePath);
   const forge = forgeOf(flags);
   const rows = fetchRow ?? prRowFetcher(repoRoot);
-  const all = findStackedChildren(queue.issues ?? {}, parentIssue, {
+  const selected = findStackedChildren(queue.issues ?? {}, parentIssue, {
     repoSlug,
     forge,
     fetchRow: rows,
     allowForge: (flags.apply === true && only !== null) || fetchRow !== undefined,
+    onlyIssue: only,
   });
-  const selected = only === null ? all : all.filter((c) => c.issue === only);
   const children = deriveParentTips(selected, queue.issues ?? {}, parentIssue, forge, repoSlug, rows);
   if (children.length === 0) {
     console.log(`No open children stacked on #${parentIssue}${only === null ? '' : ` matching #${only}`} — nothing to repair.`);

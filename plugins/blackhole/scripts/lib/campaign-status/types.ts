@@ -9,12 +9,14 @@ import type { ConceptApprovalRow } from './concept-rows.ts';
 
 // Mirrors the `route` object SSOT — `queue-dag.md` § `route` object. Field names and enum
 // values are frozen there; this type must not rename or add fields (V-INT-01 / V-DRY-01).
-// omits: needs_brainstorm, needs_analysis, docs_impact, ui, confidence.docs, confidence.brainstorm, confidence.analysis, confidence.ui — not read by campaign-status.ts's current consumers (V-SHAPE-01 declared narrowing).
+// omits: docs_impact, ui, confidence.docs, confidence.brainstorm, confidence.analysis, confidence.ui — not read by campaign-status.ts's current consumers (V-SHAPE-01 declared narrowing).
 export type Route = {
   needs_split?: boolean;
   needs_clarification?: boolean;
   needs_research?: boolean;
   needs_investigation?: boolean;
+  needs_analysis?: boolean;
+  needs_brainstorm?: boolean;
   needs_design?: boolean;
   task_type?: 'feature' | 'bugfix' | 'refactor' | 'docs';
   plan_mode?: 'skip' | 'quick' | 'full';
@@ -77,6 +79,8 @@ export type QueueIssue = {
   size?: string | null;
   review_iteration?: number;
   rounds_to_lgtm?: number;
+  /** The last red head a CI fix round was recorded for, once per head (`ci-diagnosis.md` § Fix-loop routing). */
+  last_ci_fix?: { pr: number; head_sha: string; at: string };
   reviewed_head_shas?: string[];
   stacked_on?: number | null;
   parent_tip_sha?: string | null;
@@ -205,8 +209,6 @@ export type ForgeCounts = {
 // Narrow config subset this renderer reads — mirrors forge-scope.ts's per-consumer narrow type
 // rather than introducing a shared monolithic CampaignConfig (V-KISS-01).
 export type ConfigSummaryInput = {
-  /** `owner/name` from `config.json`; the session row uses it for the personal-repo batch pilot. */
-  repo?: string;
   scope_milestone?: string;
   scope_labels?: string[];
   merge_mode?: string;
@@ -258,7 +260,7 @@ export type OwnerDecision = {
   body_hashes?: Record<string, string>;
   /** On a hold: what keeps it apart from another hold of the same words (`stampRuling`). */
   nonce?: string;
-  /** On a release: the holds it saw in force (`holdInForce`). */
+  /** On a release: the holds that stood when it was recorded (`stands`). */
   releases?: string[];
 };
 

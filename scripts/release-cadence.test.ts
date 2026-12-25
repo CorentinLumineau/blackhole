@@ -152,6 +152,7 @@ function mockDeps(bits: MockBits = {}): ReleaseCadenceDeps & { bits: Required<Pi
     },
     pushRelease: (tag) => {
       pushed.push(tag);
+      return true;
     },
     configureGitIdentity: () => undefined,
     now: bits.now ?? (() => new Date('2026-12-03T18:00:00Z')),
@@ -1110,6 +1111,31 @@ describe('cutRelease state handling', () => {
     await exitsOne(() => cutRelease(cutArgs, deps));
     expect(deps.errors[0]).toBe('git push failed for tag v0.31.0: rejected');
     expect(deps.errors.some((e) => e.startsWith('Deleted local tag v0.31.0'))).toBe(deletedMessage);
+  });
+
+  test.each([
+    ['a new cut', { tagDate: oldTag }],
+    ['a resumed cut', { pkgVersion: '0.31.0', headSubject: prepareSubject, commits: prepareCommit, notes: new Map([['v0.31.0', 'notes']]) }],
+  ])('%s ends without an error and without its local tag when main moved', async (_name, bits) => {
+    const deps = captured(bits);
+    deps.pushRelease = () => false;
+    await cutRelease(cutArgs, deps);
+    expect(deps.bits.tagged).toEqual(['v0.31.0']);
+    expect(deps.bits.gitCalls).toContain('git tag -d v0.31.0');
+    expect(deps.errors).toEqual([]);
+    expect(deps.bits.logs.filter((line) => line.includes('main moved while v0.31.0'))).toEqual([expect.stringMatching(/^::warning title=.*If you forced this cut, start it again/)]);
+    expect(deps.bits.logs.some((line) => line.includes('Release v0.31.0 cut'))).toBe(false);
+  });
+
+  test('a local tag that stays behind when main moved fails the run, since the workflow would publish it', async () => {
+    const deps = captured({ tagDate: oldTag });
+    const { git } = deps;
+    deps.git = (cmd) => {
+      if (cmd.startsWith('git tag -d')) throw new Error('cannot delete');
+      return git(cmd);
+    };
+    deps.pushRelease = () => false;
+    await expect(cutRelease(cutArgs, deps)).rejects.toThrow('cannot delete');
   });
 });
 

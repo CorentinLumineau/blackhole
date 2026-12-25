@@ -270,6 +270,7 @@ export function sandboxRunEnv(sb: Pick<EvalSandboxHandle, 'env' | 'stateDir'>, e
 
 /** What `scripts/build.ts` reads. */
 export const BUILD_INPUTS = ['src', 'scripts', 'templates', 'vendor', 'schemas', 'workflows', 'package.json'];
+export const DEFAULT_PLUGIN_REL = path.join('plugins', 'blackhole-claude');
 
 /**
  * A session runs the built plugin, `recordedInputs` hashes `src/`: refuse when the two differ. The build cleans the
@@ -311,6 +312,8 @@ export interface RecordOptions {
   effort?: EffortLevel;
   runner?: ClaudeRunner;
   skipAuthCheck?: boolean;
+  /** Skip checking whether the built plugin matches `src/` (only when the caller already ran `assertPluginBuilt`). */
+  skipBuildCheck?: boolean;
   env?: NodeJS.ProcessEnv;
 }
 
@@ -334,7 +337,7 @@ export async function recordFixtures(options: RecordOptions): Promise<RecordSumm
     ? readLock(options.evalsRoot)
     : null;
   const lockStatus = existingLock ? checkLock(options.repoRoot, options.evalsRoot, existingLock) : null;
-  const pluginDir = path.join(options.repoRoot, 'plugins', 'blackhole-claude');
+  const pluginDir = path.join(options.repoRoot, DEFAULT_PLUGIN_REL);
 
   const recorded: string[] = [];
   const skipped: string[] = [];
@@ -347,7 +350,7 @@ export async function recordFixtures(options: RecordOptions): Promise<RecordSumm
     if (isFresh) skipped.push(fx.id);
     return !isFresh;
   });
-  if (pending.length > 0) assertPluginBuilt(options.repoRoot, pluginDir);
+  if (pending.length > 0 && !options.skipBuildCheck) assertPluginBuilt(options.repoRoot, pluginDir);
   // Hashed right after that check: a source edited during a session is not the prompt it ran on.
   const inputsAtBuild = new Map(pending.map((fx) => [fx.id, promptInputs(buildEntry(options.repoRoot, fx).inputs)]));
 

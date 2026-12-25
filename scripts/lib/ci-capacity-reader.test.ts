@@ -4,7 +4,7 @@ import * as path from 'path';
 import { describe, expect, test } from 'bun:test';
 import { GH_CMD_STUB_UNRESOLVED, prependPath, withTempDir, writeBunCliStub } from './test-fixtures.ts';
 import { parseCiCapacity } from './ci-capacity.ts';
-import { countQueuedJobs, countRunners, MAX_RUNS_INSPECTED, readCiCapacity, resolveCiCapacityConfig, withDeadline, type CiCapacityConfig } from './ci-capacity-reader.ts';
+import { countQueuedJobs, countRunners, MAX_RUNS_INSPECTED, readCiCapacity, readCiCapacityAsync, resolveCiCapacityConfig, withDeadline, withDeadlineAsync, type CiCapacityConfig } from './ci-capacity-reader.ts';
 
 const runner = (status: string, busy: boolean, ...labels: string[]) => ({ id: 1, status, busy, labels: labels.map((name) => ({ id: 1, name, type: 'custom' })) });
 const job = (status: string, ...labels: string[]) => ({ status, labels });
@@ -143,6 +143,52 @@ describe('withDeadline', () => {
     const r = readCiCapacity('o/r', config, withDeadline(() => ({}), 100, () => 1000 + (clock += 200)));
     expect(r.capacity).toBeNull();
     expect(r.warning).toContain('ci capacity unread, workers unchanged');
+  });
+});
+
+describe('readCiCapacityAsync & withDeadlineAsync', () => {
+  test('overlaps runners and status reads, then reads per-run jobs with bounded concurrency while respecting the cap', async () => {
+    const delay = (ms: number) => new Promise((r) => setTimeout(r, ms));
+    let inFlight = 0;
+    let maxInFlight = 0;
+    const queuedRuns = Array.from({ length: MAX_RUNS_INSPECTED + 2 }, (_, i) => ({ id: i + 1 }));
+    const get = async (endpoint: string): Promise<unknown> => {
+      inFlight++;
+      maxInFlight = Math.max(maxInFlight, inFlight);
+      try {
+        await delay(10);
+        if (endpoint.includes('/actions/runners')) return { runners: [runner('online', false, 'ci'), runner('online', true, 'ci')] };
+        if (endpoint.includes('status=queued')) return { workflow_runs: queuedRuns };
+        if (endpoint.includes('status=in_progress')) return { workflow_runs: [{ id: 1 }, { id: 99 }] };
+        return { jobs: [job('queued', 'ci')] };
+      } finally {
+        inFlight--;
+      }
+    };
+    const result = await readCiCapacityAsync('o/r', config, get, 3);
+    expect(result).toEqual({
+      capacity: { idle_runners: 1, busy_runners: 1, queued_jobs: MAX_RUNS_INSPECTED + 2, queue_allowance: 1 },
+      warning: null,
+    });
+    expect(maxInFlight).toBe(3);
+  });
+
+  test('withDeadlineAsync enforces a shared budget and readCiCapacityAsync fails open on expiry or error', async () => {
+    let clock = 0;
+    const seen: number[] = [];
+    const get = withDeadlineAsync(async (_endpoint, left) => {
+      seen.push(left);
+      clock += 60;
+      return { runners: [] };
+    }, 100, () => clock);
+    await get('a');
+    await get('b');
+    expect(seen).toEqual([100, 40]);
+    await expect(get('c')).rejects.toThrow('deadline');
+
+    const expired = await readCiCapacityAsync('o/r', config, withDeadlineAsync(async () => ({}), 100, () => 1000 + (clock += 200)));
+    expect(expired.capacity).toBeNull();
+    expect(expired.warning).toContain('ci capacity unread, workers unchanged');
   });
 });
 

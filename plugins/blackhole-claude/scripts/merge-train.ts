@@ -10,6 +10,7 @@ import {
   type TargetHealthPolicy,
 } from './lib/merge-gate/ci-verdict.ts';
 import { ownerGateConfig } from './lib/campaign-status/owner-gate.ts';
+import { leaveOpenRefusal } from './lib/merge-modes.ts';
 import { parseFlags, unknownFlagKeys } from './lib/argv-flags.ts';
 import { acquireLock, processAlive } from './lib/file-lock.ts';
 import { readJsonFile } from './lib/fs.ts';
@@ -265,6 +266,8 @@ export const runStep = (queuePath: string, deps: StepDeps): StepRun => {
 /** Real forge, clock and process wiring; throws a usage-level reason when the config is unusable. */
 export const makeDeps = (configPath: string): StepDeps => {
   const config = fs.existsSync(configPath) ? (readJsonFile(configPath, configPath) as Record<string, unknown>) : {};
+  const refusal = leaveOpenRefusal(config);
+  if (refusal !== null) throw new Error(refusal);
   const owner = ownerGateConfig(config);
   const primaryWorkflow = owner && !('invalid' in owner) ? (owner.gate_workflow ?? owner.gate_workflows?.[0]) : undefined;
   if (owner === null || 'invalid' in owner || !primaryWorkflow) {

@@ -348,15 +348,20 @@ export const listCheckRunsSnapshot = (repo: string, sha: string): { check_runs: 
 /** One workflow run of `GET repos/{repo}/actions/runs?head_sha=`: the fallback when the check-runs read is forbidden. */
 export type RestWorkflowRunRow = { name: string; status: string; conclusion: string | null; id?: number; run_started_at?: string | null } & RestWorkflowRuns['workflow_runs'][number];
 
-/** The first page (100) of a head's workflow runs, newest first. */
-export const listWorkflowRunsForSha = (repo: string, sha: string): RestWorkflowRunRow[] => {
-  const body = runGhApiRestJson<{ workflow_runs?: RestWorkflowRunRow[] } | null>('GET', `repos/${repo}/actions/runs?${query({ head_sha: sha, per_page: PAGE_SIZE })}`);
+const workflowRunsForShaPath = (repo: string, sha: string): string =>
+  `repos/${repo}/actions/runs?${query({ head_sha: sha, per_page: PAGE_SIZE })}`;
+
+const mapWorkflowRunsForSha = (body: { workflow_runs?: RestWorkflowRunRow[] } | null, sha: string): RestWorkflowRunRow[] => {
   if (!Array.isArray(body?.workflow_runs)) throw new Error(`workflow runs of ${sha}: body has no workflow_runs array`);
   // The producer fields ride along for `suiteProducers`.
   return body.workflow_runs.map(({ id, name, status, conclusion, run_started_at, check_suite_id, workflow_id, event, head_branch, pull_requests }) => ({
     id, name, status, conclusion: conclusion ?? null, run_started_at, check_suite_id, workflow_id, event, head_branch, pull_requests,
   }));
 };
+
+/** The first page (100) of a head's workflow runs, newest first. */
+export const listWorkflowRunsForSha = (repo: string, sha: string): RestWorkflowRunRow[] =>
+  mapWorkflowRunsForSha(runGhApiRestJson<{ workflow_runs?: RestWorkflowRunRow[] } | null>('GET', workflowRunsForShaPath(repo, sha)), sha);
 
 export type RestRunJob = { name: string; status: string; conclusion: string | null };
 
@@ -445,7 +450,7 @@ const checkLabelRemoval = (result: GhSpawnResult, number: number, label: string)
 const labelPath = (repo: string, number: number, label: string): string => `repos/${repo}/issues/${number}/labels/${encodeURIComponent(label)}`;
 
 /** Async counterpart to `listPaged`. */
-export const listPagedAsync = async <Row, Out>(
+const listPagedAsync = async <Row, Out>(
   endpoint: string,
   params: Record<string, string | number | undefined>,
   limit: number,
@@ -456,6 +461,17 @@ export const listPagedAsync = async <Row, Out>(
     if (takePage(await runGhApiRestJsonAsync<Row[]>('GET', pagedPath(endpoint, params, page)), out, limit, keep)) break;
   }
   return out;
+};
+
+const WHOLE_LIST_PAGES_MAX = 50;
+
+/** A whole list. Throws past the page cap, because callers read what they get as complete. */
+export const listAllPagedAsync = async <Row, Out>(endpoint: string, keep: (row: Row) => Out | null): Promise<Out[]> => {
+  const out: Out[] = [];
+  for (let page = 1; page <= WHOLE_LIST_PAGES_MAX; page++) {
+    if (takePage(await runGhApiRestJsonAsync<Row[]>('GET', pagedPath(endpoint, {}, page)), out, Infinity, keep)) return out;
+  }
+  throw new Error(`${endpoint} passed ${WHOLE_LIST_PAGES_MAX} pages`);
 };
 
 /** The issues endpoint also returns pull requests; they are dropped. Milestone is matched by title. */
@@ -509,6 +525,16 @@ const listCommitPagesAsync = async <Row>(spec: CommitPagesSpec): Promise<Row[]> 
   }
   throw commitPagesOverrun(spec, out.length, body);
 };
+
+/** Async counterpart to `listCheckRunsSnapshot`. */
+export const listCheckRunsSnapshotAsync = async (repo: string, sha: string): Promise<{ check_runs: RestCheckRun[]; check_runs_total_count: number }> => {
+  const check_runs = await listCommitPagesAsync<RestCheckRun>(checkRunsSpec(repo, sha));
+  return { check_runs, check_runs_total_count: check_runs.length };
+};
+
+/** Async counterpart to `listWorkflowRunsForSha`. */
+export const listWorkflowRunsForShaAsync = async (repo: string, sha: string): Promise<RestWorkflowRunRow[]> =>
+  mapWorkflowRunsForSha(await runGhApiRestJsonAsync<{ workflow_runs?: RestWorkflowRunRow[] } | null>('GET', workflowRunsForShaPath(repo, sha)), sha);
 
 /** Every check run and legacy status of a head, as `ForgeCheck` rows. */
 export const listChecksAsync = async (repo: string, sha: string): Promise<ForgeCheck[]> => {

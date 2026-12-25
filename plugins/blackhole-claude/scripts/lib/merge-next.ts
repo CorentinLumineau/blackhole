@@ -37,7 +37,7 @@ type Edge = { from: number; why: 'stacked on' | 'depends on' | 'merges after' | 
 const TRUNK_FIX_NOTE = /waiting-on-trunk-fix #(\d+)/;
 
 /** The base-fix issue a `waiting-on-trunk-fix #N` note names; null without one. */
-const trunkFixOf = (issue: MergeNextCandidate): number | null => {
+export const trunkFixOf = (issue: MergeNextCandidate): number | null => {
   const m = TRUNK_FIX_NOTE.exec(issue.notes ?? '');
   return m ? Number(m[1]) : null;
 };

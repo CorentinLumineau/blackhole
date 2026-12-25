@@ -82,47 +82,95 @@ export function discoverFixtures(evalsRoot: string): DiscoveredFixture[] {
 
 const REPO_ROOT = path.resolve(import.meta.dirname, '..', '..', '..');
 
-function composeAgentDoc(repoRoot: string, rel: string): string {
-  if (path.resolve(repoRoot) === REPO_ROOT) {
-    return readComposedAgentDoc(rel);
-  }
-  const abs = path.join(repoRoot, rel);
-  if (!fs.existsSync(abs)) {
-    throw new FixtureError(`agent doc "${rel}" does not exist under ${repoRoot}`);
-  }
-  return expandIncludes(fs.readFileSync(abs, 'utf-8'), abs);
+export interface AuditModuleMeta {
+  relPath: string;
+  vcodes: string[];
+  section?: string;
 }
 
-function readVcodeRowLines(repoRoot: string): Map<string, string> {
+/**
+ * Per-run cache shared across `buildEntry` calls within a single `buildLock` or `checkLock`
+ * invocation for one `repoRoot`.
+ */
+export interface LockBuildCache {
+  vcodeLines?: Map<string, string>;
+  auditModules?: AuditModuleMeta[];
+  composedAgents: Map<string, string>;
+  fileHashes: Map<string, string>;
+  resolvedGlobs?: Map<string, string[]>;
+}
+
+export function createLockBuildCache(): LockBuildCache {
+  return {
+    composedAgents: new Map(),
+    fileHashes: new Map(),
+    resolvedGlobs: new Map(),
+  };
+}
+
+function hashFile(absPath: string, cache?: LockBuildCache): string {
+  if (!cache) return fileSha256(absPath);
+  const key = path.resolve(absPath);
+  const hit = cache.fileHashes.get(key);
+  if (hit !== undefined) return hit;
+  const digest = fileSha256(absPath);
+  cache.fileHashes.set(key, digest);
+  return digest;
+}
+
+function composeAgentDoc(repoRoot: string, rel: string, cache?: LockBuildCache): string {
+  const hit = cache?.composedAgents.get(rel);
+  if (hit !== undefined) return hit;
+  let composed: string;
+  if (path.resolve(repoRoot) === REPO_ROOT) {
+    composed = readComposedAgentDoc(rel);
+  } else {
+    const abs = path.join(repoRoot, rel);
+    if (!fs.existsSync(abs)) {
+      throw new FixtureError(`agent doc "${rel}" does not exist under ${repoRoot}`);
+    }
+    composed = expandIncludes(fs.readFileSync(abs, 'utf-8'), abs);
+  }
+  cache?.composedAgents.set(rel, composed);
+  return composed;
+}
+
+function readVcodeRowLines(repoRoot: string, cache?: LockBuildCache): Map<string, string> {
+  if (cache?.vcodeLines) return cache.vcodeLines;
   const abs = path.join(repoRoot, VCODES_PATH);
   if (!fs.existsSync(abs)) {
     throw new FixtureError(`V-code table "${VCODES_PATH}" is missing`);
   }
+  const raw = fs.readFileSync(abs);
+  if (cache) {
+    cache.fileHashes.set(path.resolve(abs), sha256Text(raw));
+  }
   const map = new Map<string, string>();
-  for (const line of fs.readFileSync(abs, 'utf-8').split('\n')) {
+  for (const line of raw.toString('utf-8').split('\n')) {
     if (!line.trim().startsWith('|')) continue;
     const cells = line.split('|').map((c) => c.trim());
     if (cells.length < 6) continue;
     const code = cells[1];
     if (code.startsWith('V-')) map.set(code, line.trim());
   }
+  if (cache) cache.vcodeLines = map;
   return map;
 }
 
-interface AuditModuleMeta {
-  relPath: string;
-  vcodes: string[];
-  section?: string;
-}
-
-function scanAuditModules(repoRoot: string): AuditModuleMeta[] {
+function scanAuditModules(repoRoot: string, cache?: LockBuildCache): AuditModuleMeta[] {
+  if (cache?.auditModules) return cache.auditModules;
   const modules: AuditModuleMeta[] = [];
   for (const dirRel of [INLINED_AUDITS_DIR, ONDEMAND_AUDITS_DIR]) {
     const absDir = path.join(repoRoot, dirRel);
     if (!fs.existsSync(absDir)) continue;
     for (const file of fs.readdirSync(absDir).filter((f) => f.endsWith('.md')).sort()) {
       const relPath = `${dirRel}/${file}`;
-      const content = fs.readFileSync(path.join(absDir, file), 'utf-8');
+      const absFile = path.join(absDir, file);
+      const raw = fs.readFileSync(absFile);
+      if (cache) {
+        cache.fileHashes.set(path.resolve(absFile), sha256Text(raw));
+      }
+      const content = raw.toString('utf-8');
       const fields = parseFrontmatterFields(parseMdFrontmatter(content).frontmatter);
       const rawVcodes = fields.vcodes ?? '';
       const vcodes = rawVcodes
@@ -134,6 +182,7 @@ function scanAuditModules(repoRoot: string): AuditModuleMeta[] {
       modules.push({ relPath, vcodes, section: fields.section });
     }
   }
+  if (cache) cache.auditModules = modules;
   return modules;
 }
 
@@ -178,33 +227,48 @@ function extractScopedComposedSections(
   return matched.join('\n---\n');
 }
 
-function resolveGlob(repoRoot: string, glob: string): string[] {
+function resolveGlob(repoRoot: string, glob: string, cache?: LockBuildCache): string[] {
+  const hit = cache?.resolvedGlobs?.get(glob);
+  if (hit !== undefined) return hit;
+  let resolved: string[];
   if (!glob.includes('*')) {
-    return fs.existsSync(path.join(repoRoot, glob)) ? [glob] : [];
+    resolved = fs.existsSync(path.join(repoRoot, glob)) ? [glob] : [];
+  } else {
+    const slash = glob.lastIndexOf('/');
+    const dir = glob.slice(0, slash);
+    const base = glob.slice(slash + 1);
+    const re = new RegExp(
+      `^${base
+        .split('*')
+        .map((p) => p.replace(/[.+?^${}()|[\]\\]/g, '\\$&'))
+        .join('[^/]*')}$`,
+    );
+    const abs = path.join(repoRoot, dir);
+    if (!fs.existsSync(abs)) {
+      resolved = [];
+    } else {
+      resolved = fs
+        .readdirSync(abs)
+        .filter((n) => re.test(n) && fs.statSync(path.join(abs, n)).isFile())
+        .sort()
+        .map((n) => `${dir}/${n}`);
+    }
   }
-  const slash = glob.lastIndexOf('/');
-  const dir = glob.slice(0, slash);
-  const base = glob.slice(slash + 1);
-  const re = new RegExp(
-    `^${base
-      .split('*')
-      .map((p) => p.replace(/[.+?^${}()|[\]\\]/g, '\\$&'))
-      .join('[^/]*')}$`,
-  );
-  const abs = path.join(repoRoot, dir);
-  if (!fs.existsSync(abs)) return [];
-  return fs
-    .readdirSync(abs)
-    .filter((n) => re.test(n) && fs.statSync(path.join(abs, n)).isFile())
-    .sort()
-    .map((n) => `${dir}/${n}`);
+  if (cache) {
+    (cache.resolvedGlobs ??= new Map()).set(glob, resolved);
+  }
+  return resolved;
 }
 
-export function buildEntry(repoRoot: string, fx: DiscoveredFixture): FixtureLockEntry {
+export function buildEntry(
+  repoRoot: string,
+  fx: DiscoveredFixture,
+  cache?: LockBuildCache,
+): FixtureLockEntry {
   const rel = (p: string) => toPosixPath(path.relative(repoRoot, p));
   const inputs: Record<string, string> = {};
-  const vcodeLines = readVcodeRowLines(repoRoot);
-  const auditModules = scanAuditModules(repoRoot);
+  const vcodeLines = readVcodeRowLines(repoRoot, cache);
+  const auditModules = scanAuditModules(repoRoot, cache);
 
   let rows: string[] = [];
   let canary: string | null = null;
@@ -226,19 +290,19 @@ export function buildEntry(repoRoot: string, fx: DiscoveredFixture): FixtureLock
     assertionsHash = assertionsHashOf(spec);
 
     const agentRel = `src/agents/${spec.agent}.md`;
-    const composed = composeAgentDoc(repoRoot, agentRel);
+    const composed = composeAgentDoc(repoRoot, agentRel, cache);
     inputs[`composed:${agentRel}`] = sha256Text(composed);
 
     for (const r of rows) hashVcodeRow(r);
     for (const modRel of spec.audit_modules ?? []) {
       const abs = path.join(repoRoot, modRel);
       if (!fs.existsSync(abs)) throw new FixtureError(`fixture ${fx.id}: audit_module "${modRel}" not found`);
-      inputs[toPosixPath(modRel)] = fileSha256(abs);
+      inputs[toPosixPath(modRel)] = hashFile(abs, cache);
     }
     for (const seed of spec.seeds) {
       const abs = path.join(repoRoot, seed);
       if (!fs.existsSync(abs)) throw new FixtureError(`fixture ${fx.id}: seed "${seed}" not found`);
-      inputs[toPosixPath(seed)] = fileSha256(abs);
+      inputs[toPosixPath(seed)] = hashFile(abs, cache);
     }
     inputs[`${rel(fx.dir)}/fixture.json`] = workerSpecHash(spec);
 
@@ -256,7 +320,7 @@ export function buildEntry(repoRoot: string, fx: DiscoveredFixture): FixtureLock
     rows = [...meta.expected_vcodes];
     canary = meta.canary ?? null;
 
-    const composedReviewer = composeAgentDoc(repoRoot, REVIEWER_AGENT);
+    const composedReviewer = composeAgentDoc(repoRoot, REVIEWER_AGENT, cache);
     const owning: AuditModuleMeta[] = [];
     for (const r of rows) {
       hashVcodeRow(r);
@@ -265,10 +329,10 @@ export function buildEntry(repoRoot: string, fx: DiscoveredFixture): FixtureLock
     for (const modRel of meta.audit_modules ?? []) {
       const abs = path.join(repoRoot, modRel);
       if (!fs.existsSync(abs)) throw new FixtureError(`fixture ${fx.id}: audit_module "${modRel}" not found`);
-      inputs[toPosixPath(modRel)] = fileSha256(abs);
+      inputs[toPosixPath(modRel)] = hashFile(abs, cache);
     }
     for (const m of owning) {
-      inputs[m.relPath] = fileSha256(path.join(repoRoot, m.relPath));
+      inputs[m.relPath] = hashFile(path.join(repoRoot, m.relPath), cache);
     }
 
     if (canary || meta.kind === 'clean') {
@@ -282,7 +346,7 @@ export function buildEntry(repoRoot: string, fx: DiscoveredFixture): FixtureLock
 
     for (const f of ['diff.patch', 'context.md']) {
       const abs = path.join(fx.dir, f);
-      if (fs.existsSync(abs)) inputs[`${rel(fx.dir)}/${f}`] = fileSha256(abs);
+      if (fs.existsSync(abs)) inputs[`${rel(fx.dir)}/${f}`] = hashFile(abs, cache);
     }
     inputs[`${rel(fx.dir)}/meta.json`] = sha256Text(
       JSON.stringify({ kind: meta.kind, expected_vcodes: rows, audit_modules: meta.audit_modules ?? [] }),
@@ -290,10 +354,10 @@ export function buildEntry(repoRoot: string, fx: DiscoveredFixture): FixtureLock
   }
 
   if (canary) {
-    inputs[`composed:${REVIEWER_AGENT}`] = sha256Text(composeAgentDoc(repoRoot, REVIEWER_AGENT));
+    inputs[`composed:${REVIEWER_AGENT}`] = sha256Text(composeAgentDoc(repoRoot, REVIEWER_AGENT, cache));
     for (const g of ALWAYS_ON_GLOBS) {
-      for (const f of resolveGlob(repoRoot, g)) {
-        inputs[f] = fileSha256(path.join(repoRoot, f));
+      for (const f of resolveGlob(repoRoot, g, cache)) {
+        inputs[f] = hashFile(path.join(repoRoot, f), cache);
       }
     }
   }
@@ -344,11 +408,12 @@ export function buildLock(
     throw new FixtureError(`no recorded fixture "${options.only}" under ${evalsRoot}`);
   }
   const fixtures: Record<string, FixtureLockEntry> = {};
+  const cache = createLockBuildCache();
   for (const fx of all) {
     if (options.only && fx.id !== options.only && options.previous?.fixtures?.[fx.id]) {
       fixtures[fx.id] = options.previous.fixtures[fx.id];
     } else if (!options.only || fx.id === options.only) {
-      fixtures[fx.id] = buildEntry(repoRoot, fx);
+      fixtures[fx.id] = buildEntry(repoRoot, fx, cache);
     }
   }
   return { schema: 1, alwaysOn: [...ALWAYS_ON_GLOBS], fixtures };
@@ -385,9 +450,10 @@ export interface LockCheckResult {
 export function checkLock(repoRoot: string, evalsRoot: string, lock: FixtureLock): LockCheckResult {
   const all = discoverFixtures(evalsRoot);
   const fixtures: Record<string, FixtureLockCheckItem> = {};
+  const cache = createLockBuildCache();
   for (const fx of all) {
     const old = lock.fixtures?.[fx.id];
-    const now = buildEntry(repoRoot, fx);
+    const now = buildEntry(repoRoot, fx, cache);
     const notReRecorded = isNotReRecorded(repoRoot, fx, now.inputs);
     if (!old) {
       fixtures[fx.id] = { ok: false, stale: [], declChanged: false, missing: true, notReRecorded };

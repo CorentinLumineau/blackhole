@@ -1,5 +1,5 @@
 import { spawnSync } from 'child_process';
-import type { ReportWindow } from './usage-normalize.ts';
+import type { NormalizedUsage, ReportWindow } from './usage-normalize.ts';
 import { UsageFileError, normalizeUsagePayload } from './usage-normalize.ts';
 
 // Parse the official Antigravity CLI usage reading (`agy -p /usage`) into the same
@@ -87,7 +87,7 @@ const classify = (name: string, path: string): 'five_hour' | 'seven_day' | null 
 };
 
 type Found = { name: string; path: string; group: string | null; id: string | null; used_pct: number; raw: Record<string, unknown> };
-type WindowMap = Partial<Record<'five_hour' | 'seven_day', ReportWindow>>;
+export type WindowMap = Partial<Record<'five_hour' | 'seven_day', ReportWindow>>;
 type GroupFamily = 'gemini' | '3p';
 
 const normToken = (value: string): string => value.trim().toLowerCase().replace(/\s+/g, ' ');
@@ -196,6 +196,20 @@ const parseResetsIn = (text: string, now: number): { resets_at: number; kind: 'f
   return { resets_at: now + sec, kind };
 };
 
+/** Pure: merge normalized five_hour / seven_day windows from `payload` into `windows`, ignoring UsageFileError. */
+export const mergeNormalizedWindows = (payload: unknown, windows: WindowMap): void => {
+  let normalized: NormalizedUsage;
+  try {
+    normalized = normalizeUsagePayload(payload);
+  } catch (error) {
+    if (!(error instanceof UsageFileError)) throw error;
+    return;
+  }
+  for (const w of normalized.windows) {
+    if (w.name === 'five_hour' || w.name === 'seven_day') windows[w.name] = w;
+  }
+};
+
 /** Pure: turn agy stdout/stderr into five_hour / seven_day windows, optionally scoped to a model group. */
 export const parseAgyUsage = (stdout: string, stderr: string, now: number, options?: ParseAgyUsageOptions): ParsedAgyUsage => {
   const requestedGroup =
@@ -208,17 +222,8 @@ export const parseAgyUsage = (stdout: string, stderr: string, now: number, optio
   const byGroup: Record<string, WindowMap> = {};
   const found: Found[] = [];
   const payload = unwrapPayload(stdout);
+  if (payload != null && !requestedGroup) mergeNormalizedWindows(payload, windows);
   if (payload != null) {
-    if (!requestedGroup) {
-      try {
-        const normalized = normalizeUsagePayload(payload);
-        for (const w of normalized.windows) {
-          if (w.name === 'five_hour' || w.name === 'seven_day') windows[w.name] = w;
-        }
-      } catch (error) {
-        if (!(error instanceof UsageFileError)) throw error;
-      }
-    }
     walk(payload, found);
     for (const item of found) {
       const kind = classify(item.name, item.path);

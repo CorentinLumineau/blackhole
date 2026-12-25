@@ -10,7 +10,8 @@ import { installStateFile } from './lib/state-write-guard.ts';
 // Records the adoption of another lane's or a bot's open PR on its queue entry (`QueueIssue.adopted`):
 // `adopt` writes the marker, `advance` moves it plan -> carry -> done once the manifest and the PR's
 // changed files prove the step, `attempt` counts a non-ready adoption plan. The orchestrator stays the
-// only writer of queue.json; none of the three writes `status`, `phase` or `dispatch`.
+// only writer of queue.json; none of the three writes `status`, `phase` or `dispatch`, except that `adopt` ends a stop at
+// the round limit of another PR (`takenBy`).
 // Exit 0 recorded or already recorded (nothing written), 1 refused (stderr, queue untouched), 2 bad usage.
 // A consumer-repo caller pins Bun's `--cwd` to the plugin root.
 const USAGE = [

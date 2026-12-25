@@ -199,7 +199,7 @@
       "<repo>/.blackhole/config.json"
     ],
     "exit": 0,
-    "stdout": "{\"low_risk\":true,\"own_pr\":true,\"automerge\":true,\"reasons\":[],\"comment\":\"needs-chef: left open for Chef (orchestrator) — not eligible for autonomous squash-merge.\\n\"}\n"
+    "stdout": "{\"low_risk\":true,\"own_pr\":true,\"automerge\":true,\"reasons\":[],\"comment\":\"needs-chef: left open for Chef (the owner) — not eligible for autonomous squash-merge.\\n\"}\n"
   },
   {
     "step": 11,
@@ -216,7 +216,7 @@
       "<repo>/.blackhole/config.json"
     ],
     "exit": 1,
-    "stdout": "{\"low_risk\":false,\"own_pr\":true,\"automerge\":false,\"reasons\":[{\"category\":\"github-workflows\",\"paths\":[\".github/workflows/ci.yml\"]}],\"comment\":\"needs-chef: left open for Chef (orchestrator) — not eligible for autonomous squash-merge.\\n\\n- touches .github/workflows: .github/workflows/ci.yml\\n\"}\n",
+    "stdout": "{\"low_risk\":false,\"own_pr\":true,\"automerge\":false,\"reasons\":[{\"category\":\"github-workflows\",\"paths\":[\".github/workflows/ci.yml\"]}],\"comment\":\"needs-chef: left open for Chef (the owner) — not eligible for autonomous squash-merge.\\n\\n- touches .github/workflows: .github/workflows/ci.yml\\n\"}\n",
     "stderr": ""
   },
   {
@@ -234,7 +234,7 @@
       "<repo>/.blackhole/config.json"
     ],
     "exit": 1,
-    "stdout": "{\"low_risk\":true,\"own_pr\":false,\"automerge\":false,\"reasons\":[],\"comment\":\"needs-chef: left open for Chef (orchestrator) — not eligible for autonomous squash-merge.\\n\\n- not a blackhole campaign PR (head is `stitch/retry`, expected `<lane>/issue-N[-slug]`)\\n\"}\n",
+    "stdout": "{\"low_risk\":true,\"own_pr\":false,\"automerge\":false,\"reasons\":[],\"comment\":\"needs-chef: left open for Chef (the owner) — not eligible for autonomous squash-merge.\\n\\n- not a blackhole campaign PR (head is `stitch/retry`, expected `<lane>/issue-N[-slug]`)\\n\"}\n",
     "stderr": ""
   },
   {
@@ -248,7 +248,7 @@
       "<repo>/.blackhole/config.json"
     ],
     "exit": 0,
-    "stdout": "{\"low_risk\":true,\"own_pr\":true,\"automerge\":true,\"reasons\":[],\"comment\":\"needs-chef: left open for Chef (orchestrator) — not eligible for autonomous squash-merge.\\n\"}\n"
+    "stdout": "{\"low_risk\":true,\"own_pr\":true,\"automerge\":true,\"reasons\":[],\"comment\":\"needs-chef: left open for Chef (the owner) — not eligible for autonomous squash-merge.\\n\"}\n"
   },
   {
     "step": 14,
@@ -260,5 +260,44 @@
     ],
     "exit": 0,
     "stdout": "{\"schema_version\":1,\"target\":5,\"capacity\":5,\"live\":2,\"slots\":3,\"from\":4,\"direction\":\"up\",\"limited_by\":\"memory\",\"reason\":\"4 to 5: limited by memory (5859 MB available)\",\"terms\":[{\"term\":\"cap\",\"limit\":12,\"reading\":\"scaling.cap 12\"},{\"term\":\"tokens\",\"limit\":10,\"reading\":\"usage left fits 10 workers\"},{\"term\":\"memory\",\"limit\":5,\"reading\":\"5859 MB available\"},{\"term\":\"load\",\"limit\":12,\"reading\":\"load 1.5 on 12 cores\"},{\"term\":\"ramp\",\"limit\":6,\"reading\":\"at most 2 more per wave\"},{\"term\":\"ready\",\"limit\":11,\"reading\":\"9 units can start\"}]}\n"
+  },
+  {
+    "step": 15,
+    "kind": "run",
+    "name": "merge-approval",
+    "args": [
+      "--pr",
+      "41",
+      "--head",
+      "<sha:1>",
+      "--verdict",
+      "<repo>/.blackhole/verdict-workflow.json",
+      "--id",
+      "PD-1",
+      "--campaign-dir",
+      "<repo>/.blackhole"
+    ],
+    "exit": 0,
+    "stdout": "{\"approved\":true,\"reason\":null,\"question\":\"Merge PR #41 at head <sha:1>? Held for: github-workflows (.github/workflows/ci.yml)\"}\n"
+  },
+  {
+    "step": 16,
+    "kind": "run",
+    "name": "merge-approval",
+    "args": [
+      "--pr",
+      "42",
+      "--head",
+      "<sha:1>",
+      "--verdict",
+      "<repo>/.blackhole/verdict-workflow.json",
+      "--id",
+      "PD-2",
+      "--campaign-dir",
+      "<repo>/.blackhole"
+    ],
+    "exit": 1,
+    "stdout": "{\"approved\":false,\"reason\":\"PD-2 was answered \\\"Hold\\\", which is no bare approval\",\"question\":\"Merge PR #42 at head <sha:1>? Held for: github-workflows (.github/workflows/ci.yml)\"}\n",
+    "stderr": ""
   }
 ]

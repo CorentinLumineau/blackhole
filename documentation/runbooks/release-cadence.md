@@ -4,7 +4,7 @@ summary: "Day-2 operations for the every-10-merged-PR release cadence: owner kil
 status: current
 review_trigger: "on release workflow, release-cadence, or release script change"
 created: 2026-11-18
-last_updated: 2026-12-23
+last_updated: 2026-12-25
 ---
 
 # Release cadence
@@ -130,7 +130,10 @@ A cut that starts after `main` moved past the SHA it was created on skips with a
 (exit 0). A Verify run that is not green, or not an ancestor of the tip, skips without tagging (exit 0). `pushRelease` pushes `main` and the tag atomically
 (`git push --atomic origin main <tag>`), retrying a rejected push twice (2 s apart) before it fails, so a
 rejected tag push cannot leave an untagged prepare commit on `main`. After the retries are spent the local
-tag is deleted and the run exits 1.
+tag is deleted and the run exits 1. A push refused because `main` moved during the cut is not retried: the
+local tag is deleted, the run exits 0 with a warning, and a later run cuts from the new tip once a cut is due.
+Start a forced cut again yourself: a later run does not know that it was forced. A forced cut on your own
+machine leaves its prepare commit on your local `main`; drop it and pull before you start again.
 A git read of the HEAD subject or of a tag that fails exits 1: it never counts as a missing tag or marker.
 An orphan release commit (HEAD is `chore(release): prepare <tag> [skip release]` and the tag exists neither
 locally nor on origin) is resumed before the `[skip release]` gate: `cutRelease` validates, tags and pushes

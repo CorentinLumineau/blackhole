@@ -189,6 +189,7 @@ async function fetchStepLog(
   job: GhJob,
   repo: string,
   runner: GhRunner,
+  getFailedRunLog: (runId: number) => Promise<string>,
   notes: string[],
 ): Promise<StepLog | null> {
   const failedStep = pickFailedStep(job.steps ?? []);
@@ -208,7 +209,7 @@ async function fetchStepLog(
   notes.push(
     `step-log fallback: using gh run view --log-failed for job ${job.id} (${job.name}), ${cause}`,
   );
-  const fallbackLog = await runner.getFailedRunLog(job.run_id, repo);
+  const fallbackLog = await getFailedRunLog(job.run_id);
   const lines = fallbackLog.split('\n').slice(-LOG_TAIL);
   return {
     jobId: job.id,
@@ -230,22 +231,45 @@ export async function diagnoseCi(
   // A run still going can hold a job that already failed.
   const unpassed = runs.filter((run) => run.conclusion === null || !passes(run.conclusion));
 
-  const failingJobs: FailingJob[] = [];
-  const stepLogs: StepLog[] = [];
-
-  for (const run of unpassed) {
-    const jobs = await runner.listJobs(run.id, repo);
-    for (const job of listFailingJobs(jobs, ignoredChecks)) {
-      failingJobs.push({
-        id: job.id,
-        name: job.name,
-        conclusion: job.conclusion ?? 'failure',
-        workflowName: run.name,
-        runId: run.id,
-      });
-      const stepLog = await fetchStepLog(job, repo, runner, notes);
-      if (stepLog) stepLogs.push(stepLog);
+  const jobsByRun = await Promise.all(unpassed.map((run) => runner.listJobs(run.id, repo)));
+  const failingEntries: { run: (typeof unpassed)[number]; job: GhJob }[] = [];
+  for (let i = 0; i < unpassed.length; i++) {
+    const run = unpassed[i]!;
+    for (const job of listFailingJobs(jobsByRun[i]!, ignoredChecks)) {
+      failingEntries.push({ run, job });
     }
+  }
+
+  const failingJobs: FailingJob[] = failingEntries.map(({ run, job }) => ({
+    id: job.id,
+    name: job.name,
+    conclusion: job.conclusion ?? 'failure',
+    workflowName: run.name,
+    runId: run.id,
+  }));
+
+  const failedRunLogs = new Map<number, Promise<string>>();
+  const getFailedRunLog = (runId: number): Promise<string> => {
+    let pending = failedRunLogs.get(runId);
+    if (!pending) {
+      pending = runner.getFailedRunLog(runId, repo);
+      failedRunLogs.set(runId, pending);
+    }
+    return pending;
+  };
+
+  const perJobResults = await Promise.all(
+    failingEntries.map(async ({ job }) => {
+      const jobNotes: string[] = [];
+      const stepLog = await fetchStepLog(job, repo, runner, getFailedRunLog, jobNotes);
+      return { stepLog, jobNotes };
+    }),
+  );
+
+  const stepLogs: StepLog[] = [];
+  for (const { stepLog, jobNotes } of perJobResults) {
+    notes.push(...jobNotes);
+    if (stepLog) stepLogs.push(stepLog);
   }
 
   if (notes.length > 0) {

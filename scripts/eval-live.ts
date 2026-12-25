@@ -14,7 +14,15 @@ import {
 import { replayReviewerFixture, replayWorkerFixture } from './lib/eval/replay.ts';
 import { collectScoreInputs, formatScoreReport, scoreDimensions } from './lib/eval/scorer.ts';
 import { EvalInfraError } from './lib/eval/types.ts';
-import { EFFORT_LEVELS, recordFixtures, verifyOAuthAvailable, type ClaudeRunner, type EffortLevel } from './eval-record.ts';
+import {
+  DEFAULT_PLUGIN_REL,
+  EFFORT_LEVELS,
+  assertPluginBuilt,
+  recordFixtures,
+  verifyOAuthAvailable,
+  type ClaudeRunner,
+  type EffortLevel,
+} from './eval-record.ts';
 
 const REPO_ROOT = path.resolve(import.meta.dirname, '..');
 const USAGE =
@@ -31,7 +39,15 @@ export interface LiveRunOptions {
   env?: NodeJS.ProcessEnv;
 }
 
-export async function runLiveTrials(options: LiveRunOptions): Promise<{
+export interface LiveRunDeps {
+  assertPluginBuilt?: typeof assertPluginBuilt;
+  recordFixtures?: typeof recordFixtures;
+}
+
+export async function runLiveTrials(
+  options: LiveRunOptions,
+  deps: LiveRunDeps = {},
+): Promise<{
   report: string;
   hasFailure: boolean;
 }> {
@@ -48,6 +64,12 @@ export async function runLiveTrials(options: LiveRunOptions): Promise<{
     throw new Error(`No matching fixtures found under ${srcEvals}`);
   }
 
+  const checkPluginBuilt = deps.assertPluginBuilt ?? assertPluginBuilt;
+  const runRecordFixtures = deps.recordFixtures ?? recordFixtures;
+  if (options.k > 0) {
+    checkPluginBuilt(options.repoRoot, path.join(options.repoRoot, DEFAULT_PLUGIN_REL));
+  }
+
   const trials: LiveTrialOutcome[] = [];
   const runs: EffortRun[] = [];
   const levels = options.efforts?.length ? options.efforts : [undefined];
@@ -58,7 +80,7 @@ export async function runLiveTrials(options: LiveRunOptions): Promise<{
       const tmpEvals = path.join(tmpRoot, DEFAULT_EVALS_REL);
       fs.cpSync(srcEvals, tmpEvals, { recursive: true });
       for (const fx of targets) {
-        await recordFixtures({
+        await runRecordFixtures({
           repoRoot: options.repoRoot,
           evalsRoot: tmpEvals,
           only: fx.id,
@@ -66,6 +88,7 @@ export async function runLiveTrials(options: LiveRunOptions): Promise<{
           effort,
           runner: options.runner,
           skipAuthCheck: true,
+          skipBuildCheck: true,
           env,
         });
 

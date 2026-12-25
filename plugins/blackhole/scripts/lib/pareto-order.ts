@@ -1,12 +1,11 @@
 import { BEING_RESOLVED, DEFAULT_OWNER_GATE_LABEL, waitReason } from './campaign-status/blocked-classes.ts';
-import { DONE_STATUSES, openIssuesOfPr, unmetDependencies } from './campaign-status/queue.ts';
+import { DONE_STATUSES, isHandOverNote, openIssuesOfPr, unmetDependencies } from './campaign-status/queue.ts';
 import type { Initiative, QueueIssue } from './campaign-status/types.ts';
-import { mergeNextOrder, trunkFixIssues } from './merge-next.ts';
+import { mergeNextOrder, trunkFixIssues, trunkFixOf } from './merge-next.ts';
 import type { PaceGateVerdict } from './pace-gate.ts';
 import type { GhBudgetInput } from './pace-log.ts';
 import { ROUTER_ATTEMPT_LIMIT } from './record-route.ts';
-import { sessionRequestsAffinityGroups, type OrchestratorSession } from './orchestrator-session.ts';
-import { PR_SIZING_HARD_CEILINGS, resolveEffectiveMode, type PrSizing } from './pr-sizing.ts';
+import { resolveEffectiveMode, type PrSizing } from './pr-sizing.ts';
 import type { ResourceGateVerdict } from './resource-gate.ts';
 import { decideScale, type ScaleDecision, type ScaleInput } from './scale.ts';
 import { globsMatchFiles, touchPathsOverlap } from './stack-parent.ts';
@@ -77,9 +76,21 @@ const held = (reason: HeldReason): DrainStep => ({ kind: 'held', reason, weight:
 const isOwnerHeld = (issue: QueueIssue, notes: string): boolean =>
   OWNER_GATE.test(notes) || (issue.status === 'blocked' && waitReason(issue, {}, null).owner);
 
+/**
+ * The note when somebody still has to answer it, or a trunk fix has to land, whatever happens to the CI rounds of the pull request; else null. A merge
+ * conflict is such a question while it blocks the entry. A drain token only names the next step, and a hand-over is written again by the merge protocol.
+ */
+export const standingNoteOf = (issue: QueueIssue): string | null => {
+  const notes = issue.notes ?? '';
+  return !isHandOverNote(notes) && (isOwnerHeld(issue, notes) || TRUNK_GATE.test(notes) || DELIVERED.test(notes) || (issue.status === 'blocked' && /merge-conflict-semantic/.test(notes))) ? notes : null;
+};
+
 /** An `ai-review:*` label verdict wins (ADR-026); the campaign's own `last_review` is the fallback for a repo with no such labels. */
 export const reviewVerdict = (issue: QueueIssue) => issue.pr_facts?.verdict ?? (issue.last_review ? CAMPAIGN_VERDICT[issue.last_review.status] : null);
 const isRethink = (issue: QueueIssue): boolean => (issue.pr_facts?.verdict ?? null) === null && issue.last_review?.status === 'rethink';
+
+/** The CI state read on the entry's present PR; a watch of an earlier one says nothing. */
+const ciStateOf = (issue: QueueIssue) => (issue.ci_watch?.pr === issue.pr ? issue.ci_watch?.state : undefined);
 
 /**
  * What an open own PR needs next, from its notes and `pr_facts`; first match wins. Null when the
@@ -114,7 +125,7 @@ export function drainStep(issue: QueueIssue): DrainStep | null {
   const verdict = reviewVerdict(issue);
   if (verdict !== 'LGTM' && verdict !== 'NEEDS_CHANGES' && verdict !== 'CRITICAL_ISSUES') return worker('review', 'light');
   if (verdict !== 'LGTM') return issue.status === 'blocked' && BEING_RESOLVED.test(notes) ? held('running') : worker('fix-round', 'heavy');
-  const ci = issue.ci_watch?.pr === issue.pr ? issue.ci_watch?.state : undefined;
+  const ci = ciStateOf(issue);
   if (CI_RED.test(notes) || ci === 'needs-fix') return worker('ci-fix', 'heavy');
   if (issue.pr_facts?.mergeable === false || REBASE.test(notes)) return worker('rebase', 'heavy');
   if (ARTIFACT_UNPROMOTED.test(notes)) return worker('promote-artifact', 'light');
@@ -136,16 +147,33 @@ const prStepOf = (issue: QueueIssue): number => {
 };
 
 /**
- * Whether the owner holds every step of this issue's PR. A missing route, a lane claim and a trunk wait stay with their own entry.
+ * Whether the owner holds every step of this issue's PR. A missing route and a lane claim stay with their own entry.
  * An entry that still has a step of its own, as an adopted one has beside a `rethink`, holds nothing: two of them would wait for each other.
  */
 export const isPrHeld = (issue: QueueIssue): boolean =>
   drainStep(issue)?.kind === 'held' && (isOwnerHeld(issue, issue.notes ?? '') || DELIVERED.test(issue.notes ?? '') || isRethink(issue));
 
+/** Held for a trunk fix that another PR brings; one that names an issue of this PR (`siblings`) would make the PR wait for itself. */
+const isTrunkHeld = (issue: QueueIssue, siblings: readonly number[]): boolean => {
+  const step = drainStep(issue);
+  return step?.kind === 'held' && step.reason === 'trunk-fix' && !siblings.some((m) => m === trunkFixOf(issue));
+};
+
+/**
+ * Whether the CI drain reads this entry's PR for it. It leaves out an entry of another lane or session, an audit's
+ * draft and a PR not known to be open, so a `ci_watch` on such an entry is never updated again.
+ */
+export const isCiRead = (issue: QueueIssue): boolean => {
+  const step = drainStep(issue);
+  if (!step || typeof issue.pr !== 'number' || issue.kind === 'audit') return false;
+  return step.kind !== 'held' || (step.reason !== 'foreign' && step.reason !== 'pr-state-unknown');
+};
+const stopsMerge = (issue: QueueIssue): boolean => issue.merge_hold === true || (ciStateOf(issue) === 'awaiting-ci' && isCiRead(issue));
+
 /**
  * A PR that closes several issues is worked on once. For an issue whose next step is on such a PR: the other issue that
  * carries it, or null when this one does. A sibling with a live worker carries it, then one whose hold stops the step
- * (`isPrHeld` any step, `merge_hold` the merge alone), else the one with the earliest step, since a note such as `ci-red` may
+ * (`isPrHeld` or a trunk wait any step, `merge_hold` or a CI wait the merge alone), else the one with the earliest step, since a note such as `ci-red` may
  * be on one entry only.
  */
 export function prCarrier(issues: Issues, n: number): number | null {
@@ -154,10 +182,10 @@ export function prCarrier(issues: Issues, n: number): number | null {
   const siblings = openIssuesOfPr(issues, pr);
   const entry = (m: number): QueueIssue => issues[String(m)];
   const others = siblings.filter((m) => m !== n);
-  const stops = others.find((m) => entry(m).dispatch) ?? others.find((m) => isPrHeld(entry(m)));
+  const stops = others.find((m) => entry(m).dispatch) ?? others.find((m) => isPrHeld(entry(m)) || isTrunkHeld(entry(m), siblings));
   if (stops !== undefined) return stops;
   const [lead] = siblings.filter((m) => prStepOf(entry(m)) !== -1).sort((a, b) => prStepOf(entry(a)) - prStepOf(entry(b)) || a - b);
-  const holder = PR_STEPS[prStepOf(entry(lead))] === 'merge-gate' ? siblings.find((m) => entry(m).merge_hold === true) : undefined;
+  const holder = PR_STEPS[prStepOf(entry(lead))] === 'merge-gate' ? siblings.find((m) => stopsMerge(entry(m))) : undefined;
   return holder ?? (lead === n ? null : lead);
 }
 
@@ -297,8 +325,6 @@ export type WaveInput = {
   ghBudget?: GhBudgetInput | null;
   /** The `pr_sizing` budgets; in effective `milestone` mode related candidates form one unit (`proposeGroups`). */
   sizing?: PrSizing;
-  /** When `granularity` is `batch`, related candidates form one unit even if effective pr_sizing mode is `issue`. */
-  session?: OrchestratorSession;
 };
 type Ref = { id: string; repo: string; issue: number };
 export type WaveUnit = Ref & { kind: 'drain' | 'continue' | 'new'; step: DrainWorkerStep | ChainStep; weight: 'light' | 'heavy'; chain: Array<DrainWorkerStep | ChainStep>;
@@ -345,18 +371,6 @@ const stopReason = ({ pace, usage, ghBudget }: WaveInput): string | null => {
   if (usage && USAGE_PAUSE.includes(usage.verdict)) return `usage ${usage.verdict}${usage.reasons[0] ? `: ${usage.reasons[0]}` : ''}`;
   return ghBudget?.verdict === 'stop' ? 'no forge API calls left' : null;
 };
-
-/** Affinity grouping budgets: effective `milestone` mode, or a `batch` orchestrator session. A batch lot uses `batch_max_issues` (hard ceiling 10). */
-function groupingSizing(input: WaveInput): PrSizing | undefined {
-  if (!input.sizing) return undefined;
-  const milestone = resolveEffectiveMode(input.sizing).effective === 'milestone';
-  const batch = input.session !== undefined && sessionRequestsAffinityGroups(input.session);
-  if (!milestone && !batch) return undefined;
-  if (batch && input.session !== undefined) {
-    return { ...input.sizing, max_issues: Math.min(PR_SIZING_HARD_CEILINGS.max_issues, input.session.batch_max_issues) };
-  }
-  return input.sizing;
-}
 
 /**
  * One wave: the gates, then the fill. `slots` is `decideScale`'s capacity less the live dispatch stamps of every
@@ -476,14 +490,13 @@ export function planWave(input: WaveInput): WavePlan {
       else team(c, fresh);
     }
   }
-  const grouping = groupingSizing(input);
-  if (grouping) {
+  if (input.sizing && resolveEffectiveMode(input.sizing).effective === 'milestone') {
     for (const c of campaigns) {
       const mine = cands.filter((x) => x.unit.repo === c.repo && x.unit.kind !== 'drain' && !x.unit.members && !apart.has(x.unit.id));
       const keys = new Set(mine.map((x) => `${x.unit.kind}:${x.unit.step}`));
       for (const key of keys) {
         const same = mine.filter((x) => `${x.unit.kind}:${x.unit.step}` === key);
-        for (const g of proposeGroups(c.issues, { ...grouping, solo_paths: zonesOf(c).solo_paths }, same.map((x) => x.unit.issue), { defaultTouchPaths: c.defaultTouchPaths })) {
+        for (const g of proposeGroups(c.issues, { ...input.sizing, solo_paths: zonesOf(c).solo_paths }, same.map((x) => x.unit.issue), { defaultTouchPaths: c.defaultTouchPaths })) {
           if (g.members.length >= 2) absorb(c, same.find((x) => x.unit.issue === g.lead)!, g.members);
         }
       }

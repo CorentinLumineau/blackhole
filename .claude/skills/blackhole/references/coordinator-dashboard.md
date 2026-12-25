@@ -164,7 +164,7 @@ definition of the shape; bump `schema_version` on a breaking change):
 | `moves` | `{text, url, ref}`: PRs delivered at LGTM or held for the owner, then owner gates, then other ready PRs. Additive |
 | `streams` | Per workstream (`status_page.streams`, `config-template.md`): `done`, `in_review`, `left` (not parked), `next` (the first card still to move). Additive |
 | `links` | The forge's PR, issue and CI pages (GitHub, or Gitea with a known host), then `status_page.links` (http(s) only). Additive |
-| `config_rows` | Merge mode, PR sizing, orchestrator session, autonomy, concurrency, verification, issue filter, kaizen and plugin version, read from `config.json`. Additive |
+| `config_rows` | Merge mode, PR sizing, CI mode, autonomy, concurrency, verification, issue filter, kaizen and plugin version, read from `config.json`. Additive |
 
 The text dashboard prints the same `alerts` lines above its output, and `--html` prints them on stderr (stdout stays the page path). `--html` leads with a state banner (turn, state, last activity relative and in UTC, the owner's
 next action), then the sections of `status-page.md` § Page layout (headline, board counts and quick links; **Your move**; **Blocking the run**; the five-column **Stage board**; **Decisions**; **Workstreams**; **Scope**, **Config**), then **In progress**, **Waiting on you** (PRs ready to merge with their links, and
@@ -221,12 +221,14 @@ The status script emits markdown with:
 4. **Blocked** — one line per owner gate (`awaiting-*`, `blocked-escalated:`, the owner-gate pending label) with its note, then one line per reason class: label, count, first 3 issue numbers and "and N more". `classifyBlocked()` (`scripts/lib/campaign-status/blocked-classes.ts`) also fills `blocked_classes`, so counts match `--json`
 5. **Ready** — Pareto-ready issue numbers
 6. **Routing** — per active issue carrying a `route{}`: the **planned** conditional chain
-   `Handle → [research?] → [investigate?] → [design-gate?] → Plan(tier) → Implement → Review([security?])`
+   `Handle → [research?] → [investigate?] → [analyze?] → [brainstorm?] → [design-gate?] → Plan(tier) → Implement → Review([security?])`
    with the current phase bracket-marked (`▸…◂`) and per-flag confidence (`split/design/plan/sec`).
    This is planned-path + current-position, **not** an actual-history traversal (`route{}` carries
-   no transition log). `research`/`investigate` render as conditional route-driven steps (handled
-   by the `investigator` agent's research/investigate sub-modes). Omitted when no active issue
-   carries a route. Capped at 10 issue blocks with a `…and N more` line beyond that.
+   no transition log). `research`/`investigate`/`analyze` render as conditional route-driven steps
+   (handled by the `investigator` agent's research/investigate/analyze sub-modes); `brainstorm`
+   always adds `design-gate`, and `design-gate` also appears when `needs_design` is unset or false
+   but design confidence is below 70. Omitted when no active issue carries a route. Capped at 10
+   issue blocks with a `…and N more` line beyond that.
 7. **Waves** — execution waves from a topological sort on `depends_on`, behaviorally identical to
    `queue-dag.md` § Steps 4-5 (Wave 0 = no unsatisfied deps; Wave N = deps placed in prior waves;
    merged/closed deps count as satisfied). Dependency cycles surface in an **Unresolved** line,

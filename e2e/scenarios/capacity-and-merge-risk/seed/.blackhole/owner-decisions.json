@@ -1,0 +1,26 @@
+{
+  "decisions": [
+    {
+      "date": "2026-01-01",
+      "text": "Merge PR #41 at head 3131313131313131313131313131313131313131? Held for: github-workflows (.github/workflows/ci.yml) → Approve",
+      "refs": [
+        31
+      ],
+      "evidence": "",
+      "id": "PD-1",
+      "answer": "Approve",
+      "releases": []
+    },
+    {
+      "date": "2026-01-01",
+      "text": "Merge PR #42 at head 3131313131313131313131313131313131313131? Held for: github-workflows (.github/workflows/ci.yml) → Hold",
+      "refs": [
+        32
+      ],
+      "evidence": "",
+      "id": "PD-2",
+      "answer": "Hold",
+      "nonce": "0123456789ab"
+    }
+  ]
+}

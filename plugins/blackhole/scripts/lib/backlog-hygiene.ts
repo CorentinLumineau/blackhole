@@ -3,7 +3,7 @@ import { issueMatchesScope } from '../forge-scope.ts';
 import { acceptanceItems } from './acceptance-criteria.ts';
 import { DONE_STATUSES } from './campaign-status/queue.ts';
 import type { QueueJson } from './campaign-status/types.ts';
-import { prLinksIssue } from './claim-release.ts';
+import { linkedIssues, prLinksIssue } from './claim-release.ts';
 import { errorLine } from './error-line.ts';
 import { latestClosingPrActivity } from './forge-adapter/claim.ts';
 import { isPhaseLabel, PHASE_LABEL_PREFIX, phaseLabelFor, type LifecyclePhase, type PhaseLabelName } from './forge-adapter/phase.ts';
@@ -235,6 +235,23 @@ function protectedIssueReason(issue: ForgeIssue, queue: QueueJson | null, peerCl
 export const fenceForgeData = (data: unknown): string =>
   `<UNTRUSTED-FORGE-DATA>\n${JSON.stringify(data).replace(/</g, '\\u003c')}\n</UNTRUSTED-FORGE-DATA>`;
 
+const ISSUE_MENTION = /#([1-9]\d*)/g;
+
+/** The merged PRs that link or mention each issue, in the order of `prs`. */
+function mergedPrsByIssue(prs: ForgePr[]): Map<number, ForgePr[]> {
+  const byIssue = new Map<number, ForgePr[]>();
+  for (const pr of prs) {
+    if (pr.state !== 'MERGED') continue;
+    const mentions = [...`${pr.title}\n${pr.body ?? ''}`.matchAll(ISSUE_MENTION)].map((m) => Number(m[1]));
+    for (const issue of new Set([...linkedIssues(pr), ...mentions])) {
+      const known = byIssue.get(issue);
+      if (known) known.push(pr);
+      else byIssue.set(issue, [pr]);
+    }
+  }
+  return byIssue;
+}
+
 /** Selects open, unprotected, in-scope issues for classifier review, with fenced text and matching merged PRs. */
 export function closeCandidates(input: {
   issues: ForgeIssue[];
@@ -243,7 +260,7 @@ export function closeCandidates(input: {
   peerClaims?: Record<string, string>;
   scope?: CampaignScope;
 }): CloseCandidate[] {
-  const mergedPrs = input.prs.filter((p) => p.state === 'MERGED');
+  const mergedPrs = mergedPrsByIssue(input.prs);
   const out: CloseCandidate[] = [];
 
   for (const issue of input.issues) {
@@ -251,10 +268,7 @@ export function closeCandidates(input: {
     if (input.scope && !issueMatchesScope(issue, input.scope)) continue;
     if (protectedIssueReason(issue, input.queue, input.peerClaims)) continue;
 
-    const issueRefRe = new RegExp(`#${issue.number}(?:[^0-9]|$)`);
-    const related = mergedPrs
-      .filter((p) => prLinksIssue(p, issue.number) || issueRefRe.test(`${p.title}\n${p.body ?? ''}`))
-      .map((p) => ({ number: p.number, title: p.title }));
+    const related = (mergedPrs.get(issue.number) ?? []).map((p) => ({ number: p.number, title: p.title }));
 
     out.push({
       number: issue.number,

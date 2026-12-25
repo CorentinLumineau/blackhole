@@ -390,3 +390,91 @@ describe('#2959 a red head is read from every run that did not pass', () => {
     expect(out).toMatchObject({ classification: 'undiagnosed', failing_jobs: [], failing_checks: [] });
   });
 });
+
+describe('#3262 memoized fallback logs and concurrent run/job reads', () => {
+  test('memoizes getFailedRunLog once per run_id when multiple jobs fall back concurrently', async () => {
+    const fallbackCalls: number[] = [];
+    const stderr = spyOn(console, 'error').mockImplementation(() => {});
+    try {
+      const r: GhRunner = {
+        getPrHeadSha: async () => 'abc',
+        listWorkflowRuns: async () => [
+          { id: 9001, name: 'verify', head_sha: 'abc', conclusion: 'failure' },
+          { id: 9002, name: 'lint', head_sha: 'abc', conclusion: 'failure' },
+        ],
+        listJobs: async (runId) =>
+          runId === 9001
+            ? [
+                { id: 101, name: 'shard-1', conclusion: 'failure', run_id: 9001 },
+                { id: 102, name: 'shard-2', conclusion: 'failure', run_id: 9001 },
+                { id: 103, name: 'shard-3', conclusion: 'failure', run_id: 9001 },
+              ]
+            : [{ id: 201, name: 'pr-lint', conclusion: 'failure', run_id: 9002 }],
+        getJobLog: async (jobId) => {
+          if (jobId === 102) throw new Error('HTTP 410');
+          return '';
+        },
+        getFailedRunLog: async (runId) => {
+          fallbackCalls.push(runId);
+          return `error: failed in run ${runId}`;
+        },
+      };
+
+      const result = await diagnoseCi(42, 'owner/repo', r);
+      expect(fallbackCalls.sort((a, b) => a - b)).toEqual([9001, 9002]);
+      expect(result.failing_jobs.map((j) => j.id)).toEqual([101, 102, 103, 201]);
+      expect(result.step_logs.map((s) => [s.jobId, s.log])).toEqual([
+        [101, 'error: failed in run 9001'],
+        [102, 'error: failed in run 9001'],
+        [103, 'error: failed in run 9001'],
+        [201, 'error: failed in run 9002'],
+      ]);
+      expect(stderr.mock.calls.flat()).toEqual([
+        'step-log fallback: using gh run view --log-failed for job 101 (shard-1), the job log is empty',
+        'step-log fallback: using gh run view --log-failed for job 102 (shard-2), the job log was not read: HTTP 410',
+        'step-log fallback: using gh run view --log-failed for job 103 (shard-3), the job log is empty',
+        'step-log fallback: using gh run view --log-failed for job 201 (pr-lint), the job log is empty',
+      ]);
+    } finally {
+      stderr.mockRestore();
+    }
+  });
+
+  test('reads listJobs and getJobLog concurrently while preserving deterministic output order', async () => {
+    let activeListJobs = 0;
+    let maxConcurrentListJobs = 0;
+    let activeJobLogs = 0;
+    let maxConcurrentJobLogs = 0;
+    const wait = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
+
+    const r: GhRunner = {
+      getPrHeadSha: async () => 'abc',
+      listWorkflowRuns: async () => [
+        { id: 1, name: 'slow-run', head_sha: 'abc', conclusion: 'failure' },
+        { id: 2, name: 'fast-run', head_sha: 'abc', conclusion: 'failure' },
+      ],
+      listJobs: async (runId) => {
+        activeListJobs++;
+        maxConcurrentListJobs = Math.max(maxConcurrentListJobs, activeListJobs);
+        await wait(runId === 1 ? 25 : 5);
+        activeListJobs--;
+        return [{ id: runId * 10, name: `job-${runId}`, conclusion: 'failure', run_id: runId }];
+      },
+      getJobLog: async (jobId) => {
+        activeJobLogs++;
+        maxConcurrentJobLogs = Math.max(maxConcurrentJobLogs, activeJobLogs);
+        await wait(jobId === 10 ? 25 : 5);
+        activeJobLogs--;
+        return `error: failure in job ${jobId}`;
+      },
+      getFailedRunLog: async () => '',
+    };
+
+    const result = await diagnoseCi(42, 'owner/repo', r);
+    expect(maxConcurrentListJobs).toBe(2);
+    expect(maxConcurrentJobLogs).toBe(2);
+    expect(result.failing_jobs.map((j) => j.id)).toEqual([10, 20]);
+    expect(result.step_logs.map((s) => s.jobId)).toEqual([10, 20]);
+    expect(result.run_ids).toEqual([1, 2]);
+  });
+});

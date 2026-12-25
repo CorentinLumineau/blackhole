@@ -5,6 +5,7 @@ import * as path from 'path';
 import { spawnSync } from 'child_process';
 import { cleanGitEnv, runGit, supportsSymlinks, withTempDir } from './lib/test-fixtures.ts';
 import { ensureStateIgnored } from './lib/repo-state-kind.ts';
+import { formatVerifyResultLine, formatVerifySummary } from './verify.ts';
 import {
   EXPECTED_BC_AGENTS,
   checkCursorAgents,
@@ -12,7 +13,6 @@ import {
   checkGeminiSymlinks,
   checkGitEnv,
   checkMergeGate,
-  checkOrchestratorSession,
   checkPipeline,
   checkPrSizing,
   checkRetiredConfigKeys,
@@ -28,6 +28,7 @@ import {
   formatCheckLine,
   formatDoctorSummary,
   isBlackholeCheckout,
+  parseVerifyWarnings,
   checkoutSkipNote,
   resolveCheckStatus,
   runDoctorChecks,
@@ -370,6 +371,53 @@ describe('runDoctorChecks repo root', () => {
     });
   }, 60_000);
 
+  test('verify advisory warnings (e.g. untracked local V-CONFIG-02) surface as WARN rows and doctor still exits 0', () => {
+    const results = [
+      { id: 'V-BUILD-01', ok: true },
+      { id: 'V-ADR-08', ok: true, detail: 'unrelated advisory' },
+      { id: 'V-CONFIG-02', ok: true, detail: 'keys in untracked local .blackhole/config.json absent from config-template.md: reason' },
+    ];
+    const parsed = parseVerifyWarnings(`blackhole verify\n\n${results.map(formatVerifyResultLine).join('\n')}\n${formatVerifySummary(results)}\n`);
+    expect(parsed).toEqual([
+      {
+        id: 'V-CONFIG-02',
+        severity: 'WARN',
+        ok: false,
+        detail: 'keys in untracked local .blackhole/config.json absent from config-template.md: reason',
+      },
+    ]);
+
+    withCheckout((checkout) => {
+      fs.writeFileSync(
+        path.join(checkout, 'package.json'),
+        JSON.stringify({
+          name: 'blackhole',
+          scripts: {
+            verify: "bun -e \"console.log('  \\u26a0 V-CONFIG-02 \\u2014 keys in untracked local .blackhole/config.json absent from config-template.md: reason')\"",
+          },
+        }),
+      );
+      const agentsDir = path.join(checkout, '.cursor', 'agents');
+      fs.mkdirSync(agentsDir, { recursive: true });
+      for (const name of EXPECTED_BC_AGENTS) {
+        fs.writeFileSync(path.join(agentsDir, name), '# agent\n');
+      }
+      const home = fs.mkdtempSync(path.join(os.tmpdir(), 'doctor-verify-warn-home-'));
+      try {
+        const checks = withEnv({ DOCTOR_SKIP_VERIFY: undefined, CAMPAIGN_CONFIG: undefined }, () =>
+          runDoctorChecks(checkout, { homeDir: home }),
+        );
+        expect(checks[0]).toEqual({ id: 'D-VERIFY-01', severity: 'BLOCK', ok: true });
+        const warnRow = checks.find((c) => c.id === 'V-CONFIG-02');
+        expect(warnRow).toMatchObject({ id: 'V-CONFIG-02', severity: 'WARN', ok: false });
+        expect(warnRow?.detail).toContain('reason');
+        expect(exitCodeFromChecks(checks)).toBe(0);
+      } finally {
+        fs.rmSync(home, { recursive: true, force: true });
+      }
+    });
+  }, 60_000);
+
   const forgeChecks = (configForge: string, env: Record<string, string | undefined>): DoctorCheck[] =>
     withTempDir('doctor-forge-', (repo) => {
       fs.mkdirSync(path.join(repo, '.blackhole'));
@@ -466,28 +514,6 @@ describe('checkPrSizing per-initiative overrides (D-PRSIZING-01)', () => {
     const check = checkPrSizing(cfg({ alpha: { max_loc: 900 }, beta: { max_files: 20 } }));
     expect(check).toMatchObject({ id: 'D-PRSIZING-01', ok: true });
     expect(check.detail).toContain('initiatives 2 with budget override(s)');
-  });
-});
-
-describe('checkOrchestratorSession (D-SESSION-01)', () => {
-  test('an absent block is ok and reports single default', () => {
-    const check = checkOrchestratorSession({});
-    expect(check).toMatchObject({ id: 'D-SESSION-01', severity: 'WARN', ok: true });
-    expect(check.detail).toContain('single (default)');
-  });
-
-  test('a pilot repo reports batch without an explicit block', () => {
-    const check = checkOrchestratorSession({ repo: 'CorentinLumineau/blackhole' });
-    expect(check.ok).toBe(true);
-    expect(check.detail).toContain('batch (pilot)');
-    expect(check.detail).toContain('shared-worktree');
-  });
-
-  test('an invalid block fails with the key path and never blocks', () => {
-    const check = checkOrchestratorSession({ orchestrator_session: { granularity: 'wave' } });
-    expect(check.ok).toBe(false);
-    expect(check.detail).toContain('orchestrator_session.granularity');
-    expect(exitCodeFromChecks([check])).toBe(0);
   });
 });
 

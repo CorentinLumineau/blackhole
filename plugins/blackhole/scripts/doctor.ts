@@ -12,7 +12,6 @@ import { findRetiredConfigKeys, loadRetiredConfigKeys } from './lib/retired-conf
 import { AGENT_NAMES } from './lib/build/facts.ts';
 import { listInvokedScripts } from './lib/script-invocations.ts';
 import { readCiMode } from './lib/ci-watch.ts';
-import { formatOrchestratorSession, readOrchestratorSession } from './lib/orchestrator-session.ts';
 import { readPrSizing, resolveEffectiveMode } from './lib/pr-sizing.ts';
 import { readReleaseContract } from './lib/version-bump-model.ts';
 import { ownerGateConfig } from './lib/campaign-status/owner-gate.ts';
@@ -232,17 +231,6 @@ export function checkPrSizing(config: Record<string, unknown>): DoctorCheck {
       ok: declared === effective,
       detail: `pr_sizing declared=${declared} effective=${effective}${why}${overrideNote}`,
     };
-  } catch (error) {
-    return { id, severity: 'WARN', ok: false, detail: error instanceof Error ? error.message : String(error) };
-  }
-}
-
-/** Reports the orchestrator session granularity; warns when the block is malformed. */
-export function checkOrchestratorSession(config: Record<string, unknown>): DoctorCheck {
-  const id = 'D-SESSION-01';
-  try {
-    const session = readOrchestratorSession(config);
-    return { id, severity: 'WARN', ok: true, detail: formatOrchestratorSession(session, config.repo) };
   } catch (error) {
     return { id, severity: 'WARN', ok: false, detail: error instanceof Error ? error.message : String(error) };
   }
@@ -546,9 +534,19 @@ function resolveConfigPath(repoRoot: string): string {
   return path.join(repoRoot, DEFAULT_CONFIG_PATH);
 }
 
-function runVerify(repoRoot: string): DoctorCheck {
+/** Extracts advisory `⚠ V-CONFIG-02 — <detail>` warning rows emitted by `bun run verify` when it exits 0. */
+export function parseVerifyWarnings(stdout: string): DoctorCheck[] {
+  const warnings: DoctorCheck[] = [];
+  for (const line of stdout.split(/\r?\n/)) {
+    const match = line.match(/^\s*⚠\s+(V-CONFIG-02)\s+—\s+(.+)$/);
+    if (match) warnings.push({ id: match[1], severity: 'WARN', ok: false, detail: match[2].trim() });
+  }
+  return warnings;
+}
+
+function runVerify(repoRoot: string): DoctorCheck[] {
   if (process.env.DOCTOR_SKIP_VERIFY === '1') {
-    return { id: 'D-VERIFY-01', severity: 'BLOCK', ok: true };
+    return [{ id: 'D-VERIFY-01', severity: 'BLOCK', ok: true }];
   }
 
   const result = spawnSync('bun', ['run', 'verify'], {
@@ -560,10 +558,13 @@ function runVerify(repoRoot: string): DoctorCheck {
   if (result.status !== 0) {
     const detail =
       result.stderr?.trim() || result.stdout?.trim() || `verify exited with code ${result.status}`;
-    return { id: 'D-VERIFY-01', severity: 'BLOCK', ok: false, detail };
+    return [{ id: 'D-VERIFY-01', severity: 'BLOCK', ok: false, detail }];
   }
 
-  return { id: 'D-VERIFY-01', severity: 'BLOCK', ok: true };
+  return [
+    { id: 'D-VERIFY-01', severity: 'BLOCK', ok: true },
+    ...parseVerifyWarnings(result.stdout ?? ''),
+  ];
 }
 
 function checkConfigExists(configPath: string): DoctorCheck {
@@ -792,7 +793,7 @@ export function runDoctorChecks(
   if (gitEnv) checks.push(gitEnv);
 
   const inCheckout = isBlackholeCheckout(repoRoot);
-  if (inCheckout) checks.push(runVerify(repoRoot));
+  if (inCheckout) checks.push(...runVerify(repoRoot));
 
   const configPath = resolveConfigPath(repoRoot);
   const hasExplicitConfig = Boolean(process.env.CAMPAIGN_CONFIG);
@@ -817,7 +818,6 @@ export function runDoctorChecks(
         checks.push(checkRetiredConfigKeys(config));
         checks.push(...checkTargetRepo(repoRoot, config));
         checks.push(checkPrSizing(config));
-        checks.push(checkOrchestratorSession(config));
         checks.push(checkPipeline(config));
         checks.push(checkVersionBump(config, repoRoot));
         checks.push(checkMergeGate(repoRoot, config));

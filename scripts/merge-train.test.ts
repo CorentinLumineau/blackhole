@@ -754,6 +754,11 @@ describe('makeDeps targetHealth', () => {
     }
   });
 
+  test('merge_mode leave-open is refused; the modes that merge are not', () => {
+    expect(() => makeDeps(config({ merge_mode: 'leave-open' }))).toThrow('merge_mode is "leave-open"');
+    for (const merge_mode of ['immediate', 'gated-batch']) expect(() => makeDeps(config({ merge_mode }))).not.toThrow();
+  });
+
   test('the remaining wiring is bound to the queue repo and the process clock', () => {
     const spy = mockApi([]);
     try {

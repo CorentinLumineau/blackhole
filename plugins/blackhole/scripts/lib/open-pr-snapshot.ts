@@ -1,6 +1,4 @@
 import { spawnSync } from 'child_process';
-import fs from 'node:fs';
-import path from 'node:path';
 import { errorLine } from './error-line.ts';
 import type { ForgeAdapter, ForgePr, ForgeStack } from './forge-adapter/types.ts';
 import { readJsonFile, writeJsonAtomic } from './fs.ts';
@@ -120,6 +118,27 @@ const baseRevOf = (pr: SnapshotPr, byHeadBranch: Map<string, SnapshotPr>): strin
   return parent ? prRef(parent.number) : `${ORIGIN_REF_PREFIX}${pr.baseRefName}`;
 };
 
+/** A fork's head branch name is its own: it can never be the base another PR targets. */
+const ownHeadBranches = (prs: SnapshotPr[]): Map<string, SnapshotPr> => new Map(prs.filter((p) => !p.isFork).map((p) => [p.headRefName, p]));
+
+/**
+ * The revisions each PR in `snapshot` is proposed onto, by number: its own base and, for a stacked PR, the bases of the
+ * open PRs below it, normally down to the target branch, which a child may have merged ahead of its parent. The walk ends at
+ * a base branch with no open PR of its own. None for a PR it does not hold.
+ */
+export const prBaseRevs = (snapshot: OpenPrSnapshot): ((pr: number) => string[]) => {
+  const prs = snapshot.status === 'ok' ? snapshot.prs : [];
+  const byHeadBranch = ownHeadBranches(prs);
+  const byNumber = new Map(prs.map((p) => [p.number, p]));
+  return (pr) => {
+    const revs = new Set<string>();
+    for (let cur = byNumber.get(pr); cur && !revs.has(baseRevOf(cur, byHeadBranch)); cur = byHeadBranch.get(cur.baseRefName)) {
+      revs.add(baseRevOf(cur, byHeadBranch));
+    }
+    return [...revs];
+  };
+};
+
 const filesFromRefs = (io: SnapshotIo, pr: SnapshotPr, byHeadBranch: Map<string, SnapshotPr>): string[] | null => {
   const mergeBase = io.git(['merge-base', baseRevOf(pr, byHeadBranch), prRef(pr.number)]);
   const base = mergeBase.stdout.trim();
@@ -164,8 +183,7 @@ export const buildOpenPrSnapshot = async (io: SnapshotIo): Promise<OpenPrSnapsho
     }
   }
 
-  // A fork's head branch name is its own: it can never be the base another PR targets.
-  const byHeadBranch = new Map(prs.filter((p) => !p.isFork).map((p) => [p.headRefName, p]));
+  const byHeadBranch = ownHeadBranches(prs);
   const fetched = fetchOpenPrRefs(io, prs, byHeadBranch);
   const cache = io.readCache();
   const next: PrFilesCache = { version: 1, entries: {} };

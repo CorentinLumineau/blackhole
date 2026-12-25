@@ -59,7 +59,9 @@ A conflict hunk is **mechanical** iff it matches one of:
 3. **Pure two-sided insertion.** Both `<<<<<<<`/`>>>>>>>` sides *add* content at the same anchor
    point and neither side deletes or modifies a line the other side also touches (e.g.
    changelog/list appends). Resolution: keep both insertions, ours-then-theirs order, remove
-   conflict markers.
+   conflict markers. **Exception, an `APPEND_ONLY_PATHS` file (ADR-055)**: its table is sorted by id, so put
+   the kept rows in ascending id order, whichever side they come from. A hunk where both sides replaced
+   only the `last_updated:` date belongs here too: keep one line, with the later date.
 4. **Import-block reordering** with no changed import targets — only ordering/whitespace differs
    within an import/require block. Resolution: keep the union of imports, run the project's
    format/lint autofix command to normalize order.
@@ -112,8 +114,8 @@ The gap every id eventually lands in past the table's current maximum — the ta
 every future id shares, so the residual case is concretely: two concurrent branches whose new ids
 both exceed every id already in the table. That case is narrower than the pre-fix baseline (it
 needs both ids to be the campaign's two highest in flight, not merely two ids that differ) and it
-is already classification item 3 above — mechanical, not semantic — so it still resolves for free
-once flagged.
+is already classification item 3 above — mechanical, not semantic — so it resolves by keeping both
+rows in ascending id order.
 
 **Do not extend either technique — sorted insert or a `merge=union` `.gitattributes` driver — to
 a table where a row can be *modified* in place, only to one where rows are only ever added.**
@@ -232,14 +234,17 @@ rebased source is a latent conflict for the *next* PR, not a fixed one.
 
    ```bash
    git -C <repo-root> fetch origin <headRefName>
-   git -C <repo-root> worktree add --detach <scratchpad>/wt-<issue>-conflict-<headRefOid> <headRefOid>
+   bun run --cwd "$BLACKHOLE_PLUGIN_ROOT" "${BLACKHOLE_PLUGIN_ROOT:-.}"/scripts/review-worktree.ts --repo <abs repo-root> --commit <headRefOid> --path <abs scratchpad>/wt-<issue>-conflict-<headRefOid>
    ```
+
+   No git hook runs in that new worktree, since a relative `core.hooksPath` would run the hooks the PR brings: run the project's
+   lint and test commands there yourself.
 
    After the worker returns, the orchestrator removes that new worktree (`git -C <repo-root> worktree remove <worktree>`)
    once its HEAD is what `git ls-remote origin refs/heads/<headRefName>` prints: no sweep removes a detached one after a squash merge.
 
    Under `route.worker_isolation`, the worker's isolation worktree (`phase-implement.md` § Blocked worktrees), started on
-   the existing branch, replaces both. No edits outside conflict resolution and the mandatory rebuild.
+   the existing branch, replaces both; its hooks stay on, those of the PR included. No edits outside conflict resolution and the mandatory rebuild.
 4. **Tool guidance**: `git fetch`, `git rebase`/`git cherry-pick` (`git merge` for a stacked child),
    the project's build/lint/test commands, and one push to the head branch, which works from a detached HEAD and
    refuses a head that moved (a stacked child or an adopted PR pushes without the lease flag):

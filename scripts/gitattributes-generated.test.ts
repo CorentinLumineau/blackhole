@@ -44,6 +44,7 @@ describe('generated mirror .gitattributes', () => {
     expect(attr('binary', 'skills/shadcn/example.png')).toBe('set');
     expect(attr('eol', 'scripts/cloud-agent-plugins.sh')).toBe('lf');
     expect(attr('eol', 'scripts/example.py')).toBe('lf');
+    expect(attr('eol', '.githooks/pre-push')).toBe('lf');
   });
 
   test('generated mirrors stay tracked in git', () => {
