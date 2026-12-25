@@ -1,6 +1,7 @@
 import { afterEach, describe, expect, spyOn, test } from 'bun:test';
 import * as childProcess from 'child_process';
-import { listCheckRunsSnapshot, listLabelEvents, listRunJobs, listWorkflowRunsForSha, viewBranchHeadSha, viewCommitSummary, viewHeadArrivalTime } from './github-rest.ts';
+import { EventEmitter } from 'events';
+import { listCheckRunsSnapshot, listCheckRunsSnapshotAsync, listLabelEvents, listRunJobs, listWorkflowRunsForSha, listWorkflowRunsForShaAsync, viewBranchHeadSha, viewCommitSummary, viewHeadArrivalTime } from './github-rest.ts';
 
 // Same `gh api` mock as github.test.ts: answers by endpoint, records each one.
 
@@ -97,5 +98,46 @@ describe('readiness readers (REST)', () => {
     expect(viewCommitSummary('o/r', sha).filesTruncated).toBe(true);
     mockApi(() => ({}));
     expect(() => viewCommitSummary('o/r', sha)).toThrow('carries no sha');
+  });
+});
+
+describe('async check-run and workflow-run readers (REST)', () => {
+  let spawnSpy: ReturnType<typeof spyOn<typeof childProcess, 'spawn'>>;
+  const endpoints: string[] = [];
+  afterEach(() => {
+    spawnSpy?.mockRestore();
+    endpoints.length = 0;
+  });
+  const mockAsyncApi = (reply: (endpoint: string) => unknown): void => {
+    spawnSpy?.mockRestore();
+    spawnSpy = spyOn(childProcess, 'spawn').mockImplementation((_cmd, args) => {
+      const endpoint = (args as string[])[3];
+      endpoints.push(endpoint);
+      const child = new EventEmitter() as childProcess.ChildProcess & { stdout: EventEmitter; stderr: EventEmitter; stdin: EventEmitter & { write: () => boolean; end: () => void } };
+      child.stdout = new EventEmitter() as never;
+      child.stderr = new EventEmitter() as never;
+      child.stdin = Object.assign(new EventEmitter(), { write: () => true, end: () => {} }) as never;
+      queueMicrotask(() => {
+        child.stdout.emit('data', Buffer.from(JSON.stringify(reply(endpoint)), 'utf-8'));
+        child.emit('close', 0);
+      });
+      return child;
+    });
+  };
+
+  test('listCheckRunsSnapshotAsync reads check runs asynchronously via spawn', async () => {
+    mockAsyncApi(() => ({ total_count: 2, check_runs: [{ name: 'a', status: 'completed', conclusion: 'success' }, { name: 'b', status: 'in_progress', conclusion: null }] }));
+    const snap = await listCheckRunsSnapshotAsync('o/r', 'abc');
+    expect(snap.check_runs.map((c) => c.name)).toEqual(['a', 'b']);
+    expect(snap.check_runs_total_count).toBe(2);
+    expect(endpoints).toEqual(['repos/o/r/commits/abc/check-runs?per_page=100&page=1']);
+  });
+
+  test('listWorkflowRunsForShaAsync reads workflow runs asynchronously and rejects malformed bodies', async () => {
+    mockAsyncApi(() => ({ workflow_runs: [{ name: 'pr-fast-gate', status: 'completed', conclusion: 'failure', id: 9 }] }));
+    expect(await listWorkflowRunsForShaAsync('o/r', 'abc')).toEqual([{ name: 'pr-fast-gate', status: 'completed', conclusion: 'failure', id: 9 }]);
+    expect(endpoints).toEqual(['repos/o/r/actions/runs?head_sha=abc&per_page=100']);
+    mockAsyncApi(() => ({}));
+    await expect(listWorkflowRunsForShaAsync('o/r', 'abc')).rejects.toThrow('no workflow_runs array');
   });
 });

@@ -54,8 +54,8 @@ When invoked by the `promote-artifact` drain step for an adopted entry at `adopt
 carry the staged retroactive plan onto the adopted PR branch (review-artifact promotion above is
 unchanged and does not run here; same `docs_governance.enabled` kill switch applies):
 
-1.  Check out the remote branch tip in a detached worktree:
-    `git worktree add --detach <scratch>/wt-<N> origin/<head_ref>`.
+1.  Check out the remote branch tip in a detached worktree where no hook of that branch runs:
+    `bun run --cwd "$BLACKHOLE_PLUGIN_ROOT" scripts/review-worktree.ts --repo <abs repo-root> --commit origin/<head_ref> --path <abs scratch>/wt-<N>`.
 2.  Re-read `gh pr view <P> --json state,headRefName,headRefOid`, and abort unless `state` is
     `OPEN`, `headRefName` equals `adopted.head_ref`, and `headRefOid` equals the checked-out
     `HEAD` SHA.

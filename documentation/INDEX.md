@@ -375,6 +375,7 @@
 | plans/plan-fix-queue-three-smaller-gaps-between-the-wave-plan-and-its-neighbours.md | fix(queue): three smaller gaps between the wave plan and its neighbours | plan | archived | on issue-close #2911 |
 | plans/plan-fix-release-live-cut-still-cuts-on-immediate-and-age-classes-against-the-adr-063.md | Make the live release cut interval-only (threshold or force) per the ADR-063 ruling by disabling the immediate and age classes in the live decideCut path | plan | archived | on issue-close #2033 |
 | plans/plan-fix-report-final-reports-list-owner-to-dos-from-cached-state-merged-prs-removed.md | Re-read forge state before listing owner to-dos in the status report so merged or label-cleared items drop out | plan | archived | on issue-close #2114 |
+| plans/plan-fix-review-a-pull-request-checked-out-for-review-runs-none-of-its-own-hooks.md | A pull request checked out for review runs none of its own hooks | plan | archived | on issue-close #3215 |
 | plans/plan-fix-review-a-recheck-verdict-that-is-misspelled-or-missing-is-refused-not-skippe.md | A recheck entry with an unknown or missing verdict is refused instead of skipped | plan | archived | on issue-close #3176 |
 | plans/plan-fix-review-catchup-merged-a-pr-whose-review-had-no-git-access-and-whose-medium-f.md | Reviewer/judge separation gates: refuse non-git reviewer agent types and author-closed MEDIUM+ findings at merge | plan | archived | on issue-close #2115 |
 | plans/plan-fix-review-the-planned-step-follows-an-answer-that-does-not-move-the-head.md | The planned step of a pull request follows a body fix or an owner answer that does not move its head | plan | archived | on issue-close #3188 |
@@ -847,6 +848,7 @@
 | reviews/review-fix-record-route-router-adoption-trigger-rejected-by-triggers-enum.md | Review artifact for issue #2653 (LGTM) | review | current | on file change |
 | reviews/review-fix-release-atomic-push-and-resume-for-untagged-cadence-releases-1776.md | Review artifact for issue #1776 (LGTM) | review | current | on file change |
 | reviews/review-fix-release-live-cut-still-cuts-on-immediate-and-age-classes-against-the-adr-063.md | Review artifact for issue #2033 (LGTM) | review | current | on file change |
+| reviews/review-fix-review-a-pull-request-checked-out-for-review-runs-its-own-hooks-when-core-ho.md | Review artifact for issue #3215 (LGTM) | review | current | on file change |
 | reviews/review-fix-review-a-recheck-verdict-that-is-misspelled-or-missing-is-refused-not-skippe.md | Review artifact for issue #3176 (LGTM) | review | current | on file change |
 | reviews/review-fix-review-catchup-merged-a-pr-whose-review-had-no-git-access-and-whose-medium-f.md | Review artifact for issue #2115 (LGTM) | review | current | on file change |
 | reviews/review-fix-review-followups-bind-owner-approval-to-its-pr-correct-pace-gate-docs.md | Review artifact for issue #1804 (LGTM) | review | current | on file change |

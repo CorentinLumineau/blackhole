@@ -1,3 +1,4 @@
+import { mapWithConcurrency } from './bounded-concurrency.ts';
 import { pick } from './usage-budget.ts';
 import { DEFAULT_QUEUE_ALLOWANCE, type CiCapacity } from './ci-capacity.ts';
 
@@ -51,8 +52,11 @@ export const MAX_RUNS_INSPECTED = 10;
 const RUN_STATUSES = ['queued', 'in_progress'] as const;
 
 export type ForgeGet = (endpoint: string) => unknown;
+export type AsyncForgeGet = (endpoint: string) => Promise<unknown> | unknown;
 
-/** Total time the whole reading may take; it makes up to 13 sequential forge calls. */
+const CI_CAPACITY_CONCURRENCY = 6;
+
+/** Total time the whole reading may take; it makes up to 13 forge calls. */
 export const CI_CAPACITY_DEADLINE_MS = 60_000;
 
 /**
@@ -66,6 +70,20 @@ export const withDeadline = (call: (endpoint: string, timeoutMs: number) => unkn
     const left = deadline - now();
     if (left <= 0) throw new Error(`forge reading exceeded its ${budgetMs}ms deadline`);
     return call(endpoint, left);
+  };
+};
+
+/** Async counterpart to `withDeadline`. */
+export const withDeadlineAsync = (
+  call: (endpoint: string, timeoutMs: number) => Promise<unknown> | unknown,
+  budgetMs: number,
+  now: () => number = Date.now,
+): AsyncForgeGet => {
+  const deadline = now() + budgetMs;
+  return async (endpoint) => {
+    const left = deadline - now();
+    if (left <= 0) throw new Error(`forge reading exceeded its ${budgetMs}ms deadline`);
+    return await call(endpoint, left);
   };
 };
 
@@ -90,6 +108,41 @@ export const readCiCapacity = (repo: string, config: CiCapacityConfig, get: Forg
     for (const run of all.slice(0, MAX_RUNS_INSPECTED)) {
       queued += countQueuedJobs(get(`repos/${repo}/actions/runs/${String(run.id)}/jobs?per_page=100`), config.lanes);
     }
+    return { capacity: { idle_runners: idle, busy_runners: busy, queued_jobs: queued, queue_allowance: DEFAULT_QUEUE_ALLOWANCE }, warning: null };
+  } catch (error) {
+    return { capacity: null, warning: `ci capacity unread, workers unchanged: ${error instanceof Error ? error.message : String(error)}` };
+  }
+};
+
+/** Async counterpart to `readCiCapacity`: overlaps runners and run-status reads, then inspects per-run jobs with bounded concurrency. */
+export const readCiCapacityAsync = async (
+  repo: string,
+  config: CiCapacityConfig,
+  get: AsyncForgeGet,
+  concurrency: number = CI_CAPACITY_CONCURRENCY,
+): Promise<{ capacity: CiCapacity | null; warning: string | null }> => {
+  if (config.lanes.length === 0) return { capacity: null, warning: 'ci capacity unread, workers unchanged: ci_capacity.lanes is empty' };
+  try {
+    const [runnersPayload, ...statusPayloads] = await Promise.all([
+      get(`repos/${repo}/actions/runners?per_page=100`),
+      ...RUN_STATUSES.map((status) => get(`repos/${repo}/actions/runs?status=${status}&per_page=100`)),
+    ]);
+    const { idle, busy } = countRunners(runnersPayload, config.lanes);
+    const runs = new Map<string, { id: unknown; queued: boolean }>();
+    for (let i = 0; i < RUN_STATUSES.length; i++) {
+      const status = RUN_STATUSES[i]!;
+      for (const run of listOf(statusPayloads[i], 'workflow_runs')) {
+        if (!runs.has(String(run.id))) runs.set(String(run.id), { id: run.id, queued: status === 'queued' });
+      }
+    }
+    const all = [...runs.values()];
+    const overflowQueued = all.slice(MAX_RUNS_INSPECTED).filter((run) => run.queued).length;
+    const inspectedCounts = await mapWithConcurrency(
+      all.slice(0, MAX_RUNS_INSPECTED),
+      concurrency,
+      async (run) => countQueuedJobs(await get(`repos/${repo}/actions/runs/${String(run.id)}/jobs?per_page=100`), config.lanes),
+    );
+    const queued = overflowQueued + inspectedCounts.reduce((sum, n) => sum + n, 0);
     return { capacity: { idle_runners: idle, busy_runners: busy, queued_jobs: queued, queue_allowance: DEFAULT_QUEUE_ALLOWANCE }, warning: null };
   } catch (error) {
     return { capacity: null, warning: `ci capacity unread, workers unchanged: ${error instanceof Error ? error.message : String(error)}` };

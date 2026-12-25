@@ -62,7 +62,7 @@ describe('ci-drain', () => {
     const f = forge({ 10: { checks: [check('unit', null)] }, 11: { checks: [check('unit', 'SUCCESS')] }, 12: { checks: [check('unit', 'FAILURE')] } });
     const { code, report } = await drain(c.dir, f.deps);
     expect(code).toBe(0);
-    expect(f.asked).toEqual(['view 10', 'checks sha10', 'view 11', 'checks sha11', 'view 12', 'checks sha12']);
+    expect([...f.asked].sort()).toEqual(['checks sha10', 'checks sha11', 'checks sha12', 'view 10', 'view 11', 'view 12']);
     expect(report).toMatchObject({
       awaiting_ci: [{ pr: 10, issues: [1], pending: ['unit'] }],
       ready: [{ pr: 11, issues: [2] }],
@@ -160,6 +160,153 @@ describe('ci-drain', () => {
     expect(report.awaiting_ci).toMatchObject([{ pr: 10, pending: ['notes'] }]);
     expect(err).toContain('#10');
     expect(err).toContain('merge_ready.required_checks');
+  });
+
+  test('reads watched PRs concurrently within bounded concurrency and overlaps capacity', async () => {
+    const issues = Object.fromEntries(Array.from({ length: 8 }, (_, i) => [String(i + 1), own(10 + i)]));
+    const c = campaign(issues);
+    const delay = (ms: number) => new Promise((r) => setTimeout(r, ms));
+    let inFlightPrs = 0;
+    let maxInFlightPrs = 0;
+    let capacitySawInFlightPrs = 0;
+    const adapter = {
+      forge: 'github',
+      prView: async (pr: number) => {
+        inFlightPrs++;
+        maxInFlightPrs = Math.max(maxInFlightPrs, inFlightPrs);
+        await delay(20);
+        return { number: pr, state: 'OPEN', headRefOid: `sha${pr}` };
+      },
+      prChecks: async () => [],
+    } as unknown as ForgeAdapter;
+    const deps: CiDrainDeps = {
+      adapter: () => adapter,
+      headChecks: async () => {
+        try {
+          await delay(20);
+          return [check('unit', 'SUCCESS')];
+        } finally {
+          inFlightPrs--;
+        }
+      },
+      capacity: async () => {
+        await delay(10);
+        capacitySawInFlightPrs = inFlightPrs;
+        return { capacity: { idle_runners: 2, busy_runners: 1, queued_jobs: 0, queue_allowance: 1 }, warning: null };
+      },
+      now: () => NOW,
+      concurrency: 3,
+    };
+    const { code, report } = await drain(c.dir, deps);
+    expect(code).toBe(0);
+    expect(maxInFlightPrs).toBe(3);
+    expect(capacitySawInFlightPrs).toBeGreaterThan(0);
+    expect(report.ready.map((r: { pr: number }) => r.pr)).toEqual([10, 11, 12, 13, 14, 15, 16, 17]);
+    expect(report.ci_queue).toEqual({ idle_runners: 2, busy_runners: 1, queued_jobs: 0, queue_allowance: 1 });
+  });
+
+  test('supports async headChecks and async capacity promises', async () => {
+    const c = campaign({ '1': own(10), '2': own(11) });
+    const f = forge(
+      { 10: { checks: [check('unit', 'SUCCESS')] }, 11: { checks: [check('unit', 'FAILURE')] } },
+      {
+        headChecks: async (_repo, sha) => {
+          await Promise.resolve();
+          return sha === 'sha10' ? [check('unit', 'SUCCESS')] : [check('unit', 'FAILURE')];
+        },
+        capacity: async () => {
+          await Promise.resolve();
+          return { capacity: { idle_runners: 1, busy_runners: 3, queued_jobs: 5, queue_allowance: 2 }, warning: null };
+        },
+      },
+    );
+    const { code, report } = await drain(c.dir, f.deps);
+    expect(code).toBe(0);
+    expect(report.ready.map((r: { pr: number }) => r.pr)).toEqual([10]);
+    expect(report.needs_fix.map((r: { pr: number }) => r.pr)).toEqual([11]);
+    expect(report.ci_queue).toEqual({ idle_runners: 1, busy_runners: 3, queued_jobs: 5, queue_allowance: 2 });
+  });
+
+  test('preserves deterministic output order and isolates per-PR errors when PRs complete out of order', async () => {
+    const watch11 = { pr: 11, head: 'sha11', state: 'awaiting-ci', awaiting_since: 't', settled_at: null };
+    const watch12 = { pr: 12, head: 'sha12', state: 'needs-fix', awaiting_since: 't', settled_at: 't' };
+    const c = campaign(
+      { '1': own(10), '2': own(11, { ci_watch: watch11 }), '3': own(12, { ci_watch: watch12 }), '4': own(13), '5': own(14) },
+      { repo: 'o/a', pipeline: { ci_mode: 'async' } },
+    );
+    const delay = (ms: number) => new Promise((r) => setTimeout(r, ms));
+    // Reverse completion order: PR 14 finishes fastest, PR 10 slowest.
+    const delays: Record<number, number> = { 10: 50, 11: 40, 12: 30, 13: 20, 14: 5 };
+    const adapter = {
+      forge: 'github',
+      prView: async (pr: number) => {
+        await delay(delays[pr] ?? 0);
+        if (pr === 12) throw new Error('prView HTTP 503');
+        return { number: pr, state: 'OPEN', headRefOid: `sha${pr}` };
+      },
+      prChecks: async () => [],
+    } as unknown as ForgeAdapter;
+    const deps: CiDrainDeps = {
+      adapter: () => adapter,
+      headChecks: async (_repo, sha) => {
+        if (sha === 'sha11') throw new Error('headChecks HTTP 502');
+        if (sha === 'sha10') return [check('unit', 'SUCCESS'), check('notes', 'SKIPPED')];
+        return [check('unit', 'SUCCESS')];
+      },
+      capacity: async () => ({ capacity: null, warning: 'runner probe skipped' }),
+      now: () => NOW,
+      concurrency: 5,
+    };
+    const { code, report, err } = await drain(c.dir, deps);
+    expect(code).toBe(0);
+    expect(report.awaiting_ci.map((r: { pr: number }) => r.pr)).toEqual([10]);
+    expect(report.ready.map((r: { pr: number }) => r.pr)).toEqual([13, 14]);
+    expect(report.unread).toEqual([
+      { pr: 11, reason: 'headChecks HTTP 502' },
+      { pr: 12, reason: 'prView HTTP 503' },
+    ]);
+    const warningLines = (err ?? '').split('\n');
+    expect(warningLines[0]).toContain('#11 not read');
+    expect(warningLines[1]).toContain('#12 not read');
+    expect(warningLines[2]).toContain('#10');
+    expect(warningLines[3]).toBe('ci-drain: runner probe skipped');
+    expect(c.queue().issues['2'].ci_watch).toEqual(watch11);
+    expect(c.queue().issues['3'].ci_watch).toEqual(watch12);
+  });
+
+  test('overlaps non-GitHub forge reads across PRs while preserving per-PR before/after head checks', async () => {
+    const c = campaign({ '1': own(10), '2': own(11), '3': own(12), '4': own(13) });
+    const delay = (ms: number) => new Promise((r) => setTimeout(r, ms));
+    let inFlight = 0;
+    let maxInFlight = 0;
+    const adapter = {
+      forge: 'gitea',
+      prView: async (pr: number) => {
+        inFlight++;
+        maxInFlight = Math.max(maxInFlight, inFlight);
+        try {
+          await delay(15);
+          return { number: pr, state: 'OPEN', headRefOid: `sha${pr}` };
+        } finally {
+          inFlight--;
+        }
+      },
+      prChecks: async () => {
+        await delay(15);
+        return [check('unit', 'SUCCESS')];
+      },
+    } as unknown as ForgeAdapter;
+    const { code, report } = await drain(c.dir, {
+      adapter: () => adapter,
+      headChecks: () => { throw new Error('unused on non-GitHub'); },
+      capacity: () => { throw new Error('unused on non-GitHub'); },
+      now: () => NOW,
+      concurrency: 3,
+    });
+    expect(code).toBe(0);
+    expect(maxInFlight).toBe(3);
+    expect(report.ready.map((r: { pr: number }) => r.pr)).toEqual([10, 11, 12, 13]);
+    expect(report.ci_queue).toBeNull();
   });
 
   test.each([
