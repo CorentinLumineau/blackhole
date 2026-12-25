@@ -1,6 +1,6 @@
 import { describe, expect, test } from 'bun:test';
 import { CADENCE_THRESHOLD, parseFirstParentLog, type PendingCommit } from '../release-policy.ts';
-import type { CliArgs, ReleaseCadenceDeps } from './deps.ts';
+import type { CadenceHandoverDeps, CliArgs, ReleaseCadenceDeps } from './deps.ts';
 import { cutRelease, handOverUnpublished } from './cut.ts';
 
 const HEAD_SHA = 'a'.repeat(40);
@@ -34,7 +34,6 @@ function makeDeps(overrides: Partial<ReleaseCadenceDeps> = {}) {
       if (cmd === 'git rev-parse HEAD') return HEAD_SHA;
       return '';
     },
-    exec: () => '',
     log: (m) => logs.push(m),
     error: (m) => errors.push(m),
     pendingCommits: () => makeCommits(fullBatch),
@@ -71,10 +70,19 @@ function makeDeps(overrides: Partial<ReleaseCadenceDeps> = {}) {
 }
 
 describe('handOverUnpublished', () => {
-  test('reports an unpublished remote tag older than 30 minutes when no newer cut ran', () => {
-    const state = makeDeps({ remoteTagExists: () => true });
-    handOverUnpublished('v1.0.0', null, CUT_ARGS, state.deps);
-    expect(state.handedOver).toEqual(['v1.0.0']);
+  test('reports an unpublished remote tag older than 30 minutes using only CadenceHandoverDeps', () => {
+    const logs: string[] = [];
+    const handedOver: string[] = [];
+    const handoverDeps: CadenceHandoverDeps = {
+      log: (m) => logs.push(m),
+      remoteTagExists: () => true,
+      releaseState: () => 'none',
+      tagCreatedIso: () => '2026-12-03T11:00:00Z',
+      reportUnpublished: (tag) => handedOver.push(tag),
+      now: () => new Date('2026-12-03T12:00:00Z'),
+    };
+    handOverUnpublished('v1.0.0', null, CUT_ARGS, handoverDeps);
+    expect(handedOver).toEqual(['v1.0.0']);
   });
 
   test('skips handover for draft, within grace period, superseded by cut, or Paris Sunday', () => {

@@ -78,7 +78,6 @@ function makeDeps(opts: {
       if (cmd === 'git rev-parse HEAD') return 'aade5d23';
       return '';
     },
-    exec: () => '',
     log: (msg) => logs.push(msg),
     error: (msg) => errors.push(msg),
     pendingCommits: () => opts.commits ?? logCommits('chore(release): prepare v1.2.0 [skip release]'),

@@ -15,10 +15,16 @@ import {
 } from '../release-cadence.ts';
 import type {
   CadenceAnchor,
+  CadenceEvaluateDeps,
   CadenceEvaluation,
   CadenceJsonStatus,
+  CadenceLogDeps,
+  CadencePrepareDeps,
+  CadencePreparedCheckDeps,
+  CadenceQueryDeps,
+  CadenceReleaseStateDeps,
+  CadencePrepareWriteDeps,
   CliArgs,
-  ReleaseCadenceDeps,
 } from './deps.ts';
 
 export function versionFromTag(tag: string | null, pkgVersion: string): string {
@@ -31,7 +37,10 @@ export function resolveTargetRelease(anchor: CadenceAnchor, commits: PendingComm
   return { bump, version, tag: `v${version}` };
 }
 
-function evaluateFreshnessSafe(deps: ReleaseCadenceDeps, tip: string): ReturnType<typeof evaluateFreshness> {
+function evaluateFreshnessSafe(
+  deps: Pick<CadenceQueryDeps, 'listVerifyRuns' | 'isAncestor'>,
+  tip: string,
+): ReturnType<typeof evaluateFreshness> {
   try {
     return evaluateFreshness(deps.listVerifyRuns(), (runSha) => deps.isAncestor(runSha, tip));
   } catch (err) {
@@ -43,7 +52,7 @@ function evaluateFreshnessSafe(deps: ReleaseCadenceDeps, tip: string): ReturnTyp
   }
 }
 
-export function evaluateCadence(deps: ReleaseCadenceDeps, force: boolean): CadenceEvaluation {
+export function evaluateCadence(deps: CadenceEvaluateDeps, force: boolean): CadenceEvaluation {
   const latestTag = deps.latestVTag();
   const commits = deps.pendingCommits(latestTag);
   const pkgVersion = deps.readPkgVersion();
@@ -91,7 +100,10 @@ function logDryRunText(status: CadenceJsonStatus, parisSunday: boolean, log: (ms
   if (status.pending === 0) log('  Nothing to release.');
 }
 
-export async function dryRunStatus(args: CliArgs, deps: ReleaseCadenceDeps): Promise<CadenceJsonStatus> {
+export async function dryRunStatus(
+  args: CliArgs,
+  deps: CadenceEvaluateDeps & Pick<CadenceLogDeps, 'log'>,
+): Promise<CadenceJsonStatus> {
   const evald = evaluateCadence(deps, args.force);
   const now = deps.now ? deps.now() : new Date();
   const parisSunday = shouldSkipCadenceForParisSunday(now, args.force);
@@ -117,7 +129,7 @@ export async function dryRunStatus(args: CliArgs, deps: ReleaseCadenceDeps): Pro
   return status;
 }
 
-function notesForBatch(tag: string, prs: MergedPr[], deps: ReleaseCadenceDeps): string {
+function notesForBatch(tag: string, prs: MergedPr[], deps: Pick<CadenceLogDeps, 'log'>): string {
   const notes = buildDeterministicNotes(tag, prs);
   deps.log(`Deterministic release notes for ${tag}`);
   return notes;
@@ -128,7 +140,7 @@ export function isAlreadyPreparedCadenceRelease(
   tag: string,
   version: string,
   latestTag: string | null,
-  deps: ReleaseCadenceDeps,
+  deps: CadencePreparedCheckDeps,
 ): boolean {
   return (
     !deps.tagExists(tag) &&
@@ -139,7 +151,12 @@ export function isAlreadyPreparedCadenceRelease(
   );
 }
 
-function assertReleaseNotYetPrepared(tag: string, deps: ReleaseCadenceDeps): void {
+function assertReleaseNotYetPrepared(
+  tag: string,
+  deps: Pick<CadenceLogDeps, 'error'> &
+    Pick<CadenceReleaseStateDeps, 'tagExists' | 'remoteTagExists'> &
+    Pick<CadencePrepareWriteDeps, 'notesExist'>,
+): void {
   if (deps.tagExists(tag) || deps.remoteTagExists(tag)) {
     deps.error(`Tag ${tag} already exists. Refusing to retag.`);
     process.exit(1);
@@ -152,7 +169,7 @@ function assertReleaseNotYetPrepared(tag: string, deps: ReleaseCadenceDeps): voi
 
 export async function prepareCadenceRelease(
   args: CliArgs,
-  deps: ReleaseCadenceDeps,
+  deps: CadencePrepareDeps,
   opts: { skipPolicyCheck?: boolean } = {},
 ): Promise<string | null> {
   const evald = evaluateCadence(deps, args.force);

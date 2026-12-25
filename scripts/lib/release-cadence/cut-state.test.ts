@@ -1,6 +1,6 @@
 import { describe, expect, spyOn, test } from 'bun:test';
 import { parseFirstParentLog, type PendingCommit } from '../release-policy.ts';
-import type { ReleaseCadenceDeps } from './deps.ts';
+import type { CadenceCutStateDeps } from './deps.ts';
 import {
   dispatchM8State,
   resumeHeadOrphan,
@@ -34,38 +34,26 @@ function makeCommits(subjects: string[]): PendingCommit[] {
   return parseFirstParentLog(raw);
 }
 
-function makeDeps(overrides: Partial<ReleaseCadenceDeps> = {}) {
+function makeDeps(overrides: Partial<CadenceCutStateDeps> = {}) {
   const logs: string[] = [];
   const errors: string[] = [];
   const gitCalls: string[] = [];
   const tagged: Array<[string, string | undefined]> = [];
   const pushed: string[] = [];
 
-  const deps: ReleaseCadenceDeps = {
+  const deps: CadenceCutStateDeps = {
     env: { CI: 'true' },
     git: (cmd) => {
       gitCalls.push(cmd);
       return '';
     },
-    exec: () => '',
     log: (m) => logs.push(m),
     error: (m) => errors.push(m),
-    pendingCommits: () => [],
-    listVerifyRuns: () => [],
-    latestVTag: () => 'v1.0.0',
-    tagDateIso: () => '2020-01-01T00:00:00Z',
-    tagCreatedIso: () => null,
     tagExists: () => false,
     remoteTagExists: () => false,
     releaseState: () => 'none',
-    reportUnpublished: () => undefined,
-    isVerified: () => true,
-    isAncestor: (ancestor, descendant) => ancestor === descendant,
-    headSha: () => '0'.repeat(40),
     readPkgVersion: () => '1.1.0',
-    writeNotes: () => undefined,
     notesExist: () => false,
-    bumpVersionAndBuild: () => undefined,
     validateRelease: () => undefined,
     tagRelease: (tag, rev) => {
       tagged.push([tag, rev]);
@@ -74,14 +62,12 @@ function makeDeps(overrides: Partial<ReleaseCadenceDeps> = {}) {
       pushed.push(tag);
       return true;
     },
-    configureGitIdentity: () => undefined,
-    now: () => new Date('2026-12-03T12:00:00Z'),
     ...overrides,
   };
   return { deps, logs, errors, gitCalls, tagged, pushed };
 }
 
-function makeCtx(deps: ReleaseCadenceDeps, overrides: Partial<CutContext> = {}): CutContext {
+function makeCtx(deps: CadenceCutStateDeps, overrides: Partial<CutContext> = {}): CutContext {
   return {
     commits: makeCommits(['chore(release): prepare v1.1.0 [skip release]']),
     pendingShipped: 0,

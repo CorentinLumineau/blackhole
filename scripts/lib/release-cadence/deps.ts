@@ -59,17 +59,28 @@ export type CadenceJsonStatus = {
 /** `draft` is a release someone may be holding, so it is neither published nor missing. */
 export type ReleaseState = 'published' | 'draft' | 'none';
 
-/** The tag reads throw when git fails: `null` and `false` only ever mean absent, so the cut never runs on a guess. */
-export type ReleaseCadenceDeps = {
-  env: NodeJS.ProcessEnv;
-  git: (cmd: string) => string;
-  exec: (cmd: string) => string;
+export type CadenceLogDeps = {
   log: (msg: string) => void;
   error: (msg: string) => void;
+};
+
+export type CadenceClockEnvDeps = {
+  env: NodeJS.ProcessEnv;
+  now?: () => Date;
+};
+
+export type CadenceQueryDeps = {
   pendingCommits: (latestTag: string | null) => PendingCommit[];
   listVerifyRuns: () => VerifyRun[];
   latestVTag: () => string | null;
   tagDateIso: (tag: string) => string | null;
+  isVerified: (sha: string) => boolean;
+  isAncestor: (ancestor: string, descendant: string) => boolean;
+  headSha: () => string;
+};
+
+/** The tag reads throw when git fails: `null` and `false` only ever mean absent, so the cut never runs on a guess. */
+export type CadenceReleaseStateDeps = {
   /** When the tag itself was made. `tagDateIso` gives its commit's date, which is older for a tag set later. */
   tagCreatedIso: (tag: string) => string | null;
   tagExists: (tag: string) => boolean;
@@ -77,20 +88,56 @@ export type ReleaseCadenceDeps = {
   releaseState: (tag: string) => ReleaseState;
   /** Hands a tag to the workflow's `publish` job. */
   reportUnpublished: (tag: string) => void;
-  isVerified: (sha: string) => boolean;
-  isAncestor: (ancestor: string, descendant: string) => boolean;
-  headSha: () => string;
   readPkgVersion: () => string;
-  writeNotes: (tag: string, markdown: string) => void;
+};
+
+export type CadencePrepareWriteDeps = {
   notesExist: (tag: string) => boolean;
+  writeNotes: (tag: string, markdown: string) => void;
   bumpVersionAndBuild: (version: string) => void;
+};
+
+export type CadenceGitPublishDeps = {
+  git: (cmd: string) => string;
+  configureGitIdentity: () => void;
   validateRelease: (tag: string) => void;
   tagRelease: (tag: string, rev?: string) => void;
   /** False when main moved during the cut and nothing was pushed. */
   pushRelease: (tag: string) => boolean;
-  configureGitIdentity: () => void;
-  now?: () => Date;
 };
+
+export type CadenceEvaluateDeps = CadenceQueryDeps &
+  Pick<CadenceReleaseStateDeps, 'readPkgVersion'> &
+  Pick<CadenceClockEnvDeps, 'now'>;
+
+export type CadencePreparedCheckDeps = Pick<CadenceQueryDeps, 'pendingCommits'> &
+  Pick<CadenceReleaseStateDeps, 'tagExists' | 'remoteTagExists' | 'readPkgVersion'> &
+  Pick<CadencePrepareWriteDeps, 'notesExist'>;
+
+export type CadencePrepareDeps = CadenceEvaluateDeps &
+  CadenceLogDeps &
+  Pick<CadenceReleaseStateDeps, 'tagExists' | 'remoteTagExists'> &
+  CadencePrepareWriteDeps;
+
+export type CadenceTagPushDeps = CadenceLogDeps &
+  Pick<CadenceClockEnvDeps, 'env'> &
+  Pick<CadenceGitPublishDeps, 'git' | 'validateRelease' | 'tagRelease' | 'pushRelease'>;
+
+export type CadenceCutStateDeps = CadenceTagPushDeps &
+  Pick<CadenceReleaseStateDeps, 'tagExists' | 'remoteTagExists' | 'releaseState' | 'readPkgVersion'> &
+  Pick<CadencePrepareWriteDeps, 'notesExist'>;
+
+export type CadenceHandoverDeps = Pick<CadenceLogDeps, 'log'> &
+  Pick<CadenceClockEnvDeps, 'now'> &
+  Pick<CadenceReleaseStateDeps, 'remoteTagExists' | 'releaseState' | 'tagCreatedIso' | 'reportUnpublished'>;
+
+/** Full composed dependency bag for top-level release-cadence orchestration. */
+export type ReleaseCadenceDeps = CadenceLogDeps &
+  CadenceClockEnvDeps &
+  CadenceQueryDeps &
+  CadenceReleaseStateDeps &
+  CadencePrepareWriteDeps &
+  CadenceGitPublishDeps;
 
 export type CadenceEvaluation = {
   anchor: CadenceAnchor;
@@ -211,7 +258,6 @@ export function createDefaultReleaseCadenceDeps(
   return {
     env: process.env,
     git,
-    exec: git,
     log: (msg) => console.log(msg),
     error: (msg) => console.error(msg),
     pendingCommits: (latestTag) => defaultPendingCommits(git, latestTag),

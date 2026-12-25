@@ -14,7 +14,15 @@ import {
 } from '../release-cadence.ts';
 import {
   releaseCommitPaths,
+  type CadenceClockEnvDeps,
+  type CadenceEvaluateDeps,
   type CadenceEvaluation,
+  type CadenceGitPublishDeps,
+  type CadenceHandoverDeps,
+  type CadenceLogDeps,
+  type CadencePrepareDeps,
+  type CadencePreparedCheckDeps,
+  type CadenceTagPushDeps,
   type CliArgs,
   type ReleaseCadenceDeps,
 } from './deps.ts';
@@ -36,7 +44,7 @@ function quotedGitPaths(paths: string[]): string {
   return paths.map((p) => `'${p.replace(/'/g, `'\\''`)}'`).join(' ');
 }
 
-function resolveUnpublishedHandoverTime(tag: string, deps: ReleaseCadenceDeps): Date | null {
+function resolveUnpublishedHandoverTime(tag: string, deps: CadenceHandoverDeps): Date | null {
   if (!deps.remoteTagExists(tag)) return null;
   const state = deps.releaseState(tag);
   if (state === 'published') return null;
@@ -57,7 +65,7 @@ function resolveUnpublishedHandoverTime(tag: string, deps: ReleaseCadenceDeps): 
  * ADR-063 M8: a pushed tag whose publish failed goes to the `publish` job of this run. A new cut goes first, since a tag
  * that can never publish must not block later releases, so `cut` only names the version it leaves behind.
  */
-export function handOverUnpublished(tag: string, cut: string | null, args: CliArgs, deps: ReleaseCadenceDeps): void {
+export function handOverUnpublished(tag: string, cut: string | null, args: CliArgs, deps: CadenceHandoverDeps): void {
   const now = resolveUnpublishedHandoverTime(tag, deps);
   if (!now) return;
   if (cut) {
@@ -72,23 +80,32 @@ export function handOverUnpublished(tag: string, cut: string | null, args: CliAr
   deps.reportUnpublished(tag);
 }
 
-function shouldSkipBeforeEvaluation(args: CliArgs, ctx: CutContext): boolean {
-  const now = ctx.deps.now ? ctx.deps.now() : new Date();
+function shouldSkipBeforeEvaluation(
+  args: CliArgs,
+  headSubject: string,
+  pendingShipped: number,
+  deps: Pick<CadenceLogDeps, 'log'> & Pick<CadenceClockEnvDeps, 'now'>,
+): boolean {
+  const now = deps.now ? deps.now() : new Date();
   if (shouldSkipCadenceForParisSunday(now, args.force)) {
-    ctx.deps.log('Europe/Paris is Sunday — skipping cadence cut (no Sunday work).');
+    deps.log('Europe/Paris is Sunday — skipping cadence cut (no Sunday work).');
     return true;
   }
-  if (headHasSkipRelease(ctx.headSubject) && ctx.pendingShipped < CADENCE_THRESHOLD) {
-    ctx.deps.log(
-      `HEAD contains [skip release] and only ${ctx.pendingShipped} shipped PR(s) are pending (threshold ${CADENCE_THRESHOLD}) — skipping cadence cut.`,
+  if (headHasSkipRelease(headSubject) && pendingShipped < CADENCE_THRESHOLD) {
+    deps.log(
+      `HEAD contains [skip release] and only ${pendingShipped} shipped PR(s) are pending (threshold ${CADENCE_THRESHOLD}) — skipping cadence cut.`,
     );
     return true;
   }
   return false;
 }
 
-function hasResumablePreparedCommit(ctx: CutContext): boolean {
-  const { commits, latestTag, pkgVersion, deps } = ctx;
+function hasResumablePreparedCommit(
+  commits: CutContext['commits'],
+  latestTag: string | null,
+  pkgVersion: string,
+  deps: CadencePreparedCheckDeps,
+): boolean {
   return commits.some((c) => {
     const preparedTag = orphanReleaseTag(c.subject);
     if (preparedTag === null || !isAlreadyPreparedCadenceRelease(preparedTag, preparedTag.slice(1), latestTag, deps)) {
@@ -101,7 +118,7 @@ function hasResumablePreparedCommit(ctx: CutContext): boolean {
   });
 }
 
-function evaluateCutGates(deps: ReleaseCadenceDeps, gateForce: boolean): CadenceEvaluation | null {
+function evaluateCutGates(deps: CadenceEvaluateDeps & CadenceLogDeps, gateForce: boolean): CadenceEvaluation | null {
   const first = evaluateCadence(deps, gateForce);
   if (!first.decision.cut) {
     deps.log(`No cut (${first.decision.class}): ${first.decision.reason}`);
@@ -125,7 +142,11 @@ function evaluateCutGates(deps: ReleaseCadenceDeps, gateForce: boolean): Cadence
   return second;
 }
 
-async function prepareAndCommitArtifacts(tag: string, args: CliArgs, deps: ReleaseCadenceDeps): Promise<boolean> {
+async function prepareAndCommitArtifacts(
+  tag: string,
+  args: CliArgs,
+  deps: CadencePrepareDeps & Pick<CadenceGitPublishDeps, 'git'>,
+): Promise<boolean> {
   if (deps.notesExist(tag)) {
     deps.error(`Release notes already exist: .github/releases/${tag}.md`);
     process.exit(1);
@@ -147,7 +168,7 @@ async function prepareAndCommitArtifacts(tag: string, args: CliArgs, deps: Relea
 async function executeReleaseCut(
   second: CadenceEvaluation,
   args: CliArgs,
-  deps: ReleaseCadenceDeps,
+  deps: CadencePrepareDeps & CadenceTagPushDeps,
 ): Promise<string | null> {
   const allCommits = deps.pendingCommits(second.anchor.latestTag);
   const { version, tag } = resolveTargetRelease(second.anchor, allCommits, deps.readPkgVersion());
@@ -199,11 +220,11 @@ async function attemptCut(
   const headOrphan = resumeHeadOrphan(headSubject, deps);
   if (headOrphan.handled) return headOrphan.tag;
 
-  if (shouldSkipBeforeEvaluation(args, ctx)) return null;
+  if (shouldSkipBeforeEvaluation(args, headSubject, pendingShipped, deps)) return null;
 
   // An untagged prepared release always resumes: its notes and version bump are already on main,
   // so the interval gate (which a forced below-threshold cut never met) must not strand it.
-  const gateForce = args.force || hasResumablePreparedCommit(ctx);
+  const gateForce = args.force || hasResumablePreparedCommit(commits, latestTag, pkgVersion, deps);
   const second = evaluateCutGates(deps, gateForce);
   if (!second) return null;
 

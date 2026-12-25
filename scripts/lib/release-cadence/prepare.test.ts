@@ -1,6 +1,6 @@
 import { describe, expect, spyOn, test } from 'bun:test';
 import { CADENCE_THRESHOLD, parseFirstParentLog, type PendingCommit } from '../release-policy.ts';
-import type { CliArgs, ReleaseCadenceDeps } from './deps.ts';
+import type { CadencePrepareDeps, CliArgs } from './deps.ts';
 import {
   dryRunStatus,
   evaluateCadence,
@@ -25,7 +25,7 @@ function makeCommits(subjects: string[]): PendingCommit[] {
   return parseFirstParentLog(raw);
 }
 
-function makeDeps(overrides: Partial<ReleaseCadenceDeps> = {}) {
+function makeDeps(overrides: Partial<CadencePrepareDeps> = {}) {
   const logs: string[] = [];
   const errors: string[] = [];
   const written = new Map<string, string>();
@@ -34,21 +34,15 @@ function makeDeps(overrides: Partial<ReleaseCadenceDeps> = {}) {
     i === 0 ? 'feat: first (#1)' : `fix: item ${i + 1} (#${i + 1})`,
   );
 
-  const deps: ReleaseCadenceDeps = {
-    env: { CI: 'true' },
-    git: () => '',
-    exec: () => '',
+  const deps: CadencePrepareDeps = {
     log: (m) => logs.push(m),
     error: (m) => errors.push(m),
     pendingCommits: () => makeCommits(fullBatch),
     listVerifyRuns: () => [{ status: 'completed', conclusion: 'success', headSha: HEAD_SHA }],
     latestVTag: () => 'v1.0.0',
     tagDateIso: () => '2020-01-01T00:00:00Z',
-    tagCreatedIso: () => null,
     tagExists: () => false,
     remoteTagExists: () => false,
-    releaseState: () => 'none',
-    reportUnpublished: () => undefined,
     isVerified: () => true,
     isAncestor: (ancestor, descendant) => ancestor === descendant,
     headSha: () => HEAD_SHA,
@@ -58,10 +52,6 @@ function makeDeps(overrides: Partial<ReleaseCadenceDeps> = {}) {
     },
     notesExist: (tag) => written.has(tag),
     bumpVersionAndBuild: (v) => bumped.push(v),
-    validateRelease: () => undefined,
-    tagRelease: () => undefined,
-    pushRelease: () => true,
-    configureGitIdentity: () => undefined,
     now: () => new Date('2026-12-03T12:00:00Z'),
     ...overrides,
   };
@@ -171,7 +161,7 @@ describe('isAlreadyPreparedCadenceRelease & prepareCadenceRelease', () => {
 
   test('prepareCadenceRelease exits 1 when baseline tag is missing or tag/notes already exist', async () => {
     const args: CliArgs = { prepare: true, cut: false, force: false, json: false };
-    const cases: Array<[string, Partial<ReleaseCadenceDeps>, string]> = [
+    const cases: Array<[string, Partial<CadencePrepareDeps>, string]> = [
       ['no baseline tag', { latestVTag: () => null }, 'No v* tag found'],
       ['existing tag', { tagExists: () => true }, 'Tag v1.1.0 already exists'],
       ['existing notes', { notesExist: () => true }, 'Release notes already exist'],
