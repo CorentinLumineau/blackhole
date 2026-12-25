@@ -8,7 +8,7 @@ import { REVIEW_LABEL } from './lib/campaign-status/pr-signals.ts';
 import { approvalGap, type ApprovalGap } from './lib/merge-gate/pr-readiness.ts';
 import { adapterForCampaign } from './lib/forge-adapter/for-campaign.ts';
 import type { ForgeAdapter, ForgeIssue, ForgePr } from './lib/forge-adapter/types.ts';
-import { isOwnerAssociation, readTrustedAuthors, withAssociations } from './lib/author-trust.ts';
+import { ACCEPT_DECISION, awaitsAcceptance, isAcceptComment, isOwnerAssociation, readTrustedAuthors, withAssociations } from './lib/author-trust.ts';
 import { readJsonFile } from './lib/fs.ts';
 import { GIT_REPO_ENV_VARS } from './lib/git-env-guard.ts';
 import { MERGED_PR_LIMIT } from './lib/campaign-status/forge.ts';
@@ -81,7 +81,7 @@ async function readIssues(adapter: ForgeAdapter, queue: QueueJson | null): Promi
   return { issues, gone };
 }
 
-/** The open issues and open fork pull requests with their authors' association read where the forge's rows leave it out (`associationReader`); no other row is judged by its author. */
+/** The open issues and open fork pull requests with their authors' association read where the forge's rows leave it out (`associationReader`); of the other rows none starts work, so none is read. */
 async function withAuthors(adapter: ForgeAdapter, issues: ForgeIssue[], prs: ForgePr[], trusted: ReadonlySet<string>): Promise<{ issues: ForgeIssue[]; prs: ForgePr[] }> {
   const reader = adapter.associationReader?.();
   const unread = new Set<string>();
@@ -198,7 +198,8 @@ async function readLandings(prs: number[], read: (pr: number) => PrLanding | nul
 /**
  * The owner-decision recheck's reads: the latest `Owner decision PD-NN` comment of each selected
  * blocked entry's issue, read serially, from an owner, member or collaborator only (`OWNER_ASSOCIATIONS`;
- * the repo may be public, and a bot in `trusted_authors` files issues but decides nothing). Entries a pending decision blocks are not read. Fails closed: a read that throws,
+ * the repo may be public, and a bot in `trusted_authors` files issues but decides nothing). On an issue that waits for
+ * acceptance only `isAcceptComment` counts. Entries a pending decision blocks are not read. Fails closed: a read that throws,
  * an adapter without `issueComments` (nothing is read, the pending holds still apply) and a malformed
  * `pending-decisions.json` (an answered id cannot be told from a pending one) leave the entries blocked,
  * and a failed read is repeated next sync.
@@ -222,8 +223,10 @@ async function readOwnerDecisions(adapter: ForgeAdapter, campaignDir: string, qu
     try {
       const comments = await (readComments as NonNullable<typeof readComments>)(n);
       read.add(String(n));
-      const latest = [...comments].reverse().find((c) => OWNER_DECISION_COMMENT.test(c.body) && isOwnerAssociation(c.authorAssociation));
-      if (latest) ownerDecisions[String(n)] = { id: (OWNER_DECISION_COMMENT.exec(latest.body) as RegExpExecArray)[1].toUpperCase(), at: latest.createdAt };
+      const waits = awaitsAcceptance(queue?.issues?.[String(n)]);
+      const idIn = (body: string): string | undefined => (waits ? (isAcceptComment(body) ? ACCEPT_DECISION : undefined) : OWNER_DECISION_COMMENT.exec(body)?.[1].toUpperCase());
+      const latest = [...comments].reverse().find((c) => isOwnerAssociation(c.authorAssociation) && idIn(c.body));
+      if (latest) ownerDecisions[String(n)] = { id: idIn(latest.body) as string, at: latest.createdAt };
     } catch (error) {
       console.error(`forge-sync: comments of #${n} not read, so it stays blocked until the next sync: ${oneLine(error instanceof Error ? error.message : String(error))}`);
     }

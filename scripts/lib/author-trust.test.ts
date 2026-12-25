@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'bun:test';
-import { acceptanceOf, asHeld, awaitsAcceptance, isOutsidePr, isTrustedAuthor, OUTSIDE_AUTHOR, OUTSIDE_AUTHOR_NO_LABEL, readTrustedAuthors, TEXT_CHANGED, textDigest, withAssociations, withoutText } from './author-trust.ts';
+import { acceptanceOf, asHeld, awaitsAcceptance, INGEST_NOTE, isAcceptComment, isOutsidePr, isTrustedAuthor, OUTSIDE_AUTHOR, OUTSIDE_AUTHOR_NO_LABEL, readTrustedAuthors, TEXT_CHANGED, textDigest, withAssociations, withoutHold, withoutText } from './author-trust.ts';
 import type { ForgeIssue, ForgePr } from './forge-adapter/types.ts';
 
 const trusted = readTrustedAuthors({ trusted_authors: ['Helper[bot]'] });
@@ -39,25 +39,36 @@ test('only a pull request from a fork by an author who is not trusted is an outs
 describe('acceptanceOf', () => {
   const rules = { trusted, labelAccepts: true };
 
+  const text = textDigest(issue());
+  const changed = issue({ body: 'As PDF.' });
+  const newText = textDigest(changed);
+
   test('the label accepts the text it was put on, and that acceptance outlives the label', () => {
-    expect(acceptanceOf(issue(), undefined, rules)).toEqual({ held: true, note: OUTSIDE_AUTHOR });
-    const accepted = acceptanceOf(issue({ labels: READY }), undefined, rules);
-    expect(accepted).toEqual({ held: false, accepted_text: textDigest(issue()) });
-    expect(acceptanceOf(issue(), accepted, rules)).toEqual(accepted);
+    expect(acceptanceOf(issue(), undefined, rules)).toEqual({ held: true, note: OUTSIDE_AUTHOR, waiting_text: text });
+    for (const seen of [undefined, { waiting_text: text, labels: ['bug'] }]) {
+      expect(acceptanceOf(issue({ labels: READY }), seen, rules)).toEqual({ held: false, accepted_text: text });
+    }
+    expect(acceptanceOf(issue(), { accepted_text: text }, rules)).toEqual({ held: false, accepted_text: text });
   });
 
-  test('a changed text waits again, until the label was off and is back', () => {
-    const accepted = { accepted_text: textDigest(issue()) };
-    const changed = issue({ body: 'As PDF.' });
-    const labelled = acceptanceOf({ ...changed, labels: READY }, accepted, rules);
-    expect(labelled).toEqual({ held: true, note: TEXT_CHANGED, ...accepted });
-    const off = acceptanceOf(changed, accepted, rules);
-    expect(off).toEqual({ held: true, note: OUTSIDE_AUTHOR });
-    expect(acceptanceOf({ ...changed, labels: READY }, off, rules)).toMatchObject({ held: false });
+  test('a text changed beside or after the label waits, until the label was off for one sync and is back', () => {
+    const labelled = { ...changed, labels: READY };
+    const again = { held: true, note: TEXT_CHANGED, waiting_text: newText } as const;
+    expect(acceptanceOf(labelled, { accepted_text: text, labels: ['ready'] }, rules)).toEqual(again);
+    expect(acceptanceOf(labelled, { waiting_text: text, labels: [] }, rules)).toEqual(again);
+    expect(acceptanceOf(labelled, { waiting_text: newText, labels: ['ready'] }, rules)).toEqual(again);
+    expect(acceptanceOf(changed, { accepted_text: text, waiting_text: newText, labels: ['ready'] }, rules)).toEqual({ held: true, note: OUTSIDE_AUTHOR, waiting_text: newText });
+    expect(acceptanceOf(labelled, { accepted_text: text, waiting_text: newText, labels: [] }, rules)).toEqual({ held: false, accepted_text: newText });
   });
 
   test('a label accepts nothing where an author may set it', () => {
-    expect(acceptanceOf(issue({ labels: READY }), undefined, { trusted, labelAccepts: false })).toEqual({ held: true, note: OUTSIDE_AUTHOR_NO_LABEL });
+    expect(acceptanceOf(issue({ labels: READY }), undefined, { trusted, labelAccepts: false })).toEqual({ held: true, note: OUTSIDE_AUTHOR_NO_LABEL, waiting_text: text });
+  });
+
+  test('a closed issue is not judged, unless it was waiting', () => {
+    const row = issue({ state: 'CLOSED', authorAssociation: undefined });
+    expect(acceptanceOf(row, { status: 'in-flight' }, rules)).toEqual({ held: false });
+    expect(acceptanceOf(row, { status: 'blocked', awaiting_acceptance: true }, rules)).toMatchObject({ held: true });
   });
 
   test('a trusted author needs no acceptance', () => {
@@ -80,11 +91,32 @@ test('withoutText keeps the author and none of the text', () => {
   expect(withoutText(issue({ author: { login: 'a b\nc' } })).title).toBe('Issue by an unknown author');
 });
 
-test('asHeld takes the worker off and keeps another wait', () => {
+test.each([
+  ['Owner decision PD-0', true],
+  ['Looks fine.\r\n\r\nowner decision pd-0.\r\nThanks', true],
+  ['> Owner decision PD-0\n\nNo, this is not for you to decide.', false],
+  ['This waits until somebody comments `Owner decision PD-0`.', false],
+  ['```\nOwner decision PD-0\n```', false],
+  ['```\nOwner decision PD-0', false],
+  ['```\ncode\n```\nOwner decision PD-0', true],
+  ['Owner decision PD-0: rejected', false],
+  ['Owner decision PD-12', false],
+])('isAcceptComment reads %j as %p', (body, expected) => expect(isAcceptComment(body)).toBe(expected));
+
+test('asHeld takes the worker off, and withoutHold gives back the wait or note that lay under it', () => {
   const dispatch = { receipt_id: 'r', role: 'implementer', step: 'implement', at: '2026-11-17T12:00:00.000Z' };
-  expect(asHeld({ status: 'in-flight', notes: 'x', dispatch }, OUTSIDE_AUTHOR)).toEqual({ status: 'blocked', notes: OUTSIDE_AUTHOR, awaiting_acceptance: true });
-  expect(asHeld({ status: 'blocked', notes: 'awaiting-user: which one?' }, OUTSIDE_AUTHOR).notes).toBe('awaiting-user: which one?');
-  expect(asHeld({ status: 'blocked', notes: TEXT_CHANGED }, OUTSIDE_AUTHOR).notes).toBe(OUTSIDE_AUTHOR);
+  const under = (entry: Parameters<typeof asHeld>[0]) => withoutHold(asHeld(asHeld(entry, OUTSIDE_AUTHOR), TEXT_CHANGED));
+  expect(asHeld({ status: 'in-flight', notes: 'x', dispatch }, OUTSIDE_AUTHOR)).toEqual({ status: 'blocked', notes: OUTSIDE_AUTHOR, awaiting_acceptance: true, held_from: { status: 'ready', notes: 'x' } });
+  expect(under({ status: 'in-flight', notes: 'x', dispatch })).toEqual({ status: 'ready', notes: 'x' });
+  expect(under({ status: 'ready', notes: INGEST_NOTE })).toEqual({ status: 'ready', notes: null });
+  expect(under({ status: 'blocked', notes: 'awaiting-user: which one?' })).toEqual({ status: 'blocked', notes: 'awaiting-user: which one?' });
+  expect(under({ status: 'blocked', phase: 'done' })).toEqual({ status: 'blocked', phase: 'done', notes: null });
+  expect(withoutHold({ status: 'blocked', notes: OUTSIDE_AUTHOR })).toEqual({ status: 'ready', notes: null });
+  expect(withoutHold({ status: 'merged', awaiting_acceptance: true, notes: 'done' })).toEqual({ status: 'merged', notes: 'done' });
+  expect(withoutHold({ status: 'blocked', notes: 'awaiting-user: x' })).toEqual({ status: 'blocked', notes: 'awaiting-user: x' });
+});
+
+test('awaitsAcceptance reads the field, and the note alone of an earlier version', () => {
   expect(awaitsAcceptance({ notes: OUTSIDE_AUTHOR })).toBe(true);
   expect(awaitsAcceptance({ notes: `${OUTSIDE_AUTHOR}; low information` })).toBe(true);
   expect(awaitsAcceptance({ awaiting_acceptance: true, notes: null })).toBe(true);
@@ -111,7 +143,8 @@ describe('withAssociations', () => {
     };
     expect((await withAssociations([issue({ authorAssociation: undefined })], flaky, trusted, (l) => unread.push(l)))[0].authorAssociation).toBe('OWNER');
     const down = async () => Promise.reject(new Error('HTTP 500'));
-    expect((await withAssociations([issue({ authorAssociation: undefined })], down, trusted, (l) => unread.push(l)))[0].authorAssociation).toBeUndefined();
+    const [row] = await withAssociations([issue({ authorAssociation: undefined })], down, trusted, (l) => unread.push(l));
+    expect(row).toMatchObject({ authorAssociation: undefined, associationUnread: true });
     expect(unread).toEqual(['someone']);
   });
 

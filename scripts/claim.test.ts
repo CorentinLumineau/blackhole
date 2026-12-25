@@ -12,6 +12,7 @@ let dir: string;
 const writeConfig = (extra: Record<string, unknown> = {}): void => fs.writeFileSync(path.join(dir, 'config.json'), JSON.stringify({ repo: 'o/r', forge: 'github', ...extra }));
 beforeEach(() => {
   dir = fs.mkdtempSync(path.join(os.tmpdir(), 'claim-'));
+  writeQueue({});
 });
 afterEach(() => fs.rmSync(dir, { recursive: true, force: true }));
 
@@ -25,7 +26,9 @@ const fakeAdapter = (verdict: Record<string, unknown> = { verdict: 'CLAIMED' }) 
   return { adapter, calls };
 };
 const args = (...extra: string[]) => ['--campaign-dir', dir, ...extra];
-const writeQueue = (issues: Record<string, unknown>): void => fs.writeFileSync(path.join(dir, 'queue.json'), JSON.stringify({ issues }));
+/** The issues these tests claim, as a sync left them; a claim of any other reads its author on the forge first. */
+const QUEUED = Object.fromEntries([1, 3, 10, 11, 12, 13, 50, 55, 77, 88, 999].map((n) => [String(n), {}]));
+const writeQueue = (issues: Record<string, unknown>): void => fs.writeFileSync(path.join(dir, 'queue.json'), JSON.stringify({ issues: { ...QUEUED, ...issues } }));
 const noGit: GitRunner = () => null;
 const refsGit = (...lines: string[]): GitRunner => (_cwd, a) => (a[0] === 'for-each-ref' ? lines.join('\n') : null);
 
@@ -42,6 +45,33 @@ describe('runClaim', () => {
     }
     const f = fakeAdapter();
     expect(await runClaim(args('--release', '12'), { adapter: f.adapter, git: noGit })).toMatchObject({ verdict: 'RELEASED' });
+  });
+
+  test.each([
+    ['the owner', { authorAssociation: 'OWNER' }, 'CLAIMED'],
+    ['a listed bot', { author: { login: 'helper[bot]' }, authorAssociation: 'NONE' }, 'CLAIMED'],
+    ['an outside account', { authorAssociation: 'NONE' }, 'HELD'],
+    ['an outside account, accepted by label', { authorAssociation: 'NONE', labels: [{ name: 'ready' }] }, 'CLAIMED'],
+    ['a member, by a read of the access', { author: { login: 'dev' } }, 'CLAIMED'],
+    ['an account whose access cannot be read', { author: { login: 'down' } }, 'HELD'],
+    ['an unknown author', { author: undefined }, 'HELD'],
+  ])('an issue with no queue entry, by %s, is judged on the forge', async (_name, row, verdict) => {
+    writeConfig({ catchup: { lane: 'acct-a' }, trusted_authors: ['helper[bot]'] });
+    const f = fakeAdapter();
+    const adapter = Object.assign(f.adapter, {
+      issueView: async (number: number) => ({ number, title: 't', body: '', labels: [], milestone: null, state: 'OPEN' as const, author: { login: 'someone' }, ...row }),
+      associationReader: () => async ({ login }: { login: string }) => {
+        if (login === 'down') throw new Error('HTTP 500');
+        return login === 'dev' ? 'MEMBER' : 'NONE';
+      },
+    });
+    const errors = spyOn(console, 'error').mockImplementation(() => {});
+    try {
+      expect(await runClaim(args('--claim', '70'), { adapter, git: noGit })).toMatchObject({ verdict, issue: 70, ...(verdict === 'HELD' ? { held_by: 'awaiting-acceptance' } : {}) });
+    } finally {
+      errors.mockRestore();
+    }
+    expect(f.calls).toHaveLength(verdict === 'HELD' ? 0 : 1);
   });
 
   test('no lane and no repo prints SKIP, probed false, and never calls the forge', async () => {

@@ -62,6 +62,9 @@ export type RescoreOptions = { now: Date; maxAgeDays?: number };
 
 const toRequest = (i: ForgeIssue, rescore?: Rescore): ScoreRequest => ({ number: i.number, title: i.title, labels: i.labels.map((l) => l.name), body: (i.body ?? '').slice(0, BODY_EXCERPT), ...(rescore ? { rescore } : {}) });
 
+/** The score an issue has. On one the owner accepted from an outside author only the queue's counts: its text may name another. */
+const scoreOf = (e: QueueIssue, issue: ForgeIssue): Pareto | null | undefined => e.pareto ?? (e.accepted_text === undefined ? parseParetoLine(issue.body ?? '') : undefined);
+
 /**
  * Ready entries due a score, lowest number first: those with no stored priority whose forge body
  * carries no valid `Pareto:` line, and, when `opts` is given, scored ones whose score is stale.
@@ -72,7 +75,7 @@ export function scoreRequests(queue: QueueJson | null, issues: ForgeIssue[], opt
     .filter(([n, e]) => e.status === 'ready' && byNumber.has(n))
     .flatMap(([n, e]): ScoreRequest[] => {
       const issue = byNumber.get(n)!;
-      const current = e.pareto ?? parseParetoLine(issue.body ?? '');
+      const current = scoreOf(e, issue);
       if (!current) return [toRequest(issue)];
       const reason = opts && staleness(e, issue, opts.now, opts.maxAgeDays, queue?.issues);
       return reason ? [toRequest(issue, { gain: current.gain, effort: current.effort, priority: current.priority, reason })] : [];
@@ -118,7 +121,8 @@ async function stampAfterWrites(adapter: ForgeAdapter, queue: QueueJson, written
  * valid line is re-scored only when `opts.rescore` is given and its score is stale (`staleness`);
  * otherwise the forge line wins and only its label is reconciled, which heals a run that
  * stopped between the body edit and the label edit. Forge errors propagate, so a score is never
- * recorded in the queue without its forge write.
+ * recorded in the queue without its forge write. On an issue the owner accepted from an outside author the queue's score wins
+ * over the line, and the rationale stays in the queue: in the body it would be a new text, which waits for the owner again.
  */
 export async function applyScores(adapter: ForgeAdapter, queue: QueueJson, issues: ForgeIssue[], scores: Score[], opts: { now?: Date; rescore?: { maxAgeDays?: number } } = {}): Promise<{ queue: QueueJson; outcomes: ApplyOutcome[] }> {
   const now = opts.now ?? new Date();
@@ -146,16 +150,18 @@ export async function applyScores(adapter: ForgeAdapter, queue: QueueJson, issue
       outcomes.push({ number: score.number, result: 'skipped', reason: 'waits for the owner to accept it' });
       continue;
     }
-    const existing = parseParetoLine(issue.body ?? '');
+    const outside = entry.accepted_text !== undefined;
+    const existing = outside ? scoreOf(entry, issue) : parseParetoLine(issue.body ?? '');
+    const line = ({ gain, effort, rationale }: Pick<Score, 'gain' | 'effort'> & { rationale?: string }) => ({ gain, effort, ...(outside || rationale === undefined ? {} : { rationale }) });
     const due = existing && opts.rescore && staleness(entry, issue, now, opts.rescore.maxAgeDays, next.issues);
     if (existing && !due) {
-      if (await rescoreIssue(adapter, issue, existing)) written.add(score.number);
+      if (await rescoreIssue(adapter, issue, line(existing))) written.add(score.number);
       const kept = entry.pareto?.priority === existing.priority ? entry.pareto : undefined;
       next.issues![String(score.number)] = { ...entry, pareto: { ...existing, ...(kept?.scored_at ? { scored_at: kept.scored_at } : {}), ...(kept?.rationale ? { rationale: kept.rationale } : {}), ...(kept?.basis ? { basis: kept.basis } : {}) } };
       outcomes.push({ number: score.number, result: 'already-scored' });
       continue;
     }
-    if (await rescoreIssue(adapter, { ...issue, body: issue.body ?? '' }, score)) written.add(score.number);
+    if (await rescoreIssue(adapter, { ...issue, body: issue.body ?? '' }, line(score))) written.add(score.number);
     store(score.number, { gain: score.gain, effort: score.effort, priority: paretoPriority(score.gain, score.effort) }, score.rationale);
     outcomes.push({ number: score.number, result: due ? 'rescored' : 'scored' });
   }

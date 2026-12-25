@@ -350,6 +350,43 @@ describe('forge-sync of issues by authors who are not trusted', () => {
     expect([queue['1'].status, queue['2'].status, queue['3'].status]).toEqual(['ready', 'blocked', 'blocked']);
   });
 
+  test.each([
+    ['gitea', 'ready'],
+    ['github', 'ready'],
+    ['gitlab', 'blocked'],
+  ] as const)('on %s an outside issue filed with the label ready is %s', async (forge, status) => {
+    configure({ forge, trusted_authors: ['helper[bot]'] });
+    const labels = [{ name: 'ready' }];
+    const issues = [issue(1, by('someone', { labels })), issue(2, by('other[bot]')), issue(3, by('helper[bot]')), issue(4, by('dev')), issue(5, { author: undefined, authorAssociation: undefined })];
+    await runForgeSync(campaign(), { adapter: fakeForge({ forge, issues, prs: { all: [] }, associations: { someone: 'NONE', 'other[bot]': 'NONE', dev: 'COLLABORATOR' } }), now: NOW });
+    const queue = read('queue.json').issues as Record<string, { status: string }>;
+    expect([1, 2, 3, 4, 5].map((n) => queue[String(n)].status)).toEqual([status, 'blocked', 'ready', 'ready', 'blocked']);
+  });
+
+  test('a fork pull request holds its issue when the access read says its author is trusted', async () => {
+    const fork = (login: string): ForgePr => ({ number: 9, title: 'p', body: 'Closes #1', headRefName: 'patch-1', headRepoIsFork: true, author: { login }, state: 'OPEN', mergedAt: null });
+    for (const [login, status] of [['dev', 'blocked'], ['someone', 'ready']]) {
+      fs.rmSync(path.join(campaign(), 'queue.json'), { force: true });
+      await runForgeSync(campaign(), { adapter: fakeForge({ issues: [issue(1)], prs: { all: [fork(login)] }, associations: { dev: 'COLLABORATOR', someone: 'NONE' } }), now: NOW });
+      expect((read('queue.json').issues as Record<string, { status: string }>)['1'].status).toBe(status);
+    }
+  });
+
+  test('of the owner comments only the acceptance phrase releases a waiting issue', async () => {
+    const issues = [issue(1, by('someone', { authorAssociation: 'NONE', updatedAt: '2026-11-17T13:30:00.000Z' }))];
+    const comment = (body: string, authorAssociation = 'OWNER') => ({ id: 1, body, createdAt: '2026-11-17T13:00:00.000Z', authorAssociation });
+    const after = async (body: string, association?: string) => {
+      fs.rmSync(path.join(campaign(), 'queue.json'), { force: true });
+      await runForgeSync(campaign(), { adapter: fakeForge({ issues, prs: { all: [] } }), now: NOW });
+      await runForgeSync(campaign(), { adapter: fakeForge({ issues, prs: { all: [] }, comments: { 1: [comment(body, association)] } }), now: '2026-11-17T14:00:00.000Z' });
+      return (read('queue.json').issues as Record<string, { status: string }>)['1'].status;
+    };
+    expect(await after('Owner decision PD-0')).toBe('ready');
+    expect(await after('Owner decision PD-0', 'NONE')).toBe('blocked');
+    expect(await after('> Owner decision PD-0\n\nNo.')).toBe('blocked');
+    expect(await after('Owner decision PD-12: use CSV')).toBe('blocked');
+  });
+
   test('a list that is not a list of logins stops the sync', async () => {
     configure({ trusted_authors: 'helper[bot]' });
     await expect(runForgeSync(campaign(), { adapter: fakeForge({ issues: [], prs: { all: [] } }), now: NOW })).rejects.toThrow('trusted_authors');

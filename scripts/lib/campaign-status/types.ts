@@ -58,8 +58,12 @@ export type QueueIssue = {
   notes?: string | null;
   /** The issue waits for the owner to accept its author (`author-trust.ts`): written by the forge sync alone, and never on a `ready`, `in-flight` or dispatched entry. */
   awaiting_acceptance?: true;
+  /** What the entry had when that wait began: another wait, or a note a worker or the owner left (`asHeld`). */
+  held_from?: { status: 'ready' | 'blocked'; notes: string | null };
   /** `textDigest` of the text the owner accepted; absent for a trusted author. */
   accepted_text?: string;
+  /** `textDigest` of the text the last sync saw while the issue waits (`acceptanceOf`). */
+  waiting_text?: string;
   /** The park label the campaign wants on this entry while it is blocked (`needs-owner`, `awaiting-decision`, `blocked/<reason>`). */
   park_kind?: string;
   /** Forge labels mirrored by the forge sync; `in-progress:*` / `agent:*` name the lane that owns the issue. */

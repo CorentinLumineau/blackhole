@@ -1690,6 +1690,21 @@ describe('validateStateWrite — wave receipt binding (V-WAVE-02)', () => {
     expect(verdict({ live, candidate, receipt: receiptOf([REVIEW_77]) })).toEqual({ ok: true });
   });
 
+  test('a sync that accepts an issue already in flight, holds it when its text changes and takes it back passes the guard', () => {
+    const row = (over: Partial<ForgeIssue> = {}): ForgeIssue => ({ number: 42, title: 'old', body: 'text', labels: [{ name: 'ready' }], milestone: null, state: 'OPEN', author: { login: 'someone' }, authorAssociation: 'NONE', ...over });
+    const sync = (live: Record<string, unknown>, issue: ForgeIssue) =>
+      syncQueue({ queue: { issues: live } as Parameters<typeof syncQueue>[0]['queue'], issues: [issue], prs: [], scope: {}, config: {}, now: '2026-12-04T00:00:00.000Z' }).queue.issues;
+    const steps = [row(), row({ body: 'other text' }), row({ body: 'other text', labels: [] }), row({ body: 'other text' })];
+    let live: Record<string, unknown> = { '42': { ...flying['42'], notes: null } };
+    const seen = steps.map((issue) => {
+      const candidate = sync(live, issue);
+      expect(verdict({ live, candidate, receipt: receiptOf([REVIEW_77]) })).toEqual({ ok: true });
+      live = candidate;
+      return candidate['42'].awaiting_acceptance === true;
+    });
+    expect(seen).toEqual([false, true, true, false]);
+  });
+
   test('an entry that waits for the owner to accept its issue may not be ready, in flight or dispatched', () => {
     const held = { status: 'blocked', phase: 'handle', awaiting_acceptance: true };
     expect(verdict({ live: { '42': held }, candidate: { '42': held } })).toEqual({ ok: true });

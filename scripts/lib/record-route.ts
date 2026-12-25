@@ -1,6 +1,6 @@
 import { isDeepStrictEqual } from 'node:util';
 import { awaitsAcceptance } from './author-trust.ts';
-import { latestRoute,type RouteFlags } from './route-artifacts.ts';
+import { latestRoute, type RouteFlags } from './route-artifacts.ts';
 import { validateRouter } from './worker-json/validators/router.ts';
 
 // Pure planning for scripts/record-route.ts: the router return plus the two parsed state files

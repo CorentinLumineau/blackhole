@@ -7,7 +7,7 @@ import { isManualTriage } from '../worker-json/constants.ts';
 import { escapeRegExp } from '../check-common.ts';
 import { issuesPerPr, type IssuesPerPr } from './issues-per-pr.ts';
 import { DESIGN_NEXT_STEP } from '../concept-approval.ts';
-import { ACCEPTANCE_WAIT, classifyBlocked,CLASS_PREVIEW, DEFAULT_OWNER_GATE_LABEL, groupBlockedRows, ownerGateLabelOf, waitReason, type WaitReason } from './blocked-classes.ts';
+import { ACCEPTANCE_WAIT, classifyBlocked, CLASS_PREVIEW, DEFAULT_OWNER_GATE_LABEL, groupBlockedRows, ownerGateLabelOf, waitReason, type WaitReason } from './blocked-classes.ts';
 import type { DecisionJournal } from '../decision-journal.ts';
 import { capDecisionRows, decisionCountsByIssue, toDecisionRows } from './decision-rows.ts';
 import { buildBoard, buildMoves, buildStreams, stageCounts } from './board.ts';

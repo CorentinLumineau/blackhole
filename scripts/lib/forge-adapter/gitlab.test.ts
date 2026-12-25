@@ -154,6 +154,12 @@ describe('GitLabForgeAdapter', () => {
     expect((await new GitLabForgeAdapter('group/project').prList())[0].headRepoIsFork).toBe(fork);
   });
 
+  test('prList states who opened a merge request, and leaves out an author the forge does not name', async () => {
+    const row = { title: 'mr', source_branch: 'f', state: 'opened' };
+    runGlabJsonSpy = spyOn(glabCli, 'runGlabJson').mockReturnValue([{ ...row, iid: 4, author: { id: 3, username: 'someone' } }, { ...row, iid: 5, author: null }]);
+    expect((await new GitLabForgeAdapter('group/project').prList()).map((p) => p.author)).toEqual([{ login: 'someone', id: 3 }, undefined]);
+  });
+
   // Issue #864: `prChecks` used to swallow any `glab ci status` failure into `[]` —
   // indistinguishable from "no pipeline configured". A caller reading an empty array as "nothing
   // failing" would let a merge proceed on a CI read it never actually got.
@@ -828,6 +834,8 @@ describe('GitLabForgeAdapter claim and release', () => {
       mockGlab(() => issue({ author: { id: 3, username: 'u3' } }));
       const read = await adapter.issueView(7);
       expect([read?.author, read?.authorAssociation]).toEqual([{ login: 'u3', id: 3 }, undefined]);
+      mockGlab(() => issue({ author: null }));
+      expect((await adapter.issueView(7))?.author).toBeUndefined();
     });
 
     test('lists oldest first with id, body and createdAt, mapping each access level to an association', async () => {

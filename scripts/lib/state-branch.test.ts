@@ -3,6 +3,7 @@ import * as childProcess from 'child_process';
 import * as fs from 'fs';
 import * as path from 'path';
 import { spawnSync } from 'child_process';
+import { asHeld, OUTSIDE_AUTHOR } from './author-trust.ts';
 import { FORGE_CLI_MAX_BUFFER } from './forge-adapter/spawn.ts';
 import { GIT_NETWORK_TIMEOUT_MS } from './git-network.ts';
 import { installStateFile, validateStateWrite } from './state-write-guard.ts';
@@ -410,6 +411,19 @@ describe('state branch store (ADR-049)', () => {
       });
       expect(() => pushState(b, 'invalid')).toThrow(/state-write-guard refused/);
     });
+  });
+
+  test('an entry one clone dispatched while the other began to wait for acceptance waits, whichever side is local', () => {
+    const base = { status: 'ready', phase: 'implement', notes: null };
+    const dispatched = { ...base, status: 'in-flight', dispatch: { receipt_id: 'r', role: 'implementer', step: 'implement', at: 'x' } };
+    const waiting = asHeld({ ...base, waiting_text: 'd' }, OUTSIDE_AUTHOR);
+    const file = (entry: object) => ({ issues: { '1': entry } });
+    for (const [local, remote] of [[dispatched, waiting], [waiting, dispatched]]) {
+      expect((mergeQueueJson(file(base), file(local), file(remote)).issues as Record<string, unknown>)['1']).toEqual(waiting);
+    }
+    const accepted = { ...base, accepted_text: 'd' };
+    expect((mergeQueueJson(file(waiting), file({ ...waiting, waiting_text: 'e' }), file(accepted)).issues as Record<string, unknown>)['1']).toMatchObject({ status: 'blocked', awaiting_acceptance: true });
+    expect((mergeQueueJson(file(waiting), file(waiting), file(accepted)).issues as Record<string, unknown>)['1']).toEqual(accepted);
   });
 
   test('queue merge honours a deletion on only one side and keeps an edit made against a deletion', () => {

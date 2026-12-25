@@ -2,7 +2,7 @@ import { spawnSync } from 'child_process';
 import * as fs from 'fs';
 import * as path from 'path';
 import { awaitsAcceptance } from './author-trust.ts';
-import { parseFrontmatterFields,parseMdFrontmatter } from './build/content.ts';
+import { parseFrontmatterFields, parseMdFrontmatter } from './build/content.ts';
 import {
   loadManifest,
   resolveDocsGovernanceActive,
@@ -237,7 +237,7 @@ export const evaluateCampaignDispatch = (campaignDir: string, issue: number): Ca
   const stageable = docsGovernance ? unstagedDocuments(campaignDir, issue, verdict.reasons) : [];
   const plan = manifest?.entries.find((e) => e.route === 'plan' && e.target_kind === 'new_file');
   const stale = plan && stagedPlanIsStale(campaignDir, issue, plan.staged_path) ? [`the staged plan is older than its working copy: run scripts/stage-document.ts plan --issue ${issue}`] : [];
-  const reasons = [...unaccepted, ...verdict.reasons,...stageable, ...stale, ...(planBase.ok ? [] : [planBase.reason])];
+  const reasons = [...unaccepted, ...verdict.reasons, ...stageable, ...stale, ...(planBase.ok ? [] : [planBase.reason])];
   return { ok: reasons.length === 0, reasons, route, docsGovernance, manifest };
 };
 

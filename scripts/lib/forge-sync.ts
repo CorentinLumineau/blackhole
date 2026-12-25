@@ -1,4 +1,4 @@
-import { acceptanceOf, asHeld, awaitsAcceptance, isAcceptanceNote, isOutsidePr, OUTSIDE_AUTHOR, readTrustedAuthors, textDigest, withoutText, type Acceptance } from './author-trust.ts';
+import { ACCEPT_DECISION, acceptanceOf, asHeld, awaitsAcceptance, INGEST_NOTE, isAcceptanceNote, isOutsidePr, OUTSIDE_AUTHOR, readTrustedAuthors, textDigest, withoutHold, withoutText, type Acceptance } from './author-trust.ts';
 import { extractPathTokens } from './backlog-hygiene.ts';
 import { CAMPAIGN_BRANCH_TAIL, parseCampaignWorkerBranch } from './campaign-branch.ts';
 import { parseDependsFromBody, parseEpicParentFromBody } from '../forge-deps.ts';
@@ -312,10 +312,11 @@ function stampTouchPaths(labels: string[], config: SyncInput['config'], byLabel:
 function ingest(row: ForgeIssue, input: SyncInput, sizePrefix: string, byLabel: Record<string, string[]>, acceptance: Acceptance): SyncedEntry {
   const i = acceptance.held ? withoutText(row) : row;
   const f = forgeFields(i, sizePrefix);
-  const pareto = parseParetoLine(i.body ?? '');
+  const judged = acceptance.held ? { waiting_text: acceptance.waiting_text, recheck_at: input.now } : acceptance.accepted_text ? { accepted_text: acceptance.accepted_text } : null;
+  const pareto = judged ? null : parseParetoLine(i.body ?? '');
   const text = `${i.title}\n${i.body ?? ''}`;
   const touchPaths = stampTouchPaths(f.labels, input.config, byLabel, text);
-  const entry: SyncedEntry = {
+  return {
     title: f.title,
     phase: 'handle',
     status: 'ready',
@@ -333,32 +334,33 @@ function ingest(row: ForgeIssue, input: SyncInput, sizePrefix: string, byLabel: 
     ...(pareto ? { pareto } : {}),
     ...(!acceptance.held && isAuditIssue(i, input.scope) ? { kind: 'audit' as const } : {}),
     ac_count: parseAcCount(i.body ?? ''),
-    ...(acceptance.accepted_text ? { accepted_text: acceptance.accepted_text } : {}),
-    notes: 'auto-sync ingest',
+    ...judged,
+    notes: INGEST_NOTE,
   };
-  return acceptance.held ? { ...asHeld(entry, acceptance.note), recheck_at: input.now } : entry;
 }
 
 /**
- * The entry while its issue waits for acceptance: nothing is read from the text. What an earlier sync took from a text nobody
- * accepted is dropped; an entry whose text changed after an acceptance keeps what the accepted one said. `recheck_at` starts
- * with the wait, so an older owner comment does not answer it.
+ * The entry under the hold while its issue waits: nothing is read from the text, and no worker is on it. What an earlier sync
+ * took from a text nobody accepted is dropped. It stays where the text is not in doubt: one the owner accepted before it
+ * changed, an author whose access could not be read this time, a closed issue. `recheck_at` starts with the wait and again with
+ * each new text, so an owner comment on an older one does not answer it.
  */
-function reconcileHeld(entry: SyncedEntry, row: ForgeIssue, acceptance: Extract<Acceptance, { held: true }>, input: SyncInput, sizePrefix: string, byLabel: Record<string, string[]>): SyncedEntry {
+function reconcileHeld(entry: SyncedEntry, row: ForgeIssue, acceptance: Extract<Acceptance, { held: true }>, waited: boolean, input: SyncInput, sizePrefix: string, byLabel: Record<string, string[]>): SyncedEntry {
   const f = forgeFields(withoutText(row), sizePrefix);
-  const { accepted_text: accepted, ...rest } = entry;
-  const kept: SyncedEntry = { ...rest, labels: f.labels, milestone: f.milestone, size: f.size ?? entry.size ?? null, ...(acceptance.accepted_text ? { accepted_text: acceptance.accepted_text } : {}) };
+  const { dispatch: _stamp, ...rest } = entry;
+  const kept: SyncedEntry = { ...rest, labels: f.labels, milestone: f.milestone, size: f.size ?? entry.size ?? null };
   if (DONE_STATUSES.includes(entry.status ?? '')) return kept;
-  const waiting = { ...asHeld(kept, acceptance.note), ...(awaitsAcceptance(entry) ? {} : { recheck_at: input.now }) };
-  if (entry.awaiting_acceptance || accepted) return waiting;
+  const changed = entry.waiting_text !== undefined && entry.waiting_text !== acceptance.waiting_text;
+  const waiting: SyncedEntry = { ...kept, status: entry.status === 'in-flight' ? 'ready' : entry.status, waiting_text: acceptance.waiting_text, ...(waited && !changed ? {} : { recheck_at: input.now }) };
+  if (entry.accepted_text !== undefined || row.associationUnread || row.state !== 'OPEN') return waiting;
   const { pareto: _priority, kind: _kind, ...bare } = waiting;
   const stamped = JSON.stringify(entry.touch_paths) === JSON.stringify(entry.touch_paths_stamp ?? stampTouchPaths(entry.labels ?? [], input.config, byLabel, `${row.title}\n${row.body ?? ''}`));
   const touchPaths = stampTouchPaths(f.labels, input.config, byLabel);
   return { ...bare, title: f.title, depends_on: [], epic_parent: null, ac_count: 0, ...(stamped ? { touch_paths: touchPaths, touch_paths_stamp: touchPaths } : {}) };
 }
 
-function reconcile(held: SyncedEntry, i: ForgeIssue, acceptance: Extract<Acceptance, { held: false }>, sizePrefix: string, scope: CampaignScope, config: SyncInput['config'], byLabel: Record<string, string[]>): SyncedEntry {
-  const { awaiting_acceptance: _waited, accepted_text: before, ...entry } = held as SyncedEntry;
+function reconcile(judged: SyncedEntry, i: ForgeIssue, { accepted_text: accepted }: Extract<Acceptance, { held: false }>, sizePrefix: string, scope: CampaignScope, config: SyncInput['config'], byLabel: Record<string, string[]>): SyncedEntry {
+  const { accepted_text: _before, waiting_text: _waited, ...entry } = judged;
   const f = forgeFields(i, sizePrefix);
   const text = `${i.title}\n${i.body ?? ''}`;
   // Re-stamp only an entry holding the stamp this sync last wrote (`touch_paths_stamp`, so a body edit is followed), the stamp its previous labels/text produced, or `default_touch_paths` (a legacy ingest); any other value is a planner's and is kept.
@@ -376,13 +378,10 @@ function reconcile(held: SyncedEntry, i: ForgeIssue, acceptance: Extract<Accepta
   const parsed = parseParetoLine(i.body ?? '');
   // scored_at/rationale describe one score: keep them only while the forge line still says the same.
   const followed = parsed && stored && stored.priority === parsed.priority && stored.gain === parsed.gain && stored.effort === parsed.effort ? { ...stored, ...parsed } : parsed;
-  // `textDigest` does not cover the line, so once the text is accepted only the campaign's own score counts.
-  const pareto = before && before === acceptance.accepted_text ? stored : followed;
-  const accepted = {
-    ...(entry.status === 'blocked' && isAcceptanceNote(entry.notes) ? { status: 'ready' as const, notes: null } : {}),
-    ...(acceptance.accepted_text ? { accepted_text: acceptance.accepted_text } : {}),
-  };
-  return { ...rest, ...accepted, ...touchPaths, ...(pareto ? { pareto } : {}), ...(isAuditIssue(i, scope) ? { kind: 'audit' as const } : {}), title: f.title, labels: f.labels, milestone: f.milestone, size: f.size ?? entry.size ?? null, ac_count: parseAcCount(i.body ?? ''), depends_on: deps, ...(f.epic_parent !== null ? { epic_parent: f.epic_parent } : {}) };
+  // An acceptance does not cover the line (`textDigest`), so on an accepted text only a score the campaign gave counts.
+  const own = stored?.scored_at ? stored : undefined;
+  const pareto = accepted ? own : followed;
+  return { ...rest, ...(accepted ? { accepted_text: accepted } : {}), ...touchPaths, ...(pareto ? { pareto } : {}), ...(isAuditIssue(i, scope) ? { kind: 'audit' as const } : {}), title: f.title, labels: f.labels, milestone: f.milestone, size: f.size ?? entry.size ?? null, ac_count: parseAcCount(i.body ?? ''), depends_on: deps, ...(f.epic_parent !== null ? { epic_parent: f.epic_parent } : {}) };
 }
 
 /**
@@ -492,7 +491,7 @@ export function prsOutsideWindow(queue: SyncInput['queue'], issues: ForgeIssue[]
 const rechecks = (e: SyncedEntry): boolean => e.status === 'blocked' && e.phase !== 'done' && !isLaneNote(e.notes) && !isPeerHold(e.notes) && !NEVER_RELEASE.test((e.notes ?? '').trim()) && !BEING_RESOLVED.test((e.notes ?? '').trim());
 
 /** Blocked entries waiting on an owner answer, whose comments the sync reads (`BLOCKED_RECHECK_COMMENT_CAP`). */
-const ownerGated = (e: SyncedEntry, queue: Record<string, SyncedEntry>): boolean => rechecks(e) && waitReason(e, queue).owner;
+const ownerGated = (e: SyncedEntry, queue: Record<string, SyncedEntry>): boolean => awaitsAcceptance(e) || (rechecks(e) && waitReason(e, queue).owner);
 
 /**
  * The queue keys whose issue comments to read for the owner-decision recheck: owner-gated blocked entries
@@ -549,6 +548,15 @@ export function syncQueue(input: SyncInput): SyncResult {
   const trusted = readTrustedAuthors(input.config);
   const held: SyncResult['held'] = [];
   const acceptance = new Map(input.issues.map((i) => [String(i.number), acceptanceOf(i, issues[String(i.number)], { trusted, labelAccepts: input.authorsSetLabels !== true })] as const));
+  // The hold comes off here and back on after the last step, so every step in between sees what lies under it and none can end it.
+  const waiting = new Map<string, string>();
+  const waited = new Set<string>();
+  for (const [key, entry] of Object.entries(issues)) {
+    if (!awaitsAcceptance(entry)) continue;
+    waited.add(key);
+    waiting.set(key, isAcceptanceNote(entry.notes) ? (entry.notes as string) : OUTSIDE_AUTHOR);
+    issues[key] = withoutHold(entry);
+  }
 
   // An audit x repo pair is one queue entry: the lowest-numbered open issue holding its key, whether
   // queued (live and not closed on the forge) or listed this pass, wins; a later duplicate is not ingested.
@@ -567,12 +575,14 @@ export function syncQueue(input: SyncInput): SyncResult {
     const key = String(i.number);
     const accepted = acceptance.get(key) as Acceptance;
     const entry = issues[key];
+    if (accepted.held) waiting.set(key, accepted.note);
+    else waiting.delete(key);
     if (entry) {
       if (accepted.held) {
-        if (i.state === 'OPEN' && !DONE_STATUSES.includes(entry.status ?? '') && !awaitsAcceptance(entry)) {
+        if (i.state === 'OPEN' && !DONE_STATUSES.includes(entry.status ?? '') && !waited.has(key)) {
           held.push({ issue: i.number, author: withoutText(i).title, stop: entry.status === 'in-flight' || entry.dispatch !== undefined });
         }
-        issues[key] = reconcileHeld(entry, i, accepted, input, sizePrefix, byLabel);
+        issues[key] = reconcileHeld(entry, i, accepted, waited.has(key), input, sizePrefix, byLabel);
       } else issues[key] = reconcile(entry, i, accepted, sizePrefix, input.scope, input.config, byLabel);
     } else if (i.state === 'OPEN' && issueMatchesScope(i, input.scope) && (accepted.held || !isDuplicateAudit(i))) {
       issues[key] = ingest(i, input, sizePrefix, byLabel, accepted);
@@ -745,23 +755,24 @@ export function syncQueue(input: SyncInput): SyncResult {
   const rc = input.blockedRecheck;
   const landedOnForge = (entry: SyncedEntry, n: number): boolean => !unmetDependencies({ ...entry, depends_on: [n] }, issues).length || forgeState.get(String(n)) === 'CLOSED' || mergedPr(n);
   for (const [key, entry] of Object.entries(issues)) {
-    if (forgeState.get(key) !== 'OPEN' || !rechecks(entry)) continue;
+    if (forgeState.get(key) !== 'OPEN' || (!waiting.has(key) && !rechecks(entry))) continue;
     const n = Number(key);
     if (rc?.pendingBlocks.has(key)) continue;
-    const row = issueRows.get(key);
-    const waits = awaitsAcceptance(entry);
-    if (waits && (!row || !isAcceptanceNote(entry.notes))) continue;
-    if (waitReason(entry, issues).owner) {
-      const decision = rc?.ownerDecisions[key];
-      // Freshness rule: `SyncInput.blockedRecheck`.
-      const fresh = !!decision && (!entry.recheck_at || (decision.at !== null && Date.parse(decision.at) > Date.parse(String(entry.recheck_at))));
-      if (waits && row && decision && fresh && !rc.pendingIds.has(decision.id)) {
-        // The decision is the owner's acceptance of the text as it is now, so the entry is read from it.
-        const { accepted_text: _older, ...rest } = entry;
-        const taken = reconcile(rest, row, { held: false, accepted_text: textDigest(row) }, sizePrefix, input.scope, input.config, byLabel);
-        issues[key] = { ...taken, notes: `${RECHECK_RELEASED} owner-decision ${decision.id}`, recheck_decision: decision.id, recheck_at: rc.readAt };
+    const decision = rc?.ownerDecisions[key];
+    // Freshness rule: `SyncInput.blockedRecheck`.
+    const fresh = !!decision && (!entry.recheck_at || (decision.at !== null && Date.parse(decision.at) > Date.parse(String(entry.recheck_at))));
+    if (waiting.has(key)) {
+      const row = issueRows.get(key);
+      if (rc && row && decision && fresh && decision.id === ACCEPT_DECISION) {
+        const taken = reconcile(entry, row, { held: false, accepted_text: textDigest(row) }, sizePrefix, input.scope, input.config, byLabel);
+        issues[key] = { ...taken, ...(taken.status === 'ready' ? { notes: `${RECHECK_RELEASED} owner-decision ${decision.id}` } : {}), recheck_at: rc.readAt };
+        waiting.delete(key);
         rechecked.push({ issue: n, reason: 'owner-decision', ref: decision.id });
-      } else if (decision && fresh && !rc.pendingIds.has(decision.id) && decision.id !== entry.recheck_decision) {
+      } else if (rc?.read?.has(key)) issues[key] = { ...entry, recheck_at: rc.readAt };
+      continue;
+    }
+    if (waitReason(entry, issues).owner) {
+      if (decision && fresh && !rc.pendingIds.has(decision.id) && decision.id !== entry.recheck_decision) {
         issues[key] = { ...entry, status: 'ready', notes: `${RECHECK_RELEASED} owner-decision ${decision.id}`, recheck_decision: decision.id, recheck_at: rc.readAt };
         rechecked.push({ issue: n, reason: 'owner-decision', ref: decision.id });
       } else if (rc?.read?.has(key) && (!decision || !fresh || decision.id === entry.recheck_decision)) {
@@ -779,16 +790,9 @@ export function syncQueue(input: SyncInput): SyncResult {
     }
   }
 
-  // The last word on an entry that waits for acceptance: whatever a step above wrote (a lane that let go, a closed pull request), it does not run.
-  for (const [key, entry] of Object.entries(issues)) {
-    if (!awaitsAcceptance(entry)) continue;
-    if (DONE_STATUSES.includes(entry.status ?? '')) {
-      const { awaiting_acceptance: _over, ...rest } = entry;
-      issues[key] = rest;
-    } else {
-      const now = acceptance.get(key);
-      issues[key] = asHeld(entry, now?.held ? now.note : isAcceptanceNote(entry.notes) ? (entry.notes as string) : OUTSIDE_AUTHOR);
-    }
+  for (const [key, note] of waiting) {
+    const entry = issues[key];
+    if (entry && !DONE_STATUSES.includes(entry.status ?? '')) issues[key] = asHeld(entry, note);
   }
 
   // Owner pins only: ingest never writes `user_queue_order` (`queue-dag.md` § Per-issue fields).

@@ -52,7 +52,7 @@ export function waitReason(
 ): WaitReason {
   if (awaitsAcceptance(issue)) return { waitsOn: ACCEPTANCE_WAIT, owner: true };
   const notes = (issue.notes ?? '').trim();
-  const token =(notes.split(/\s/)[0] ?? '').replace(/:$/, '');
+  const token = (notes.split(/\s/)[0] ?? '').replace(/:$/, '');
   if (token.startsWith('awaiting-')) return { waitsOn: token, owner: true };
   if (notes.startsWith(ESCALATED_PREFIX)) return { waitsOn: 'blocked-escalated', owner: true };
   if (MERGE_ORDER_CYCLE.test(notes)) return { waitsOn: MERGE_ORDER_CYCLE_WAIT, owner: true };

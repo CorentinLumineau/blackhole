@@ -1,6 +1,8 @@
 import { describe, expect, test } from 'bun:test';
+import { textDigest } from './author-trust.ts';
 import type { QueueJson } from './campaign-status/types.ts';
 import type { ForgeAdapter, ForgeIssue } from './forge-adapter/types.ts';
+import { syncQueue } from './forge-sync.ts';
 import { applyScores, DuplicateScoreError, parseScores, scoreRequests, staleness, upsertRationaleLine } from './pareto-score.ts';
 
 const issue = (number: number, body = '', labels: string[] = [], extra: Partial<ForgeIssue> = {}): ForgeIssue => ({ number, title: `Issue ${number}`, body, labels: labels.map((name) => ({ name })), milestone: null, state: 'OPEN', ...extra });
@@ -102,6 +104,22 @@ describe('applyScores', () => {
     expect(calls).toEqual([]);
     expect(r.outcomes).toEqual([{ number: 3, result: 'skipped', reason: 'waits for the owner to accept it' }]);
     expect(r.queue.issues!['3']!.pareto).toBeUndefined();
+  });
+
+  test('on an issue accepted from an outside author its own line is no score, and the score written keeps the acceptance', async () => {
+    const row = issue(3, SCORED, [], { author: { login: 'someone' }, authorAssociation: 'NONE' });
+    const accepted = { status: 'ready', accepted_text: textDigest(row) };
+    expect(scoreRequests(queue({ '3': accepted }), [row])).toMatchObject([{ number: 3 }]);
+    const { adapter, calls } = fake();
+    const scored = await applyScores(adapter, queue({ '3': accepted }), [row], [score], { now: NOW });
+    expect(scored.queue.issues!['3']!.pareto).toMatchObject({ priority: 42, rationale: 'cheap and broad' });
+    const [[, , edit]] = calls as [[string, number, { body: string }]];
+    expect(edit.body).toBe('x\n\nPareto: gain=7 effort=5 priority=42');
+    const synced = syncQueue({ queue: scored.queue, issues: [{ ...row, body: edit.body }], prs: [], scope: {}, config: {}, now: NOW.toISOString() });
+    expect(synced.queue.issues['3']).toMatchObject({ status: 'ready', pareto: { priority: 42, rationale: 'cheap and broad' } });
+    const again = fake();
+    await applyScores(again.adapter, scored.queue, [{ ...row, labels: [{ name: 'pareto:P3' }] }], [{ ...score, gain: 1 }]);
+    expect(again.calls).toEqual([['issueEdit', 3, { body: edit.body }]]);
   });
 
   test('skips an issue outside the queue or not open, writing nothing', async () => {

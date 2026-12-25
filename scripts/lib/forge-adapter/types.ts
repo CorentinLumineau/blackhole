@@ -24,6 +24,8 @@ export interface ForgeIssue {
   author?: ForgeAuthor;
   /** The author's association with the repo (`OWNER`, `NONE`, …); absent when the row does not state it (`associationReader`). */
   authorAssociation?: string;
+  /** The association was asked for and the read failed (`withAssociations`), so nothing is known about the author. */
+  associationUnread?: boolean;
 }
 
 /** An account as the forge names it (GitHub: a bot is `name[bot]`); `id` is set where the forge looks a member up by it. */

@@ -23,6 +23,7 @@
       "ac_count": 0,
       "notes": "awaiting-owner: filed by an outside account, label it `ready` to accept it",
       "awaiting_acceptance": true,
+      "waiting_text": "02afa176cbdd4044463079073862ab4ceeabd4871975e364d42754b7a9dee201",
       "recheck_at": "<ts>"
     },
     "8": {
