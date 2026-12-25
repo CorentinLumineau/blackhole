@@ -364,6 +364,7 @@
 | plans/plan-fix-hooks-validate-file-changes-js-510-512-tests-fail-on-macos-os-tmpdir-under-p.md | Bugfix plan fixing hook-event-log.js's symlink-unaware `BARE_TEMP_DIRS` broad-root check (issue #714, R-21) — closes #510/#512 macOS test failures without weakening the guard | plan | archived | on file change |
 | plans/plan-fix-implementer-check-that-staged-documents-were-carried-before-handing-back.md | fix(implementer): check that staged documents were carried before handing back | plan | archived | on issue-close #2855 |
 | plans/plan-fix-implementer-prs-open-without-regenerated-plugin-mirrors-failing-v-build-01.md | Make implementers rebuild and commit generated mirrors before push, and plans declare generated trees (issue #2054) | plan | archived | on issue-close #2054 |
+| plans/plan-fix-ledger-an-open-finding-is-marked-resolved-when-the-title-of-the-issue-it-was.md | The title of the issue a finding was found in does not resolve the finding | plan | archived | on issue-close #3269 |
 | plans/plan-fix-merge-a-merge-sweep-merges-individually-green-prs-without-re-verifying-main.md | The file-backed merge train must not merge the next ready PR while the target branch's own checks are red, pending or unreadable. | plan | archived | on issue-close #2116 |
 | plans/plan-fix-merge-gate-cancelled-gate-runs-stale-owner-approvals-and-an-outdated-adr-050.md | fix(merge-gate): cancelled gate runs, stale owner approvals and an outdated ADR-050 line | plan | archived | on issue-close #2888 |
 | plans/plan-fix-peers-peer-campaigns-detect-is-clone-scoped-and-reports-solo-while-other-lan.md | peer-campaigns detect gains a forge leg (--issue) so an open PR, another lane's claim or a recent issue branch is a peer, not solo | plan | archived | on issue-close #2112 |
@@ -827,6 +828,7 @@
 | reviews/review-fix-hooks-validate-upstream-branch-identity-before-trusting-u-in-checkunpushedco.md | Review artifact for issue #781 (LGTM) | review | current | on file change |
 | reviews/review-fix-implementer-prs-open-without-regenerated-plugin-mirrors-failing-v-build-01.md | Review artifact for issue #2054 (LGTM) | review | current | on file change |
 | reviews/review-fix-implementer-refactor-strict-rollback-no-longer-instructs-a-hard-reset.md | Review artifact for issue #2597 (LGTM) | review | current | on file change |
+| reviews/review-fix-ledger-an-open-finding-is-marked-resolved-when-the-title-of-the-issue-it-was.md | Review artifact for issue #3269 (LGTM) | review | current | on file change |
 | reviews/review-fix-ledger-map-legacy-status-deferred-to-issue-to-deferred-2598.md | Review artifact for issue #2598 (LGTM) | review | current | on file change |
 | reviews/review-fix-ledger-normalize-legacy-statuses-verification-modes-and-issue-refs-in-the-le.md | Review artifact for issue #2261 (LGTM) | review | current | on file change |
 | reviews/review-fix-ledger-refuse-out-of-enum-finding-status-in-the-write-guard.md | Review artifact for issue #1734 (LGTM) | review | current | on file change |

@@ -287,7 +287,11 @@ const cleanupRemoteBranch = (
   // The tip was read before the sweep began. The lease makes the remote refuse the delete when the branch moved since.
   const pushRes = git(repoRoot, ['push', remote, '--delete', `refs/heads/${branch}`, `--force-with-lease=refs/heads/${branch}:${remoteTip}`]);
   if (pushRes.ok) return { outcome: 'deleted' };
-  if (pushRes.stderr.includes('stale info')) return { outcome: 'refused', reason: 'remote-tip-mismatch' };
+  if (pushRes.stderr.includes('stale info')) {
+    // Git answers the same for a branch that moved and one that is gone, so read this one again.
+    const now = fetchRemoteHeads([branch], remote, repoRoot, git).get(branch);
+    return now?.ok && now.sha === null ? { outcome: 'already-absent' } : { outcome: 'refused', reason: 'remote-tip-mismatch' };
+  }
   return { outcome: 'failed', reason: pushRes.stderr.trim() || 'remote-delete-failed' };
 };
 
