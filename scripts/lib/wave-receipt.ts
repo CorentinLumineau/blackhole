@@ -1,9 +1,12 @@
 import { createHash } from 'crypto';
 import * as fs from 'fs';
 import * as path from 'path';
+import { campaignRepo } from './campaign-repo.ts';
 import { readJsonFile } from './fs.ts';
 import type { Receipt } from './wave-plan.ts';
 import type { ChainStep, DrainWorkerStep } from './wave-shape.ts';
+
+export { campaignRepo } from './campaign-repo.ts';
 
 // The reading side of the wave receipt (`wave-plan.ts check` writes it, V-WAVE-01): the state
 // write guard and the worker-return validator bind to it (V-WAVE-02). Integrity and membership
@@ -56,19 +59,6 @@ export function readReceiptFile(file: string): ReadReceiptResult {
   const receipt = r as Receipt;
   if (receiptId(receipt) !== receipt.receipt_id) return { ok: false, reason: `wave receipt ${file}: receipt_id does not match its digest and approved set` };
   return { ok: true, receipt };
-}
-
-/**
- * The repo part of a unit key: `repo` from the campaign's `config.json`, else the folder that holds the campaign dir (as
- * `wave-plan.ts` derives it). Throws on a config that cannot be read: the folder name would match no unit of the receipt.
- */
-export function campaignRepo(campaignDir: string): string {
-  const configPath = path.join(campaignDir, 'config.json');
-  if (fs.existsSync(configPath)) {
-    const repo = (readJsonFile(configPath, configPath) as { repo?: unknown }).repo;
-    if (typeof repo === 'string' && repo !== '') return repo;
-  }
-  return path.basename(path.dirname(campaignDir));
 }
 
 /** The unit key one issue of a campaign dir carries in `receipt`: `repo#N`, or only the unambiguous `repo@dir#N` once the receipt qualifies any unit of that repo name (two covered campaigns share it, so a bare `repo#N` could name either dir). */
