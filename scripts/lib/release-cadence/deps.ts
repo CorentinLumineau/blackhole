@@ -147,8 +147,30 @@ export type CadenceEvaluation = {
   proposedBump: string | null;
 };
 
-function usage(): never {
-  console.log(`Usage:
+export class CadenceAbortError extends Error {
+  readonly exitCode: number;
+  readonly alreadyLogged: boolean;
+  readonly usageText?: string;
+
+  constructor(
+    message: string,
+    opts: { exitCode?: number; alreadyLogged?: boolean; usageText?: string } = {},
+  ) {
+    super(message);
+    this.name = 'CadenceAbortError';
+    this.exitCode = opts.exitCode ?? 1;
+    this.alreadyLogged = opts.alreadyLogged ?? false;
+    this.usageText = opts.usageText;
+  }
+}
+
+export function abortCadence(deps: Pick<CadenceLogDeps, 'error'>, message: string, exitCode = 1): never {
+  deps.error(message);
+  throw new CadenceAbortError(message, { exitCode, alreadyLogged: true });
+}
+
+export function formatCadenceUsage(): string {
+  return `Usage:
   bun run release-cadence                          Dry-run status (default)
   bun run release-cadence --json                   Machine-readable dry-run
   bun run release-cadence --prepare                Write pending notes + bump + build
@@ -156,17 +178,22 @@ function usage(): never {
   bun run release-cadence --cut --force            Cut when pending < ${CADENCE_THRESHOLD} (maintainer emergency)
 
 Threshold is CADENCE_THRESHOLD = ${CADENCE_THRESHOLD}; decideCut (interval only) cuts on batch or force. Existing .github/workflows/release.yml
-publishes the GitHub Release from the annotated tag — this command never creates one itself.`);
-  process.exit(1);
+publishes the GitHub Release from the annotated tag — this command never creates one itself.`;
 }
 
 export function parseCadenceArgs(argv: string[]): CliArgs {
-  if (argv.includes('-h') || argv.includes('--help')) usage();
+  if (argv.includes('-h') || argv.includes('--help')) {
+    const usageText = formatCadenceUsage();
+    throw new CadenceAbortError(usageText, { exitCode: 1, alreadyLogged: true, usageText });
+  }
   const flags = parseFlags(argv);
   const unknown = unknownFlagKeys(flags, ['cut', 'force', 'json', 'prepare', 'help']);
   if (unknown.length > 0) {
-    console.error(`Unknown argument: --${unknown[0]}`);
-    usage();
+    throw new CadenceAbortError(`Unknown argument: --${unknown[0]}`, {
+      exitCode: 1,
+      alreadyLogged: false,
+      usageText: formatCadenceUsage(),
+    });
   }
   return {
     prepare: flags.prepare === true,

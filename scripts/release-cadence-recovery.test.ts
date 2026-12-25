@@ -5,6 +5,7 @@ import * as os from 'os';
 import * as path from 'path';
 import {
   CADENCE_THRESHOLD,
+  CadenceAbortError,
   createDefaultReleaseCadenceDeps,
   cutRelease,
   isAlreadyPreparedCadenceRelease,
@@ -205,14 +206,9 @@ describe('cutRelease recovery for untagged prepared cadence releases (#1776)', (
       ['tag already present remotely', { remoteTags: new Set(['v1.2.0']) }],
     ])('%s', async (_name, extra) => {
       const state = makeDeps({ ...below, ...extra });
-      const exitSpy = spyOn(process, 'exit').mockImplementation(((code?: number) => {
-        throw new ProcessExitError(code);
-      }) as never);
-      try {
-        await cutRelease(cutArgs, state.deps).catch(() => undefined);
-      } finally {
-        exitSpy.mockRestore();
-      }
+      await cutRelease(cutArgs, state.deps).catch((err) => {
+        expect(err).toBeInstanceOf(CadenceAbortError);
+      });
       expect(state.tagged).toEqual([]);
       expect(state.pushed).toEqual([]);
     });
@@ -236,18 +232,10 @@ describe('cutRelease recovery for untagged prepared cadence releases (#1776)', (
       headSubject: 'feat(release): manual notes without prepare commit (#99)',
       commits: logCommits('feat(release): manual notes without prepare commit (#99)'),
     });
-    const exitSpy = spyOn(process, 'exit').mockImplementation(((code?: number) => {
-      throw new ProcessExitError(code);
-    }) as never);
-    try {
-      await expect(cutRelease({ ...cutArgs, force: true }, state.deps)).rejects.toThrow(ProcessExitError);
-      expect(exitSpy).toHaveBeenCalledWith(1);
-      expect(state.errors).toContain('Release notes already exist: .github/releases/v1.2.0.md');
-      expect(state.tagged).toEqual([]);
-      expect(state.pushed).toEqual([]);
-    } finally {
-      exitSpy.mockRestore();
-    }
+    await expect(cutRelease({ ...cutArgs, force: true }, state.deps)).rejects.toThrow(CadenceAbortError);
+    expect(state.errors).toContain('Release notes already exist: .github/releases/v1.2.0.md');
+    expect(state.tagged).toEqual([]);
+    expect(state.pushed).toEqual([]);
   });
 
   test('fails closed when notes exist but package.json version does not match target version', async () => {
@@ -258,17 +246,9 @@ describe('cutRelease recovery for untagged prepared cadence releases (#1776)', (
       commits: logCommits('fix(doctor): later merged PR (#1782)', ...shipped, 'chore(release): prepare v1.2.0 [skip release]'),
       notes: new Map([['v1.2.0', 'existing notes']]),
     });
-    const exitSpy = spyOn(process, 'exit').mockImplementation(((code?: number) => {
-      throw new ProcessExitError(code);
-    }) as never);
-    try {
-      await expect(cutRelease({ ...cutArgs, force: true }, state.deps)).rejects.toThrow(ProcessExitError);
-      expect(exitSpy).toHaveBeenCalledWith(1);
-      expect(state.tagged).toEqual([]);
-      expect(state.pushed).toEqual([]);
-    } finally {
-      exitSpy.mockRestore();
-    }
+    await expect(cutRelease({ ...cutArgs, force: true }, state.deps)).rejects.toThrow(CadenceAbortError);
+    expect(state.tagged).toEqual([]);
+    expect(state.pushed).toEqual([]);
   });
 
   test('a tag that exists locally or remotely is not an untagged prepared release', () => {
@@ -279,37 +259,21 @@ describe('cutRelease recovery for untagged prepared cadence releases (#1776)', (
 
   test('refuses to retag when the tag exists only locally', async () => {
     const state = makeDeps({ localTags: new Set(['v1.2.0']) });
-    const exitSpy = spyOn(process, 'exit').mockImplementation(((code?: number) => {
-      throw new ProcessExitError(code);
-    }) as never);
-    try {
-      await expect(cutRelease(cutArgs, state.deps)).rejects.toThrow(ProcessExitError);
-      expect(exitSpy).toHaveBeenCalledWith(1);
-      expect(state.errors.some((e) => e.includes('Refusing to retag'))).toBe(true);
-      expect(state.pushed).toEqual([]);
-      expect(state.handedOver).toEqual([]);
-    } finally {
-      exitSpy.mockRestore();
-    }
+    await expect(cutRelease(cutArgs, state.deps)).rejects.toThrow(CadenceAbortError);
+    expect(state.errors.some((e) => e.includes('Refusing to retag'))).toBe(true);
+    expect(state.pushed).toEqual([]);
+    expect(state.handedOver).toEqual([]);
   });
 });
 
 describe('cutRelease after a completed cut (#1996)', () => {
   test('is a no-op exiting 0 when the prepare commit is HEAD and its tag and release both exist', async () => {
     const state = makeDeps({ localTags: new Set(['v1.2.0']), remoteTags: new Set(['v1.2.0']), releases: new Set(['v1.2.0']) });
-    const exitSpy = spyOn(process, 'exit').mockImplementation(((code?: number) => {
-      throw new ProcessExitError(code);
-    }) as never);
-    try {
-      await cutRelease(cutArgs, state.deps);
-      expect(exitSpy).not.toHaveBeenCalled();
-      expect(state.errors).toEqual([]);
-      expect(state.tagged).toEqual([]);
-      expect(state.pushed).toEqual([]);
-      expect(state.logs.some((l) => l.includes('v1.2.0') && l.includes('already released'))).toBe(true);
-    } finally {
-      exitSpy.mockRestore();
-    }
+    await cutRelease(cutArgs, state.deps);
+    expect(state.errors).toEqual([]);
+    expect(state.tagged).toEqual([]);
+    expect(state.pushed).toEqual([]);
+    expect(state.logs.some((l) => l.includes('v1.2.0') && l.includes('already released'))).toBe(true);
   });
 });
 
@@ -357,16 +321,8 @@ describe('releaseStateVia', () => {
   test('cutRelease no-ops with the production-shaped check when the release is published', async () => {
     const state = makeDeps({ localTags: new Set(['v1.2.0']), remoteTags: new Set(['v1.2.0']) });
     const deps = { ...state.deps, releaseState: createDefaultReleaseCadenceDeps(process.cwd(), () => 'false').releaseState };
-    const exitSpy = spyOn(process, 'exit').mockImplementation(((code?: number) => {
-      throw new ProcessExitError(code);
-    }) as never);
-    try {
-      await cutRelease(cutArgs, deps);
-      expect(exitSpy).not.toHaveBeenCalled();
-      expect(state.logs.some((l) => l.includes('v1.2.0') && l.includes('already released'))).toBe(true);
-    } finally {
-      exitSpy.mockRestore();
-    }
+    await cutRelease(cutArgs, deps);
+    expect(state.logs.some((l) => l.includes('v1.2.0') && l.includes('already released'))).toBe(true);
   });
 
   test('cutRelease hands the tag over, and does not retag, when the production-shaped check finds no release', async () => {
@@ -485,10 +441,6 @@ describe('cutRelease hands a pushed tag without a GitHub Release to the publish 
 
 describe('cutRelease orphan resume before the [skip release] gate', () => {
   const orphanHead = 'chore(release): prepare v0.30.1 [skip release]';
-  const exitThrows = () =>
-    spyOn(process, 'exit').mockImplementation(((code?: number) => {
-      throw new ProcessExitError(code);
-    }) as never);
 
   test('tags and pushes an orphan below the PR threshold without preparing again', async () => {
     const state = makeDeps({ prs: makePrs(1), headSubject: orphanHead, commits: logCommits(orphanHead) });
@@ -515,19 +467,13 @@ describe('cutRelease orphan resume before the [skip release] gate', () => {
     expect(state.logs.some((line) => line.includes('[skip release]'))).toBe(true);
   });
 
-  test('deletes the local tag and exits 1 when the resume push fails', async () => {
+  test('deletes the local tag and throws CadenceAbortError when the resume push fails', async () => {
     const state = makeDeps({ prs: makePrs(1), headSubject: orphanHead, commits: logCommits(orphanHead) });
     state.deps.pushRelease = () => {
       throw new Error('remote rejected');
     };
-    const exitSpy = exitThrows();
-    try {
-      await expect(cutRelease(cutArgs, state.deps)).rejects.toThrow(ProcessExitError);
-      expect(exitSpy).toHaveBeenCalledWith(1);
-      expect(state.gitCalls).toContain('git tag -d v0.30.1');
-    } finally {
-      exitSpy.mockRestore();
-    }
+    await expect(cutRelease(cutArgs, state.deps)).rejects.toThrow(CadenceAbortError);
+    expect(state.gitCalls).toContain('git tag -d v0.30.1');
   });
 
   test('does nothing when the kill switch is off', async () => {

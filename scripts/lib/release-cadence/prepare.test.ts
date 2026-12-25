@@ -1,6 +1,6 @@
-import { describe, expect, spyOn, test } from 'bun:test';
+import { describe, expect, test } from 'bun:test';
 import { CADENCE_THRESHOLD, parseFirstParentLog, type PendingCommit } from '../release-policy.ts';
-import type { CadencePrepareDeps, CliArgs } from './deps.ts';
+import { CadenceAbortError, type CadencePrepareDeps, type CliArgs } from './deps.ts';
 import {
   dryRunStatus,
   evaluateCadence,
@@ -11,12 +11,6 @@ import {
 } from './prepare.ts';
 
 const HEAD_SHA = 'a'.repeat(40);
-
-class ProcessExitError extends Error {
-  constructor(readonly code: number | undefined) {
-    super(`process.exit(${code})`);
-  }
-}
 
 function makeCommits(subjects: string[]): PendingCommit[] {
   const raw = subjects
@@ -159,7 +153,7 @@ describe('isAlreadyPreparedCadenceRelease & prepareCadenceRelease', () => {
     expect(empty.logs).toContain('Nothing to release.');
   });
 
-  test('prepareCadenceRelease exits 1 when baseline tag is missing or tag/notes already exist', async () => {
+  test('prepareCadenceRelease throws CadenceAbortError when baseline tag is missing or tag/notes already exist', async () => {
     const args: CliArgs = { prepare: true, cut: false, force: false, json: false };
     const cases: Array<[string, Partial<CadencePrepareDeps>, string]> = [
       ['no baseline tag', { latestVTag: () => null }, 'No v* tag found'],
@@ -168,16 +162,8 @@ describe('isAlreadyPreparedCadenceRelease & prepareCadenceRelease', () => {
     ];
     for (const [, overrides, expectedError] of cases) {
       const state = makeDeps(overrides);
-      const exitSpy = spyOn(process, 'exit').mockImplementation(((code?: number) => {
-        throw new ProcessExitError(code);
-      }) as never);
-      try {
-        await expect(prepareCadenceRelease(args, state.deps, { skipPolicyCheck: true })).rejects.toThrow(ProcessExitError);
-        expect(exitSpy).toHaveBeenCalledWith(1);
-        expect(state.errors.join('\n')).toContain(expectedError);
-      } finally {
-        exitSpy.mockRestore();
-      }
+      await expect(prepareCadenceRelease(args, state.deps, { skipPolicyCheck: true })).rejects.toThrow(CadenceAbortError);
+      expect(state.errors.join('\n')).toContain(expectedError);
     }
   });
 });

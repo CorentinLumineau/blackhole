@@ -1,6 +1,6 @@
-import { describe, expect, spyOn, test } from 'bun:test';
+import { describe, expect, test } from 'bun:test';
 import { parseFirstParentLog, type PendingCommit } from '../release-policy.ts';
-import type { CadenceCutStateDeps } from './deps.ts';
+import { CadenceAbortError, type CadenceCutStateDeps } from './deps.ts';
 import {
   dispatchM8State,
   resumeHeadOrphan,
@@ -9,22 +9,15 @@ import {
   type CutContext,
 } from './cut-state.ts';
 
-class ProcessExitError extends Error {
-  constructor(readonly code: number | undefined) {
-    super(`process.exit(${code})`);
-  }
-}
-
-async function expectExitOne(run: () => unknown): Promise<void> {
-  const exitSpy = spyOn(process, 'exit').mockImplementation(((code?: number) => {
-    throw new ProcessExitError(code);
-  }) as never);
+async function expectCadenceAbort(run: () => unknown): Promise<CadenceAbortError> {
   try {
-    await expect(Promise.resolve().then(run)).rejects.toThrow(ProcessExitError);
-    expect(exitSpy).toHaveBeenCalledWith(1);
-  } finally {
-    exitSpy.mockRestore();
+    await Promise.resolve().then(run);
+  } catch (error) {
+    expect(error).toBeInstanceOf(CadenceAbortError);
+    expect((error as CadenceAbortError).exitCode).toBe(1);
+    return error as CadenceAbortError;
   }
+  throw new Error('Expected CadenceAbortError to be thrown');
 }
 
 function makeCommits(subjects: string[]): PendingCommit[] {
@@ -94,25 +87,49 @@ describe('tagAndPush & tagReleaseOnceOrFail', () => {
     expect(state.logs[0]).toStartWith('::warning title=Release cut superseded::main moved while v1.1.0');
   });
 
-  test('cleans up local tag and exits 1 when push throws', async () => {
+  test('cleans up local tag and throws CadenceAbortError when push throws', async () => {
     const state = makeDeps({
       pushRelease: () => {
         throw new Error('rejected');
       },
     });
-    await expectExitOne(() => tagAndPush('v1.1.0', state.deps));
+    const err = await expectCadenceAbort(() => tagAndPush('v1.1.0', state.deps));
+    expect(err.message).toBe('git push failed for tag v1.1.0: rejected');
     expect(state.gitCalls).toContain('git tag -d v1.1.0');
     expect(state.errors[0]).toBe('git push failed for tag v1.1.0: rejected');
   });
 
-  test('tagReleaseOnceOrFail logs tracking issue and exits 1 when validateRelease throws', async () => {
+  test('tagReleaseOnceOrFail logs tracking issue and throws CadenceAbortError when validateRelease throws', async () => {
     const state = makeDeps({
       validateRelease: () => {
         throw new Error('ls-remote failed');
       },
     });
-    await expectExitOne(() => tagReleaseOnceOrFail('v1.1.0', state.deps));
+    await expectCadenceAbort(() => tagReleaseOnceOrFail('v1.1.0', state.deps));
     expect(state.errors[0]).toContain('Tagging refused for v1.1.0: ls-remote failed');
+  });
+
+  test('tagReleaseOnceOrFail logs tracking issue when tagRelease or pushRelease fails without calling process.exit', async () => {
+    const tagFail = makeDeps({
+      tagRelease: () => {
+        throw new Error('tag already exists');
+      },
+    });
+    await expectCadenceAbort(() => tagReleaseOnceOrFail('v1.1.0', tagFail.deps));
+    expect(tagFail.errors[0]).toBe('Failed to create tag v1.1.0: tag already exists');
+    expect(tagFail.errors[1]).toContain('Tagging refused for v1.1.0: Failed to create tag v1.1.0: tag already exists');
+    expect(tagFail.errors[1]).toContain('tracking issue:');
+
+    const pushFail = makeDeps({
+      pushRelease: () => {
+        throw new Error('rejected');
+      },
+    });
+    await expectCadenceAbort(() => tagReleaseOnceOrFail('v1.1.0', pushFail.deps));
+    expect(pushFail.gitCalls).toContain('git tag -d v1.1.0');
+    expect(pushFail.errors[0]).toBe('git push failed for tag v1.1.0: rejected');
+    expect(pushFail.errors.at(-1)).toContain('Tagging refused for v1.1.0: git push failed for tag v1.1.0: rejected');
+    expect(pushFail.errors.at(-1)).toContain('tracking issue:');
   });
 });
 
@@ -123,9 +140,9 @@ describe('dispatchM8State', () => {
     expect(await dispatchM8State('nothing-pending', makeCtx(state.deps))).toEqual({ handled: false });
   });
 
-  test('exits 1 on conflict', async () => {
+  test('throws CadenceAbortError on conflict', async () => {
     const state = makeDeps();
-    await expectExitOne(() => dispatchM8State('conflict', makeCtx(state.deps)));
+    await expectCadenceAbort(() => dispatchM8State('conflict', makeCtx(state.deps)));
     expect(state.errors[0]).toContain('Manifest version disagrees with release tags');
   });
 
@@ -145,7 +162,7 @@ describe('dispatchM8State', () => {
     expect(localSkip.logs[0]).toContain('[skip release]');
 
     const localReady = makeDeps({ tagExists: () => true, notesExist: () => true });
-    await expectExitOne(() => dispatchM8State('done', makeCtx(localReady.deps)));
+    await expectCadenceAbort(() => dispatchM8State('done', makeCtx(localReady.deps)));
     expect(localReady.errors).toEqual(['Tag already exists. Refusing to retag.']);
   });
 

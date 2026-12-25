@@ -5,13 +5,15 @@ import {
   releasePrepareSubject,
   TRACKING_ISSUE_TITLE,
 } from '../release-cadence.ts';
-import type {
-  CadenceCutStateDeps,
-  CadenceGitPublishDeps,
-  CadenceLogDeps,
-  CadencePrepareWriteDeps,
-  CadenceReleaseStateDeps,
-  CadenceTagPushDeps,
+import {
+  abortCadence,
+  CadenceAbortError,
+  type CadenceCutStateDeps,
+  type CadenceGitPublishDeps,
+  type CadenceLogDeps,
+  type CadencePrepareWriteDeps,
+  type CadenceReleaseStateDeps,
+  type CadenceTagPushDeps,
 } from './deps.ts';
 import { versionFromTag } from './prepare.ts';
 
@@ -43,17 +45,17 @@ export function tagAndPush(tag: string, deps: CadenceTagPushDeps, rev?: string):
     deps.tagRelease(tag, rev);
   } catch (error) {
     const message = error instanceof Error ? error.message : String(error);
-    deps.error(`Failed to create tag ${tag}: ${message}`);
-    process.exit(1);
+    abortCadence(deps, `Failed to create tag ${tag}: ${message}`);
   }
 
   try {
     if (deps.pushRelease(tag)) return tag;
   } catch (error) {
     const message = error instanceof Error ? error.message : String(error);
-    deps.error(`git push failed for tag ${tag}: ${message}`);
+    const errorMessage = `git push failed for tag ${tag}: ${message}`;
+    deps.error(errorMessage);
     deleteLocalTagBestEffort(tag, deps);
-    process.exit(1);
+    throw new CadenceAbortError(errorMessage, { alreadyLogged: true });
   }
   // Must not fail unnoticed: the workflow publishes any tag that is new in this checkout.
   deps.git(`git tag -d ${tag}`);
@@ -68,8 +70,7 @@ export async function tagReleaseOnceOrFail(tag: string, deps: CadenceTagPushDeps
     return tagAndPush(tag, deps, rev);
   } catch (error) {
     const message = error instanceof Error ? error.message : String(error);
-    deps.error(`Tagging refused for ${tag}: ${message} — tracking issue: ${TRACKING_ISSUE_TITLE}`);
-    process.exit(1);
+    abortCadence(deps, `Tagging refused for ${tag}: ${message} — tracking issue: ${TRACKING_ISSUE_TITLE}`);
   }
 }
 
@@ -90,8 +91,7 @@ function handleTaggedPrepareDone(donePrepare: string, ctx: CutContext): null {
   }
   if (deps.remoteTagExists(donePrepare)) return null;
   if (isPreparedTagReady(donePrepare, pkgVersion, deps)) {
-    deps.error('Tag already exists. Refusing to retag.');
-    process.exit(1);
+    abortCadence(deps, 'Tag already exists. Refusing to retag.');
   }
   if (headHasSkipRelease(headSubject) && pendingShipped < CADENCE_THRESHOLD) {
     deps.log(
@@ -99,16 +99,14 @@ function handleTaggedPrepareDone(donePrepare: string, ctx: CutContext): null {
     );
     return null;
   }
-  deps.error('Tag already exists. Refusing to retag.');
-  process.exit(1);
+  abortCadence(deps, 'Tag already exists. Refusing to retag.');
 }
 
 function handleDoneState(ctx: CutContext): null {
   const donePrepare = orphanReleaseTag(ctx.headSubject);
   const tagPresent = donePrepare !== null && (ctx.deps.tagExists(donePrepare) || ctx.deps.remoteTagExists(donePrepare));
   if (tagPresent) return handleTaggedPrepareDone(donePrepare, ctx);
-  ctx.deps.error('Tag already exists. Refusing to retag.');
-  process.exit(1);
+  abortCadence(ctx.deps, 'Tag already exists. Refusing to retag.');
 }
 
 async function handleOrphanPrepareCommit(ctx: CutContext): Promise<M8DispatchResult> {
@@ -127,9 +125,7 @@ export async function dispatchM8State(m8: CutState, ctx: CutContext): Promise<M8
     case 'tag-without-release':
       return { handled: true, tag: null };
     case 'conflict':
-      ctx.deps.error('Manifest version disagrees with release tags — refusing to cut. Fix the repo state manually.');
-      process.exit(1);
-      break;
+      abortCadence(ctx.deps, 'Manifest version disagrees with release tags — refusing to cut. Fix the repo state manually.');
     case 'done':
       return { handled: true, tag: handleDoneState(ctx) };
     case 'release-commit-without-tag':

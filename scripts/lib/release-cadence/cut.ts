@@ -13,6 +13,7 @@ import {
   shouldSkipCadenceForParisSunday,
 } from '../release-cadence.ts';
 import {
+  abortCadence,
   releaseCommitPaths,
   type CadenceClockEnvDeps,
   type CadenceEvaluateDeps,
@@ -125,8 +126,7 @@ function evaluateCutGates(deps: CadenceEvaluateDeps & CadenceLogDeps, gateForce:
     return null;
   }
   if (!first.anchor.latestTag) {
-    deps.error('No v* tag found — refusing to cut. Create a baseline release first.');
-    process.exit(1);
+    abortCadence(deps, 'No v* tag found — refusing to cut. Create a baseline release first.');
   }
   if (!first.freshness.ok) {
     deps.log(`Verify freshness not satisfied: ${first.freshness.reason} — skipping cadence cut.`);
@@ -148,8 +148,7 @@ async function prepareAndCommitArtifacts(
   deps: CadencePrepareDeps & Pick<CadenceGitPublishDeps, 'git'>,
 ): Promise<boolean> {
   if (deps.notesExist(tag)) {
-    deps.error(`Release notes already exist: .github/releases/${tag}.md`);
-    process.exit(1);
+    abortCadence(deps, `Release notes already exist: .github/releases/${tag}.md`);
   }
   const prepared = await prepareCadenceRelease(args, deps, { skipPolicyCheck: true });
   if (!prepared) return false;
@@ -159,8 +158,7 @@ async function prepareAndCommitArtifacts(
     deps.git(`git commit -m "${releasePrepareSubject(prepared)}"`);
   } catch (error) {
     const message = error instanceof Error ? error.message : String(error);
-    deps.error(`Failed to commit release artifacts: ${message}`);
-    process.exit(1);
+    abortCadence(deps, `Failed to commit release artifacts: ${message}`);
   }
   return true;
 }
