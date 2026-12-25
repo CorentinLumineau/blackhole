@@ -50,7 +50,7 @@ The published JSON Schema is `schemas/findings-ledger.json` at the plugin root. 
 | `pattern` | kebab-case slug \| absent | Names the lesson a finding teaches; findings that teach the same one share it. Written by `scripts/triage-deferred-findings.ts --tag-pattern` |
 | `promotion_issue` | number \| null \| absent | The `[Kaizen] promote: <pattern>` issue, stamped on every row of the pattern by `scripts/triage-deferred-findings.ts --promote` once two distinct findings share a `vcode` and a `pattern` |
 | `reconciled_at` | ISO timestamp \| absent | Set the turn the reconciliation check/triage script transitions a `deferred` row off its terminal state (issue #809) — **recorded, not inferred at read time**. Absent means never reconciled; beside `manual-triage` it is the time the row was parked |
-| `reconciliation_rule` | `closed-pr-title-match` \| `closed-pr-body-match` \| `merged-deferral-target` \| `manual-triage` \| absent | Which reproducible rule (issue #809, `scripts/triage-deferred-findings.ts`) classified the transition; `merged-deferral-target` resolves a deferred row whose tracked `deferred_to_issue` has queue status `merged` with no title match (issue titles name the module without its extension); `manual-triage` parks an `open` row the rule could not decide. It is not final: every pass examines it again, and `phase-loop.md` § Ledger cleanup on merge settles the rest |
+| `reconciliation_rule` | `closed-pr-title-match` \| `closed-pr-body-match` \| `merged-deferral-target` \| `manual-triage` \| absent | Which reproducible rule (issue #809, `scripts/triage-deferred-findings.ts`) classified the transition; `merged-deferral-target` resolves a deferred row whose tracked `deferred_to_issue` has queue status `merged` with no title match (issue titles name the module without its extension); `closed-pr-title-match` and `closed-pr-body-match` count only for a row that names a `deferred_to_issue`; `manual-triage` parks an `open` row no rule may decide. It is not final: every pass examines it again, and `phase-loop.md` § Ledger cleanup on merge settles the rest |
 | `occurrences` | number \| absent | ADR-042 (issue #893) — legacy hook-derived rows only (`V-HOOK-01`/`V-HOOK-02`/`V-HOOK-03` from earlier campaigns, still valid; nothing writes them now). Counts how many events collapsed into this class-identity row (`vcode`, `pattern_id`, `worktree`); absent on every non-hook row |
 | `last_seen_at` | ISO timestamp \| absent | ADR-042 (issue #893) — paired with `occurrences`: bumped every time a recurrence of the same class is ingested; absent on every non-hook row |
 
@@ -113,9 +113,9 @@ migration that classifies the existing backlog via a reproducible rule (closed v
 whose title/body references the finding's `vcode`/`file` → `resolved`; every other closed-target
 row → reopened to `open`, flagged `manual-triage`). A flagged row is examined again on every pass:
 one that still names `deferred_to_issue` is judged by that issue alone (merged → `resolved`, live
-again → back to `deferred`), any other by the title of its closed `issue_ref`. No rule settles an
-`open` row whose last `recheck[]` is `not_fixed`: a reviewer saw the defect in the code. It is flagged
-`manual-triage` once its `issue_ref` is closed, or at once when `queue.json` holds no such issue. Deferred again, it is
+again → back to `deferred`). No rule settles a row without one: its `issue_ref` says where the finding
+was found, not that it was fixed. Nor does a rule settle an `open` row whose last `recheck[]` is
+`not_fixed`: a reviewer saw the defect in the code. It is flagged `manual-triage` once its `issue_ref` is closed, or at once when `queue.json` holds no such issue. Deferred again, it is
 reconciled like any deferral.
 
 ### Known limitation: prose-only sub-deferrals are not mechanically detected
