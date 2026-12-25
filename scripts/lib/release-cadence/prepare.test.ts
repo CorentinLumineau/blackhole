@@ -1,0 +1,168 @@
+import { describe, expect, spyOn, test } from 'bun:test';
+import { execSync } from 'child_process';
+import * as path from 'path';
+import { CADENCE_THRESHOLD, parseFirstParentLog, type PendingCommit } from '../release-policy.ts';
+import type { CliArgs, ReleaseCadenceDeps } from './deps.ts';
+import {
+  dryRunStatus,
+  evaluateCadence,
+  isAlreadyPreparedCadenceRelease,
+  prepareCadenceRelease,
+  resolveTargetRelease,
+  versionFromTag,
+} from './prepare.ts';
+
+const REPO = path.resolve(import.meta.dirname, '..', '..', '..');
+const REPO_HEAD = execSync('git rev-parse HEAD', { cwd: REPO, encoding: 'utf-8' }).trim();
+
+class ProcessExitError extends Error {
+  constructor(readonly code: number | undefined) {
+    super(`process.exit(${code})`);
+  }
+}
+
+function makeCommits(subjects: string[]): PendingCommit[] {
+  const raw = subjects
+    .map((subject, i) => `\x1e${String(i).padStart(40, '0')}\x1f2026-12-01T10:00:00Z\x1f${subject}\x1f\x1f\nskills/blackhole/SKILL.md\n`)
+    .join('');
+  return parseFirstParentLog(raw);
+}
+
+function makeDeps(overrides: Partial<ReleaseCadenceDeps> = {}) {
+  const logs: string[] = [];
+  const errors: string[] = [];
+  const written = new Map<string, string>();
+  const bumped: string[] = [];
+  const fullBatch = Array.from({ length: CADENCE_THRESHOLD }, (_, i) =>
+    i === 0 ? 'feat: first (#1)' : `fix: item ${i + 1} (#${i + 1})`,
+  );
+
+  const deps: ReleaseCadenceDeps = {
+    env: { CI: 'true' },
+    git: () => '',
+    exec: () => '',
+    log: (m) => logs.push(m),
+    error: (m) => errors.push(m),
+    pendingCommits: () => makeCommits(fullBatch),
+    listVerifyRuns: () => [{ status: 'completed', conclusion: 'success', headSha: REPO_HEAD }],
+    latestVTag: () => 'v1.0.0',
+    tagDateIso: () => '2020-01-01T00:00:00Z',
+    tagCreatedIso: () => null,
+    tagExists: () => false,
+    remoteTagExists: () => false,
+    releaseState: () => 'none',
+    reportUnpublished: () => undefined,
+    isVerified: () => true,
+    headSha: () => REPO_HEAD,
+    readPkgVersion: () => '1.0.0',
+    writeNotes: (tag, md) => {
+      written.set(tag, md);
+    },
+    notesExist: (tag) => written.has(tag),
+    bumpVersionAndBuild: (v) => bumped.push(v),
+    validateRelease: () => undefined,
+    tagRelease: () => undefined,
+    pushRelease: () => true,
+    configureGitIdentity: () => undefined,
+    now: () => new Date('2026-12-03T12:00:00Z'),
+    ...overrides,
+  };
+  return { deps, logs, errors, written, bumped };
+}
+
+describe('versionFromTag & resolveTargetRelease', () => {
+  test('versionFromTag strips leading v or falls back to pkgVersion', () => {
+    expect(versionFromTag('v1.2.3', '0.0.1')).toBe('1.2.3');
+    expect(versionFromTag('1.2.3', '0.0.1')).toBe('1.2.3');
+    expect(versionFromTag(null, '0.9.0')).toBe('0.9.0');
+  });
+
+  test('resolveTargetRelease returns bump, version, and v-prefixed tag', () => {
+    const commits = makeCommits(['feat: add feature (#1)']);
+    expect(resolveTargetRelease({ count: 1, latestTag: 'v1.0.0', prs: [], baseVersion: '1.0.0' }, commits, '1.0.0')).toEqual({
+      bump: 'minor',
+      version: '1.1.0',
+      tag: 'v1.1.0',
+    });
+  });
+});
+
+describe('evaluateCadence & dryRunStatus', () => {
+  test('captures listVerifyRuns error as non-fresh instead of throwing', () => {
+    const { deps } = makeDeps({
+      listVerifyRuns: () => {
+        throw new Error('gh api timeout');
+      },
+    });
+    const evald = evaluateCadence(deps, false);
+    expect(evald.freshness).toEqual({ ok: false, sha: null, reason: 'gh api timeout' });
+    expect(evald.decision.cut).toBe(false);
+    expect(evald.proposedTag).toBeNull();
+  });
+
+  test('dryRunStatus prints JSON or human summary and suppresses cut on Paris Sunday', async () => {
+    const baseArgs: CliArgs = { prepare: false, cut: false, force: false, json: false };
+    const textState = makeDeps();
+    const textStatus = await dryRunStatus(baseArgs, textState.deps);
+    expect(textStatus.cut).toBe(true);
+    expect(textStatus.proposedTag).toBe('v1.1.0');
+    expect(textState.logs).toContain('  Would cut release: yes');
+    expect(textState.logs).toContain('  Proposed tag: v1.1.0 (minor)');
+
+    const sundayState = makeDeps({ now: () => new Date('2026-12-06T12:00:00Z') });
+    const sundayStatus = await dryRunStatus({ ...baseArgs, json: true }, sundayState.deps);
+    expect(sundayStatus.cut).toBe(false);
+    expect(sundayStatus.proposedTag).toBeNull();
+    expect(JSON.parse(sundayState.logs[0]!)).toEqual(sundayStatus);
+  });
+});
+
+describe('isAlreadyPreparedCadenceRelease & prepareCadenceRelease', () => {
+  test('isAlreadyPreparedCadenceRelease requires all five legs', () => {
+    const preparedCommits = makeCommits(['chore(release): prepare v1.1.0 [skip release]']);
+    const ready = makeDeps({
+      pendingCommits: () => preparedCommits,
+      notesExist: () => true,
+      readPkgVersion: () => '1.1.0',
+    });
+    expect(isAlreadyPreparedCadenceRelease('v1.1.0', '1.1.0', 'v1.0.0', ready.deps)).toBe(true);
+    expect(isAlreadyPreparedCadenceRelease('v1.1.0', '1.1.0', 'v1.0.0', { ...ready.deps, tagExists: () => true })).toBe(false);
+    expect(isAlreadyPreparedCadenceRelease('v1.1.0', '1.1.0', 'v1.0.0', { ...ready.deps, remoteTagExists: () => true })).toBe(false);
+    expect(isAlreadyPreparedCadenceRelease('v1.1.0', '1.1.0', 'v1.0.0', { ...ready.deps, notesExist: () => false })).toBe(false);
+    expect(isAlreadyPreparedCadenceRelease('v1.1.0', '1.1.0', 'v1.0.0', { ...ready.deps, readPkgVersion: () => '1.0.0' })).toBe(false);
+  });
+
+  test('prepareCadenceRelease writes notes and bumps version on cut, or returns null when skipped', async () => {
+    const args: CliArgs = { prepare: true, cut: false, force: false, json: false };
+    const ready = makeDeps();
+    expect(await prepareCadenceRelease(args, ready.deps)).toBe('v1.1.0');
+    expect(ready.written.has('v1.1.0')).toBe(true);
+    expect(ready.bumped).toEqual(['1.1.0']);
+
+    const empty = makeDeps({ pendingCommits: () => [] });
+    expect(await prepareCadenceRelease(args, empty.deps)).toBeNull();
+    expect(empty.logs).toContain('Nothing to release.');
+  });
+
+  test('prepareCadenceRelease exits 1 when baseline tag is missing or tag/notes already exist', async () => {
+    const args: CliArgs = { prepare: true, cut: false, force: false, json: false };
+    const cases: Array<[string, Partial<ReleaseCadenceDeps>, string]> = [
+      ['no baseline tag', { latestVTag: () => null }, 'No v* tag found'],
+      ['existing tag', { tagExists: () => true }, 'Tag v1.1.0 already exists'],
+      ['existing notes', { notesExist: () => true }, 'Release notes already exist'],
+    ];
+    for (const [, overrides, expectedError] of cases) {
+      const state = makeDeps(overrides);
+      const exitSpy = spyOn(process, 'exit').mockImplementation(((code?: number) => {
+        throw new ProcessExitError(code);
+      }) as never);
+      try {
+        await expect(prepareCadenceRelease(args, state.deps, { skipPolicyCheck: true })).rejects.toThrow(ProcessExitError);
+        expect(exitSpy).toHaveBeenCalledWith(1);
+        expect(state.errors.join('\n')).toContain(expectedError);
+      } finally {
+        exitSpy.mockRestore();
+      }
+    }
+  });
+});

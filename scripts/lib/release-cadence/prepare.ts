@@ -1,0 +1,188 @@
+import * as path from 'path';
+import {
+  CADENCE_THRESHOLD,
+  decideCut,
+  evaluateFreshness,
+  nextCutVersion,
+  pendingCommitsForCut,
+  pendingToMergedPr,
+  type PendingCommit,
+} from '../release-policy.ts';
+import {
+  buildDeterministicNotes,
+  releasePrepareSubject,
+  shouldSkipCadenceForParisSunday,
+  type MergedPr,
+} from '../release-cadence.ts';
+import { isAncestor } from '../stack-merge.ts';
+import type {
+  CadenceAnchor,
+  CadenceEvaluation,
+  CadenceJsonStatus,
+  CliArgs,
+  ReleaseCadenceDeps,
+} from './deps.ts';
+
+const DEFAULT_ROOT = path.resolve(import.meta.dirname, '..', '..', '..');
+
+export function versionFromTag(tag: string | null, pkgVersion: string): string {
+  if (!tag) return pkgVersion;
+  return tag.startsWith('v') ? tag.slice(1) : tag;
+}
+
+export function resolveTargetRelease(anchor: CadenceAnchor, commits: PendingCommit[], pkgVersion: string) {
+  const { bump, version } = nextCutVersion(anchor.baseVersion, pkgVersion, commits);
+  return { bump, version, tag: `v${version}` };
+}
+
+function evaluateFreshnessSafe(deps: ReleaseCadenceDeps, tip: string): ReturnType<typeof evaluateFreshness> {
+  try {
+    return evaluateFreshness(deps.listVerifyRuns(), (runSha) => isAncestor(DEFAULT_ROOT, runSha, tip));
+  } catch (err) {
+    return {
+      ok: false,
+      sha: null,
+      reason: err instanceof Error ? err.message : String(err),
+    };
+  }
+}
+
+export function evaluateCadence(deps: ReleaseCadenceDeps, force: boolean): CadenceEvaluation {
+  const latestTag = deps.latestVTag();
+  const commits = deps.pendingCommits(latestTag);
+  const pkgVersion = deps.readPkgVersion();
+  const baseVersion = versionFromTag(latestTag, pkgVersion);
+  const batch = pendingCommitsForCut(commits);
+  const anchor: CadenceAnchor = {
+    count: batch.length,
+    latestTag,
+    prs: batch.map(pendingToMergedPr),
+    baseVersion,
+  };
+
+  const since = latestTag ? deps.tagDateIso(latestTag) : null;
+  const lastTagAt = since ? new Date(since) : null;
+  const freshness = evaluateFreshnessSafe(deps, deps.headSha());
+  const decision = decideCut({
+    commits,
+    now: deps.now ? deps.now() : new Date(),
+    lastTagAt,
+    force,
+    freshness,
+    isVerified: deps.isVerified,
+    intervalOnly: true,
+  });
+
+  let proposedTag: string | null = null;
+  let proposedBump: string | null = null;
+  if (decision.cut && latestTag) {
+    const { bump, version } = nextCutVersion(baseVersion, pkgVersion, commits);
+    proposedTag = `v${version}`;
+    proposedBump = bump;
+  }
+
+  return { anchor, decision, freshness, proposedTag, proposedBump };
+}
+
+function logDryRunText(status: CadenceJsonStatus, parisSunday: boolean, log: (msg: string) => void): void {
+  log('Release cadence status (dry-run):');
+  log(`  Class: ${status.class} (${status.reason})`);
+  log(`  Pending shipped PRs since ${status.latestTag ?? 'beginning'}: ${status.pending}`);
+  log(`  Threshold: ${CADENCE_THRESHOLD}`);
+  log(`  Would cut release: ${status.cut ? 'yes' : 'no'}`);
+  if (parisSunday) log('  Europe/Paris is Sunday — automatic cut skipped (no Sunday work).');
+  if (status.proposedTag) log(`  Proposed tag: ${status.proposedTag} (${status.proposedBump})`);
+  if (status.pending === 0) log('  Nothing to release.');
+}
+
+export async function dryRunStatus(args: CliArgs, deps: ReleaseCadenceDeps): Promise<CadenceJsonStatus> {
+  const evald = evaluateCadence(deps, args.force);
+  const now = deps.now ? deps.now() : new Date();
+  const parisSunday = shouldSkipCadenceForParisSunday(now, args.force);
+  const wouldCut = evald.decision.cut && !parisSunday;
+
+  const status: CadenceJsonStatus = {
+    class: evald.decision.class,
+    cut: wouldCut,
+    reason: evald.decision.reason,
+    pending: evald.decision.pending,
+    freshness: evald.freshness,
+    latestTag: evald.anchor.latestTag,
+    proposedTag: wouldCut ? evald.proposedTag : null,
+    proposedBump: wouldCut ? evald.proposedBump : null,
+    threshold: CADENCE_THRESHOLD,
+  };
+
+  if (args.json) {
+    deps.log(JSON.stringify(status, null, 2));
+  } else {
+    logDryRunText(status, parisSunday, deps.log);
+  }
+  return status;
+}
+
+function notesForBatch(tag: string, prs: MergedPr[], deps: ReleaseCadenceDeps): string {
+  const notes = buildDeterministicNotes(tag, prs);
+  deps.log(`Deterministic release notes for ${tag}`);
+  return notes;
+}
+
+/** True when a prior cadence run already committed notes and bumped package.json on main without pushing the tag. */
+export function isAlreadyPreparedCadenceRelease(
+  tag: string,
+  version: string,
+  latestTag: string | null,
+  deps: ReleaseCadenceDeps,
+): boolean {
+  return (
+    !deps.tagExists(tag) &&
+    !deps.remoteTagExists(tag) &&
+    deps.notesExist(tag) &&
+    deps.readPkgVersion() === version &&
+    deps.pendingCommits(latestTag).some((c) => c.subject === releasePrepareSubject(tag))
+  );
+}
+
+function assertReleaseNotYetPrepared(tag: string, deps: ReleaseCadenceDeps): void {
+  if (deps.tagExists(tag) || deps.remoteTagExists(tag)) {
+    deps.error(`Tag ${tag} already exists. Refusing to retag.`);
+    process.exit(1);
+  }
+  if (deps.notesExist(tag)) {
+    deps.error(`Release notes already exist: .github/releases/${tag}.md`);
+    process.exit(1);
+  }
+}
+
+export async function prepareCadenceRelease(
+  args: CliArgs,
+  deps: ReleaseCadenceDeps,
+  opts: { skipPolicyCheck?: boolean } = {},
+): Promise<string | null> {
+  const evald = evaluateCadence(deps, args.force);
+  if (evald.anchor.prs.length === 0 && evald.decision.class === 'none') {
+    deps.log('Nothing to release.');
+    return null;
+  }
+  if (!opts.skipPolicyCheck && !evald.decision.cut) {
+    deps.log(`No cut: ${evald.decision.class} — ${evald.decision.reason}`);
+    return null;
+  }
+  if (!evald.anchor.latestTag) {
+    deps.error('No v* tag found — refusing to prepare. Create a baseline release first.');
+    process.exit(1);
+  }
+
+  const commits = deps.pendingCommits(evald.anchor.latestTag);
+  const pkgVersion = deps.readPkgVersion();
+  const { bump, version, tag } = resolveTargetRelease(evald.anchor, commits, pkgVersion);
+
+  assertReleaseNotYetPrepared(tag, deps);
+
+  const notes = notesForBatch(tag, evald.anchor.prs, deps);
+  deps.writeNotes(tag, notes);
+  deps.bumpVersionAndBuild(version);
+  deps.log(`Prepared release ${tag} (${bump})`);
+  deps.log(`  Pending PRs covered by the notes: ${evald.anchor.count}`);
+  return tag;
+}
