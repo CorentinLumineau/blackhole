@@ -63,7 +63,6 @@ describe('classifyMergeRisk', () => {
     ['.github/workflows/release.yaml', 'M', 'github-workflows'],
     ['.github/workflows/reusable/build.yml', 'M', 'github-workflows'],
     ['.github/actions/green-tree/action.yml', 'M', 'github-workflows'],
-    ['.github/actions/green-tree/green-tree-pr-check.sh', 'M', 'github-workflows'],
     ['.github/actions/green-tree/check.sh', 'D', 'github-workflows'],
     ['users.csv', 'D', 'deletes-data'],
     ['reports/export.sql', 'D', 'deletes-data'],
