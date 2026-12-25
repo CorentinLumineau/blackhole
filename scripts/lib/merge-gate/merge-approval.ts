@@ -2,7 +2,7 @@
 
 import { isAffirmativeAnswer, isTwinAsk, questionOf, shareItem } from '../concept-approval.ts';
 import type { OwnerDecision } from '../campaign-status/types.ts';
-import { holdInForce } from '../hold-rulings.ts';
+import { holdInForce, isHold } from '../hold-rulings.ts';
 import { RISK_CATEGORIES, type MergeRiskVerdict } from './merge-risk.ts';
 
 /** What the hold is about; `automerge` and `comment` only repeat it. */
@@ -42,6 +42,9 @@ export const mergeQuestion = (pr: number, head: string, { own_pr, reasons }: Hel
   return `Merge PR #${pr} at head ${head}? Held for: ${held.join('; ') || 'nothing'}`.replace(/\s+/g, ' ');
 };
 
+/** A hold also when it was recorded as text only, as the answers to PR and BR cards are (`campaign-record.ts decision`). */
+const saysHold = (row: OwnerDecision): boolean => isHold(row.answer === undefined ? { answer: row.text.split(' → ').at(-1) } : row);
+
 /** Why the answers recorded for `id` do not let pull request `pr` merge, or null when they do. */
 export const mergeRefusal = (rows: OwnerDecision[], id: string, pr: number, question: string): string | null => {
   const own = rows.filter((row) => row.id === id);
@@ -53,6 +56,13 @@ export const mergeRefusal = (rows: OwnerDecision[], id: string, pr: number, ques
   const asked = (row: OwnerDecision) => ({ ...row, question: questionOf(row) });
   const twin = rows.find((row) => !approves(row) && own.some((o) => shareItem(o.refs, row.refs) && isTwinAsk(asked(o), asked(row))));
   if (twin) return `${twin.id}, the same question, was answered ${JSON.stringify(twin.answer ?? null)}`;
-  const hold = holdInForce(rows, [pr, ...own.flatMap((row) => row.refs ?? [])]);
-  return hold ? `${hold.id ?? 'an owner decision'} of ${hold.date} holds this pull request or its issue` : null;
+  const refs = [pr, ...own.flatMap((row) => row.refs ?? [])];
+  const yesAt = rows.findLastIndex((row) => row.id === id);
+  const yes = rows[yesAt]!;
+  const later = rows.filter((row, at) => (row.date === yes.date ? at > yesAt : row.date > yes.date));
+  const isAgainst = (row: OwnerDecision): boolean =>
+    (saysHold(row) && (row.refs ?? []).some((ref) => refs.includes(ref))) || (questionOf(row) === question && !approves(row));
+  // A later ruling may release a hold for other work, but it does not renew this yes: only what was ruled up to the yes can release one here.
+  const against = later.find(isAgainst) ?? holdInForce(rows.filter((row) => !later.includes(row)), refs);
+  return against ? `${against.id ?? 'an owner decision'} of ${against.date} speaks against this merge, and ${id} does not answer it` : null;
 };

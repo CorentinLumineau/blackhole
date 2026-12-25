@@ -75,7 +75,7 @@ describe('mergeRefusal', () => {
   });
 
   test('a refusal of the same question under the id a state merge gave it counts', () => {
-    const twin = answered('No, rework it', { id: 'PD-8', renumbered_from: ['PD-7'] });
+    const twin = answered('No, rework it', { id: 'PD-8', renumbered_from: ['PD-7'], date: '2026-12-24' });
     expect(refusal([answered('Approve'), twin])).toContain('PD-8');
     expect(refusal([answered('Approve'), { ...twin, renumbered_from: undefined }])).toBeNull();
     expect(refusal([answered('Approve'), { ...twin, refs: [6] }])).toBeNull();
@@ -90,9 +90,40 @@ describe('mergeRefusal', () => {
     expect(refusal(recorded(answered('Approve'), hold))).toContain('PD-8');
   });
 
+  test.each<[string, Partial<OwnerDecision>]>([
+    ['of the same day', {}],
+    ['of a later day', { date: '2026-12-26' }],
+  ])('a later hold %s still counts when another ruling released it', (_name, over) => {
+    const hold = answered('Hold', { id: 'PD-8', ...over }, 'Go on with this one?');
+    const other: OwnerDecision = { date: '2026-12-27', text: 'It also needs a changelog line', refs: [5], ...over };
+    expect(refusal(recorded(answered('Approve'), hold, other))).toContain('PD-8');
+    expect(refusal(recorded(answered('Approve'), other))).toBeNull();
+  });
+
+  test.each(['PR-9: merge it? → Hold', 'Hold this one until the release'])('a later hold recorded as text only counts: %p', (text) => {
+    const hold: OwnerDecision = { date: '2026-12-25', text, refs: [9] };
+    expect(refusal(recorded(answered('Approve'), hold))).toContain('an owner decision of 2026-12-25');
+    expect(refusal(recorded(answered('Approve'), { ...hold, refs: [6] }))).toBeNull();
+    expect(refusal(recorded(hold, answered('Approve')))).toBeNull();
+  });
+
+  test('a hold of the same day that the yes did not see counts, also when a state merge lists it first', () => {
+    const [hold] = recorded(answered('Hold', { id: 'PD-8' }, 'Go on with this one?'));
+    expect(refusal([hold!, ...recorded(answered('Approve'))])).toContain('PD-8');
+  });
+
+  test('the same question answered no later on, under a new id, counts; an earlier no does not', () => {
+    const no = answered('No, rework it', { id: 'PD-8', refs: [] });
+    expect(refusal(recorded(answered('Approve'), no))).toContain('PD-8');
+    expect(refusal(recorded(no, answered('Approve')))).toBeNull();
+    expect(refusal(recorded(answered('Approve'), { ...no, date: '2026-12-24' }))).toBeNull();
+  });
+
   test('a yes that was given after a hold, or a hold on something else, is not refused', () => {
     const hold = answered('Hold', { id: 'PD-6' }, ask([WORKFLOW], { head: 'b'.repeat(40) }));
+    const released: OwnerDecision = { date: '2026-12-25', text: 'Go on', refs: [5] };
     expect(refusal(recorded(hold, answered('Approve')))).toBeNull();
+    expect(refusal(recorded(hold, released, answered('Approve')))).toBeNull();
     expect(refusal(recorded(answered('Approve'), { ...hold, refs: [6] }))).toBeNull();
   });
 
