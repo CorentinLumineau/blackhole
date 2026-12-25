@@ -12,7 +12,6 @@ import {
   checkGeminiSymlinks,
   checkGitEnv,
   checkMergeGate,
-  checkOrchestratorSession,
   checkPipeline,
   checkPrSizing,
   checkRetiredConfigKeys,
@@ -466,28 +465,6 @@ describe('checkPrSizing per-initiative overrides (D-PRSIZING-01)', () => {
     const check = checkPrSizing(cfg({ alpha: { max_loc: 900 }, beta: { max_files: 20 } }));
     expect(check).toMatchObject({ id: 'D-PRSIZING-01', ok: true });
     expect(check.detail).toContain('initiatives 2 with budget override(s)');
-  });
-});
-
-describe('checkOrchestratorSession (D-SESSION-01)', () => {
-  test('an absent block is ok and reports single default', () => {
-    const check = checkOrchestratorSession({});
-    expect(check).toMatchObject({ id: 'D-SESSION-01', severity: 'WARN', ok: true });
-    expect(check.detail).toContain('single (default)');
-  });
-
-  test('a pilot repo reports batch without an explicit block', () => {
-    const check = checkOrchestratorSession({ repo: 'CorentinLumineau/blackhole' });
-    expect(check.ok).toBe(true);
-    expect(check.detail).toContain('batch (pilot)');
-    expect(check.detail).toContain('shared-worktree');
-  });
-
-  test('an invalid block fails with the key path and never blocks', () => {
-    const check = checkOrchestratorSession({ orchestrator_session: { granularity: 'wave' } });
-    expect(check.ok).toBe(false);
-    expect(check.detail).toContain('orchestrator_session.granularity');
-    expect(exitCodeFromChecks([check])).toBe(0);
   });
 });
 

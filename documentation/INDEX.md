@@ -502,6 +502,7 @@
 | plans/plan-release-notes-gate-skill-path.md | Plan for fixing the Release Notes Gate skill path and release skill manifest drift | plan | current | on file change |
 | plans/plan-release-side-tie-break-for-a-mutual-peer-hold-in-syncqueue-plus-three-doc-and-er.md | Release-side tie-break for a mutual peer hold in syncQueue (higher session id keeps the hold while the peer is live), plus heartbeat fs-error message and two doc corrections (#1335) | plan | current | on file change |
 | plans/plan-release-user-friendly-release-notes-like-the-monorepo-changelog.md | Plan for #1678: release notes grouped by feature with plain-language explanations, internal work omitted, one Sonnet run per release from the merged PRs, deterministic trailer-sentence fallback; amends ADR-063 M6 | plan | current | on issue-close #1678 |
+| plans/plan-remove-the-per-repo-session-granularity-in-favor-of-initiative-milestones.md | Remove the per-repo session granularity layer; milestones are the only grouping | plan | archived | on issue-close #3208 |
 | plans/plan-resync-mercure-v-code-snapshot-and-watermark-to-9-18-0.md | Resync the mercure V-code snapshot and reviewed-version watermark to 9.18.0 (issue 1702) | plan | archived | on issue-close #1702 |
 | plans/plan-retrospective-v0.21.0-remediation.md | Work breakdown and dependency graph for the v0.21.0 retrospective's 22 remediation items (one issue each) | plan | current | on ADR acceptance |
 | plans/plan-review-aggregate-passes-a-finding-with-no-vcode-into-its-output.md | Plan: refuse a reviewer finding with no vcode in review-aggregate and worker-JSON validation (issue #1800) | plan | archived | on issue-close #1800 |
@@ -897,6 +898,7 @@
 | reviews/review-refs-fold-intake-ship-a-change-and-triage-production-gaps-into-handle-hunt-refer.md | Review artifact for issue #2305 (LGTM) | review | current | on file change |
 | reviews/review-refs-fold-review-and-fix-gaps-code-review-gate-chef-review-root-cause-fix-archit.md | Review artifact for issue #2304 (LGTM) | review | current | on file change |
 | reviews/review-release-cadence-cut-is-failing-on-main.md | Review artifact for issue #2102 (LGTM) | review | current | on file change |
+| reviews/review-remove-the-per-repo-session-granularity-in-favor-of-initiative-milestones.md | Review artifact for issue #3208 (LGTM) | review | current | on file change |
 | reviews/review-review-aggregate-passes-a-finding-with-no-vcode-into-its-output.md | Review artifact for issue #1800 (LGTM) | review | current | on file change |
 | reviews/review-review-pr-pr-2097-green-and-waiting-for-review-docs-lifecycle-clear-documentatio.md | Review artifact for issue #2119 (LGTM) | review | current | on file change |
 | reviews/review-route-artifacts-diff-file-unified-diff-input-yields-a-false-v-auto-03-not-in-the.md | Review artifact for issue #2625 (LGTM) | review | current | on file change |
