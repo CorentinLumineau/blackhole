@@ -12,11 +12,11 @@ import {
   isObject,
   isString,
   isStringArray,
-  pushEnumError,
+  requireEnumField,
   requireField,
   validateObjectAt,
 } from '../predicates.ts';
-import { validateArrayOf, validatePartialResult } from '../shared-validators.ts';
+import { validateArrayOf, validateRoleEnvelope } from '../shared-validators.ts';
 
 function validateHunterFinding(value: unknown, path: string): string[] {
   return validateObjectAt(value, path, (errors, finding) => {
@@ -28,14 +28,8 @@ function validateHunterFinding(value: unknown, path: string): string[] {
     requireField(errors, finding, 'rationale', isString, 'string');
     requireField(errors, finding, 'gain', isGainEffortScore, GAIN_EFFORT_EXPECTED);
     requireField(errors, finding, 'effort', isGainEffortScore, GAIN_EFFORT_EXPECTED);
-    requireField(errors, finding, 'severity', isString, 'string');
-    if (isString(finding.severity)) {
-      pushEnumError(errors, 'severity', finding.severity, HUNTER_SEVERITIES);
-    }
-    requireField(errors, finding, 'verification', isString, 'string');
-    if (isString(finding.verification)) {
-      pushEnumError(errors, 'verification', finding.verification, HUNTER_VERIFICATIONS);
-    }
+    requireEnumField(errors, finding, 'severity', HUNTER_SEVERITIES);
+    requireEnumField(errors, finding, 'verification', HUNTER_VERIFICATIONS);
   });
 }
 
@@ -63,46 +57,31 @@ function validateDegraded(data: Record<string, unknown>): string[] {
 }
 
 export function validateHunter(data: unknown): string[] {
-  const errors: string[] = [];
-  if (!isObject(data)) {
-    return ['payload: expected object'];
-  }
-
-  requireField(errors, data, 'status', isString, 'string');
-  if (isString(data.status)) {
-    pushEnumError(errors, 'status', data.status, HUNTER_STATUSES);
-  }
-
   // Issue #492 — stop --now leg B: `partial` skips the `kind`/`findings` shape entirely
   // (`worker-schemas.md` § Partial result — not a smaller `complete`).
-  if (data.status === 'partial') {
-    errors.push(...validatePartialResult(data));
-    return errors;
-  }
+  return validateRoleEnvelope(data, HUNTER_STATUSES, (payload, errors) => {
+    requireField(errors, payload, 'kind', isNonEmptyString, 'non-empty string');
 
-  requireField(errors, data, 'kind', isNonEmptyString, 'non-empty string');
-
-  if (data.status === 'complete') {
-    requireField(errors, data, 'wave', isNumber, 'number');
-    if (!('territory' in data)) {
-      errors.push('territory: required');
-    } else {
-      errors.push(...validateHunterTerritory(data.territory, 'territory'));
+    if (payload.status === 'complete') {
+      requireField(errors, payload, 'wave', isNumber, 'number');
+      if (!('territory' in payload)) {
+        errors.push('territory: required');
+      } else {
+        errors.push(...validateHunterTerritory(payload.territory, 'territory'));
+      }
+      if (!('findings' in payload)) {
+        errors.push('findings: required');
+      } else {
+        errors.push(...validateHunterFindingsArray(payload.findings, 'findings'));
+      }
+      if ('degraded' in payload) errors.push(...validateDegraded(payload));
+    } else if (payload.status === 'error') {
+      requireField(errors, payload, 'error', isString, 'string');
+      if (!('findings' in payload)) {
+        errors.push('findings: required');
+      } else {
+        errors.push(...validateHunterFindingsArray(payload.findings, 'findings'));
+      }
     }
-    if (!('findings' in data)) {
-      errors.push('findings: required');
-    } else {
-      errors.push(...validateHunterFindingsArray(data.findings, 'findings'));
-    }
-    if ('degraded' in data) errors.push(...validateDegraded(data));
-  } else if (data.status === 'error') {
-    requireField(errors, data, 'error', isString, 'string');
-    if (!('findings' in data)) {
-      errors.push('findings: required');
-    } else {
-      errors.push(...validateHunterFindingsArray(data.findings, 'findings'));
-    }
-  }
-
-  return errors;
+  });
 }
