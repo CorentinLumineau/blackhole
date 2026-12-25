@@ -1,0 +1,167 @@
+import { describe, expect, test } from 'bun:test';
+import * as fs from 'fs';
+import * as path from 'path';
+import { BUNDLED_DOC_CONTRACT } from './doc-contract.ts';
+import { supportsSymlinks, withTempDir } from './test-fixtures.ts';
+import {
+  executeCarryPlan,
+  regenerateRootDocIndex,
+  shouldRegenerateRootIndex,
+  writeCarryTarget,
+  type PlannedCarryEntry,
+} from './carry-writer.ts';
+
+const DEFAULT_ARCHIVE_RULE = BUNDLED_DOC_CONTRACT.archive;
+
+describe('writeCarryTarget', () => {
+  test('creates missing parent directories and writes content', () => {
+    withTempDir('carry-writer-ok', (dir) => {
+      const target = path.join(dir, 'documentation/plans/new-plan.md');
+      expect(writeCarryTarget(target, '# Plan\n')).toEqual({ ok: true });
+      expect(fs.readFileSync(target, 'utf-8')).toBe('# Plan\n');
+    });
+  });
+
+  test('returns { ok: false, message } without throwing on ENOTDIR', () => {
+    withTempDir('carry-writer-enotdir', (dir) => {
+      fs.writeFileSync(path.join(dir, 'documentation'), 'plain file');
+      const result = writeCarryTarget(path.join(dir, 'documentation/plans/x.md'), '# Plan\n');
+      expect(result.ok).toBe(false);
+      if (!result.ok) expect(result.message.length).toBeGreaterThan(0);
+    });
+  });
+});
+
+describe('shouldRegenerateRootIndex', () => {
+  test('triggers only for new_file targets under root documentation/ outside documentation/decisions/', () => {
+    expect(shouldRegenerateRootIndex({ target_kind: 'new_file', target_path: 'documentation/plans/x.md' })).toBe(true);
+    expect(shouldRegenerateRootIndex({ target_kind: 'new_file', target_path: 'documentation/guide.md' })).toBe(true);
+    expect(shouldRegenerateRootIndex({ target_kind: 'new_file', target_path: 'documentation/decisions/ADR-001.md' })).toBe(false);
+    expect(shouldRegenerateRootIndex({ target_kind: 'new_file', target_path: 'ARCHITECTURE.md' })).toBe(false);
+    expect(shouldRegenerateRootIndex({ target_kind: 'new_file', target_path: 'services/x/documentation/guide.md' })).toBe(false);
+    expect(shouldRegenerateRootIndex({ target_kind: 'append_row', target_path: 'documentation/plans/x.md' })).toBe(false);
+  });
+});
+
+describe('regenerateRootDocIndex', () => {
+  test('writes documentation/INDEX.md for valid promoted docs and records it in carriedPaths', () => {
+    withTempDir('carry-writer-regen-ok', (repoRoot) => {
+      const planPath = path.join(repoRoot, 'documentation/plans/plan-1.md');
+      fs.mkdirSync(path.dirname(planPath), { recursive: true });
+      fs.writeFileSync(
+        planPath,
+        '---\ntype: plan\nsummary: "Plan 1 summary"\nstatus: current\nreview_trigger: "on file change"\n---\n# Plan 1\n',
+      );
+      const carriedPaths: string[] = [];
+      const skipped: Array<{ index: number; reason: string }> = [];
+
+      regenerateRootDocIndex(repoRoot, undefined, DEFAULT_ARCHIVE_RULE, carriedPaths, skipped);
+
+      expect(skipped).toEqual([]);
+      expect(carriedPaths).toEqual(['documentation/INDEX.md']);
+      const indexContent = fs.readFileSync(path.join(repoRoot, 'documentation/INDEX.md'), 'utf-8');
+      expect(indexContent).toContain('plans/plan-1.md');
+    });
+  });
+
+  test('skips regeneration with index -1 when documentation/INDEX.md is foreign', () => {
+    withTempDir('carry-writer-regen-foreign', (repoRoot) => {
+      const indexPath = path.join(repoRoot, 'documentation/INDEX.md');
+      fs.mkdirSync(path.dirname(indexPath), { recursive: true });
+      const foreign = '# Docs\n\nCustom prose index.\n\n| File | Notes |\n|---|---|\n| [a](./a.md) | note |\n';
+      fs.writeFileSync(indexPath, foreign);
+      const carriedPaths: string[] = [];
+      const skipped: Array<{ index: number; reason: string }> = [];
+
+      regenerateRootDocIndex(repoRoot, undefined, DEFAULT_ARCHIVE_RULE, carriedPaths, skipped);
+
+      expect(carriedPaths).toEqual([]);
+      expect(skipped).toHaveLength(1);
+      expect(skipped[0]!.index).toBe(-1);
+      expect(skipped[0]!.reason).toContain('not a blackhole-generated index');
+      expect(fs.readFileSync(indexPath, 'utf-8')).toBe(foreign);
+    });
+  });
+
+  test.skipIf(!supportsSymlinks())('refuses symlinked documentation/INDEX.md pointing into a protected tree', () => {
+    withTempDir('carry-writer-regen-symlink', (repoRoot) => {
+      fs.mkdirSync(path.join(repoRoot, 'documentation'));
+      fs.mkdirSync(path.join(repoRoot, 'hooks'));
+      fs.writeFileSync(path.join(repoRoot, 'hooks/INDEX.md'), 'keep\n');
+      fs.symlinkSync('../hooks/INDEX.md', path.join(repoRoot, 'documentation/INDEX.md'));
+
+      const carriedPaths: string[] = [];
+      const skipped: Array<{ index: number; reason: string }> = [];
+      regenerateRootDocIndex(repoRoot, undefined, DEFAULT_ARCHIVE_RULE, carriedPaths, skipped);
+
+      expect(carriedPaths).toEqual([]);
+      expect(skipped).toHaveLength(1);
+      expect(skipped[0]!.index).toBe(-1);
+      expect(skipped[0]!.reason).toContain('symlink');
+      expect(fs.readFileSync(path.join(repoRoot, 'hooks/INDEX.md'), 'utf-8')).toBe('keep\n');
+    });
+  });
+});
+
+describe('executeCarryPlan', () => {
+  test('writes chained entries targeting the same path once and skips root index regeneration when not triggered', () => {
+    withTempDir('carry-writer-exec-dedup', (repoRoot) => {
+      const archAbs = path.join(repoRoot, 'ARCHITECTURE.md');
+      const planned: PlannedCarryEntry[] = [
+        { index: 0, target_path: 'ARCHITECTURE.md', target_kind: 'append_row', targetAbs: archAbs },
+        { index: 1, target_path: 'ARCHITECTURE.md', target_kind: 'append_row', targetAbs: archAbs },
+      ];
+      const pendingContent = new Map([[archAbs, '# ARCHITECTURE\n\n## Active Constraints\n- Second (ADR-002)\n- First (ADR-001)\n']]);
+
+      const result = executeCarryPlan(planned, pendingContent, { repoRoot, archiveRule: DEFAULT_ARCHIVE_RULE });
+
+      expect(result.skippedEntries).toEqual([]);
+      expect(result.carriedPaths).toEqual(['ARCHITECTURE.md', 'ARCHITECTURE.md']);
+      expect(fs.readFileSync(archAbs, 'utf-8')).toContain('(ADR-002)');
+      expect(fs.existsSync(path.join(repoRoot, 'documentation/INDEX.md'))).toBe(false);
+    });
+  });
+
+  test('triggers root documentation/INDEX.md regeneration once when a root documentation new_file succeeds', () => {
+    withTempDir('carry-writer-exec-index', (repoRoot) => {
+      const guideAbs = path.join(repoRoot, 'documentation/guide.md');
+      const planned: PlannedCarryEntry[] = [
+        { index: 0, target_path: 'documentation/guide.md', target_kind: 'new_file', targetAbs: guideAbs },
+      ];
+      const pendingContent = new Map([
+        [guideAbs, '---\ntype: reference\nsummary: "Guide summary"\nstatus: current\nreview_trigger: "on file change"\n---\n# Guide\n'],
+      ]);
+
+      const result = executeCarryPlan(planned, pendingContent, { repoRoot, archiveRule: DEFAULT_ARCHIVE_RULE });
+
+      expect(result.skippedEntries).toEqual([]);
+      expect(result.carriedPaths).toEqual(['documentation/guide.md', 'documentation/INDEX.md']);
+      expect(fs.readFileSync(path.join(repoRoot, 'documentation/INDEX.md'), 'utf-8')).toContain('guide.md');
+    });
+  });
+
+  test('records entry-scoped write failures without aborting succeeding targets', () => {
+    withTempDir('carry-writer-exec-partial', (repoRoot) => {
+      fs.writeFileSync(path.join(repoRoot, 'documentation'), 'blocking file');
+      const blockedAbs = path.join(repoRoot, 'documentation/plans/blocked.md');
+      const archAbs = path.join(repoRoot, 'ARCHITECTURE.md');
+
+      const planned: PlannedCarryEntry[] = [
+        { index: 0, target_path: 'documentation/plans/blocked.md', target_kind: 'new_file', targetAbs: blockedAbs },
+        { index: 1, target_path: 'ARCHITECTURE.md', target_kind: 'append_row', targetAbs: archAbs },
+      ];
+      const pendingContent = new Map([
+        [blockedAbs, '# Blocked\n'],
+        [archAbs, '# ARCHITECTURE\n'],
+      ]);
+
+      const result = executeCarryPlan(planned, pendingContent, { repoRoot, archiveRule: DEFAULT_ARCHIVE_RULE });
+
+      expect(result.carriedPaths).toEqual(['ARCHITECTURE.md']);
+      expect(result.skippedEntries).toHaveLength(1);
+      expect(result.skippedEntries[0]!.index).toBe(0);
+      expect(result.skippedEntries[0]!.reason).toContain('write failed for target_path "documentation/plans/blocked.md"');
+      expect(fs.readFileSync(archAbs, 'utf-8')).toBe('# ARCHITECTURE\n');
+    });
+  });
+});
