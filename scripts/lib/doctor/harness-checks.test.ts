@@ -84,7 +84,7 @@ describe('doctor/harness-checks', () => {
 
   test('runVerify skips spawning when DOCTOR_SKIP_VERIFY=1 in injected env', () => {
     let called = false;
-    const checks = runVerify('/tmp/repo', {
+    const checks = runVerify('/virtual/repo', {
       env: { DOCTOR_SKIP_VERIFY: '1' },
       spawn: () => {
         called = true;
@@ -97,7 +97,7 @@ describe('doctor/harness-checks', () => {
 
   test('runVerify returns passing D-VERIFY-01 and forwards expected spawn arguments', () => {
     let captured: { command: string; args: readonly string[]; cwd: string; stdio: string; encoding: string } | undefined;
-    const checks = runVerify('/tmp/blackhole-repo', {
+    const checks = runVerify('/virtual/blackhole-repo', {
       env: {},
       spawn: (command, args, options) => {
         captured = { command, args, ...options };
@@ -107,7 +107,7 @@ describe('doctor/harness-checks', () => {
     expect(captured).toEqual({
       command: 'bun',
       args: ['run', 'verify'],
-      cwd: '/tmp/blackhole-repo',
+      cwd: '/virtual/blackhole-repo',
       stdio: 'pipe',
       encoding: 'utf-8',
     });
@@ -115,7 +115,7 @@ describe('doctor/harness-checks', () => {
   });
 
   test('runVerify appends V-CONFIG-02 warnings parsed from stdout on exit 0', () => {
-    const checks = runVerify('/tmp/repo', {
+    const checks = runVerify('/virtual/repo', {
       env: {},
       spawn: () => ({
         status: 0,
@@ -132,28 +132,28 @@ describe('doctor/harness-checks', () => {
 
   test('runVerify formats non-zero failure detail from stderr, falling back to stdout then exit code', () => {
     expect(
-      runVerify('/tmp/repo', {
+      runVerify('/virtual/repo', {
         env: {},
         spawn: () => ({ status: 1, stdout: 'stdout detail', stderr: '  stderr failure  \n' }),
       }),
     ).toEqual([{ id: 'D-VERIFY-01', severity: 'BLOCK', ok: false, detail: 'stderr failure' }]);
 
     expect(
-      runVerify('/tmp/repo', {
+      runVerify('/virtual/repo', {
         env: {},
         spawn: () => ({ status: 2, stdout: '  stdout failure  \n', stderr: '   ' }),
       }),
     ).toEqual([{ id: 'D-VERIFY-01', severity: 'BLOCK', ok: false, detail: 'stdout failure' }]);
 
     expect(
-      runVerify('/tmp/repo', {
+      runVerify('/virtual/repo', {
         env: {},
         spawn: () => ({ status: 127, stdout: '', stderr: '' }),
       }),
     ).toEqual([{ id: 'D-VERIFY-01', severity: 'BLOCK', ok: false, detail: 'verify exited with code 127' }]);
 
     expect(
-      runVerify('/tmp/repo', {
+      runVerify('/virtual/repo', {
         env: {},
         spawn: () => ({ status: null, stdout: null, stderr: null }),
       }),
