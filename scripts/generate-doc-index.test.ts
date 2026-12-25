@@ -56,5 +56,13 @@ describe('checkDocIndexContent — title block check (#3240)', () => {
     const foreignHeader = '| Path | Summary | Type | Status | Review trigger |\n|------|---------|------|--------|----------------|';
     expect(checkDocIndexContent(`${foreignHeader}\n${ROW}\n`, ROW)).toEqual({ ok: true });
     expect(checkDocIndexContent(`Hand-written intro.\n\n${BLACKHOLE_HEADER}\n${ROW}\n`, ROW)).toEqual({ ok: true });
+    expect(checkDocIndexContent(`# Docs\n## Subtitle\n\n${BLACKHOLE_HEADER}\n${ROW}\n`, ROW)).toEqual({ ok: true });
+    expect(checkDocIndexContent(`\n# Custom Index\n\n${BLACKHOLE_HEADER}\n${ROW}\n`, ROW)).toEqual({ ok: true });
+    expect(checkDocIndexContent(`#tag intro\n\n${BLACKHOLE_HEADER}\n${ROW}\n`, ROW)).toEqual({ ok: true });
+  });
+
+  test('fails with row-mismatch on a double-header corrupted index', () => {
+    const corrupted = `${BLACKHOLE_HEADER}\n${BLACKHOLE_HEADER}\n${ROW}\n`;
+    expect(checkDocIndexContent(corrupted, ROW)).toMatchObject({ ok: false, reason: 'row-mismatch' });
   });
 });

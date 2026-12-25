@@ -377,6 +377,14 @@ describe('isRegenerableRootIndex (issue #1388)', () => {
 
   test('non-heading prose in line 0 before blackhole\'s table is foreign and not regenerable (#3240)', () => {
     expect(isRegenerableRootIndex(`Hand-written intro.\n\n${BLACKHOLE_TABLE}| a.md | s | t | current | x |\n`)).toBe(false);
+    expect(isRegenerableRootIndex(`#tag intro\n\n${BLACKHOLE_TABLE}| a.md | s | t | current | x |\n`)).toBe(false);
+    expect(isRegenerableRootIndex(`#\n\n${BLACKHOLE_TABLE}| a.md | s | t | current | x |\n`)).toBe(false);
+  });
+
+  test('a two-heading preamble, leading blank before heading, or headerless separator is not regenerable (#3240)', () => {
+    expect(isRegenerableRootIndex(`# Docs\n## Subtitle\n\n${BLACKHOLE_TABLE}| a.md | s | t | current | x |\n`)).toBe(false);
+    expect(isRegenerableRootIndex(`\n# Custom Index\n\n${BLACKHOLE_TABLE}| a.md | s | t | current | x |\n`)).toBe(false);
+    expect(isRegenerableRootIndex(`|------|---------|------|--------|----------------|\n| a.md | s | t | current | x |\n`)).toBe(false);
   });
 });
 
@@ -434,13 +442,33 @@ describe('renderRootIndexFile (#1303)', () => {
     });
   });
 
-  test('regenerating an index with a heading but no blank line writes the default title block cleanly (#3240)', () => {
+  test('regenerating an index with a custom heading directly above the table preserves the heading and inserts the blank line (#3240)', () => {
     withFixtureDir((dir) => {
       fixture(dir);
       const tableOnly = renderFullIndexFile(dir);
-      const out = renderRootIndexFile(`# Documentation Index\n${tableOnly}`, dir);
+      const out = renderRootIndexFile(`# My Custom Index\n${tableOnly}`, dir);
+      expect(out).toBe(`# My Custom Index\n\n${tableOnly}`);
+      expect(out.match(/\| path \| summary \| type \| status \| review_trigger \|/g)?.length).toBe(1);
+    });
+  });
+
+  test('regenerating a corrupted double-header index without a title heals it to one title and one header (#3240)', () => {
+    withFixtureDir((dir) => {
+      fixture(dir);
+      const tableOnly = renderFullIndexFile(dir);
+      const header = '| path | summary | type | status | review_trigger |\n|------|---------|------|--------|----------------|\n';
+      const out = renderRootIndexFile(`${header}${tableOnly}`, dir);
       expect(out).toBe(`# Documentation Index\n\n${tableOnly}`);
       expect(out.match(/\| path \| summary \| type \| status \| review_trigger \|/g)?.length).toBe(1);
+    });
+  });
+
+  test('regenerating a CRLF title block emits consistent LF endings (#3240)', () => {
+    withFixtureDir((dir) => {
+      fixture(dir);
+      const out = renderRootIndexFile('# My Index\r\n\r\n| path | stale |\r\n', dir);
+      expect(out).toBe(`# My Index\n\n${renderFullIndexFile(dir)}`);
+      expect(out).not.toContain('\r');
     });
   });
 
