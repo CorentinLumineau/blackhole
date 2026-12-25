@@ -17,7 +17,7 @@ export const ACCEPT_LABEL = 'ready';
 /** The id of the owner decision that does the same, as a comment. */
 export const ACCEPT_DECISION = 'PD-0';
 
-const ACCEPT_LINE = new RegExp(`^(?:[ \\t]*\\r?\\n)*Owner decision ${ACCEPT_DECISION}[ \\t]*\\.?[ \\t]*(?:\\r?\\n|$)`, 'i');
+const ACCEPT_LINE = new RegExp(`^(?:[ \\t]*\\r?\\n)*Owner decision ${ACCEPT_DECISION}[ \\t]*(?:\\.[ \\t]*)?(?:\\r?\\n|$)`, 'i');
 
 /** Whether a comment accepts the issue: the phrase alone on its first line. On a later one, what stands before it can make it code, a quote or a hidden part, and only a Markdown parser knows. */
 export const isAcceptComment = (body: string): boolean => ACCEPT_LINE.test(body);
@@ -25,7 +25,7 @@ export const isAcceptComment = (body: string): boolean => ACCEPT_LINE.test(body)
 /** The hold notes. They start with `awaiting-owner:`, so every reader of an owner gate knows them. */
 export const OUTSIDE_AUTHOR = `awaiting-owner: filed by an outside account, label it \`${ACCEPT_LABEL}\` to accept it`;
 export const OUTSIDE_AUTHOR_NOT_ACCEPTABLE = 'awaiting-owner: filed by an outside account, list the author in `trusted_authors` or file an issue of your own for it';
-export const TEXT_CHANGED = 'awaiting-owner: its text changed after the owner accepted it, comment `Owner decision PD-0` on it to accept it again';
+export const TEXT_CHANGED = 'awaiting-owner: its text changed after the owner accepted it, comment on it with the first line Owner decision PD-0 to accept it again';
 const HOLD_NOTES = [OUTSIDE_AUTHOR, OUTSIDE_AUTHOR_NOT_ACCEPTABLE, TEXT_CHANGED];
 
 /** Also with a remark a turn added behind it, or the acceptance would leave the entry blocked. */
