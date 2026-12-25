@@ -451,6 +451,7 @@
 | plans/plan-kaizen-the-status-page-is-called-current-after-a-question-was-parked-or-the-scop.md | The status page is stale when a parked question, the config or the checkpoint is newer than it | plan | archived | on issue-close #3172 |
 | plans/plan-kaizen-unbounded-closed-issue-pagination-loop-in-confirmclosedissues-with-no-max.md | The read of closed issues stops after 50 pages | plan | archived | on issue-close #3226 |
 | plans/plan-kaizen-unbounded-pagination-in-githubadapter-issuecomments-limit-infinity-backed.md | The read of all comments of an issue throws after 50 pages | plan | archived | on issue-close #3227 |
+| plans/plan-kaizen-verdictfor-in-wave-plan-ts-re-reads-campaign-json-state-per-candidate-iss.md | [Kaizen] verdictFor in wave-plan.ts re-reads campaign JSON state per candidate issue | plan | archived | on issue-close #3261 |
 | plans/plan-kaizen-worker-json-validators-name-the-object-a-missing-field-belongs-to.md | Worker-JSON validators name the object a missing or wrong field belongs to | plan | archived | on issue-close #3170 |
 | plans/plan-keep-awake-identify-reads-out-of-range-pid-as-gone.md | keep-awake identify maps a ps out-of-range pid rejection to gone, fixing the macOS-only test failure | plan | current | on issue-close #1674 |
 | plans/plan-label-of-a-stopped-session-keeps-an-issue-out-of-the-wave-for-24-hours-after-its.md | Label of a stopped session keeps an issue out of the wave for 24 hours after its claim ref is free | plan | archived | on issue-close #2992 |
@@ -901,6 +902,7 @@
 | reviews/review-kaizen-the-status-page-is-called-current-after-a-question-was-parked-or-the-scop.md | Review artifact for issue #3172 (LGTM) | review | current | on file change |
 | reviews/review-kaizen-unbounded-closed-issue-pagination-loop-in-confirmclosedissues-with-no-max.md | Review artifact for issue #3226 (LGTM) | review | current | on file change |
 | reviews/review-kaizen-unbounded-pagination-in-githubadapter-issuecomments-limit-infinity-backed.md | Review artifact for issue #3227 (LGTM) | review | current | on file change |
+| reviews/review-kaizen-verdictfor-in-wave-plan-ts-re-reads-campaign-json-state-per-candidate-iss.md | Review artifact for issue #3261 (LGTM) | review | current | on file change |
 | reviews/review-kaizen-worker-json-validators-name-the-object-a-missing-field-belongs-to.md | Review artifact for issue #3170 (LGTM) | review | current | on file change |
 | reviews/review-marketplace-json-path-fix.md | Review of the marketplace.json path fix | review | current | on release |
 | reviews/review-merge-gate-civerdict-reads-a-superseded-cancelled-run-as-failing-although-a-late.md | Review artifact for issue #1381 (LGTM) | review | current | on file change |
