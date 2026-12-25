@@ -46,7 +46,7 @@ Project threads), replace the detached poll of `phase-loop.md` § Merge protocol
 2. End the turn instead of polling.
 3. On a CI event wake, read the PR's checks through the forge channel (`forge-channels.md`, row
    "PR checks"), save the JSON plus the head's workflow runs, and run `bun run "${BLACKHOLE_PLUGIN_ROOT:-${CLAUDE_PLUGIN_ROOT:?blackhole plugin root unset, see blackhole#1269}}"/scripts/ci-verdict.ts --checks <file> --runs <runs file>` (it reads `merge_ready.required_checks`, `merge-gate.md` § CI-wait poller contract):
-   - exit `0` (green): continue with merge steps 2.5 to 5.
+   - exit `0` (green): run the Merge protocol from step 0, since a hold, an overlap or a new base may have come up while the thread waited; steps 1 and 2 pass at once.
    - exit `1` (red): apply step 2's rules (rerun a cancelled run once, then `ci-diagnosis.md`).
    - exit `3` (pending): end the turn again.
 

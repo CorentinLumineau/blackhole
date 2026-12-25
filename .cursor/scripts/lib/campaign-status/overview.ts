@@ -4,7 +4,6 @@ import { formatScopeLabel } from './scope-label.ts';
 import { cappedParallelMax, scalingNote } from './budget.ts';
 import { CONFIDENCE_THRESHOLD, WORKER_EFFORT_POLICY, WORKER_MODEL_POLICY } from '../config-defaults.ts';
 import { readCiMode } from '../ci-watch.ts';
-import { formatOrchestratorSession, readOrchestratorSession } from '../orchestrator-session.ts';
 import { readPrSizing, resolveEffectiveMode } from '../pr-sizing.ts';
 import { roadmapRow } from './roadmap-row.ts';
 import type { BlockedClass, BoardItem, ConfigSummaryInput, QueueJson, StageCounts, StatusReport, Tone } from './types.ts';
@@ -113,7 +112,6 @@ export function buildConfigRows(
   return [
     { key: 'Merge mode', value: c.merge_mode ?? 'unset' },
     { key: 'PR sizing', value: `declared ${sizing.declared}, effective ${sizing.effective}` },
-    { key: 'Orchestrator session', value: orError(() => formatOrchestratorSession(readOrchestratorSession(c as Record<string, unknown>), c.repo)) },
     { key: 'CI mode', value: orError(() => readCiMode(c as Record<string, unknown>)) },
     { key: 'Autonomy', value: c.autonomy?.mode ?? `gates below confidence ${CONFIDENCE_THRESHOLD}` },
     { key: 'Concurrency', value: [concurrency.note ? `${plural(concurrency.workers, 'worker', 'workers')} (${concurrency.note})` : `${plural(concurrency.workers, 'worker', 'workers')}${incident}`, scalingNote(c as Record<string, unknown>)].filter(Boolean).join(', ') },

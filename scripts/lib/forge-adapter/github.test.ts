@@ -340,6 +340,13 @@ describe('GitHubForgeAdapter (REST)', () => {
       await expect(adapter.issueComments(78)).rejects.toThrow('HTTP 404');
     });
 
+    test('a list that never ends throws at the page cap instead of answering a part of it', async () => {
+      const page = Array.from({ length: 100 }, () => comment(1, 'chat'));
+      mockApi(() => ({ stdout: page }));
+      await expect(adapter.issueComments(78)).rejects.toThrow('repos/owner/repo/issues/78/comments passed 50 pages');
+      expect(calls).toHaveLength(50);
+    });
+
     test('upsertStateComment still finds its marker comment through the shared list call', async () => {
       mockApi((method) => (method === 'GET' ? { stdout: [comment(7, 'blackhole:state wave=1 old')] } : { stdout: {} }));
       expect(await adapter.upsertStateComment(78, 'blackhole:state', 'blackhole:state wave=2 new')).toBe('updated');
