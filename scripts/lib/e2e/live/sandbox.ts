@@ -1,6 +1,7 @@
 import * as fs from 'fs';
 import * as path from 'path';
 import { spawnSync } from 'node:child_process';
+import { CHECKOUT_ROOT } from '../scenarios.ts';
 import { readJsonFile } from '../../fs.ts';
 import { cleanGitEnv } from '../../git-env-guard.ts';
 import { closedIssues } from '../../campaign-status/merged.ts';
@@ -13,6 +14,18 @@ import type { ExpectedDeny } from './stream.ts';
 // from `scripts/lib/e2e/` on PATH ahead of any real `gh`.
 
 export const SANDBOX_REPO = 'acme/widgets';
+export const SANDBOX_DIR = path.join(CHECKOUT_ROOT, 'e2e', 'live', 'sandbox');
+export const SHIM_DIR = path.join(CHECKOUT_ROOT, 'e2e', 'bin');
+
+const RUN_TIMEOUT_MS = 30 * 60 * 1000;
+
+export type Spawned = { status: number; stdout: string; stderr: string };
+
+/** Spawns the `claude` CLI on `env.PATH` with the live-tier timeout and buffer ceiling. */
+export const spawnClaude = (args: string[], cwd: string, env: NodeJS.ProcessEnv): Spawned => {
+  const res = spawnSync('claude', args, { cwd, env, encoding: 'utf8', maxBuffer: 256 * 1024 * 1024, timeout: RUN_TIMEOUT_MS });
+  return { status: res.status ?? -1, stdout: res.stdout ?? '', stderr: res.stderr ?? '' };
+};
 
 // A run must never reach the owner's real forge: the fake `gh` is first on PATH, and dropping every
 // gh, GitHub, GitLab and Gitea variable (tokens, enterprise host) holds a real CLI out if it ever were not.

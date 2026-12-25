@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'bun:test';
-import { findHookDenies, hookEvents, initHostPlugins, initMcpServers, streamIsIntact, successfulHookEvents, findOutsideWrites, parseStreamJson, unexpectedDenies } from './stream.ts';
+import { findHookDenies, findOutsideWrites, hitBudget, hookEvents, initHostPlugins, initMcpServers, parseStreamJson, streamCost, streamIsIntact, successfulHookEvents, unexpectedDenies } from './stream.ts';
 
 const PLUGIN = '/work/plugins/blackhole-claude';
 const line = (o: unknown) => JSON.stringify(o);
@@ -92,5 +92,20 @@ describe('init event', () => {
 
   test('a plugin is a host plugin when either its path or its source is not builtin', () => {
     expect(initHostPlugins(init({ plugins: [{ name: 'a', path: 'builtin', source: 'a@marketplace' }, { name: 'b', path: '/x', source: 'b@builtin' }, { name: 'c' }] }))).toEqual(['a', 'b', 'c']);
+  });
+});
+
+describe('budget and cost readers', () => {
+  test('hitBudget detects budget errors via subtype or is_error result text', () => {
+    expect(hitBudget(parseStreamJson(line({ type: 'result', subtype: 'error_max_budget_usd', is_error: true })).events)).toBe(true);
+    expect(hitBudget(parseStreamJson(line({ type: 'result', subtype: 'error', is_error: true, result: 'Max Budget exceeded' })).events)).toBe(true);
+    expect(hitBudget(parseStreamJson(line({ type: 'result', subtype: 'success', is_error: false, result: 'budget discussed' })).events)).toBe(false);
+    expect(hitBudget([])).toBe(false);
+  });
+
+  test('streamCost reads total_cost_usd from the final result or returns 0', () => {
+    expect(streamCost(parseStreamJson(line({ type: 'result', subtype: 'success', total_cost_usd: 0.42 })).events)).toBe(0.42);
+    expect(streamCost(parseStreamJson(line({ type: 'result', subtype: 'success' })).events)).toBe(0);
+    expect(streamCost([])).toBe(0);
   });
 });
