@@ -60,7 +60,7 @@ export type ReviewerInput = {
   // Present only on the raw JSON a verification spawn (review-core.md § Independent
   // security verification) returns — never on a primary reviewer's own output. Read by
   // the orchestrator and passed to aggregateReview's separate `verification` input
-  // below, not consumed from this field directly by aggregateReview itself.
+  // in `scripts/review-aggregate.ts`, not consumed from this field directly by aggregateReview itself.
   verification?: VerificationEntry[];
   // On-demand audit modules the reviewer Read (`reviewer.md` § On-demand audit modules).
   loaded_modules?: string[];
