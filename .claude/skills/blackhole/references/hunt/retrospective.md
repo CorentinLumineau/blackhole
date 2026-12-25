@@ -39,18 +39,27 @@ single isolated finding or a single merged PR in isolation:
    the same `vcode` **and** a common file/module path prefix. A qualifying cluster is
    summarized as a candidate, e.g. "V-DRY-02 ×5 in `scripts/checks/*` → extract shared helper
    epic."
-2. **Touch-path hotspots.** Resolve the merged PRs of the band by number, at most 100 numbers per
-   band, from local git history first before hitting the forge API:
-   - Run one local pass — `git log --first-parent --name-only --format='=== %s'` — to collect each
-     merged PR number (`(#<n>)` squash subjects and `Merge pull request #<n>` commits) in the band
-     together with its changed file paths, and skip numbers already known from `queue.json` to be
-     issues rather than PRs.
-   - Fall back to REST only for band numbers not resolved locally (for example, in a shallow clone
-     or for rebase-merged PRs whose commit subject omits `#<n>`):
-     `gh api "repos/{owner}/{repo}/pulls/<n>" --jq .merged_at` for each unresolved number of the
-     window (a 404 is an issue, `null` was never merged: skip both), then
-     `gh api --paginate "repos/{owner}/{repo}/pulls/<n>/files" --jq '.[].filename'` for each
-     merged one.
+2. **Touch-path hotspots.** Read the merged PRs of the band by number, at most 100 numbers per band,
+   from the local history first. Run `git fetch origin <target_branch>`, then:
+
+   ```bash
+   git log --first-parent --name-only --format='=== %s' origin/<target_branch> | awk -v lo=<first> -v hi=<last> -v min=3 '
+     /^=== / { pr = 0
+       if (match($0, /\(#[0-9]+\)$/)) pr = substr($0, RSTART + 2, RLENGTH - 3) + 0
+       else if (match($0, /^=== Merge pull request #[0-9]+/)) pr = substr($0, 25, RLENGTH - 24) + 0
+       if (pr >= lo && pr <= hi) read[pr] = 1; else pr = 0
+       next }
+     pr && $0 != "" && !seen[pr, $0]++ { count[$0]++ }
+     END { printf "read:"; for (n = lo; n <= hi; n++) if (n in read) printf " %d", n; print ""
+       for (f in count) if (count[f] >= min) print count[f] "\t" f }'
+   ```
+
+   The first line lists the PRs it read, the others are `<PRs>\t<file>`. Only the last `(#<n>)` of a
+   subject is the PR: one before it is the issue. For each number of the window that is neither on the
+   first line nor an issue in `queue.json` (a shallow clone, a rebase merge), read
+   `gh api "repos/{owner}/{repo}/pulls/<n>" --jq .merged_at` (a 404 is an issue, `null` was never
+   merged: skip both), then `gh api --paginate "repos/{owner}/{repo}/pulls/<n>/files" --jq '.[].filename'`
+   for each merged one. When there is one, run the command again with `min=1` and add its files to the counts.
    Never use a list of the newest merged PRs: it does not hold an older window, and the band would
    read as clean. A number that fails for another reason, or a band that ends above the newest number,
    leaves the band unread
