@@ -10,7 +10,9 @@ import { ratioLine } from './issues-per-pr.ts';
 import { DECIDE_HINT, runRows } from './run-state.ts';
 import { SCOPE_LABELS } from './record.ts';
 import { formatScopeLabel } from './scope-label.ts';
-import { isManualTriage, severityRank } from '../worker-json/constants.ts';
+import { isManualTriage } from '../worker-json/constants.ts';
+import { checkpointWorkers } from './checkpoint.ts';
+import { computeQueueHealth, sortOpenFindings, type QueueHealth } from './queue-health.ts';
 import { conceptHeadText, conceptRowText } from './concept-rows.ts';
 import {
   computeStatusCounts,
@@ -162,27 +164,8 @@ export function capOverflowLine(totalCount: number, shownCount: number): string[
   return totalCount > shownCount ? [`- …and ${totalCount - shownCount} more`] : [];
 }
 
-// Recency key for the sort's tiebreak: last_seen_at when present (a hook-derived row bumped by
-// a repeat), else created_at, else 0 (sorts last within its severity tier rather than throwing).
-const ledgerRecencyKey = (f: LedgerFinding): number => {
-  const ts = f.last_seen_at ?? f.created_at;
-  if (!ts) return 0;
-  const parsed = Date.parse(ts);
-  return Number.isNaN(parsed) ? 0 : parsed;
-};
-
-// Open findings, BLOCK first then most recent — shared by the Ledger open section and the
-// --json report's `ledger_open`.
-export function sortOpenFindings(findings: LedgerFinding[]): LedgerFinding[] {
-  return findings
-    .filter((f) => f.status === 'open')
-    .slice()
-    .sort((a, b) => {
-      const rankDiff = severityRank(b.severity) - severityRank(a.severity);
-      if (rankDiff !== 0) return rankDiff;
-      return ledgerRecencyKey(b) - ledgerRecencyKey(a);
-    });
-}
+export { computeQueueHealth, sortOpenFindings, type QueueHealth } from './queue-health.ts';
+export { checkpointItems, checkpointSection, checkpointWorkers, hasCheckpointSection } from './checkpoint.ts';
 
 // Exported: ADR-042 Task 2(d)/(e) unit-test this directly, not only through formatDashboard.
 export function renderLedgerOpenSection(findings: LedgerFinding[], withhold: SecurityLookup | null = null): string[] {
@@ -205,66 +188,12 @@ export function renderLedgerOpenSection(findings: LedgerFinding[], withhold: Sec
   return lines;
 }
 
-const headingLine = (heading: string) => (line: string): boolean => line.trimEnd() === `## ${heading}`;
-
-/** Whether the checkpoint has a `## <heading>` line. A heading named inside a sentence is prose, not a section. */
-export function hasCheckpointSection(checkpointBody: string | undefined, heading: string): boolean {
-  return checkpointBody?.split('\n').some(headingLine(heading)) ?? false;
-}
-
-/** Trimmed body of the checkpoint's `## <heading>` section, or null when absent or empty. The heading must start its line, and the section ends at the next line that starts with `## `. */
-export function checkpointSection(checkpointBody: string | undefined, heading: string): string | null {
-  const lines = checkpointBody?.split('\n') ?? [];
-  const start = lines.findIndex(headingLine(heading));
-  if (start < 0) return null;
-  const next = lines.findIndex((line, i) => i > start && line.startsWith('## '));
-  return lines.slice(start + 1, next < 0 ? undefined : next).join('\n').trim() || null;
-}
-
-const BULLET = /^[-*]\s+/;
-/** What a checkpoint writes for an empty section, a note in brackets allowed (`none (barrier cleared)`). */
-const EMPTY_MARKER = /^(?:none|\(none\)|[-–—]|n\/a|nothing)(?:\s+\([^)]*\))?\.?$/i;
-
-const sectionLines = (checkpointBody: string | undefined, heading: string): string[] =>
-  (checkpointSection(checkpointBody, heading) ?? '').split('\n').map((line) => line.trim());
-
-const itemsOf = (lines: string[]): string[] => lines.map((line) => line.replace(BULLET, '')).filter((line) => line !== '' && !EMPTY_MARKER.test(line));
-
-/** The lines of a checkpoint section without their bullets, blank lines and empty markers. */
-export const checkpointItems = (checkpointBody: string | undefined, heading: string): string[] => itemsOf(sectionLines(checkpointBody, heading));
-
-/** The workers of `## In-flight workers`: one bullet each (`checkpoint-protocol.md`), so a sentence or a wrapped line there is no worker. */
-export const checkpointWorkers = (checkpointBody: string | undefined): string[] =>
-  itemsOf(sectionLines(checkpointBody, 'In-flight workers').filter((line) => BULLET.test(line)));
-
 function renderActiveWorkersSection(checkpointBody: string | undefined): string[] {
   const workers = checkpointWorkers(checkpointBody);
   return workers.length === 0 ? [] : ['### Active workers', ...workers.map((worker) => `- ${worker}`), ''];
 }
 
 export { formatScopeLabel };
-
-export type QueueHealth = 'healthy' | 'stalled' | 'degraded';
-
-/**
- * Queue health verdict for the dashboard's Counts block. Deliberately narrow: inputs are the
- * three counts `formatDashboard()` already has in hand (forge availability, blocked count,
- * in-flight count) — not doc-health, which `bun run status` never reads, so folding it in would
- * assert something true about a signal this function cannot see. The label stays scoped to what
- * it actually covers.
- *
- * Priority order is load-bearing: an unreachable forge means the counts below cannot be trusted,
- * so `degraded` is checked first and overrides everything else regardless of blocked/in-flight.
- */
-export function computeQueueHealth(input: {
-  forgeOk: boolean;
-  blockedCount: number;
-  inFlightCount: number;
-}): QueueHealth {
-  if (!input.forgeOk) return 'degraded';
-  if (input.blockedCount > 0 && input.inFlightCount === 0) return 'stalled';
-  return 'healthy';
-}
 
 const QUEUE_HEALTH_ICON: Record<QueueHealth, string> = {
   healthy: '✓',

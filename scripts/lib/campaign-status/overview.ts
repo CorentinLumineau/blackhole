@@ -1,4 +1,4 @@
-import { checkpointItems, hasCheckpointSection } from './dashboard.ts';
+import { checkpointItems, hasCheckpointSection } from './checkpoint.ts';
 import { writeGovernanceActive } from '../merge-gate/review-artifact.ts';
 import { formatScopeLabel } from './scope-label.ts';
 import { cappedParallelMax, scalingNote } from './budget.ts';
