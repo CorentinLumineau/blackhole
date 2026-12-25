@@ -27,6 +27,8 @@ done
 
 # 2. UI file extensions — scan root (pruning heavy/ignored dirs and top-level
 # monorepo roots scanned separately below) + monorepo subdirs at depth 4.
+# Pruning goes by name at any depth: hand-written UI under a dir named build,
+# target, dist or vendor is not seen by this step.
 prune_dirs=(
     -name node_modules -o -name .git -o -name vendor -o -name .venv
     -o -name dist -o -name build -o -name .next -o -name .nuxt
