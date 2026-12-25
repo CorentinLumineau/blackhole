@@ -61,6 +61,24 @@ describe('review-worktree', () => {
     expect(ran()).toEqual([]);
   });
 
+  test('neither a hook nor a file monitor that the config names runs from the branch', () => {
+    git(repo, 'config', '--unset', 'core.hooksPath');
+    git(repo, 'config', 'core.fsmonitor', '.husky/pre-commit');
+    git(repo, 'config', 'hook.my.lint.command', './.husky/post-checkout');
+    for (const event of ['post-checkout', 'pre-commit']) git(repo, 'config', '--add', 'hook.my.lint.event', event);
+    git(repo, 'worktree', 'add', '-q', '--detach', at('plain'), 'pr');
+    git(at('plain'), 'status');
+    // The control: the monitor is the `pre-commit` file here. A git without hooks in its config ignores the other one.
+    expect(ran()).toContain('pre-commit');
+
+    expect(checkout('review').code).toBe(0);
+    work(at('review'));
+    expect(ran()).toEqual([]);
+    expect(git(at('review'), 'config', 'hook.my.lint.enabled')).toBe('false');
+    git(at('plain'), 'status');
+    expect(ran()).toContain('pre-commit');
+  });
+
   test("the person's checkouts and a worker's worktree keep their hooks", () => {
     git(repo, 'worktree', 'add', '-q', '-b', 'before', at('before'), 'pr');
     expect(checkout('review').code).toBe(0);
@@ -82,13 +100,16 @@ describe('review-worktree', () => {
     checkout('review');
     git(repo, 'worktree', 'remove', at('review'));
     expect(checkout('review').code).toBe(0);
-    expect(ran().filter((h) => h !== 'reference-transaction')).toEqual([]);
+    expect(ran()).toEqual([]);
   });
 
   test.each([
-    ['core.bare', 'true'],
-    ['core.worktree', '..'],
-  ])('a repository that shares %s with its worktrees is refused, and its config stays', (key, value) => {
+    ['core.bare', 'true', false],
+    ['core.worktree', '..', false],
+    ['core.bare', 'true', true],
+    ['core.worktree', '..', true],
+  ])('a repository that shares %s=%s with its worktrees is refused, and its config stays (worktree config on: %p)', (key, value, on) => {
+    if (on) git(repo, 'config', 'extensions.worktreeConfig', 'true');
     git(repo, 'config', key, value);
     const before = fs.readFileSync(path.join(repo, '.git', 'config'), 'utf8');
     const r = checkout('review');
@@ -96,6 +117,17 @@ describe('review-worktree', () => {
     expect(r.err).toContain(key);
     expect(fs.readFileSync(path.join(repo, '.git', 'config'), 'utf8')).toBe(before);
     expect(fs.existsSync(at('review'))).toBe(false);
+  });
+
+  test('a bare clone that keeps core.bare in its own worktree config is accepted', () => {
+    git(tmp, 'clone', '-q', '--bare', repo, at('bare.git'));
+    git(at('bare.git'), 'config', 'extensions.worktreeConfig', 'true');
+    git(at('bare.git'), 'config', '--unset', 'core.bare');
+    git(at('bare.git'), 'config', '--worktree', 'core.bare', 'true');
+    ran();
+    expect(checkout('review', ['--repo', at('bare.git')])).toEqual({ code: 0, out: at('review') });
+    expect(git(at('review'), 'status', '--porcelain')).toBe('');
+    expect(ran()).toEqual([]);
   });
 
   test('a checkout whose hooks could not be turned off does not stay', () => {
