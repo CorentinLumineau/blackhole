@@ -30,7 +30,7 @@ label failure writes `label-missing`. The queue write that records the finished 
 
 ```
 function mergeEligible(issue, queue, config):
-    members = issuesOfPr(queue.issues, issue.pr)        # scripts/lib/campaign-status/queue.ts; one merge lands every open issue of the PR
+    members = openIssuesOfPr(queue.issues, issue.pr)    # scripts/lib/campaign-status/queue.ts; one merge lands every open issue of the PR
     # Condition 1 — explicit hold
     if any(m.merge_hold == true for m in members):
         return false

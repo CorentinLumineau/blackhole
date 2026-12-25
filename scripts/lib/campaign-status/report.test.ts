@@ -339,13 +339,14 @@ describe('buildStatusReport — ready_to_merge', () => {
     expect(r.ready_to_merge[0].pr_url).toBe('https://git.example.org/acme/widgets/pulls/11');
   });
 
-  test('a forge whose PR URL cannot be built yields no ready item rather than a bad link', () => {
-    expect(build({ forge: 'gitea' }, { forge: 'gitea', host: null }).ready_to_merge).toEqual([]);
-    expect(build({}, { forge: 'gitlab', host: 'gitlab.com' }).ready_to_merge).toEqual([]);
-  });
-
-  test('a repo that is not owner/name yields no link', () => {
-    expect(build({ repo: 'x"><script>' }).ready_to_merge).toEqual([]);
+  test('a PR whose URL cannot be built still waits on the owner, with a null link rather than a bad one', () => {
+    for (const r of [
+      build({ forge: 'gitea' }, { forge: 'gitea', host: null }),
+      build({}, { forge: 'gitlab', host: 'gitlab.com' }),
+      build({ repo: 'x"><script>' }),
+    ]) {
+      expect(r.ready_to_merge.map((i) => [i.issue, i.pr, i.pr_url])).toEqual([[1, 11, null]]);
+    }
   });
 });
 
@@ -645,6 +646,25 @@ describe('buildStatusReport — a PR held for the owner (needs-chef)', () => {
 
   test('a held PR is not shown as work in progress', () => {
     expect(inProgressItems(r).map((i) => i.issue)).toEqual([3, 4, 6]);
+  });
+
+  test('the state, the board and the moves do not depend on whether a link can be built', () => {
+    const on = (forge: string, host: string | null) => {
+      const { state, board, moves } = buildStatusReport({
+        config: { repo: 'acme/widgets', forge },
+        queue: { issues: { '1': queue.issues!['1'], '2': queue.issues!['2'] } },
+        ledger: {},
+        checkpoint: {},
+        forge: FORGE_OK,
+        paceLine: null,
+        hostNotes: [],
+        generatedAt: GENERATED_AT,
+        forgeWeb: { forge, host },
+      });
+      return { state, board: board.map((c) => [c.issue, c.status]), moves: moves.map((m) => m.text) };
+    };
+    expect(on('gitlab', 'gitlab.example.test')).toEqual(on('github', null));
+    expect(on('gitea', null)).toEqual(on('github', null));
   });
 
   test('the detail line says why it is held; a delivered PR keeps its own line', () => {

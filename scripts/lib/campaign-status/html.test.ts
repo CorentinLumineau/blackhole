@@ -218,12 +218,16 @@ describe('renderStatusHtml — Ready to merge', () => {
 
   test('a non-http(s) or hostile pr_url is never rendered as a link; href values are escaped', () => {
     const base = report(READY);
-    const mk = (pr_url: string) => renderStatusHtml({ ...base, ready_to_merge: [{ ...base.ready_to_merge[0], pr_url }] });
+    const mk = (pr_url: string | null) => renderStatusHtml({ ...base, ready_to_merge: [{ ...base.ready_to_merge[0], pr_url }] });
     for (const bad of ['javascript:alert(1)', 'data:text/html,x', 'ftp://x/y', '//evil/x']) {
       const page = mk(bad);
       expect(page).not.toContain(`href="${bad}`);
       expect(page).not.toContain('Open PR ↗');
     }
+    const unlinked = mk(null);
+    expect(unlinked).not.toContain('Open PR ↗');
+    expect(unlinked).not.toContain('Files changed ↗');
+    expect(unlinked).toContain(`<span class="num">${base.campaign.repo}#${base.ready_to_merge[0].pr}</span><div>`);
     const quoted = mk('https://github.com/a/b/pull/1"><script>x</script>');
     expect(quoted).not.toContain('<script>');
     expect(quoted).toContain('&quot;&gt;&lt;script&gt;');

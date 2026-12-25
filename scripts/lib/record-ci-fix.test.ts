@@ -99,6 +99,22 @@ describe('planRecordCiFix', () => {
     expect(p.queue.issues['8']).toMatchObject(own);
   });
 
+  test.each([
+    ['an open question', { status: 'blocked', notes: 'awaiting-user: scope' }],
+    ['a delivered pull request', { notes: 'needs-owner: workflow file' }],
+  ])('a round is refused on an issue that waits for the owner, so its note stays: %s', (_name, own) => {
+    const p = plan({ queue: several({ '8': own }), issue: 8 });
+    expect(p).toMatchObject({ ok: false, reason: expect.stringContaining('waits for the owner') });
+  });
+
+  test('at the round limit a red head is recorded beside an owner note, and the note stays', () => {
+    const own = { status: 'blocked', notes: 'awaiting-user: scope', review_iteration: MAX_REVIEW_ITERATIONS };
+    const p = recorded({ queue: several({ '8': own }), issue: 8 });
+    expect(p.round).toBe('exhausted');
+    expect(p.queue.issues['8']).toMatchObject(own);
+    expect(p.ledger.findings).toHaveLength(1);
+  });
+
   test('a limit another issue of the pull request reached starts no round', () => {
     const p = recorded({ queue: several({ '8': { review_iteration: MAX_REVIEW_ITERATIONS } }) });
     expect(p.round).toBe('exhausted');

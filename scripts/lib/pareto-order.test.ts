@@ -528,6 +528,25 @@ describe('one pull request that closes several issues', () => {
     expect(plan.units.map((u) => [u.issue, u.step])).toEqual([[1, 'plan']]);
   });
 
+  test('two adopted issues with a rethink do not wait for each other', () => {
+    const last_review = { status: 'rethink', head_sha: 'a', at: 't' } as const;
+    const adopted = (stage: string) => shared({ last_review, adopted: { pr: 50, head_ref: 'x', at: 't', stage } as QueueIssue['adopted'] });
+    expect(wave({ '1': adopted('plan'), '2': adopted('plan') }, gates).units.map((u) => [u.issue, u.step])).toEqual([[1, 'plan']]);
+    for (const [issues, , open] of both(adopted('carry'), shared())) {
+      expect(wave(issues, gates).units.map((u) => [u.issue, u.step])).toEqual([[open, 'review']]);
+    }
+  });
+
+  test('an adopted issue is held when another issue of the pull request shows the rethink to the owner', () => {
+    const last_review = { status: 'rethink', head_sha: 'a', at: 't' } as const;
+    const adopted = shared({ last_review, adopted: { pr: 50, head_ref: 'x', at: 't', stage: 'plan' } as QueueIssue['adopted'] });
+    for (const [issues, , holder] of both(adopted, shared({ last_review }))) {
+      const plan = wave(issues, gates);
+      expect(plan.units).toEqual([]);
+      expect(reasonOf(plan, holder)).toBe('owner');
+    }
+  });
+
   test('a finished issue of the pull request holds nothing', () => {
     expect(nums(wave({ '1': shared({ status: 'merged', merge_hold: true }), '2': shared(approved) }, gates).actions)).toEqual([2]);
   });

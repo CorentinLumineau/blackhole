@@ -13,7 +13,7 @@ import type { ClaimView } from './claim-sync.ts';
 import { DEFAULT_CLAIM_LEASE_HOURS, isClaimStale, LANE_LABEL_PREFIX, laneLabel, laneOfLabel } from './lane.ts';
 import { parseParetoLine } from './pareto.ts';
 import { liveMarker } from './record-adoption.ts';
-import { DONE_STATUSES, isActiveHoldNote, issuesOfPr, NEEDS_CHEF_LABEL, prReviewOf, unmetDependencies } from './campaign-status/queue.ts';
+import { DONE_STATUSES, isActiveHoldNote, NEEDS_CHEF_LABEL, openIssuesOfPr, prReviewOf, unmetDependencies } from './campaign-status/queue.ts';
 import { hasNeedsChefLabel } from './merge-gate/merge-risk.ts';
 import { ANOTHER_SESSION, isPeerHold } from './peer-campaigns.ts';
 import { PARK_REASON } from './campaign-status/pending-decisions.ts';
@@ -450,6 +450,16 @@ export function readVerdictDates(
 const awaitsPromotion = (e: SyncedEntry): boolean =>
   /\bartifact-unpromoted\b/.test(e.notes ?? '') || (e.adopted?.pr === e.pr && e.adopted?.stage === 'carry');
 
+/** The entry without its review state: a verdict and a round count belong to the PR they were given for. */
+const withoutPrReview = (e: SyncedEntry): SyncedEntry => {
+  const { last_review: _review, ...rest } = e;
+  return rest.review_iteration ? { ...rest, review_iteration: 0 } : rest;
+};
+
+/** Whether the review state of an entry about to be linked to `pr` is that PR's own. A recorder may have written it before the link. */
+const hasReviewOf = (e: SyncedEntry, pr: number): boolean =>
+  typeof e.pr === 'number' ? e.pr === pr : e.last_review !== undefined || (e.last_ci_fix as { pr?: number } | undefined)?.pr === pr;
+
 /** The `promotedReviews` of a sync: approved reviews on an entry awaiting the promotion whose PR head moved only by one (`headGap`, null). */
 export function readPromotedReviews(queue: SyncInput['queue'], prs: ForgePr[], headGap: (from: string, to: string) => string | null): Record<string, string> {
   const heads = new Map(prs.map((p) => [p.number, p.headRefOid] as const));
@@ -625,7 +635,7 @@ export function syncQueue(input: SyncInput): SyncResult {
         continue;
       }
       if (facts.state === 'closed-unmerged') {
-        const { pr_facts: _dropped, last_review: _review, review_iteration: _rounds, dispatch: _stamp, ...rest } = entry;
+        const { pr_facts: _dropped, dispatch: _stamp, ...rest } = withoutPrReview(entry);
         const gated = entry.status === 'blocked' && waitReason(entry, issues, ownerGateHoldLabelOf(input.config)).owner;
         // A closed PR answers no owner question: an entry waiting on one stays parked until its decision releases it.
         if (gated || input.blockedRecheck?.pendingBlocks.has(key)) {
@@ -665,9 +675,7 @@ export function syncQueue(input: SyncInput): SyncResult {
     if (ownPr && !isLaneNote(next.notes) && !peer && !claimedBy) {
       const phase = advancesToReview(next, ownPr.number) ? 'review' : next.phase;
       if (next.pr !== ownPr.number) linked.push(n);
-      // A verdict belongs to the PR it was given for.
-      const { last_review: _other, ...kept } = next;
-      next = { ...(typeof next.pr === 'number' && next.pr !== ownPr.number ? kept : next), pr: ownPr.number, phase };
+      next = { ...(hasReviewOf(next, ownPr.number) ? next : withoutPrReview(next)), pr: ownPr.number, phase };
     }
     if (state === 'OPEN') {
       const { pr_facts: _stale, ...bare } = next;
@@ -706,10 +714,16 @@ export function syncQueue(input: SyncInput): SyncResult {
   }
 
   // An issue that joined a pull request later takes its verdict and round count from the others (`prReviewOf`). Only entries of an open
-  // issue give or take: the loop above cleared their outdated verdicts, and left those of an issue it did not read.
+  // issue give or take: the loop above cleared their outdated verdicts, and left those of an issue it did not read. Such an old verdict is
+  // cleared here, since on one issue it holds the PR; one awaiting the promotion stays, as the check of that push was not read either.
   const read = Object.fromEntries(Object.entries(issues).filter(([key]) => forgeState.get(key) === 'OPEN'));
   for (const pr of new Set(Object.values(read).flatMap((e) => e.pr ?? []))) {
-    const members = issuesOfPr(read, pr);
+    const head = prRows.get(pr)?.headRefOid;
+    for (const key of openIssuesOfPr(issues, pr).map(String).filter((k) => !read[k])) {
+      const { last_review: old, ...rest } = issues[key];
+      if (head && old?.head_sha && old.head_sha !== head && !awaitsPromotion(issues[key])) issues[key] = rest;
+    }
+    const members = openIssuesOfPr(read, pr);
     if (members.length < 2) continue;
     const { review_iteration: rounds, ...verdict } = prReviewOf(members.map((n) => read[String(n)]));
     for (const n of members) issues[String(n)] = { ...read[String(n)], ...verdict, ...(rounds > 0 ? { review_iteration: rounds } : {}) };

@@ -39,6 +39,6 @@ Three facts about a pull request are stored on a queue entry, which stands for a
 
 ## Task Breakdown
 - [ ] **Specs first**: one per acceptance criterion with `last_review` and no `ai-review` label, for both orders of the two entries; the note and status of the other issues stay; an issue that joins later; a verdict of an older head is given to nobody. — **AC**: they fail before the change.
-- [ ] **State**: `issuesOfPr` and `prReviewOf`, used by both recorders and the forge sync. — **AC**: a verdict or a round is on every open issue of the pull request after one write, and the same head counts once through whichever issue.
+- [ ] **State**: `openIssuesOfPr` and `prReviewOf`, used by both recorders and the forge sync. — **AC**: a verdict or a round is on every open issue of the pull request after one write, and the same head counts once through whichever issue.
 - [ ] **Order**: the holds in `prCarrier`. — **AC**: no merge action and no worker for a pull request the owner holds; a `ci-fix` still starts beside a `merge_hold`.
 - [ ] **Text**: the five references. — **AC**: `mergeEligible` reads the hold on every member.
