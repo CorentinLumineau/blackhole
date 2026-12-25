@@ -453,11 +453,16 @@ describe.skipIf(IS_WINDOWS)('systemHoldDeps on real processes', () => {
     systemHoldDeps.kill(pid);
     waitFor(() => [pid, ...children].every(isGone));
     for (const p of [pid, ...children]) expect(systemHoldDeps.identify(p)).toEqual({ state: 'gone' });
-  });
+  }, 10_000); // two waits of up to 3 s, over the 5 s default
 
   test('startInhibitor reports a tool that exits at once, with its stderr', () => {
-    const file = stderrFile();
-    expect(startInhibitor(['sh', '-c', 'echo "Failed to connect to bus" >&2; exit 1'], systemHoldDeps, file)).toEqual({
+    let pid = 0;
+    const deps = {
+      ...systemHoldDeps,
+      spawnDetached: (command: string[], file: string) => (pid = systemHoldDeps.spawnDetached(command, file)),
+      wait: () => waitFor(() => isGone(pid)),
+    };
+    expect(startInhibitor(['sh', '-c', 'echo "Failed to connect to bus" >&2; exit 1'], deps, stderrFile())).toEqual({
       ok: false,
       reason: 'exited: Failed to connect to bus',
     });
