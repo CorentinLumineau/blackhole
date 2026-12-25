@@ -196,7 +196,8 @@ a per-issue watermark and aggregate an owner-facing conflict list:
 ledger was not read). An empty `ruling_conflicts` alongside `rulings_checked_at` is the explicit
 all-clear that authorizes the orchestrator to stamp `queue.json`'s `rulings_checked_at` watermark
 (§ Barrier triage below; `queue-dag.md` field rules); a non-empty array instead sends the issue to
-`status: blocked`, `notes: awaiting-ruling-recheck`.
+`status: blocked`, `notes: awaiting-ruling-recheck`. The owner's answer `proceed` to every listed conflict
+is an all-clear too: it stamps the same number.
 
 ## Design Track Critic (blind sub-invocation)
 

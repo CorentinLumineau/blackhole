@@ -97,8 +97,8 @@ After a background worker batch barrier completes (`orchestrator-runtime.md` § 
    `in-flight`, do not end the orchestrator turn until the error is routed.
 4. **Ruling conflicts (issue #422):** a planner return with a non-empty `ruling_conflicts[]` sends
    the issue to `status: blocked`, `notes: awaiting-ruling-recheck` instead of advancing the
-   phase; an empty `ruling_conflicts[]` alongside `rulings_checked_at` stamps the queue watermark
-   and advances normally (`orchestrator.md` § Human-in-the-Loop (HITL) & Blocker Gating, Ruling
+   phase; an empty `ruling_conflicts[]` alongside `rulings_checked_at`, or the owner's `proceed` to
+   every conflict, stamps the queue watermark and advances normally (`orchestrator.md` § Human-in-the-Loop (HITL) & Blocker Gating, Ruling
    Re-Check Gate).
 
 **Missing return (recoverable):** when a worker signals completion but no return arrives, see
