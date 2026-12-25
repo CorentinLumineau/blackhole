@@ -1,3 +1,4 @@
+import { openIssuesOfPr, otherPrReason, prReviewOf } from './campaign-status/queue.ts';
 import { ambiguousIdReason, citedRows, ledgerIdKey } from './ledger-id.ts';
 import { isClosedFinding } from './promote-review-artifact.ts';
 import { normalizeStatus } from './worker-json/constants.ts';
@@ -50,8 +51,12 @@ export const planRecordReview = ({ aggregate, reviewer, ledger, queue, issue, pr
   if (!Array.isArray(agg.findings)) return { ok: false, reason: 'aggregate has no findings array' };
   const entry = queue?.issues?.[String(issue)];
   if (!queue || !entry) return { ok: false, reason: `issue #${issue} is not in queue.json` };
-  // A second record of the same verdict on the same head would double the iteration count and the rows.
-  if (entry.last_review?.status === agg.status && entry.last_review?.head_sha === head) return { ok: true, recorded: false };
+  const otherPr = otherPrReason(issue, entry, pr);
+  if (otherPr) return { ok: false, reason: otherPr };
+  const members = [...new Set([issue, ...openIssuesOfPr(queue.issues, pr)])];
+  const before = prReviewOf(members.map((n) => queue.issues[String(n)]));
+  // A second record of the same verdict on the same head, through whichever issue of the PR, would double the iteration count and the rows.
+  if (before.last_review?.status === agg.status && before.last_review?.head_sha === head) return { ok: true, recorded: false };
 
   const base: State = ledger ?? { next_id: 1, findings: [] };
   const rows: State[] = (base.findings ?? []).map((r: State) => ({ ...r }));
@@ -99,11 +104,10 @@ export const planRecordReview = ({ aggregate, reviewer, ledger, queue, issue, pr
   }
 
   const nextLedger = { ...base, refreshed_at: now, next_id: next, findings: rows };
-  const nextEntry = {
-    ...entry,
+  const verdict = {
     last_review: { status: agg.status, head_sha: head, at: now },
-    ...(agg.status === 'changes_requested' ? { review_iteration: (entry.review_iteration ?? 0) + 1 } : {}),
+    ...(agg.status === 'changes_requested' ? { review_iteration: before.review_iteration + 1 } : {}),
   };
-  const nextQueue = { ...queue, refreshed_at: now, issues: { ...queue.issues, [String(issue)]: nextEntry } };
+  const nextQueue = { ...queue, refreshed_at: now, issues: { ...queue.issues, ...Object.fromEntries(members.map((n) => [String(n), { ...queue.issues[String(n)], ...verdict }])) } };
   return { ok: true, recorded: true, status: agg.status, appended, resolved, ledger: nextLedger, queue: nextQueue };
 };

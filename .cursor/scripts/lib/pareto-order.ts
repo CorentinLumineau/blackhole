@@ -1,12 +1,11 @@
 import { BEING_RESOLVED, DEFAULT_OWNER_GATE_LABEL, waitReason } from './campaign-status/blocked-classes.ts';
-import { DONE_STATUSES, unmetDependencies } from './campaign-status/queue.ts';
+import { DONE_STATUSES, openIssuesOfPr, unmetDependencies } from './campaign-status/queue.ts';
 import type { Initiative, QueueIssue } from './campaign-status/types.ts';
 import { mergeNextOrder, trunkFixIssues } from './merge-next.ts';
 import type { PaceGateVerdict } from './pace-gate.ts';
 import type { GhBudgetInput } from './pace-log.ts';
 import { ROUTER_ATTEMPT_LIMIT } from './record-route.ts';
-import { sessionRequestsAffinityGroups, type OrchestratorSession } from './orchestrator-session.ts';
-import { PR_SIZING_HARD_CEILINGS, resolveEffectiveMode, type PrSizing } from './pr-sizing.ts';
+import { resolveEffectiveMode, type PrSizing } from './pr-sizing.ts';
 import type { ResourceGateVerdict } from './resource-gate.ts';
 import { decideScale, type ScaleDecision, type ScaleInput } from './scale.ts';
 import { globsMatchFiles, touchPathsOverlap } from './stack-parent.ts';
@@ -79,6 +78,7 @@ const isOwnerHeld = (issue: QueueIssue, notes: string): boolean =>
 
 /** An `ai-review:*` label verdict wins (ADR-026); the campaign's own `last_review` is the fallback for a repo with no such labels. */
 export const reviewVerdict = (issue: QueueIssue) => issue.pr_facts?.verdict ?? (issue.last_review ? CAMPAIGN_VERDICT[issue.last_review.status] : null);
+const isRethink = (issue: QueueIssue): boolean => (issue.pr_facts?.verdict ?? null) === null && issue.last_review?.status === 'rethink';
 
 /**
  * What an open own PR needs next, from its notes and `pr_facts`; first match wins. Null when the
@@ -109,7 +109,7 @@ export function drainStep(issue: QueueIssue): DrainStep | null {
   if (issue.pr_facts && issue.pr_facts.state !== 'open') return held('pr-state-unknown');
   // An own PR with no recorded route is routed first: `route-artifacts.ts --phase pr` refuses to merge it (`V-AUTO-03`), and a review spawned before the route runs without `security_review_required` / `plan_mode`.
   if (!issue.route) return (issue.router_attempts ?? 0) >= ROUTER_ATTEMPT_LIMIT ? held('owner') : worker('router', 'light');
-  if ((issue.pr_facts?.verdict ?? null) === null && issue.last_review?.status === 'rethink') return held('owner');
+  if (isRethink(issue)) return held('owner');
   const verdict = reviewVerdict(issue);
   if (verdict !== 'LGTM' && verdict !== 'NEEDS_CHANGES' && verdict !== 'CRITICAL_ISSUES') return worker('review', 'light');
   if (verdict !== 'LGTM') return issue.status === 'blocked' && BEING_RESOLVED.test(notes) ? held('running') : worker('fix-round', 'heavy');
@@ -135,18 +135,29 @@ const prStepOf = (issue: QueueIssue): number => {
 };
 
 /**
+ * Whether the owner holds every step of this issue's PR. A missing route, a lane claim and a trunk wait stay with their own entry.
+ * An entry that still has a step of its own, as an adopted one has beside a `rethink`, holds nothing: two of them would wait for each other.
+ */
+export const isPrHeld = (issue: QueueIssue): boolean =>
+  drainStep(issue)?.kind === 'held' && (isOwnerHeld(issue, issue.notes ?? '') || DELIVERED.test(issue.notes ?? '') || isRethink(issue));
+
+/**
  * A PR that closes several issues is worked on once. For an issue whose next step is on such a PR: the other issue that
- * carries it, or null when this one does. A sibling with a live worker carries it, else the one with the earliest step,
- * since a note such as `ci-red` may be on one entry only.
+ * carries it, or null when this one does. A sibling with a live worker carries it, then one whose hold stops the step
+ * (`isPrHeld` any step, `merge_hold` the merge alone), else the one with the earliest step, since a note such as `ci-red` may
+ * be on one entry only.
  */
 export function prCarrier(issues: Issues, n: number): number | null {
   const pr = issues[String(n)]?.pr;
   if (typeof pr !== 'number' || prStepOf(issues[String(n)]) === -1) return null;
-  const siblings = Object.keys(issues).map(Number).filter((m) => issues[String(m)].pr === pr && !isDone(issues[String(m)]));
-  const live = siblings.find((m) => m !== n && issues[String(m)].dispatch);
-  if (live !== undefined) return live;
-  const [lead] = siblings.filter((m) => prStepOf(issues[String(m)]) !== -1).sort((a, b) => prStepOf(issues[String(a)]) - prStepOf(issues[String(b)]) || a - b);
-  return lead === n ? null : lead;
+  const siblings = openIssuesOfPr(issues, pr);
+  const entry = (m: number): QueueIssue => issues[String(m)];
+  const others = siblings.filter((m) => m !== n);
+  const stops = others.find((m) => entry(m).dispatch) ?? others.find((m) => isPrHeld(entry(m)));
+  if (stops !== undefined) return stops;
+  const [lead] = siblings.filter((m) => prStepOf(entry(m)) !== -1).sort((a, b) => prStepOf(entry(a)) - prStepOf(entry(b)) || a - b);
+  const holder = PR_STEPS[prStepOf(entry(lead))] === 'merge-gate' ? siblings.find((m) => entry(m).merge_hold === true) : undefined;
+  return holder ?? (lead === n ? null : lead);
 }
 
 /** Why a `ready` entry with no PR is not dispatched; null when it is free to take. */
@@ -285,8 +296,6 @@ export type WaveInput = {
   ghBudget?: GhBudgetInput | null;
   /** The `pr_sizing` budgets; in effective `milestone` mode related candidates form one unit (`proposeGroups`). */
   sizing?: PrSizing;
-  /** When `granularity` is `batch`, related candidates form one unit even if effective pr_sizing mode is `issue`. */
-  session?: OrchestratorSession;
 };
 type Ref = { id: string; repo: string; issue: number };
 export type WaveUnit = Ref & { kind: 'drain' | 'continue' | 'new'; step: DrainWorkerStep | ChainStep; weight: 'light' | 'heavy'; chain: Array<DrainWorkerStep | ChainStep>;
@@ -333,18 +342,6 @@ const stopReason = ({ pace, usage, ghBudget }: WaveInput): string | null => {
   if (usage && USAGE_PAUSE.includes(usage.verdict)) return `usage ${usage.verdict}${usage.reasons[0] ? `: ${usage.reasons[0]}` : ''}`;
   return ghBudget?.verdict === 'stop' ? 'no forge API calls left' : null;
 };
-
-/** Affinity grouping budgets: effective `milestone` mode, or a `batch` orchestrator session. A batch lot uses `batch_max_issues` (hard ceiling 10). */
-function groupingSizing(input: WaveInput): PrSizing | undefined {
-  if (!input.sizing) return undefined;
-  const milestone = resolveEffectiveMode(input.sizing).effective === 'milestone';
-  const batch = input.session !== undefined && sessionRequestsAffinityGroups(input.session);
-  if (!milestone && !batch) return undefined;
-  if (batch && input.session !== undefined) {
-    return { ...input.sizing, max_issues: Math.min(PR_SIZING_HARD_CEILINGS.max_issues, input.session.batch_max_issues) };
-  }
-  return input.sizing;
-}
 
 /**
  * One wave: the gates, then the fill. `slots` is `decideScale`'s capacity less the live dispatch stamps of every
@@ -464,14 +461,13 @@ export function planWave(input: WaveInput): WavePlan {
       else team(c, fresh);
     }
   }
-  const grouping = groupingSizing(input);
-  if (grouping) {
+  if (input.sizing && resolveEffectiveMode(input.sizing).effective === 'milestone') {
     for (const c of campaigns) {
       const mine = cands.filter((x) => x.unit.repo === c.repo && x.unit.kind !== 'drain' && !x.unit.members && !apart.has(x.unit.id));
       const keys = new Set(mine.map((x) => `${x.unit.kind}:${x.unit.step}`));
       for (const key of keys) {
         const same = mine.filter((x) => `${x.unit.kind}:${x.unit.step}` === key);
-        for (const g of proposeGroups(c.issues, { ...grouping, solo_paths: zonesOf(c).solo_paths }, same.map((x) => x.unit.issue), { defaultTouchPaths: c.defaultTouchPaths })) {
+        for (const g of proposeGroups(c.issues, { ...input.sizing, solo_paths: zonesOf(c).solo_paths }, same.map((x) => x.unit.issue), { defaultTouchPaths: c.defaultTouchPaths })) {
           if (g.members.length >= 2) absorb(c, same.find((x) => x.unit.issue === g.lead)!, g.members);
         }
       }

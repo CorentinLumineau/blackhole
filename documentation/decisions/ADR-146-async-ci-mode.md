@@ -4,12 +4,11 @@ summary: "pipeline.ci_mode async records the remote CI of each own open pull req
 status: accepted
 review_trigger: "on a change to pipeline.ci_mode, ci_watch, ci-drain.ts, or the CI steps of the merge protocol"
 created: 2026-12-24
-last_updated: 2026-12-24
+last_updated: 2026-12-25
 related:
   - documentation/decisions/ADR-050-project-thread-pattern.md
   - documentation/decisions/ADR-140-computed-parallelism.md
   - documentation/decisions/ADR-143-agent-wait-is-ci-time-read-from-the-forge.md
-  - documentation/decisions/ADR-145-orchestrator-session-granularity.md
 ---
 
 # ADR-146: A campaign can run without waiting for remote CI

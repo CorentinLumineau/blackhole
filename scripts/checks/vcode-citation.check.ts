@@ -115,6 +115,15 @@ export const scanVcodeCitations = (
 ): ScanResult => {
   const unresolved: string[] = [];
   const codeAbsent: string[] = [];
+  // Half the rows cite one file, and it expands to every audit module.
+  const contents = new Map<string, string>();
+  const contentOf = (filePath: string): string => {
+    const known = contents.get(filePath);
+    if (known !== undefined) return known;
+    const content = expandIncludes(fs.readFileSync(filePath, 'utf-8'), filePath);
+    contents.set(filePath, content);
+    return content;
+  };
 
   for (const row of rows) {
     const bodies: string[] = [];
@@ -127,7 +136,7 @@ export const scanVcodeCitations = (
         fileMissing = true;
         continue;
       }
-      const content = expandIncludes(fs.readFileSync(filePath, 'utf-8'), filePath);
+      const content = contentOf(filePath);
       const resolved = resolveSection(content, seg.sectionRef);
       bodies.push(resolved ? resolved.body : content);
     }

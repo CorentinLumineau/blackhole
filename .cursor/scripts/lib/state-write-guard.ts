@@ -350,14 +350,15 @@ const ledgerIdError = (candidate: unknown, live: unknown): string | null => {
 const asRecord = (value: unknown): Record<string, unknown> | undefined =>
   typeof value === 'object' && value !== null && !Array.isArray(value) ? (value as Record<string, unknown>) : undefined;
 
-// The fields a forge-sync link of an entry's own PR writes: the PR number, the phase, and `pr_facts` (the facts forge-sync derives from that PR).
-const ADVANCE_KEYS = ['pr', 'phase', 'pr_facts'];
+// The fields a forge-sync link of an entry's own PR writes: the PR number, the phase, `pr_facts` (the facts forge-sync derives from that PR),
+// the review state, which the entry takes over from the other issues of that PR and loses for an earlier one, and the CI watch of an earlier one, which it loses too.
+const ADVANCE_KEYS = ['pr', 'phase', 'pr_facts', 'last_review', 'review_iteration', 'ci_watch'];
 // Fields the forge sync derives from the issue on every pass (`syncQueue`, `reconcile` in scripts/lib/forge-sync.ts).
 // One missing here refuses every sync that changes it together with an advance.
 const RECONCILE_KEYS = ['title', 'labels', 'milestone', 'size', 'ac_count', 'depends_on', 'landed_deps', 'pareto', 'touch_paths', 'touch_paths_stamp', 'epic_parent', 'kind'];
 const FORGE_SYNC_EXEMPT_KEYS = [...ADVANCE_KEYS, ...RECONCILE_KEYS];
 
-/** A pure forge-sync advance: an in-flight entry moving implement to review with its own `pr` (and the `pr_facts` derived from it) while the sync may refresh forge metadata and set or clear its bare `needs-chef` note. Any other changed field makes it a bound transition. */
+/** A pure forge-sync advance: an in-flight entry moving implement to review with its own `pr` (and the `pr_facts` and review state of that PR) while the sync may refresh forge metadata and set or clear its bare `needs-chef` note. Any other changed field makes it a bound transition. */
 const isForgeSyncAdvance = (cur: Record<string, unknown>, prev: Record<string, unknown>): boolean => {
   const gainsPr = (prev.pr === undefined || prev.pr === null) && typeof cur.pr === 'number';
   if (!gainsPr || prev.phase !== 'implement' || cur.phase !== 'review') return false;

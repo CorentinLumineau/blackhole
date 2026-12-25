@@ -138,7 +138,7 @@ Human-in-the-Loop (HITL) & Blocker Gating) — **do not** spawn `investigator`:
 2. **Surface to coordinator**: hand the full `conflict_hunks[]` payload for presentation per
    ruling **R-003** (`coordinator.md` § Chat Feedback Intake Protocol step 2).
 3. **Resume rule**: coordinator clears `status`/`notes` after owner resolution; orchestrator
-   resumes merge pipeline from Step 0.5 on the next turn — unchanged single-writer invariant.
+   runs the Merge protocol from step 0 on the next turn — unchanged single-writer invariant.
 
 **`environmental_blocker` branch** (issue #763): work already complete and verified — only a
 delivery-boundary command failed on network/DNS/forge/registry unavailability. **Do not spawn

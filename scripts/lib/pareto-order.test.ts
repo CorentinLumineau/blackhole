@@ -4,7 +4,6 @@ import type { Initiative, QueueIssue } from './campaign-status/types.ts';
 import type { PaceGateVerdict } from './pace-gate.ts';
 import { checkBatch, drainStep, heldOf, orderIssues, orderReady, planWave, readyHold, releaseOwnSessionHolds, waveOf, type DrainStep, type WaveInput } from './pareto-order.ts';
 import { checkProposal } from './wave-plan.ts';
-import { readOrchestratorSession } from './orchestrator-session.ts';
 import { PR_SIZING_DEFAULTS, type PrSizing } from './pr-sizing.ts';
 import type { ResourceGateVerdict } from './resource-gate.ts';
 import type { UsageVerdict, UsageVerdictName } from './usage-budget.ts';
@@ -478,6 +477,78 @@ describe('one pull request that closes several issues', () => {
   test('two pull requests stay two units', () => {
     expect(nums(wave({ '1': shared(), '2': openPr({ pr: 51 }) }, gates).units)).toEqual([1, 2]);
   });
+
+  const approved: QueueIssue = { last_review: { status: 'approved', head_sha: 'a', at: 't' } };
+  const both = (a: QueueIssue, b: QueueIssue): Array<[Record<string, QueueIssue>, number, number]> => [[{ '1': a, '2': b }, 1, 2], [{ '1': b, '2': a }, 2, 1]];
+
+  test.each<[string, QueueIssue, string]>([
+    ['merge_hold', { ...approved, merge_hold: true }, 'owner-merge'],
+    ['an awaiting-user note', { ...approved, notes: 'awaiting-user: CI fix rounds exhausted' }, 'owner'],
+    ['a needs-owner note', { ...approved, notes: 'needs-owner: workflow file' }, 'owner-merge'],
+    ['a block only the owner clears', { ...approved, status: 'blocked', notes: 'awaiting-owner' }, 'owner'],
+    ['a rethink verdict', { last_review: { status: 'rethink', head_sha: 'a', at: 't' } }, 'owner'],
+  ])('%s on one entry holds the merge for the pull request, whichever entry has it', (_name, extra, reason) => {
+    for (const [issues, holder, other] of both(shared(extra), shared(approved))) {
+      const plan = wave(issues, gates);
+      expect(plan.actions).toEqual([]);
+      expect(plan.units).toEqual([]);
+      expect(reasonOf(plan, holder)).toBe(reason);
+      expect(reasonOf(plan, other)).toBe('grouped');
+      expect(detailOf(plan, other)).toEqual([`r#${holder}`]);
+    }
+  });
+
+  test('merge_hold on one entry stops the merge alone: a red pull request still gets its fix round', () => {
+    for (const [issues, , red] of both(shared({ ...approved, merge_hold: true }), shared({ ...approved, notes: 'ci-red' }))) {
+      expect(wave(issues, gates).units.map((u) => [u.issue, u.step])).toEqual([[red, 'ci-fix']]);
+    }
+  });
+
+  test('an owner hold on one entry stops every step, and the held pull request does not block new work', () => {
+    for (const [issues] of both(shared({ notes: 'awaiting-user: scope' }), shared({ ...approved, notes: 'ci-red' }))) {
+      const all = { ...issues, '3': fresh(5) };
+      expect(nums(wave(all, gates).units)).toEqual([3]);
+      expect(checkBatch(all, [3])).toMatchObject({ ok: true, skipped: [] });
+    }
+  });
+
+  test('a hold of one issue alone does not reach the others', () => {
+    const { route: _none, ...bare } = shared(approved);
+    for (const own of [shared({ ...approved, notes: 'another lane: cursor' }), { ...bare, router_attempts: 99 }]) {
+      for (const [issues, , free] of both(own, shared(approved))) {
+        expect(wave(issues, gates).actions.map((a) => [a.issue, a.action])).toEqual([[free, 'merge-gate']]);
+      }
+    }
+  });
+
+  test('an issue is never grouped under itself: an adoption step runs whatever the verdict on its entry', () => {
+    const adopted = { pr: 50, head_ref: 'x', at: 't', stage: 'plan' } as QueueIssue['adopted'];
+    const plan = wave({ '1': shared({ adopted, last_review: { status: 'rethink', head_sha: 'a', at: 't' } }) }, gates);
+    expect(plan.units.map((u) => [u.issue, u.step])).toEqual([[1, 'plan']]);
+  });
+
+  test('two adopted issues with a rethink do not wait for each other', () => {
+    const last_review = { status: 'rethink', head_sha: 'a', at: 't' } as const;
+    const adopted = (stage: string) => shared({ last_review, adopted: { pr: 50, head_ref: 'x', at: 't', stage } as QueueIssue['adopted'] });
+    expect(wave({ '1': adopted('plan'), '2': adopted('plan') }, gates).units.map((u) => [u.issue, u.step])).toEqual([[1, 'plan']]);
+    for (const [issues, , open] of both(adopted('carry'), shared())) {
+      expect(wave(issues, gates).units.map((u) => [u.issue, u.step])).toEqual([[open, 'review']]);
+    }
+  });
+
+  test('an adopted issue is held when another issue of the pull request shows the rethink to the owner', () => {
+    const last_review = { status: 'rethink', head_sha: 'a', at: 't' } as const;
+    const adopted = shared({ last_review, adopted: { pr: 50, head_ref: 'x', at: 't', stage: 'plan' } as QueueIssue['adopted'] });
+    for (const [issues, , holder] of both(adopted, shared({ last_review }))) {
+      const plan = wave(issues, gates);
+      expect(plan.units).toEqual([]);
+      expect(reasonOf(plan, holder)).toBe('owner');
+    }
+  });
+
+  test('a finished issue of the pull request holds nothing', () => {
+    expect(nums(wave({ '1': shared({ status: 'merged', merge_hold: true }), '2': shared(approved) }, gates).actions)).toEqual([2]);
+  });
 });
 
 describe('planWave gh-budget verdict', () => {
@@ -773,6 +844,17 @@ describe('planWave grouping', () => {
     expect(plan.held.find((h) => h.id === 'r#3')?.reason).toBe('overlap');
   });
 
+  test('disjoint groups fill parallel slots up to compute', () => {
+    const lots = {
+      '1': related({ epic_parent: 10, touch_paths: ['scripts/a.ts'] }),
+      '2': related({ epic_parent: 10, touch_paths: ['scripts/b.ts'] }),
+      '3': related({ epic_parent: 20, touch_paths: ['src/a.ts'] }),
+      '4': related({ epic_parent: 20, touch_paths: ['src/b.ts'] }),
+    };
+    const plan = planWave({ campaigns: [{ repo: 'r', issues: lots }], parallelMax: 2, sizing: milestone });
+    expect(plan.units.map((u) => u.members ?? [u.issue])).toEqual([[1, 2], [3, 4]]);
+  });
+
   test('a proposed group reads the protected zones of its own campaign', () => {
     const small = () => ({ '1': related({ touch_paths: ['a/x.ts'] }), '2': related({ touch_paths: ['db/u.ts'] }) });
     const plan = (sizing: PrSizing, soloPaths?: string[]) => planWave({ campaigns: [{ repo: 'r', issues: small(), soloPaths }], parallelMax: 4, sizing }).units.map((u) => u.members ?? [u.issue]);
@@ -785,34 +867,6 @@ describe('planWave grouping', () => {
 
   test('without sizing nothing is grouped', () => {
     expect(planWave({ campaigns: [{ repo: 'r', issues: issues() }], parallelMax: 4 }).units.every((u) => u.members === undefined)).toBe(true);
-  });
-
-  test('a batch session groups related issues even when effective pr_sizing is issue', () => {
-    const issueMode: PrSizing = { ...milestone, consumer_gate_ready: false };
-    const batch = readOrchestratorSession({ orchestrator_session: { granularity: 'batch' } });
-    const plan = planWave({ campaigns: [{ repo: 'r', issues: issues() }], parallelMax: 1, sizing: issueMode, session: batch });
-    expect(plan.units.map((u) => [u.id, u.members])).toEqual([['r#1', [1, 2]]]);
-    expect(plan.held).toEqual([{ id: 'r#2', issue: 2, reason: 'grouped', detail: ['r#1'] }]);
-  });
-
-  test('an initiative session does not add affinity groups on top of issue mode', () => {
-    const issueMode: PrSizing = { ...milestone, consumer_gate_ready: false };
-    const initiative = readOrchestratorSession({ orchestrator_session: { granularity: 'initiative' } });
-    const plan = planWave({ campaigns: [{ repo: 'r', issues: issues() }], parallelMax: 4, sizing: issueMode, session: initiative });
-    expect(plan.units.every((u) => u.members === undefined)).toBe(true);
-  });
-
-  test('disjoint batch lots fill parallel slots up to compute', () => {
-    const issueMode: PrSizing = { ...milestone, consumer_gate_ready: false };
-    const batch = readOrchestratorSession({ orchestrator_session: { granularity: 'batch' } });
-    const lots = {
-      '1': related({ epic_parent: 10, touch_paths: ['scripts/a.ts'] }),
-      '2': related({ epic_parent: 10, touch_paths: ['scripts/b.ts'] }),
-      '3': related({ epic_parent: 20, touch_paths: ['src/a.ts'] }),
-      '4': related({ epic_parent: 20, touch_paths: ['src/b.ts'] }),
-    };
-    const plan = planWave({ campaigns: [{ repo: 'r', issues: lots }], parallelMax: 2, sizing: issueMode, session: batch });
-    expect(plan.units.map((u) => u.members ?? [u.issue])).toEqual([[1, 2], [3, 4]]);
   });
 });
 
