@@ -26,7 +26,14 @@ import {
   type OpenReconcileSummary,
   type QueueReconcileSummary,
 } from './lib/triage-deferred/reconcile.ts';
-import { PATTERN_FLAGS, USAGE, runPatternMode, strayArguments } from './lib/triage-deferred/pattern-mode.ts';
+import { PATTERN_FLAGS, runPatternMode, strayArguments } from './lib/triage-deferred/pattern-mode.ts';
+
+const USAGE = [
+  'Usage: bun run scripts/triage-deferred-findings.ts [--dry-run] [--offline] [--ledger <path>] [--queue <path>]',
+  '       bun run scripts/triage-deferred-findings.ts --tag-pattern <slug> --ids <id>,<id> --ledger <abs path>',
+  '       bun run scripts/triage-deferred-findings.ts --promote [--dry-run] --ledger <abs path>',
+  '       bun run scripts/triage-deferred-findings.ts --manual-batch <count> --ledger <abs path>',
+].join('\n');
 
 // Issue #809 — triage of `findings-ledger.json`'s `deferred` backlog: reconciles every
 // `deferred` row whose `deferred_to_issue` target has closed with no `reconciled_at` recorded

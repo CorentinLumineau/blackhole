@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, spyOn, test } from 'bun:test';
 import * as fs from 'fs';
+import * as os from 'os';
 import * as path from 'path';
 import { makeTempDir } from '../fs.ts';
 import type { ForgeIssue } from '../forge-adapter/types.ts';
@@ -21,8 +22,9 @@ describe('triage-deferred/pattern-mode', () => {
   });
 
   test('strayArguments flags tokens that are neither flags nor values of flags', () => {
-    expect(strayArguments(['--promote', '--ledger', '/tmp/a.json'])).toEqual([]);
-    expect(strayArguments(['-dry-run', '--ledger', '/tmp/a.json'])).toEqual(['-dry-run']);
+    const sampleLedger = path.join(os.tmpdir(), 'a.json');
+    expect(strayArguments(['--promote', '--ledger', sampleLedger])).toEqual([]);
+    expect(strayArguments(['-dry-run', '--ledger', sampleLedger])).toEqual(['-dry-run']);
     expect(strayArguments(['--manual-batch', '5', 'extra'])).toEqual(['extra']);
   });
 
@@ -111,7 +113,7 @@ describe('triage-deferred/pattern-mode', () => {
       errs.push(msg);
     });
     try {
-      expect(await runPatternMode(['--promote', '--bogus', '--ledger', '/tmp/l.json'])).toBe(1);
+      expect(await runPatternMode(['--promote', '--bogus', '--ledger', path.join(os.tmpdir(), 'l.json')])).toBe(1);
       expect(errs.at(-1)).toContain('unknown flag(s): --bogus');
       expect(errs.at(-1)).toContain(USAGE);
 
