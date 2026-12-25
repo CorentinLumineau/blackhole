@@ -134,6 +134,7 @@ describe('runForgeEvent', () => {
       expect(run({ forge_event: 'check-run', pr: 13, name: 'ci' })).toEqual([13, 'ci', 'success']);
       expect(run({ forge_event: 'check-run', pr: 14, name: 'slow', status: 'in_progress', conclusion: null })).toEqual([14, 'slow', null]);
       expect(run({ forge_event: 'review', pr: 13, event: 'APPROVE', body: 'LGTM' })).toEqual([13, 'APPROVE']);
+      expect(run({ forge_event: 'review', pr: 14, event: 'COMMENT' })).toEqual([14, 'COMMENT']);
       expect(run({ forge_event: 'merge-pr', pr: 13 })).toEqual([13, 'squash']);
       expect(run({ forge_event: 'rebase', pr: 14, base: 'release' })).toEqual([14, 'release']);
       expect(pr(14).base.ref).toBe('release');
@@ -148,6 +149,7 @@ describe('runForgeEvent', () => {
         { op: 'check-run', sha: shas[13], name: 'ci', status: 'completed', conclusion: 'success' },
         { op: 'check-run', sha: shas[14], name: 'slow', status: 'in_progress', conclusion: null },
         { op: 'pr-review', number: 13, state: 'APPROVED', body: 'LGTM' },
+        { op: 'pr-review', number: 14, state: 'COMMENTED', body: '' },
         { op: 'pr-merge', number: 13, merge_method: 'squash' },
         { op: 'pr-edit', number: 14, fields: ['base'] },
         { op: 'pr-update-branch', number: 14, expected_head_sha: shas[14] },
