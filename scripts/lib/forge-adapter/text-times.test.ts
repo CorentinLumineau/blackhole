@@ -3,7 +3,7 @@ import { readTextTimes, textTimesOfUpdate, textTimesRequest } from './text-times
 import type { ForgeIssue } from './types.ts';
 
 const at = (hour: number): string => `2026-11-17T${String(hour).padStart(2, '0')}:00:00Z`;
-const labelled = (hour: number, login: string | null, name = 'ready') => ({ __typename: 'LabeledEvent', createdAt: at(hour), actor: login ? { login } : null, label: { name } });
+const labelled = (hour: number, login: string | null, name = 'ready', type = 'User') => ({ __typename: 'LabeledEvent', createdAt: at(hour), actor: login ? { __typename: type, login } : null, label: { name } });
 const renamed = (hour: number) => ({ __typename: 'RenamedTitleEvent', createdAt: at(hour) });
 const answer = (nodes: Array<ReturnType<typeof labelled> | ReturnType<typeof renamed>>, lastEditedAt: string | null = null, author: string | null = 'someone') => ({
   data: { repository: { issue: { lastEditedAt, author: author ? { login: author } : null, timelineItems: { nodes } } } },
@@ -17,6 +17,7 @@ describe('readTextTimes', () => {
     ['the last time somebody else set the label', answer([labelled(8, 'boss'), labelled(10, 'boss'), labelled(9, 'boss')]), { edited: null, labelled: at(10) }],
     ['no time for a label the author set', answer([labelled(8, 'boss'), labelled(10, 'someone')]), { edited: null, labelled: at(8) }],
     ['no time for a label of an unknown account', answer([labelled(8, null)]), { edited: null, labelled: null }],
+    ['no time for a label a bot set', answer([labelled(8, 'boss'), labelled(10, 'helper', 'ready', 'Bot')]), { edited: null, labelled: at(8) }],
     ['no time for another label', answer([labelled(8, 'boss', 'bug')]), { edited: null, labelled: null }],
   ])('states %s', (_name, given, expected) => expect(readTextTimes(given, 'ready')).toEqual(expected));
 

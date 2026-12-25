@@ -3,8 +3,7 @@ import * as fs from 'fs';
 import * as os from 'os';
 import * as path from 'path';
 import { isDeepStrictEqual } from 'util';
-import { asHeld, awaitsAcceptance, isAcceptanceNote, OUTSIDE_AUTHOR, withoutHold } from './author-trust.ts';
-import { DONE_STATUSES } from './campaign-status/queue.ts';
+import { asHeld, awaitsAcceptance, INGEST_NOTE, isAcceptanceNote, OUTSIDE_AUTHOR, withoutHold } from './author-trust.ts';
 import type { QueueIssue } from './campaign-status/types.ts';
 import { FORGE_CLI_MAX_BUFFER } from './forge-adapter/spawn.ts';
 import { readJsonFile } from './fs.ts';
@@ -107,16 +106,20 @@ const COUPLED_ENTRY_FIELDS: ReadonlyArray<readonly string[]> = [TAG_FIELDS, GROU
 
 /**
  * `mergeRecord3Way` for a queue entry, with each of `COUPLED_ENTRY_FIELDS` merged as one field. What lies under a wait for
- * acceptance (`withoutHold`) is merged first. The wait is then taken from the side that changed it; with no base to tell
- * (`{}`), the entry waits, and the next sync judges it again.
+ * acceptance (`withoutHold`) is merged first; `asHeld` drops `INGEST_NOTE`, so where a side waits it counts as no note, or the
+ * other side's note would be lost to it. The wait is then taken from the side that changed it; with no base to tell (`{}`), the
+ * entry waits, and the next sync judges it again.
  */
 const mergeQueueEntry = (
   baseEntry: Record<string, unknown>,
   localEntry: Record<string, unknown>,
   remoteEntry: Record<string, unknown>,
 ): Record<string, unknown> => {
-  const [base, local, remote] = [baseEntry, localEntry, remoteEntry].map((e) => withoutHold(e as QueueIssue) as Record<string, unknown>);
   const [waitedBefore, localWaits, remoteWaits] = [baseEntry, localEntry, remoteEntry].map((e) => awaitsAcceptance(e as QueueIssue));
+  const [base, local, remote] = [baseEntry, localEntry, remoteEntry].map((e): Record<string, unknown> => {
+    const under = withoutHold(e as QueueIssue) as Record<string, unknown>;
+    return (localWaits || remoteWaits) && under.notes === INGEST_NOTE ? { ...under, notes: null } : under;
+  });
   const out = mergeRecord3Way(base, local, remote);
   for (const fields of COUPLED_ENTRY_FIELDS) {
     const tupleOf = (side: Record<string, unknown>) => {
@@ -127,7 +130,7 @@ const mergeQueueEntry = (
     Object.assign(out, mergeRecord3Way(tupleOf(base), tupleOf(local), tupleOf(remote)).tuple);
   }
   const waits = localWaits === remoteWaits ? localWaits : !waitedBefore;
-  if (!waits || DONE_STATUSES.includes(String(out.status))) return out;
+  if (!waits) return out;
   const note = [localEntry.notes, remoteEntry.notes].find((n) => isAcceptanceNote(n as string | null | undefined));
   return asHeld(out as QueueIssue, (note as string | undefined) ?? OUTSIDE_AUTHOR) as Record<string, unknown>;
 };

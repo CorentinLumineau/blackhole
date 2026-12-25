@@ -20,6 +20,7 @@ const makeIssue = (number: number, extra: Partial<ForgeIssue> = {}): ForgeIssue 
   milestone: null,
   state: 'OPEN',
   updatedAt: STALE,
+  authorAssociation: 'OWNER',
   ...extra,
 });
 
@@ -224,6 +225,26 @@ describe('scripts/backlog-hygiene.ts', () => {
     expect((await runDetect(dir, { adapter: fake.adapter, now: NOW, peers: soloPeers })).labels).toEqual([]);
     await runHygiene(dir, { adapter: fake.adapter, now: NOW, peers: soloPeers });
     expect(fake.writes.filter((w) => w.op === 'labelAdd')).toEqual([]);
+  });
+
+  test('an issue no sync has judged is read for its author first, and only a trusted one is worked on', async () => {
+    const associations: Record<string, string> = { member: 'MEMBER', someone: 'NONE' };
+    const row = (n: number, login: string) => makeIssue(n, { title: 'feat: item', author: { login }, authorAssociation: undefined });
+    const fake = makeFakeForge({ issues: [row(1, 'member'), row(2, 'someone'), row(3, 'unreadable')] });
+    const adapter: ForgeAdapter = {
+      ...fake.adapter,
+      associationReader: () => async ({ login }) => associations[login] ?? Promise.reject(new Error('HTTP 500')),
+    };
+    const opts = { adapter, now: NOW, peers: soloPeers };
+    const detected = await runDetect(dir, opts);
+    expect(detected.candidates.map((c) => c.number)).toEqual([1]);
+    expect(detected.labels.map((l) => l.number)).toEqual([1]);
+    await runHygiene(dir, opts);
+    expect(fake.writes.filter((w) => w.op === 'labelAdd').map((w) => w.args[0])).toEqual([{ type: 'issue', number: 1 }]);
+    const proposals = path.join(dir, 'proposals.json');
+    const refutations = [{ attempt: 'a', result: 'failed' }, { attempt: 'b', result: 'failed' }];
+    fs.writeFileSync(proposals, JSON.stringify([{ number: 2, verdict: 'duplicate', evidence: { duplicate_of: 1, note: 'same' }, refutations }]));
+    expect((await runClose(dir, proposals, opts)).actions).toEqual(['rejected #2: issue #2 waits for the owner to accept it']);
   });
 
   test.each([

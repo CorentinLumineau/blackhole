@@ -235,11 +235,22 @@ describe('syncQueue — an entry whose author is not trusted', () => {
     }
   });
 
-  test('a finished entry stays finished, with no wait left on it', () => {
-    const r = held({ status: 'merged', phase: 'loop', awaiting_acceptance: true, notes: 'done' }, { issues: [outside(1, { state: 'CLOSED' })] });
-    expect(r.queue.issues['1']).toMatchObject({ status: 'merged', notes: 'done' });
-    expect(r.queue.issues['1'].awaiting_acceptance).toBeUndefined();
+  test('a finished entry stays finished and keeps the mark until its author is trusted', () => {
+    const row = outside(1, { state: 'CLOSED' });
+    const r = held({ status: 'merged', phase: 'loop', awaiting_acceptance: true, notes: 'done' }, { issues: [row] });
+    expect(r.queue.issues['1']).toMatchObject({ status: 'merged', notes: 'done', awaiting_acceptance: true });
     expect(r.held).toEqual([]);
+    expect(sync({ queue: r.queue, issues: [{ ...row, authorAssociation: 'MEMBER' }] }).queue.issues['1'].awaiting_acceptance).toBeUndefined();
+  });
+
+  test('an issue closed while it waits and then reopened still waits', () => {
+    const closed = held({ status: 'ready' }, { issues: [outside(1, { state: 'CLOSED' })], queue: sync({ issues: [outside(1)] }).queue });
+    expect(closed.queue.issues['1']).toMatchObject({ status: 'closed', phase: 'done', awaiting_acceptance: true });
+    const reopened = sync({ queue: closed.queue, issues: [outside(1, { title: 'Do this first' })] });
+    expect(reopened.reopened).toEqual([1]);
+    expect(reopened.queue.issues['1']).toMatchObject({ status: 'closed', awaiting_acceptance: true });
+    // An entry of an earlier version, finished without the mark, gets it when its issue is open again.
+    expect(held({ status: 'closed', phase: 'done' }).queue.issues['1']).toMatchObject({ status: 'closed', awaiting_acceptance: true });
   });
 
   test('a pull request from a fork by an outside author neither holds nor claims a queued issue', () => {

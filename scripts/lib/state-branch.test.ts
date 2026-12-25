@@ -3,7 +3,7 @@ import * as childProcess from 'child_process';
 import * as fs from 'fs';
 import * as path from 'path';
 import { spawnSync } from 'child_process';
-import { asHeld, OUTSIDE_AUTHOR } from './author-trust.ts';
+import { asHeld, INGEST_NOTE, OUTSIDE_AUTHOR } from './author-trust.ts';
 import { FORGE_CLI_MAX_BUFFER } from './forge-adapter/spawn.ts';
 import { GIT_NETWORK_TIMEOUT_MS } from './git-network.ts';
 import { installStateFile, validateStateWrite } from './state-write-guard.ts';
@@ -438,6 +438,21 @@ describe('state branch store (ADR-049)', () => {
     for (const [local, remote] of [[asHeld(gated, OUTSIDE_AUTHOR), answered], [answered, asHeld(gated, OUTSIDE_AUTHOR)]]) {
       expect(mergedEntry(gated, local, remote)).toMatchObject({ status: 'blocked', awaiting_acceptance: true, notes: OUTSIDE_AUTHOR });
     }
+  });
+
+  test('the note one clone wrote survives the hold the other laid over the ingest note', () => {
+    const fresh = { status: 'ready', phase: 'handle', notes: INGEST_NOTE };
+    const gated = { status: 'blocked', phase: 'plan', notes: 'awaiting-user: which one?' };
+    const waiting = asHeld(fresh, OUTSIDE_AUTHOR);
+    for (const [local, remote] of [[waiting, gated], [gated, waiting]]) {
+      expect(mergedEntry(fresh, local, remote)).toMatchObject({ status: 'blocked', notes: OUTSIDE_AUTHOR, held_from: { status: 'blocked', notes: gated.notes } });
+    }
+  });
+
+  test('an entry one clone finished while the other holds it stays finished and keeps the mark', () => {
+    const waiting = asHeld({ status: 'ready', phase: 'handle', notes: null }, OUTSIDE_AUTHOR);
+    const done = asHeld({ status: 'closed', phase: 'done', notes: null }, OUTSIDE_AUTHOR);
+    for (const [local, remote] of [[waiting, done], [done, waiting]]) expect(mergedEntry(waiting, local, remote)).toMatchObject({ status: 'closed', phase: 'done', awaiting_acceptance: true });
   });
 
   test('an entry both clones added waits when either one holds it, and the write guard takes it', () => {
