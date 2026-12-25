@@ -26,6 +26,10 @@ export type ForgeSpawnResult = {
   error: NodeJS.ErrnoException | null;
 };
 
+/** The error of a forge CLI spawn whose output went past its buffer of `maxBuffer` bytes. */
+export const forgeOutputOverflow = (tool: string, args: string[], maxBuffer: number): Error =>
+  new Error(`${tool} ${args.join(' ')}: output exceeded the ${maxBuffer}-byte spawn buffer (ENOBUFS) and was cut off`);
+
 /**
  * Normalizes a forge CLI `spawnSync` result. Output past the buffer is cut off mid-stream, so an
  * `ENOBUFS` result is thrown here, before any caller can parse or print the partial stdout.
@@ -33,9 +37,7 @@ export type ForgeSpawnResult = {
 export function toForgeSpawnResult(tool: string, args: string[], raw: SpawnSyncReturns<string>): ForgeSpawnResult {
   const error = (raw.error as NodeJS.ErrnoException | undefined) ?? null;
   if (error?.code === 'ENOBUFS') {
-    throw new Error(
-      `${tool} ${args.join(' ')}: output exceeded the ${FORGE_CLI_MAX_BUFFER}-byte spawn buffer (ENOBUFS) and was cut off`,
-    );
+    throw forgeOutputOverflow(tool, args, FORGE_CLI_MAX_BUFFER);
   }
   return { status: raw.status, stdout: raw.stdout ?? '', stderr: raw.stderr ?? '', error };
 }

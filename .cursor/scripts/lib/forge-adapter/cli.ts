@@ -1,7 +1,8 @@
-import { spawn, spawnSync } from 'child_process';
+import { spawn, spawnSync, type ChildProcess } from 'child_process';
 import {
   FORGE_CLI_KILL_GRACE_MS,
   FORGE_CLI_MAX_BUFFER,
+  forgeOutputOverflow,
   forgeSpawnFailure,
   parseForgeJson,
   resolveForgeTimeoutMs,
@@ -123,6 +124,32 @@ export type RunGhAsyncOptions = {
   killGraceMs?: number;
 };
 
+/** Keeps what `stream` sends while `accepts()`, up to `maxBuffer` bytes; the chunk that goes past them is dropped and calls `onOverflow`. Returns a reader of the text so far. */
+function collectBounded(stream: NodeJS.ReadableStream | null, maxBuffer: number, accepts: () => boolean, onOverflow: () => void): () => string {
+  const chunks: Buffer[] = [];
+  let bytes = 0;
+  stream?.on('data', (chunk: Buffer | string) => {
+    if (!accepts()) return;
+    const buf = Buffer.isBuffer(chunk) ? chunk : Buffer.from(String(chunk), 'utf-8');
+    bytes += buf.length;
+    if (bytes > maxBuffer) onOverflow();
+    else chunks.push(buf);
+  });
+  return () => Buffer.concat(chunks).toString('utf-8');
+}
+
+/** After `timeoutMs` (0: never) sends `SIGTERM` and calls `onTimeout`; a child still alive `graceMs` later gets `SIGKILL`. */
+function armKillTimeout(child: ChildProcess, timeoutMs: number, graceMs: number, onTimeout: () => void): NodeJS.Timeout | undefined {
+  if (timeoutMs <= 0) return undefined;
+  return setTimeout(() => {
+    // A hung child may ignore SIGTERM; escalate unless it has exited meanwhile. unref'd so it never holds the event loop open.
+    const escalation = setTimeout(() => void child.kill('SIGKILL'), graceMs).unref();
+    for (const end of ['error', 'close']) child.once(end, () => clearTimeout(escalation));
+    child.kill('SIGTERM');
+    onTimeout();
+  }, timeoutMs);
+}
+
 /**
  * Non-blocking counterpart to `runGh` using `child_process.spawn` under the in-process
  * concurrency semaphore so `Promise.all` bursts overlap on the event loop without exceeding
@@ -138,119 +165,38 @@ export async function runGhAsync(args: string[], options?: RunGhAsyncOptions): P
   };
 
   await acquireGhSlot();
-
-  return new Promise<GhSpawnResult>((resolve, reject) => {
-    let settled = false;
-    let exited = false;
-    let timer: ReturnType<typeof setTimeout> | undefined;
-    const stdoutChunks: Buffer[] = [];
-    const stderrChunks: Buffer[] = [];
-    let stdoutBytes = 0;
-    let stderrBytes = 0;
-
-    const finishResolve = (result: GhSpawnResult): void => {
-      if (settled) return;
-      settled = true;
-      if (timer !== undefined) clearTimeout(timer);
-      releaseGhSlot();
-      resolve(result);
-    };
-
-    const finishReject = (err: Error): void => {
-      if (settled) return;
-      settled = true;
-      if (timer !== undefined) clearTimeout(timer);
-      releaseGhSlot();
-      reject(err);
-    };
-
-    let child: ReturnType<typeof spawn>;
-    try {
-      child = spawn('gh', fullArgs, spawnOptions);
-    } catch (err) {
-      finishReject(err instanceof Error ? err : new Error(String(err)));
-      return;
-    }
-
-    const onBufferOverflow = (): void => {
-      if (settled) return;
-      child.kill('SIGTERM');
-      finishReject(
-        new Error(
-          `gh ${fullArgs.join(' ')}: output exceeded the ${maxBuffer}-byte spawn buffer (ENOBUFS) and was cut off`,
-        ),
-      );
-    };
-
-    child.stdout?.on('data', (chunk: Buffer | string) => {
-      if (settled) return;
-      const buf = Buffer.isBuffer(chunk) ? chunk : Buffer.from(String(chunk), 'utf-8');
-      stdoutBytes += buf.length;
-      if (stdoutBytes > maxBuffer) {
-        onBufferOverflow();
-        return;
-      }
-      stdoutChunks.push(buf);
-    });
-
-    child.stderr?.on('data', (chunk: Buffer | string) => {
-      if (settled) return;
-      const buf = Buffer.isBuffer(chunk) ? chunk : Buffer.from(String(chunk), 'utf-8');
-      stderrBytes += buf.length;
-      if (stderrBytes > maxBuffer) {
-        onBufferOverflow();
-        return;
-      }
-      stderrChunks.push(buf);
-    });
-
-    const timeoutMs = resolveForgeTimeoutMs(options?.timeoutMs);
-    if (timeoutMs > 0) {
-      timer = setTimeout(() => {
-        if (settled) return;
+  let timer: NodeJS.Timeout | undefined;
+  try {
+    const child = spawn('gh', fullArgs, spawnOptions);
+    return await new Promise<GhSpawnResult>((resolve, reject) => {
+      let settled = false;
+      const accepts = (): boolean => !settled;
+      const onOverflow = (): void => {
+        settled = true;
         child.kill('SIGTERM');
-        // A hung child may ignore SIGTERM; escalate unless it has exited meanwhile. unref'd so it never holds the event loop open.
-        setTimeout(() => {
-          if (!exited) child.kill('SIGKILL');
-        }, options?.killGraceMs ?? FORGE_CLI_KILL_GRACE_MS).unref();
-        const timeoutErr = Object.assign(new Error('spawn gh ETIMEDOUT'), { code: 'ETIMEDOUT' }) as NodeJS.ErrnoException;
-        finishResolve({
-          status: null,
-          stdout: Buffer.concat(stdoutChunks).toString('utf-8'),
-          stderr: Buffer.concat(stderrChunks).toString('utf-8'),
-          error: timeoutErr,
-        });
-      }, timeoutMs);
-    }
+        reject(forgeOutputOverflow('gh', fullArgs, maxBuffer));
+      };
+      const stdout = collectBounded(child.stdout, maxBuffer, accepts, onOverflow);
+      const stderr = collectBounded(child.stderr, maxBuffer, accepts, onOverflow);
+      const finish = (status: number | null, error: NodeJS.ErrnoException | null): void => {
+        if (settled) return;
+        settled = true;
+        resolve({ status, stdout: stdout(), stderr: stderr(), error });
+      };
+      timer = armKillTimeout(child, resolveForgeTimeoutMs(options?.timeoutMs), options?.killGraceMs ?? FORGE_CLI_KILL_GRACE_MS, () =>
+        finish(null, Object.assign(new Error('spawn gh ETIMEDOUT'), { code: 'ETIMEDOUT' })),
+      );
+      child.on('error', (err) => finish(null, err));
+      child.on('close', (code) => finish(code, null));
 
-    child.on('error', (err) => {
-      exited = true;
-      finishResolve({
-        status: null,
-        stdout: Buffer.concat(stdoutChunks).toString('utf-8'),
-        stderr: Buffer.concat(stderrChunks).toString('utf-8'),
-        error: err as NodeJS.ErrnoException,
-      });
+      child.stdin?.on('error', () => {});
+      if (options?.input !== undefined) child.stdin?.write(options.input);
+      child.stdin?.end();
     });
-
-    child.on('close', (code) => {
-      exited = true;
-      finishResolve({
-        status: code,
-        stdout: Buffer.concat(stdoutChunks).toString('utf-8'),
-        stderr: Buffer.concat(stderrChunks).toString('utf-8'),
-        error: null,
-      });
-    });
-
-    if (child.stdin) {
-      child.stdin.on('error', () => {});
-      if (options?.input !== undefined) {
-        child.stdin.write(options.input);
-      }
-      child.stdin.end();
-    }
-  });
+  } finally {
+    clearTimeout(timer);
+    releaseGhSlot();
+  }
 }
 
 export async function runGhJsonAsync<T>(args: string[], options?: { repo?: string; timeoutMs?: number }): Promise<T> {
