@@ -514,7 +514,9 @@ function tagAndPush(tag: string, deps: ReleaseCadenceDeps, rev?: string): string
   }
   // Must not fail unnoticed: the workflow publishes any tag that is new in this checkout.
   deps.git(`git tag -d ${tag}`);
-  deps.log(`main moved while ${tag} was being cut: nothing was pushed, and a later run cuts from the new tip.`);
+  // An annotation in CI: the run ends green, and a forced cut below the threshold is not made up for by a later run.
+  const annotation = deps.env.CI ? '::warning title=Release cut superseded::' : '';
+  deps.log(`${annotation}main moved while ${tag} was being cut, so nothing was pushed. A later run cuts from the new tip once a cut is due; start a forced cut again.`);
   return null;
 }
 

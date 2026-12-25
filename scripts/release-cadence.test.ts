@@ -1123,7 +1123,7 @@ describe('cutRelease state handling', () => {
     expect(deps.bits.tagged).toEqual(['v0.31.0']);
     expect(deps.bits.gitCalls).toContain('git tag -d v0.31.0');
     expect(deps.errors).toEqual([]);
-    expect(deps.bits.logs.some((line) => line.startsWith('main moved while v0.31.0'))).toBe(true);
+    expect(deps.bits.logs.filter((line) => line.includes('main moved while v0.31.0'))).toEqual([expect.stringMatching(/^::warning title=.*start a forced cut again/)]);
     expect(deps.bits.logs.some((line) => line.includes('Release v0.31.0 cut'))).toBe(false);
   });
 

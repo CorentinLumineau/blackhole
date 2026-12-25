@@ -549,6 +549,15 @@ describe('pushRelease', () => {
     expect(untouched()).toBe(true);
   });
 
+  test('a push that arrived although git reports a failure is not taken for a superseded cut', () => {
+    const base = defaultExecGit({ localTag: true, remoteTag: true });
+    const execGit = (cmd: string) => {
+      if (cmd.startsWith('git push')) throw new Error('connection lost');
+      return cmd.startsWith('git fetch') ? '' : cmd.startsWith('git rev-list') ? '1' : base(cmd);
+    };
+    expect(() => pushRelease(seedRepo({ pkgVersion: VERSION }), TAG, { execGit, sleep: () => undefined })).toThrow('connection lost');
+  });
+
   test('a push refused for another reason is still retried and fails', () => {
     const { push, pushes, untouched } = realRelease((git, { root, origin }) => git(root, 'remote', 'set-url', '--push', 'origin', path.join(origin, 'gone')));
     expect(push).toThrow('git push --atomic');

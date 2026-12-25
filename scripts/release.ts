@@ -187,7 +187,8 @@ export function pushRelease(repoRoot: string, tag: string, deps?: ReleaseDeps): 
       git(`git push --atomic origin main ${tag}`);
       break;
     } catch (error) {
-      if (mainHasMoved(git)) return false;
+      // With the tag on origin the push did arrive and only its answer was lost, which is not a superseded cut.
+      if (mainHasMoved(git) && !remoteTagExists(git, tag)) return false;
       if (attempt >= RELEASE_PUSH_RETRIES) throw error;
       sleep(RELEASE_PUSH_RETRY_DELAY_MS);
     }
