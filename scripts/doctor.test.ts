@@ -372,7 +372,7 @@ describe('runDoctorChecks repo root', () => {
 
   test('verify advisory warnings (e.g. untracked local V-CONFIG-02) surface as WARN rows and doctor still exits 0', () => {
     const parsed = parseVerifyWarnings(
-      'blackhole verify\n\n  ✓ V-BUILD-01\n  ⚠ V-CONFIG-02 — keys in untracked local .blackhole/config.json absent from config-template.md: reason\n\n2/2 checks passed (1 warning)\n',
+      'blackhole verify\n\n  ✓ V-BUILD-01\n  ⚠ V-ADR-08 — unrelated advisory\n  ⚠ V-CONFIG-02 — keys in untracked local .blackhole/config.json absent from config-template.md: reason\n\n3/3 checks passed (2 warnings)\n',
     );
     expect(parsed).toEqual([
       {

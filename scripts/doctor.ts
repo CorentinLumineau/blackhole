@@ -534,11 +534,11 @@ function resolveConfigPath(repoRoot: string): string {
   return path.join(repoRoot, DEFAULT_CONFIG_PATH);
 }
 
-/** Extracts advisory `⚠ <id> — <detail>` warning rows emitted by `bun run verify` when it exits 0. */
+/** Extracts advisory `⚠ V-CONFIG-02 — <detail>` warning rows emitted by `bun run verify` when it exits 0. */
 export function parseVerifyWarnings(stdout: string): DoctorCheck[] {
   const warnings: DoctorCheck[] = [];
   for (const line of stdout.split(/\r?\n/)) {
-    const match = line.match(/^\s*⚠\s+([^\s]+)(?:\s+—\s+(.+))?$/);
+    const match = line.match(/^\s*⚠\s+(V-CONFIG-02)(?:\s+—\s+(.+))?$/);
     if (!match) continue;
     const [, id, detail] = match;
     warnings.push({
