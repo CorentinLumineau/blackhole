@@ -2,26 +2,33 @@ import { describe, expect, test } from 'bun:test';
 import * as fs from 'fs';
 import * as path from 'path';
 import { withTempDir } from './test-fixtures.ts';
-import { loadManifest, validateEntries } from './carry-manifest.ts';
+import { parseManifestFile, validateEntries } from './carry-manifest.ts';
 import * as carryStagedArtifacts from './carry-staged-artifacts.ts';
 
-describe('carry-manifest re-export identity from carry-staged-artifacts', () => {
-  test('loadManifest and validateEntries are re-exported with identical reference identity', () => {
-    expect(carryStagedArtifacts.loadManifest).toBe(loadManifest);
+describe('carry-manifest re-export & delegation parity from carry-staged-artifacts', () => {
+  test('validateEntries is re-exported identically and loadManifest delegates to parseManifestFile', () => {
     expect(carryStagedArtifacts.validateEntries).toBe(validateEntries);
+    withTempDir('carry-manifest-parity', (dir) => {
+      const missing = path.join(dir, 'missing.json');
+      expect(carryStagedArtifacts.loadManifest(missing)).toBeNull();
+      const validPath = path.join(dir, 'manifest.json');
+      const expected = { issue: 7, updated_at: '2026-12-25T00:00:00.000Z', entries: [] };
+      fs.writeFileSync(validPath, JSON.stringify(expected));
+      expect(carryStagedArtifacts.loadManifest(validPath)).toEqual(parseManifestFile(validPath));
+    });
   });
 });
 
-describe('loadManifest (direct import)', () => {
+describe('parseManifestFile (direct import)', () => {
   test('returns null when manifest does not exist and parses a valid object manifest', () => {
     withTempDir('carry-manifest-load', (dir) => {
       const missing = path.join(dir, 'missing.json');
-      expect(loadManifest(missing)).toBeNull();
+      expect(parseManifestFile(missing)).toBeNull();
 
       const validPath = path.join(dir, 'manifest.json');
       const expected = { issue: 42, updated_at: '2026-12-25T00:00:00.000Z', entries: [] };
       fs.writeFileSync(validPath, JSON.stringify(expected));
-      expect(loadManifest(validPath)).toEqual(expected);
+      expect(parseManifestFile(validPath)).toEqual(expected);
     });
   });
 
@@ -29,19 +36,19 @@ describe('loadManifest (direct import)', () => {
     withTempDir('carry-manifest-errors', (dir) => {
       const zero = path.join(dir, 'zero.json');
       fs.writeFileSync(zero, '');
-      expect(() => loadManifest(zero)).toThrow(/staging write failed/);
+      expect(() => parseManifestFile(zero)).toThrow(/staging write failed/);
 
       const broken = path.join(dir, 'broken.json');
       fs.writeFileSync(broken, '{ broken');
-      expect(() => loadManifest(broken)).toThrow(/staging write failed/);
+      expect(() => parseManifestFile(broken)).toThrow(/staging write failed/);
 
       const bareArray = path.join(dir, 'array.json');
       fs.writeFileSync(bareArray, '[]');
-      expect(() => loadManifest(bareArray)).toThrow(/got a bare array/);
+      expect(() => parseManifestFile(bareArray)).toThrow(/got a bare array/);
 
       const noEntries = path.join(dir, 'no-entries.json');
       fs.writeFileSync(noEntries, JSON.stringify({ issue: 1, updated_at: 'x' }));
-      expect(() => loadManifest(noEntries)).toThrow(/got an object with no entries array/);
+      expect(() => parseManifestFile(noEntries)).toThrow(/got an object with no entries array/);
     });
   });
 });

@@ -1,11 +1,11 @@
 import * as fs from 'fs';
 import * as path from 'path';
-import { realPathRefusal } from './carry-path-guard.ts';
+import { realPathRefusal } from './carry-staged-artifacts.path-guard.ts';
 import type { ArchiveRule } from './doc-contract.ts';
 import { ROOT_DOC_INDEX_PATH, isRegenerableRootIndex, renderRootIndexFile } from './doc-index-generate.ts';
 
 // Disk write pass and post-carry `documentation/INDEX.md` regeneration for `carryManifest`.
-// Strictly acyclic (`carry-staged-artifacts.ts` -> here -> `carry-path-guard.ts`).
+// Strictly acyclic (`carry-staged-artifacts.ts` -> here -> `carry-staged-artifacts.path-guard.ts`).
 
 export type WriteCarryResult = { ok: true } | { ok: false; message: string };
 

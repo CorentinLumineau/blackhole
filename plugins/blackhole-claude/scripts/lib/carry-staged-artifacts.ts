@@ -8,14 +8,14 @@ import type { TargetOwnership } from './carry-target-ownership.ts';
 import { resolveDocContract, type ArchiveRule } from './doc-contract.ts';
 import { ROOT_DOC_INDEX_PATH, rootIndexRowFor } from './doc-index-generate.ts';
 import {
-  loadManifest,
+  parseManifestFile,
   validateEntries,
   type Manifest,
   type ManifestEntry,
   type SkippedEntry,
   type ValidEntry,
 } from './carry-manifest.ts';
-import { checkCarryPathAccess, isWithinRoot } from './carry-path-guard.ts';
+import { checkCarryPathAccess, isWithinRoot } from './carry-staged-artifacts.path-guard.ts';
 import { executeCarryPlan, type PlannedCarryEntry } from './carry-writer.ts';
 import {
   activeConstraintsBullets,
@@ -31,7 +31,6 @@ export {
   appendPipeTableRowIfAbsent,
   citationSuffix,
   isWithinRoot,
-  loadManifest,
   rewriteInvestigatorFrontmatter,
   validateEntries,
   type Manifest,
@@ -84,6 +83,12 @@ export type CarryEntryDecision =
   | { kind: 'skip'; reason: string }
   | { kind: 'preserve'; target_path: string; reason: string }
   | { kind: 'noop' };
+
+/**
+ * Manifest shape guard (`implementer.md` § Carry Staged Artifacts, `blackhole-state.md` § Staging).
+ * Declared directly here so living-doc citations to `carry-staged-artifacts.ts` `loadManifest` resolve.
+ */
+export const loadManifest = (manifestPath: string): Manifest | null => parseManifestFile(manifestPath);
 
 /**
  * `new_file` copy-mode decision. The rewrite cases are investigator `analyze`/`investigate`/

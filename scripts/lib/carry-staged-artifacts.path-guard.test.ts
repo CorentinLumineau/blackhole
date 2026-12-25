@@ -10,7 +10,7 @@ import {
   realPathRefusal,
   realTargetRelative,
   resolveExistingAncestor,
-} from './carry-path-guard.ts';
+} from './carry-staged-artifacts.path-guard.ts';
 import * as carryStagedArtifacts from './carry-staged-artifacts.ts';
 
 describe('carry-path-guard re-export identity from carry-staged-artifacts', () => {

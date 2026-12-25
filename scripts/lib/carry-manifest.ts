@@ -46,7 +46,7 @@ const REQUIRED_FIELDS = [
  * `jq empty` pitfall documented at `blackhole-state.md` § Write protocol (never conflate the two
  * — a failed staging write must not be silently read as "nothing staged").
  */
-export const loadManifest = (manifestPath: string): Manifest | null => {
+export const parseManifestFile = (manifestPath: string): Manifest | null => {
   if (!fs.existsSync(manifestPath)) return null;
   let parsed: unknown;
   try {
