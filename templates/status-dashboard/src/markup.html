@@ -1,0 +1,83 @@
+<div class="cd">
+  <header class="cd-head" id="state">
+    <p class="cd-meta"><span data-draw="ov" data-source="overview" data-field="title" data-row="0">—</span> · <span data-draw="state" data-source="overview" data-field="state_kind" data-row="0">—</span> · state changed <span data-draw="activity" data-source="overview" data-field="last_activity_at" data-row="0">—</span> · page refreshed <span data-draw="refreshed" data-source="overview" data-field="generated_at" data-row="0">—</span><span data-draw="forge" data-source="overview" data-field="forge_checked" data-row="0"></span></p>
+    <p class="cd-stale" hidden>No campaign state was written for longer than its threshold, so what follows may be out of date.</p>
+    <h1 class="cd-h1" data-draw="ov" data-source="overview" data-field="headline" data-row="0">—</h1>
+    <div class="cd-bar" role="img" aria-label="Campaign progress" data-draw="bar" data-source="overview"></div>
+    <p class="cd-counts" data-draw="counts" data-source="overview"></p>
+    <ul class="cd-links" data-draw="links" data-source="links" aria-label="Quick links"></ul>
+    <p class="cd-note" data-empty="links" hidden>No quick links: the forge page of this repository could not be built.</p>
+  </header>
+
+  <div class="cd-two">
+    <section class="cd-panel cd-move" id="your-move" aria-labelledby="cd-move-h">
+      <h2 class="cd-h2" id="cd-move-h">Your move</h2>
+      <ol class="cd-big" data-draw="moves" data-source="moves"></ol>
+      <p class="cd-empty" data-empty="moves" hidden>Nothing is waiting on you.</p>
+    </section>
+    <section class="cd-panel" id="blocking" aria-labelledby="cd-block-h">
+      <h2 class="cd-h2" id="cd-block-h">Blocking the run</h2>
+      <ul class="cd-big" data-draw="blockers" data-source="blockers"></ul>
+      <p class="cd-empty" data-empty="blockers" hidden>Nothing blocks the run.</p>
+    </section>
+    <section class="cd-panel" id="pending" aria-labelledby="cd-pending-h">
+      <h2 class="cd-h2" id="cd-pending-h">Decisions waiting for you <b class="t-warn" data-draw="pending_count" data-source="pending">0 decisions waiting</b></h2>
+      <ol class="cd-list" data-draw="pending" data-source="pending"></ol>
+      <p class="cd-empty" data-empty="pending" hidden>No decision is waiting for you.</p>
+      <p class="cd-note" data-filled="pending" hidden>Answer them all with <code>/blackhole decide</code>.</p>
+    </section>
+  </div>
+
+  <div class="cd-filter" data-draw="filter" data-source="streams" role="group" aria-label="Show one workstream on the board"></div>
+
+  <section id="board" aria-label="Stage board">
+    <div class="cd-board-wrap">
+      <div class="cd-board" data-draw="board" data-source="board"></div>
+    </div>
+  </section>
+
+  <section class="cd-panel" id="decisions" aria-labelledby="cd-dec-h">
+    <h2 class="cd-h2" id="cd-dec-h">Decisions <b class="cd-muted" data-draw="decisions_count" data-source="decisions">0</b></h2>
+    <div class="cd-filter" data-draw="decisions_kinds" data-source="decisions" role="group" aria-label="Show one kind of decision"></div>
+    <div class="cd-filter" data-draw="decisions_issue" data-source="decisions" role="group" aria-label="Show the decisions of one issue"></div>
+    <ul class="cd-list cd-dec" data-draw="decisions" data-source="decisions"></ul>
+    <p class="cd-empty" data-empty="decisions" hidden>No decision recorded yet.</p>
+    <div class="cd-filter" data-draw="decisions_more" data-source="decisions"></div>
+    <p class="cd-note" data-draw="decisions_skipped" data-source="overview" hidden></p>
+  </section>
+
+  <section class="cd-panel" id="streams" aria-labelledby="cd-streams-h">
+    <h2 class="cd-h2" id="cd-streams-h">Workstreams</h2>
+    <div class="cd-scroll">
+      <table class="cd-table">
+        <thead><tr><th scope="col">Stream</th><th scope="col" class="n">Done</th><th scope="col" class="n">In review</th><th scope="col" class="n">Left</th><th scope="col" class="cd-next">Next</th></tr></thead>
+        <tbody data-draw="streams" data-source="streams"></tbody>
+      </table>
+    </div>
+    <p class="cd-empty" data-empty="streams" hidden>No workstream yet: the queue is empty.</p>
+    <p class="cd-note">Select a stream to show only its cards on the board.</p>
+  </section>
+
+  <div class="cd-three">
+    <section class="cd-panel is-wide" id="scope" aria-labelledby="cd-scope-h">
+      <h2 class="cd-h2" id="cd-scope-h">Scope</h2>
+      <dl class="cd-kv" data-draw="scope" data-source="scope"></dl>
+      <p class="cd-empty" data-empty="scope" hidden>Scope not recorded.</p>
+    </section>
+    <section class="cd-panel" id="config" aria-labelledby="cd-config-h">
+      <h2 class="cd-h2" id="cd-config-h">Config</h2>
+      <dl class="cd-kv" data-draw="config" data-source="config"></dl>
+      <p class="cd-empty" data-empty="config" hidden>No config recorded.</p>
+    </section>
+    <section class="cd-panel" id="budget" aria-labelledby="cd-budget-h">
+      <h2 class="cd-h2" id="cd-budget-h">Usage budget</h2>
+      <dl class="cd-kv" data-draw="budget" data-source="budget"></dl>
+      <p class="cd-empty" data-empty="budget" hidden>usage not probed</p>
+    </section>
+    <section class="cd-panel" id="run" aria-labelledby="cd-run-h">
+      <h2 class="cd-h2" id="cd-run-h">Run</h2>
+      <dl class="cd-kv" data-draw="run" data-source="run"></dl>
+      <p class="cd-empty" data-empty="run" hidden>Run state not recorded.</p>
+    </section>
+  </div>
+</div>
