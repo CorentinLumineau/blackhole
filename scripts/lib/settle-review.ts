@@ -1,5 +1,4 @@
-import { CI_ROUNDS_EXHAUSTED } from './campaign-status/blocked-classes.ts';
-import { openIssuesOfPr, prReviewOf } from './campaign-status/queue.ts';
+import { ciLimitOf, DONE_STATUSES, isSameRepoKey, openIssuesOfPr, prReviewOf, withoutCiLimit } from './campaign-status/queue.ts';
 import type { QueueIssue } from './campaign-status/types.ts';
 import { CI_RED_NOTE } from './record-ci-fix.ts';
 
@@ -28,11 +27,21 @@ const TO_VERDICT: Record<Exclude<SettleAnswer, 'more-rounds'>, { verdict: 'chang
   },
 };
 
+/** The open issues that hold something of pull request `pr` without a link to it, lowest first: a recorder wrote it before the forge sync linked them. */
+const unlinkedOf = (issues: Record<string, QueueIssue>, pr: number, heads: string[]): number[] =>
+  Object.entries(issues)
+    .filter(([key, e]) => isSameRepoKey(key) && typeof e.pr !== 'number' && !DONE_STATUSES.includes(e.status ?? ''))
+    .filter(([, e]) => ciLimitOf(e.notes)?.pr === pr || (e.last_ci_fix as { pr?: number } | undefined)?.pr === pr || heads.includes(e.last_review?.head_sha ?? ''))
+    .map(([key]) => Number(key))
+    .sort((a, b) => a - b);
+
 /** Writes one answer on every open entry of pull request `pr`: one left out would give its verdict or count back at the next forge sync. */
 export function planSettleReview({ queue, pr, answer, now }: { queue: State | null; pr: number; answer: SettleAnswer; now: string }): SettlePlan {
   const members = queue?.issues ? openIssuesOfPr(queue.issues, pr) : [];
-  if (!queue || !members.length) return { ok: false, reason: `no open issue of PR #${pr} is in queue.json` };
+  if (!queue || !members.length) return { ok: false, reason: `no open issue of PR #${pr} is in queue.json: when a round was recorded before the entry got its link, run the forge sync first` };
   const entries: QueueIssue[] = members.map((n) => queue.issues[String(n)]);
+  const [unlinked] = unlinkedOf(queue.issues, pr, entries.flatMap((entry) => entry.last_review?.head_sha ?? []));
+  if (unlinked !== undefined) return { ok: false, reason: `issue #${unlinked} holds a round of PR #${pr} and is not linked to it yet, so the next sync would undo the answer: run the forge sync first` };
   const settled = (settle: (entry: QueueIssue) => QueueIssue): SettlePlan => ({
     ok: true,
     issues: members,
@@ -40,9 +49,17 @@ export function planSettleReview({ queue, pr, answer, now }: { queue: State | nu
   });
 
   if (answer === 'more-rounds') {
-    const stopped = (entry: QueueIssue): boolean => (entry.notes ?? '').includes(CI_ROUNDS_EXHAUSTED);
-    if (!entries.some(stopped)) return { ok: false, reason: `the CI fix rounds of PR #${pr} are not exhausted` };
-    return settled((entry) => ({ ...entry, review_iteration: 0, ...(stopped(entry) ? { phase: 'implement', status: 'ready', notes: CI_RED_NOTE } : {}) }));
+    const stopped = entries.filter((entry) => ciLimitOf(entry.notes)?.pr === pr);
+    if (!stopped.length) return { ok: false, reason: `the CI fix rounds of PR #${pr} are not exhausted` };
+    // Another question on the issue holds the CI fix, and its answer takes the note away. Without the once-per-head stamp the red head starts a round then.
+    const waits = stopped.some((entry) => withoutCiLimit(entry.notes) !== null);
+    return settled((entry) => {
+      const { last_ci_fix: stamp, ...rest } = entry;
+      const next: QueueIssue = { ...rest, ...(stamp && !waits ? { last_ci_fix: stamp } : {}), review_iteration: 0 };
+      if (!stopped.includes(entry)) return next;
+      const notes = withoutCiLimit(entry.notes);
+      return { ...next, ...(notes === null ? { phase: 'implement', status: 'ready', notes: CI_RED_NOTE } : { notes }) };
+    });
   }
 
   const label = entries.flatMap((entry) => entry.pr_facts?.verdict ?? [])[0];

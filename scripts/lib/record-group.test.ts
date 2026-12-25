@@ -232,6 +232,23 @@ describe('planSplitMember', () => {
     expect(plan.queue.issues['12']).toEqual({ title: 'Issue 12', status: 'blocked', phase: 'plan', pr: null, worktree: null, notes: 'needs-owner: which format?', group_demoted: true });
   });
 
+  test.each<[string, string | null, string, string | null]>([
+    ['alone', null, 'ready', null],
+    ['beside its own question', 'awaiting-user: scope', 'blocked', 'awaiting-user: scope'],
+  ])('exhausted CI fix rounds noted on the member %s stay with the pull request, on the lead', (_name, own, status, notes) => {
+    const limit = 'awaiting-user: CI fix rounds exhausted at 3/3 on PR #90';
+    const queue = groupOf(11, 12, 13);
+    Object.assign(queue.issues['12']!, { status: 'blocked', last_ci_fix: { pr: 90, head_sha: 'a', at: 't' }, notes: [limit, own].filter(Boolean).join('; ') });
+    const plan = split(queue, 12);
+    if (!plan.ok) throw new Error(plan.reason);
+    expect(plan.queue.issues['12']).toEqual({ title: 'Issue 12', status, notes, phase: 'plan', pr: null, worktree: null, group_demoted: true });
+    expect(plan.queue.issues['11']).toMatchObject({ status: 'blocked', notes: limit, pr: 90 });
+    expect(plan.queue.issues['13']).toMatchObject({ status: 'in-flight', notes: 'ci-red' });
+    queue.issues['11'] = { ...queue.issues['11'], status: 'blocked', notes: 'merge-order cycle with #6' };
+    const held = split(queue, 12);
+    expect(held.ok && held.queue.issues['11']).toMatchObject({ status: 'blocked', notes: `${limit}; merge-order cycle with #6` });
+  });
+
   test('an issue in no group writes nothing', () => {
     expect(split({ refreshed_at: 'x', issues: { '12': { status: 'ready' } } }, 12)).toMatchObject({ ok: true, written: false });
   });

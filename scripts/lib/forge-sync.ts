@@ -13,7 +13,7 @@ import type { ClaimView } from './claim-sync.ts';
 import { DEFAULT_CLAIM_LEASE_HOURS, isClaimStale, LANE_LABEL_PREFIX, laneLabel, laneOfLabel } from './lane.ts';
 import { parseParetoLine } from './pareto.ts';
 import { liveMarker } from './record-adoption.ts';
-import { DONE_STATUSES, isActiveHoldNote, NEEDS_CHEF_LABEL, openIssuesOfPr, prReviewOf, unmetDependencies, withoutPrReview } from './campaign-status/queue.ts';
+import { ciLimitOf, DONE_STATUSES, isActiveHoldNote, NEEDS_CHEF_LABEL, openIssuesOfPr, prReviewOf, unmetDependencies, withoutPrReview } from './campaign-status/queue.ts';
 import { hasNeedsChefLabel } from './merge-gate/merge-risk.ts';
 import { ANOTHER_SESSION, isPeerHold } from './peer-campaigns.ts';
 import { PARK_REASON } from './campaign-status/pending-decisions.ts';
@@ -480,7 +480,7 @@ export function prsOutsideWindow(queue: SyncInput['queue'], issues: ForgeIssue[]
 
 /** A `blocked` entry the recheck may look at: no lane or peer hold, nobody at work on it, and none of the notes that carry their own decision. */
 /** A `blocked` entry in phase `done` is a split parent: it only tracks its children, so there is nothing to release. */
-const rechecks = (e: SyncedEntry): boolean => e.status === 'blocked' && e.phase !== 'done' && !isLaneNote(e.notes) && !isPeerHold(e.notes) && !NEVER_RELEASE.test((e.notes ?? '').trim()) && !BEING_RESOLVED.test((e.notes ?? '').trim());
+const rechecks = (e: SyncedEntry): boolean => e.status === 'blocked' && e.phase !== 'done' && ciLimitOf(e.notes) === null && !isLaneNote(e.notes) && !isPeerHold(e.notes) && !NEVER_RELEASE.test((e.notes ?? '').trim()) && !BEING_RESOLVED.test((e.notes ?? '').trim());
 
 /** Blocked entries waiting on an owner answer, whose comments the sync reads (`BLOCKED_RECHECK_COMMENT_CAP`). */
 const ownerGated = (e: SyncedEntry, queue: Record<string, SyncedEntry>): boolean => rechecks(e) && waitReason(e, queue).owner;
@@ -518,6 +518,13 @@ const CLOSE_LAG_MS = 60 * 60_000;
 /** Whether a finished entry's open issue was opened again, and is not one the forge has yet to close or that its pull request left open on purpose. */
 const isReopened = (entry: SyncedEntry, issue: number, closing: ForgePr | undefined, now: number): boolean =>
   entry.status === 'closed' || (closing !== undefined && closedIssues(closing.body ?? '').includes(issue) && now - Date.parse(closing.mergedAt ?? '') > CLOSE_LAG_MS);
+
+/** The round count of an entry finished by the merge of `pr`, put away: kept as `rounds_to_lgtm` when it is that pull request's own. */
+const countedRounds = (entry: SyncedEntry, pr: number | null | undefined): Partial<SyncedEntry> => {
+  const rounds = Number(entry.review_iteration) || 0;
+  if (rounds === 0) return {};
+  return { review_iteration: 0, ...(typeof entry.pr === 'number' && entry.pr !== pr ? {} : { rounds_to_lgtm: entry.rounds_to_lgtm ?? rounds }) };
+};
 
 export function syncQueue(input: SyncInput): SyncResult {
   const sizePrefix = input.config.size_label_prefix ?? 'size:';
@@ -601,6 +608,8 @@ export function syncQueue(input: SyncInput): SyncResult {
     const state = forgeState.get(key);
     if (DONE_STATUSES.includes(entry.status ?? '')) {
       if (state === 'OPEN' && isReopened(entry, n, merged.get(n)?.[0], nowMs)) reopened.push(n);
+      // Whoever merged the pull request may have set the status before this sync.
+      if (entry.status === 'merged') issues[key] = { ...entry, ...countedRounds(entry, entry.pr) };
       continue;
     }
     const unlisted = state === undefined && input.closeIfUnlisted?.has(key) === true;
@@ -608,9 +617,7 @@ export function syncQueue(input: SyncInput): SyncResult {
     const mergedPr = state === 'CLOSED' || unlisted ? closingPr(merged.get(n) ?? [], issueRows.get(key), entry.pr) : undefined;
     if (mergedPr || state === 'CLOSED' || unlisted) {
       const { dispatch: _stamp, ...rest } = entry;
-      const rounds = Number(entry.review_iteration) || 0;
-      const counted = mergedPr && rounds > 0 ? { rounds_to_lgtm: entry.rounds_to_lgtm ?? rounds, review_iteration: 0 } : {};
-      issues[key] = { ...rest, ...counted, status: mergedPr ? 'merged' : 'closed', phase: 'done', pr: mergedPr?.number ?? entry.pr ?? null };
+      issues[key] = { ...rest, ...(mergedPr ? countedRounds(entry, mergedPr.number) : {}), status: mergedPr ? 'merged' : 'closed', phase: 'done', pr: mergedPr?.number ?? entry.pr ?? null };
       closed.push(n);
       continue;
     }
@@ -630,10 +637,10 @@ export function syncQueue(input: SyncInput): SyncResult {
       }
       if (facts.state === 'closed-unmerged') {
         const { pr_facts: _dropped, dispatch: _stamp, ...rest } = withoutPrReview(entry);
-        const gated = entry.status === 'blocked' && waitReason(entry, issues, ownerGateHoldLabelOf(input.config)).owner;
+        const gated = entry.status === 'blocked' && waitReason({ ...entry, notes: rest.notes }, issues, ownerGateHoldLabelOf(input.config)).owner;
         // A closed PR answers no owner question: an entry waiting on one stays parked until its decision releases it.
         if (gated || input.blockedRecheck?.pendingBlocks.has(key)) {
-          current = { ...rest, pr: null, status: 'blocked', phase: 'handle', notes: gated ? entry.notes : PARK_REASON };
+          current = { ...rest, pr: null, status: 'blocked', phase: 'handle', notes: gated ? rest.notes : PARK_REASON };
         } else {
           current = { ...rest, pr: null, status: 'ready', phase: 'handle', notes: `${PR_CLOSED_UNMERGED} ${tag}` };
           released.push({ issue: n, pr: entry.pr });

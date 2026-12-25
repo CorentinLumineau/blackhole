@@ -198,6 +198,28 @@ describe('syncQueue — reconcile', () => {
     expect('rounds_to_lgtm' in merge({})!).toBe(false);
   });
 
+  test('an entry the campaign already marked merged has its round count settled too', () => {
+    const settled = (entry: Record<string, unknown>) =>
+      sync({
+        queue: { issues: { '3': { title: 'three', phase: 'done', status: 'merged', pr: 30, ...entry } } },
+        issues: [issue(3, { state: 'CLOSED' })],
+        prs: [pr(30, { state: 'MERGED', mergedAt: '2026-11-16T00:00:00Z', body: 'Fixes #3' })],
+      }).queue.issues['3']!;
+    expect(settled({ review_iteration: 2 })).toMatchObject({ status: 'merged', review_iteration: 0, rounds_to_lgtm: 2 });
+    expect(settled({ review_iteration: 2, rounds_to_lgtm: 3 })).toMatchObject({ review_iteration: 0, rounds_to_lgtm: 3 });
+    expect('rounds_to_lgtm' in settled({ review_iteration: 0 })).toBe(false);
+  });
+
+  test('the rounds of the linked pull request are not those of another one that finishes the issue', () => {
+    const done = sync({
+      queue: { issues: { '3': { title: 'three', phase: 'review', status: 'in-flight', pr: 12, review_iteration: 3 } } },
+      issues: [issue(3, { state: 'CLOSED' })],
+      prs: [pr(12), pr(30, { state: 'MERGED', mergedAt: '2026-11-16T00:00:00Z', body: 'Fixes #3' })],
+    }).queue.issues['3']!;
+    expect(done).toMatchObject({ status: 'merged', pr: 30, review_iteration: 0 });
+    expect('rounds_to_lgtm' in done).toBe(false);
+  });
+
   test('moving an entry to merged or closed drops its dispatch stamp', () => {
     const dispatch = { receipt_id: 'r', role: 'implementer', step: 'implement', at: '2026-11-16T00:00:00Z' };
     const stamped = { issues: {
@@ -745,6 +767,22 @@ describe('syncQueue — linked PR reconcile', () => {
   test('the rounds of a pull request closed unmerged do not count for the next one', () => {
     const r = sync({ queue: queue({ review_iteration: 3 }), issues: [issue(42)], prs: [closedUnmerged] });
     expect(r.queue.issues['42']!.review_iteration ?? 0).toBe(0);
+  });
+
+  const ciLimit = 'awaiting-user: CI fix rounds exhausted at 3/3 on PR #5825';
+
+  test('exhausted CI fix rounds end with their pull request, and another question on the issue stays', () => {
+    const closed = (notes: string) => sync({ queue: queue({ status: 'blocked', notes, review_iteration: 3 }), issues: [issue(42)], prs: [closedUnmerged] });
+    const alone = closed(ciLimit);
+    expect(alone.queue.issues['42']).toMatchObject({ pr: null, status: 'ready', notes: 'pr-closed-unmerged #5825', review_iteration: 0 });
+    expect(alone.released).toEqual([{ issue: 42, pr: 5825 }]);
+    const beside = closed(`${ciLimit}; awaiting-user: scope`);
+    expect(beside.queue.issues['42']).toMatchObject({ pr: null, status: 'blocked', notes: 'awaiting-user: scope', review_iteration: 0 });
+  });
+
+  test('exhausted CI fix rounds do not hold the next pull request of the issue', () => {
+    const next = sync({ queue: queue({ status: 'blocked', notes: ciLimit, review_iteration: 3 }), issues: [issue(42)], prs: [pr(5825, { headRefName: 'blackhole/other' }), pr(5830, { headRefName: 'blackhole/issue-42', body: 'Closes #42' })] });
+    expect(next.queue.issues['42']).toMatchObject({ pr: 5830, status: 'ready', notes: null, review_iteration: 0 });
   });
 
   const parkedSync = (entry: Record<string, unknown>, pendingBlocks: string[] = []) =>
@@ -1638,6 +1676,13 @@ describe('syncQueue — blocked-entry recheck', () => {
     const r = sync({ queue: parked(), issues: [issue(78)], blockedRecheck: recheck() });
     expect(r.queue.issues['78']).toMatchObject({ status: 'ready', notes: 'recheck-released owner-decision PD-5', recheck_decision: 'PD-5' });
     expect(r.rechecked).toEqual([{ issue: 78, reason: 'owner-decision', ref: 'PD-5' }]);
+  });
+
+  test.each(['', '; merge-order cycle with #9'])('exhausted CI fix rounds are released by neither an older decision nor a blocker that landed%s', (beside) => {
+    const notes = `awaiting-user: CI fix rounds exhausted at 3/3 on PR #90${beside}`;
+    const r = sync({ queue: queueOf({ '78': { notes, pr: 90, review_iteration: 3 } }), issues: [issue(78), issue(9, { state: 'CLOSED' })], blockedRecheck: recheck() });
+    expect(r.queue.issues['78']).toMatchObject({ status: 'blocked', notes, review_iteration: 3 });
+    expect(r.rechecked).toEqual([]);
   });
 
   test('issue 2869: a released entry keeps its low-ROI marker', () => {

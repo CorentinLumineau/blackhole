@@ -2,7 +2,6 @@ import { describe, expect, test } from 'bun:test';
 import { MAX_REVIEW_ITERATIONS } from '../review-aggregate.ts';
 import { blockedReturnDecisions } from './campaign-status/owner-gate.ts';
 import { drainStep } from './pareto-order.ts';
-import { blockedReturnDecisions } from './campaign-status/owner-gate.ts';
 import { exhaustedNote, planRecordCiFix } from './record-ci-fix.ts';
 
 const HEAD = 'a'.repeat(40);
@@ -115,11 +114,10 @@ describe('planRecordCiFix', () => {
     expect(p.queue.issues['8']).toMatchObject({ status: 'blocked', notes: `${exhaustedNote(12, MAX_REVIEW_ITERATIONS)}; ${notes}` });
     expect(p.ledger.findings).toHaveLength(1);
     const cards = blockedReturnDecisions(p.queue.issues, [], now);
-    expect(cards.map((c) => [c.id, c.options.map((o) => o.label)])).toEqual([['BR-8', ['Approve', 'Hold']]]);
+    expect(cards.map((c) => [c.id, c.options.map((o) => o.label)])).toEqual([['BR-8', ['More rounds', 'Hold']]]);
     expect(cards[0]!.question).toContain('CI fix rounds exhausted');
     expect(cards[0]!.question).toContain(notes);
-    // One card asks both, and its answer also starts the count again.
-    expect(cards[0]!.options[0]!.consequence).toContain('settle-review.ts --pr 12 --answer more-rounds');
+    expect(cards[0]!.options[0]!.consequence).toMatch(/settle-review\.ts.* more-rounds.* PR #12.*other question/);
   });
 
   test('the limit stands once in the note, however many red heads follow', () => {

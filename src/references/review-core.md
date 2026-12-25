@@ -100,7 +100,7 @@ entry for it; a `not_fixed` entry that names no prior row lands in `unresolved_r
 
 ## Review convergence
 
-SSOT for how a PR's review rounds end. `review_iteration` (integer, default 0) is tracked on the queue entry and incremented after each aggregate run that returns `changes_requested`; reset to 0 when the PR merges or closes unmerged or the issue gets another PR (`forge-sync.ts`, `record-adoption.ts`), and when the owner answers a stop at the round limit (§ Settling a verdict on the same head). It is one count per PR: on a PR that closes several issues every open entry carries the same number, so a reset is written on all of them, or the forge sync restores the highest. CI-genuine failures diagnosed per `ci-diagnosis.md` consume the same counter — no separate CI-fix budget.
+SSOT for how a PR's review rounds end. `review_iteration` (integer, default 0) is tracked on the queue entry and incremented after each aggregate run that returns `changes_requested`; reset to 0 when the merge of the PR finishes the issue, when the PR closes unmerged or the issue gets another PR (`forge-sync.ts`, `record-adoption.ts`), and when the owner answers a stop at the round limit (§ Settling a verdict on the same head). It is one count per PR: on a PR that closes several issues every open entry carries the same number, so a reset is written on all of them, or the forge sync restores the highest. CI-genuine failures diagnosed per `ci-diagnosis.md` consume the same counter — no separate CI-fix budget.
 
 1. **Max 3 rounds.** Rounds 1–3: BLOCK → implementer fix → re-review, automatically. Round 4 does **not** re-review: it returns a `rethink` verdict naming the open findings and asks the author to re-plan or escalate to the user via the coordinator (`AskQuestion` via `askOrPark()`, `clarify-gates.md` § C3 adapter). There is no "one more auto pass" and no hard-ceiling tier above it.
 2. **Round ≥2 is interdiff-only.** Review the fix commits since the last reviewed head SHA, plus the objective-fulfilment check § Recheck mode already performs. Untouched code is not re-reviewed.
@@ -125,9 +125,9 @@ bun run --cwd "$BLACKHOLE_PLUGIN_ROOT" scripts/settle-review.ts --campaign-dir <
 | `accept` | the owner accepts and defers the findings of a `rethink`; defer their ledger rows first (`findings-ledger.md`) | review | 0 |
 | `manual-fix` | the owner fixed what a `rethink` named, without a push | review | 0 |
 | `replan` | the owner wants a new plan after a `rethink`; write the plan first | fix round | 0 |
-| `more-rounds` | the owner allows more CI fix rounds (`ci-diagnosis.md` § Fix-loop routing) | CI fix | 0 |
+| `more-rounds` | the owner allows more CI fix rounds (`ci-diagnosis.md` § Fix-loop routing) | CI fix once the review approved the head; before that, the step the verdict asks for | 0 |
 
-Every answer but `body-fixed` is the owner's: never record one that was not given. The call writes every open issue of the PR and refuses (exit 1) an answer that does not fit the recorded verdict, or a verdict that comes from an `ai-review:*` label.
+Every answer but `body-fixed` is the owner's: never record one that was not given. The call writes every open issue of the PR and refuses (exit 1) an answer that does not fit the recorded state, an issue that holds a round of the PR but is not linked to it yet, and, for the four answers to a verdict, a verdict that comes from an `ai-review:*` label. `more-rounds` answers the round limit only: a `rethink`, or another question in the note, still waits for its own answer.
 
 ## Security-mode review (ADR-004 step 8)
 

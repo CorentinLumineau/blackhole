@@ -2,7 +2,7 @@ import { describe, expect, test } from 'bun:test';
 import { MAX_REVIEW_ITERATIONS } from '../review-aggregate.ts';
 import type { QueueIssue } from './campaign-status/types.ts';
 import { drainStep } from './pareto-order.ts';
-import { planRecordCiFix } from './record-ci-fix.ts';
+import { exhaustedNote, planRecordCiFix } from './record-ci-fix.ts';
 import { planRecordReview } from './record-review.ts';
 import { planSettleReview, type SettleAnswer } from './settle-review.ts';
 
@@ -71,12 +71,34 @@ describe('planSettleReview', () => {
     expect(fix(after, 'b'.repeat(40)).round).toBe('started');
   });
 
-  test('more rounds also settles a limit that stands beside another question', () => {
-    const p = planRecordCiFix({ diagnosis: { classification: 'genuine' }, ledger: null, queue: queueOf({ '7': entry({ ...verdict('approved'), status: 'blocked', notes: 'awaiting-user: scope', review_iteration: MAX_REVIEW_ITERATIONS }) }), issue: 7, pr: 12, head: HEAD, now });
-    if (!p.ok || !p.recorded) throw new Error('expected a recorded round');
-    const after = settled(p.queue.issues, 'more-rounds')['7'];
-    expect(stepOf(after)).toBe('ci-fix');
-    expect(after).toMatchObject({ status: 'ready', review_iteration: 0 });
+  test('more rounds answers only the limit: another question on the issue stays asked, and the red head counts after its answer', () => {
+    const ciFix = (queue: Record<string, unknown>) => {
+      const p = planRecordCiFix({ diagnosis: { classification: 'genuine' }, ledger: null, queue, issue: 7, pr: 12, head: HEAD, now });
+      if (!p.ok || !p.recorded) throw new Error('expected a recorded round');
+      return p;
+    };
+    const p = ciFix(queueOf({ '7': entry({ ...verdict('approved'), status: 'blocked', notes: 'awaiting-user: scope', review_iteration: MAX_REVIEW_ITERATIONS }), '8': entry({ review_iteration: MAX_REVIEW_ITERATIONS }) }));
+    const after = settled(p.queue.issues, 'more-rounds');
+    expect(after['7']).toMatchObject({ status: 'blocked', notes: 'awaiting-user: scope', review_iteration: 0 });
+    expect(after['8']!.review_iteration).toBe(0);
+    expect(stepOf(after['7']!)).toBe('held owner');
+    const answered = { ...after, '7': { ...after['7'], status: 'ready', notes: null } };
+    expect(ciFix(queueOf(answered)).round).toBe('started');
+  });
+
+  test('a limit of another pull request is not the one the answer is about', () => {
+    const p = plan({ '7': entry({ status: 'blocked', notes: exhaustedNote(11, MAX_REVIEW_ITERATIONS) }) }, 'more-rounds');
+    expect(p.ok ? 'settled' : p.reason).toContain('not exhausted');
+  });
+
+  test.each<[string, QueueIssue]>([
+    ['the same verdict', { ...verdict('rethink'), review_iteration: MAX_REVIEW_ITERATIONS }],
+    ['a CI fix round', { last_ci_fix: { pr: 12, head_sha: HEAD, at: now } } as QueueIssue],
+    ['the limit', { status: 'blocked', notes: exhaustedNote(12, MAX_REVIEW_ITERATIONS) }],
+  ])('an issue that holds %s of the pull request without a link to it is named, since the sync would bring it back', (_name, own) => {
+    const p = plan({ '7': entry({ ...verdict('rethink'), review_iteration: MAX_REVIEW_ITERATIONS }), '8': entry({ ...own, pr: null }) }, 'accept');
+    expect(p.ok ? 'settled' : p.reason).toMatch(/#8 .*run the forge sync first/);
+    expect(plan({ '7': entry(verdict('rethink')), '8': entry({ pr: null }) }, 'accept').ok).toBe(true);
   });
 
   test('an answer is written on every open issue of the pull request, and a note about one issue stays', () => {
@@ -96,7 +118,7 @@ describe('planSettleReview', () => {
       const p = plan(issues, answer);
       return p.ok ? 'settled' : p.reason;
     };
-    expect(reason({}, 'accept')).toContain('no open issue of PR #12');
+    expect(reason({}, 'accept')).toMatch(/no open issue of PR #12.*run the forge sync first/);
     expect(reason({ '7': entry() }, 'body-fixed')).toContain('has none');
     expect(reason({ '7': entry(verdict('approved')) }, 'body-fixed')).toContain('has approved');
     expect(reason({ '7': entry(verdict('rethink')) }, 'body-fixed')).toContain('has rethink');

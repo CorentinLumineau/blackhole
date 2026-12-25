@@ -48,3 +48,23 @@ A verdict and a round count are cleared by one event only: a new head. Two answe
 ## Scope Amendments
 - 2026-12-25 — widen — `scripts/lib/campaign-status/queue.ts` — the refusal for an issue linked to another pull request named no way out when the sync keeps the old link (review of #3183)
 - 2026-12-25 — widen — `scripts/lib/record-review.test.ts` — the spec of that message
+- 2026-12-25 — widen — `src/agents/orchestrator.md` — the blocked-turn escalation replaced the note the answer is read from (review round 1)
+- 2026-12-25 — widen — `fixtures/evals/fixtures.lock.json` — the lock follows the agent text
+- 2026-12-25 — widen — `src/references/decision-parking.md` — the playbook that applies the answers did not know the new card (review round 1)
+- 2026-12-25 — widen — `src/references/forge-sync.md` — the release rules name the note that only the command answers (review round 1)
+- 2026-12-25 — widen — `src/references/hunt/retrospective.md` — it named a new plan as the only answer that restarts the count (review round 1)
+- 2026-12-25 — widen — `scripts/lib/record-group.ts` — a member that leaves the group took the question about the shared pull request with it (review round 1)
+- 2026-12-25 — widen — `scripts/lib/record-group.test.ts` — the spec of that move
+
+## Dependency Blast-Radius
+An entry at the round limit is now `blocked`. The readers of that status, and what each does with it:
+
+| Reader | Effect |
+|---|---|
+| `blockedReturnDecisions` (`owner-gate.ts`) | asks the owner, which is the purpose |
+| `drainStep`, `isPrHeld` (`pareto-order.ts`) | no change: the note held the pull request before |
+| the blocked-entry recheck of the forge sync | skips the entry: neither an older decision nor a landed blocker answers the limit |
+| the closed-unmerged row of the forge sync | drops the question with the pull request, and keeps another question on the issue |
+| a link to another pull request (`withoutPrReview`) | drops the question with the old count |
+| `planSplitMember` (`record-group.ts`) | moves the question to the lead, which keeps the pull request |
+| the Blocked-Iteration escalation (`orchestrator.md`) | leaves the entry alone |
