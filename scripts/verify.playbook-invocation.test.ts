@@ -194,6 +194,8 @@ describe('findHardcodedPluginRootInvocations', () => {
     ['quoted $BLACKHOLE_PLUGIN_ROOT bun run', 'run `bun run "$BLACKHOLE_PLUGIN_ROOT"/scripts/plan-critic.ts due`'],
     ['unquoted $BLACKHOLE_PLUGIN_ROOT bun run', 'bun run $BLACKHOLE_PLUGIN_ROOT/scripts/plan-critic.ts due'],
     ['braced default expansion', 'bun run "${BLACKHOLE_PLUGIN_ROOT:-vendor/blackhole}"/scripts/lib/state-write-guard.ts'],
+    ['nested braced default expansion', 'bun run "${BLACKHOLE_PLUGIN_ROOT:-${PWD}}"/scripts/plan-critic.ts due'],
+    ['nested Claude root expansion', 'bun run "${BLACKHOLE_PLUGIN_ROOT:-${CLAUDE_PLUGIN_ROOT:?unset}}"/scripts/plan-critic.ts due'],
     ['whole path quoted', 'bun run "$BLACKHOLE_PLUGIN_ROOT/scripts/design-aggregate.ts"'],
     ['bun shorthand', 'bun "$BLACKHOLE_PLUGIN_ROOT"/scripts/unharnessed-worker.ts'],
     ['bun run with --cwd pin and hardcoded root', 'bun run --cwd <dir> "$BLACKHOLE_PLUGIN_ROOT"/scripts/plan-critic.ts due'],
@@ -208,6 +210,7 @@ describe('findHardcodedPluginRootInvocations', () => {
     ['canonical --cwd with $BLACKHOLE_PLUGIN_ROOT and bare scripts/', 'bun run --cwd "$BLACKHOLE_PLUGIN_ROOT" scripts/stage-document.ts plan'],
     ['canonical --cwd with fallback and bare scripts/', 'bun run --cwd "${BLACKHOLE_PLUGIN_ROOT:-vendor/blackhole}" scripts/migrate-ledger-schema.ts'],
     ['canonical bare bash', 'bash scripts/detect-frontend.sh'],
+    ['different variable sharing prefix', 'bun run "${BLACKHOLE_PLUGIN_ROOT_CUSTOM}"/scripts/plan-critic.ts due'],
     ['prose mention without invocation', 'export `BLACKHOLE_PLUGIN_ROOT` so scripts resolve'],
   ])('allows %s', (_name, line) => {
     expect(flags(line)).toEqual([]);

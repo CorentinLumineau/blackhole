@@ -138,7 +138,7 @@ export const findUnbundledBareCalls = (content: string, label: string, bundled: 
 // for each target harness (`--cwd "$BLACKHOLE_PLUGIN_ROOT" scripts/...` keeps bare `scripts/...`
 // and is unaffected).
 const HARDCODED_PLUGIN_ROOT_INVOCATION_RE =
-  /\b(?:bun(?:\s+run(?:\s+--cwd\s+(?:<[^>]*>|`[^`]*`|"[^"]*"|\S+))?)?|bash)\s+["']?\$(?:\{BLACKHOLE_PLUGIN_ROOT[^}]*\}|BLACKHOLE_PLUGIN_ROOT)["']?\/scripts\/[\w./-]+\.(?:ts|sh)\b/;
+  /\b(?:bun(?:\s+run(?:\s+--cwd\s+(?:<[^>]*>|`[^`]*`|"[^"]*"|\S+))?)?|bash)\s+["']?\$(?:\{BLACKHOLE_PLUGIN_ROOT(?:[:+\-?=#%](?:[^{}]|\{[^}]*\})*)?\}|BLACKHOLE_PLUGIN_ROOT)["']?\/scripts\/[\w./-]+\.(?:ts|sh)\b/;
 
 /**
  * `<label>:<line>` sites where source markdown runs a script through a hardcoded
