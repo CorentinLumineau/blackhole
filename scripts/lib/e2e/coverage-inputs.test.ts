@@ -60,10 +60,16 @@ describe('the repository coverage inputs', () => {
     expect(t5.length).toBeGreaterThan(50);
   });
 
-  test('the V-SOLID-02 eval pair tags both halves, so the unit is covered and no longer baselined', () => {
+  test('committed reviewer eval pairs tag both halves, so those units are covered and no longer baselined', () => {
     const evalTags = collectTags(loadEvalCases(CHECKOUT_ROOT)).tags;
-    expect(evalTags.map((t) => t.raw).sort()).toEqual(['vcode:V-SOLID-02#near-miss', 'vcode:V-SOLID-02#trigger']);
+    expect(evalTags.map((t) => t.raw).sort()).toEqual([
+      'vcode:V-DOC-08#near-miss',
+      'vcode:V-DOC-08#trigger',
+      'vcode:V-SOLID-02#near-miss',
+      'vcode:V-SOLID-02#trigger',
+    ]);
     expect(loadBaseline(CHECKOUT_ROOT).uncovered).not.toContain('vcode:V-SOLID-02');
+    expect(loadBaseline(CHECKOUT_ROOT).uncovered).not.toContain('vcode:V-DOC-08');
     expect(evaluateCoverage({ inventory: loadInventory(CHECKOUT_ROOT), scenarios: loadScenarios(CHECKOUT_ROOT), baseline: loadBaseline(CHECKOUT_ROOT) })).toEqual([]);
     expect(checkE2eCoverage().ok).toBe(true);
   });

@@ -10,6 +10,7 @@ import {
   findTriggerTableDrift,
   findAuditModuleCountDrift,
   findAuditRegistryDrift,
+  findUncodedSeverityFindings,
   loadAuditModules,
   parseAuditModuleVcodes,
   reviewerSitedCodes,
@@ -192,6 +193,7 @@ const PRE_SPLIT_CLAIMED_VCODES = [
   'V-DOC-05',
   'V-DOC-06',
   'V-DOC-07',
+  'V-DOC-08',
   'V-DOC-GOV-01',
   'V-DOC-GOV-02',
   'V-DOC-GOV-03',
@@ -375,6 +377,68 @@ describe('live on-demand split (issue #1387)', () => {
 
   test('every path glob a predicate uses is spelled in its reviewer stub (Leg E globs)', () => {
     expect(findTriggerGlobDrift(reviewerSrc(), lazy)).toEqual([]);
+  });
+
+  test('no live audit module asks for BLOCK/WARN findings without vcodes or a stated no_vcodes_reason (Leg F)', () => {
+    expect(findUncodedSeverityFindings([...inline, ...lazy])).toEqual([]);
+  });
+});
+
+describe('findUncodedSeverityFindings (leg F)', () => {
+  test('red — a module asking for BLOCK with vcodes: [] and no no_vcodes_reason fails', () => {
+    const errors = findUncodedSeverityFindings([
+      { file: '08-docs.md', vcodes: [], body: 'Missing table — severity `BLOCK`.' },
+    ]);
+    expect(errors).toHaveLength(1);
+    expect(errors[0]).toContain('08-docs.md');
+    expect(errors[0]).toContain('no_vcodes_reason');
+  });
+
+  test('red — a module asking for WARN with vcodes: [] and no no_vcodes_reason fails', () => {
+    const errors = findUncodedSeverityFindings([
+      { file: '99-warn.md', vcodes: [], body: 'Missing note — severity `WARN`.' },
+    ]);
+    expect(errors).toHaveLength(1);
+    expect(errors[0]).toContain('99-warn.md');
+  });
+
+  test('red — a blank no_vcodes_reason does not exempt an uncoded severity module', () => {
+    const errors = findUncodedSeverityFindings([
+      { file: '08-docs.md', vcodes: [], body: 'Mismatch — severity `BLOCK`.', noVcodesReason: '   ' },
+    ]);
+    expect(errors).toHaveLength(1);
+  });
+
+  test('red — declaring both vcodes and a stale no_vcodes_reason fails', () => {
+    const errors = findUncodedSeverityFindings([
+      { file: '08-docs.md', vcodes: ['V-DOC-08'], body: 'Missing table — `V-DOC-08`, severity `BLOCK`.', noVcodesReason: 'old reason' },
+    ]);
+    expect(errors).toHaveLength(1);
+    expect(errors[0]).toContain('both vcodes and no_vcodes_reason');
+  });
+
+  test('green — a module with vcodes: [] and a stated no_vcodes_reason passes', () => {
+    expect(
+      findUncodedSeverityFindings([
+        { file: '11-filter.md', vcodes: [], body: 'Downgrade `BLOCK` findings to `WARN`.', noVcodesReason: 'filters other modules' },
+      ]),
+    ).toEqual([]);
+  });
+
+  test('green — a module with vcodes: [] that mentions neither BLOCK nor WARN passes', () => {
+    expect(
+      findUncodedSeverityFindings([
+        { file: '13-recheck.md', vcodes: [], body: 'Report regressions via normal V-codes.' },
+      ]),
+    ).toEqual([]);
+  });
+
+  test('green — a module declaring its V-code passes even when asking for BLOCK/WARN', () => {
+    expect(
+      findUncodedSeverityFindings([
+        { file: '08-docs.md', vcodes: ['V-DOC-08'], body: 'Missing table — `V-DOC-08`, severity `BLOCK`.' },
+      ]),
+    ).toEqual([]);
   });
 });
 

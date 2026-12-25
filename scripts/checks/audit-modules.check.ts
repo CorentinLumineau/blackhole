@@ -9,36 +9,33 @@ import { findOnDemandStubDrift, findPlannerTrackDrift, findStalePlannerSectionCi
 import { AUDIT_MODULE_TRIGGERS, AUDIT_TRIGGER_GLOBS } from '../lib/audit-module-triggers.ts';
 
 // ADR-034 — audit-modules.check.ts: V-AUDIT-01 keeps the reviewer's audit-module registry and
-// the `blackhole-vcodes.md` table honest about each other, now that `src/agents/reviewer.md` is
-// a shell whose checklist arrives through an `{{INCLUDE:<dir>/*}}` marker naming this
-// directory. Each
-// module declares the codes it enforces in `vcodes:` frontmatter; nothing else in the build
-// reads that field, so without this check a code could be renamed, retired, or moved between
-// modules and no compiled artifact would change. Four independently-fallible legs:
-//   Leg A (coverage): every code whose table row names `reviewer.md` as its primary enforcement
-//   site is claimed by exactly one module — an unclaimed code is an audit that silently stopped
-//   being anybody's job; a twice-claimed one is two modules disagreeing about ownership.
-//   Leg B (existence): every code a module claims has a row in the table — catches a typo'd or
-//   retired id that would otherwise sit in frontmatter looking authoritative forever.
-//   Leg C (count): the module directory's file count matches `REVIEWER_AUDIT_MODULE_COUNT`, the
-//   declared side of the same declared-fact / independent-scan pair `VCODE_TABLE_ROW_COUNT`
-//   uses. This is the leg that fires loudly when the directory is missing or empty rather than
-//   letting an absent input read as "nothing to check".
-//   Leg D (stub drift, issue #1387): modules whose own first clause is a mechanical gate live in
-//   `ONDEMAND_AUDIT_MODULE_DIR` and are NOT inlined; `src/agents/reviewer.md` carries one
-//   hand-written stub per module instead. Legs A-C scan both directories, so an on-demand module
-//   still owns its codes; Leg D proves each stub names the module's codes, a trigger and the Read
-//   path, because a stub that loses any of them silently turns that audit off.
-//   Leg E (trigger table, issue #1387): `scripts/lib/audit-module-triggers.ts` holds one script
-//   predicate per on-demand module, which `review-aggregate.ts --audit-context-file` compares
-//   against the reviewer's `loaded_modules[]`. Leg E proves the table and the directory name the
-//   same files, so a module added without a predicate cannot be skipped unnoticed.
+// `blackhole-vcodes.md` honest about each other across six independently-fallible legs:
+//   Leg A (coverage): every reviewer-sited code is claimed by exactly one module.
+//   Leg B (existence): every claimed code has a row in the table.
+//   Leg C (count): directory counts match `REVIEWER_AUDIT_MODULE_COUNT` / `REVIEWER_ONDEMAND_AUDIT_MODULE_COUNT`.
+//   Leg D (stub drift, #1387): each on-demand module has one `reviewer.md` stub naming its codes, trigger, and Read path.
+//   Leg E (trigger table & globs, #1387): `AUDIT_MODULE_TRIGGERS` and `AUDIT_TRIGGER_GLOBS` match `ONDEMAND_AUDIT_MODULE_DIR` and stubs.
+//   Leg F (uncoded severity findings): any module asking for BLOCK/WARN findings declares `vcodes` or a stated `no_vcodes_reason:`.
 
 export const AUDIT_MODULE_DIR = 'src/references/audits';
 export const ONDEMAND_AUDIT_MODULE_DIR = 'src/references/audit-modules';
 
 // `section` is the module's `section:` frontmatter, the key Leg D matches a stub heading on.
-export type AuditModule = StubModule;
+export type AuditModule = StubModule & { body?: string; noVcodesReason?: string };
+
+const SEVERITY_FINDING_RE = /(?<![A-Za-z0-9_-])(?:BLOCK|WARN)(?![A-Za-z0-9_-])/;
+
+// Leg F — an audit module that asks for a BLOCK or WARN finding without declaring a V-code
+// would cause `review-aggregate.ts` to reject the reviewer's finding; modules that only delegate
+// to other modules' codes (or repo-local codes) must state `no_vcodes_reason:` in frontmatter.
+export const findUncodedSeverityFindings = (modules: AuditModule[]): string[] =>
+  modules.flatMap((m) => {
+    const reason = m.noVcodesReason?.trim() ?? '';
+    if (m.vcodes.length > 0) return reason ? [`${m.file}: declares both vcodes and no_vcodes_reason`] : [];
+    return SEVERITY_FINDING_RE.test(m.body ?? '') && !reason
+      ? [`${m.file}: asks for BLOCK/WARN finding(s) with vcodes: [] and no \`no_vcodes_reason:\` frontmatter`]
+      : [];
+  });
 
 // `vcodes: [V-A-01, V-B-02]` — a YAML flow sequence, parsed with the same trim-and-split idiom
 // the rest of the check layer uses for inline lists rather than pulling in a YAML dependency for
@@ -103,12 +100,15 @@ export const loadAuditModules = (absDir: string): AuditModule[] =>
         .filter((f) => f.endsWith('.md'))
         .sort()
         .map((f) => {
-          const content = fs.readFileSync(path.join(absDir, f), 'utf-8');
+          const parsed = parseMdFrontmatter(fs.readFileSync(path.join(absDir, f), 'utf-8'));
+          const fields = parseFrontmatterFields(parsed.frontmatter);
           return {
             file: f,
-            vcodes: parseAuditModuleVcodes(content),
-            section: parseFrontmatterFields(parseMdFrontmatter(content).frontmatter)['section'],
-            track: parseFrontmatterFields(parseMdFrontmatter(content).frontmatter)['track'],
+            vcodes: (fields['vcodes'] ?? '').replace(/^\[/, '').replace(/\]$/, '').split(',').map((c) => c.trim()).filter(Boolean),
+            section: fields['section'],
+            track: fields['track'],
+            body: parsed.body,
+            noVcodesReason: fields['no_vcodes_reason'],
           };
         })
     : [];
@@ -146,6 +146,7 @@ const checkAuditModules = (): CheckResult => {
   const vcodesContent = read('src/references/blackhole-vcodes.md');
   const errors = [
     ...findAuditRegistryDrift([...inline, ...onDemand], reviewerSitedCodes(vcodesContent), documentedCodes(vcodesContent)),
+    ...findUncodedSeverityFindings([...inline, ...onDemand]),
     ...findAuditModuleCountDrift(REVIEWER_AUDIT_MODULE_COUNT, inline.length),
     ...findAuditModuleCountDrift(REVIEWER_ONDEMAND_AUDIT_MODULE_COUNT, onDemand.length, 'REVIEWER_ONDEMAND_AUDIT_MODULE_COUNT', ONDEMAND_AUDIT_MODULE_DIR),
     ...findOnDemandStubDrift(fs.readFileSync(path.join(root, 'src/agents/reviewer.md'), 'utf-8'), onDemand),

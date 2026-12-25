@@ -1,0 +1,13 @@
+{
+  "id": "docs-only-missing-evidence",
+  "kind": "incident",
+  "expected_vcodes": [
+    "V-DOC-08"
+  ],
+  "audit_modules": [
+    "src/references/audit-modules/08-docs-only-execution-mode.md"
+  ],
+  "canary": null,
+  "model": "haiku",
+  "provenance": "synthetic-seed"
+}
