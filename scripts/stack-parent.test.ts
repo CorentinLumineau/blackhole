@@ -52,6 +52,25 @@ describe('stack-parent.ts --issue', () => {
     expect((run(state) as { parent: number }).parent).toBe(1381);
     expect(run(state, ['--plans-dir', other])).toBeNull();
   });
+  test('skips reading plan files for merged, closed, non-PR, and file-backed open-PR entries (#3247)', () => {
+    const state = setup();
+    const queue = {
+      issues: {
+        '1001': { status: 'merged', pr: 1101, touch_paths: ['src/**'] },
+        '1002': { status: 'closed', pr: 1102, touch_paths: ['src/**'] },
+        '1003': { status: 'ready', pr: null, touch_paths: ['src/**'] },
+        '1381': { status: 'in-flight', pr: 1385, touch_paths: ['scripts/lib/bar.ts'] },
+        '1376': { status: 'ready', pr: null, touch_paths: ['src/**', 'scripts/**', 'fixtures/**'] },
+      },
+    };
+    fs.writeFileSync(path.join(state, 'queue.json'), JSON.stringify(queue));
+    // Placing a directory at a historical or file-backed parent's plan path would throw EISDIR if readFileSync ran on it.
+    for (const skipped of [1001, 1002, 1003, 1381]) {
+      fs.mkdirSync(path.join(state, 'plans', `issue-${skipped}.md`));
+    }
+    fs.writeFileSync(path.join(state, 'plans', 'issue-1376.md'), plan);
+    expect(run(state)).toBeNull();
+  });
 });
 
 describe('stack-parent.ts --pr', () => {
