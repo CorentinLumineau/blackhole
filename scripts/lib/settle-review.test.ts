@@ -100,6 +100,12 @@ describe('planSettleReview', () => {
     expect(after['7']).toMatchObject({ status: 'ready', notes: 'ci-red' });
   });
 
+  test.each([' ', '\n', '; '])('another question behind the limit stays, also without the usual separator (joined by %j)', (join) => {
+    const notes = `${exhaustedNote(12, MAX_REVIEW_ITERATIONS)}${join}awaiting-user: scope`;
+    const after = settled({ '7': entry({ ...verdict('approved'), status: 'blocked', notes, review_iteration: MAX_REVIEW_ITERATIONS }) }, 'more-rounds');
+    expect(after['7']).toMatchObject({ status: 'blocked', notes: 'awaiting-user: scope' });
+  });
+
   test('a limit of another pull request is not the one the answer is about', () => {
     const p = plan({ '7': entry({ status: 'blocked', notes: exhaustedNote(11, MAX_REVIEW_ITERATIONS) }) }, 'more-rounds');
     expect(p.ok ? 'settled' : p.reason).toContain('not exhausted');

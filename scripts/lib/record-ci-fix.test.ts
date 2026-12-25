@@ -151,11 +151,12 @@ describe('planRecordCiFix', () => {
     expect(blockedReturnDecisions(p.queue.issues, [], now).map((c) => c.id)).toEqual(['BR-7']);
   });
 
-  test('an issue that is not linked yet can hold the question for the pull request', () => {
+  test('a question on an issue that is not linked yet does not free the pull request: the linked issue is held too', () => {
     const first = recorded({ queue: several({ '8': { pr: null, review_iteration: MAX_REVIEW_ITERATIONS } }), issue: 8 });
     first.queue.issues['7'].review_iteration = MAX_REVIEW_ITERATIONS;
     const second = recorded({ queue: first.queue, ledger: first.ledger, issue: 7, head: 'b'.repeat(40) });
-    expect(blockedReturnDecisions(second.queue.issues, [], now).map((c) => c.id)).toEqual(['BR-8']);
+    expect(drainStep(second.queue.issues['7'])).toMatchObject({ kind: 'held', reason: 'owner' });
+    expect(blockedReturnDecisions(second.queue.issues, [], now).map((c) => c.id)).toEqual(['BR-7', 'BR-8']);
   });
 
   test('a red head recorded through another issue at the limit is no second question about one pull request', () => {
