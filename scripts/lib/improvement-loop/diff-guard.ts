@@ -149,15 +149,20 @@ const parseFileDiffs = (diff: string): FileDiff[] =>
     return { path, added: changedLines(patch, '+', isConfig), removed: changedLines(patch, '-', isConfig) };
   });
 
+const removedTestDetail = (was: string, path: string, status: string): string | null => {
+  if (!holdsTests(was)) return null;
+  if (status === 'D') return 'deleted';
+  return status === 'R' && !holdsTests(path) ? `moved to ${path}` : null;
+};
+
 const checkRemovedAndMeasuredFiles = (nameStatus: string, metricPaths: string[]): GuardFinding[] => {
   const globs = metricPaths.map((g) => new Bun.Glob(g));
   const isMeasured = (p: string): boolean => p.startsWith(`${LOOPS_DIR}/`) || globs.some((g) => g.match(p));
   const out: GuardFinding[] = [];
   for (const f of filesFromNameStatus(nameStatus)) {
     const was = f.previousPath ?? f.path;
-    if (holdsTests(was) && (f.status === 'D' || (f.status === 'R' && !holdsTests(f.path)))) {
-      out.push({ rule: 'test-removed', path: was, detail: f.status === 'D' ? 'deleted' : `moved to ${f.path}` });
-    }
+    const removed = removedTestDetail(was, f.path, f.status);
+    if (removed) out.push({ rule: 'test-removed', path: was, detail: removed });
     const measured = [was, f.path].find(isMeasured);
     if (measured) {
       out.push({ rule: 'measure-changed', path: measured, detail: 'change how a metric is measured or judged in its own PR' });
