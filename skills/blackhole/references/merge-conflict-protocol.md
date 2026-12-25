@@ -234,14 +234,17 @@ rebased source is a latent conflict for the *next* PR, not a fixed one.
 
    ```bash
    git -C <repo-root> fetch origin <headRefName>
-   git -C <repo-root> worktree add --detach <scratchpad>/wt-<issue>-conflict-<headRefOid> <headRefOid>
+   bun run --cwd "$BLACKHOLE_PLUGIN_ROOT" "${BLACKHOLE_PLUGIN_ROOT:-.agents/skills/blackhole}"/scripts/review-worktree.ts --repo <abs repo-root> --commit <headRefOid> --path <abs scratchpad>/wt-<issue>-conflict-<headRefOid>
    ```
+
+   No git hook runs in that new worktree, since a relative `core.hooksPath` would run the hooks the PR brings: run the project's
+   lint and test commands there yourself.
 
    After the worker returns, the orchestrator removes that new worktree (`git -C <repo-root> worktree remove <worktree>`)
    once its HEAD is what `git ls-remote origin refs/heads/<headRefName>` prints: no sweep removes a detached one after a squash merge.
 
    Under `route.worker_isolation`, the worker's isolation worktree (`phase-implement.md` § Blocked worktrees), started on
-   the existing branch, replaces both. No edits outside conflict resolution and the mandatory rebuild.
+   the existing branch, replaces both; its hooks stay on, those of the PR included. No edits outside conflict resolution and the mandatory rebuild.
 4. **Tool guidance**: `git fetch`, `git rebase`/`git cherry-pick` (`git merge` for a stacked child),
    the project's build/lint/test commands, and one push to the head branch, which works from a detached HEAD and
    refuses a head that moved (a stacked child or an adopted PR pushes without the lease flag):
