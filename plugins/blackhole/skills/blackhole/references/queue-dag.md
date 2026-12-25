@@ -220,7 +220,7 @@ fixed by hand.
 | `needs_clarification` | boolean | Triggers `status: blocked` (existing AskQuestion gate) |
 | `needs_research` | boolean | Selects the `research` step of `ROUTE_CHAINS` (`scripts/lib/wave-shape.ts`) |
 | `needs_investigation` | boolean | Selects the `investigate` step of `ROUTE_CHAINS` |
-| `needs_design` | boolean | Selects the `design` step of `ROUTE_CHAINS`, behind the hard human gate |
+| `needs_design` | boolean | Selects the `design` step of `ROUTE_CHAINS`, behind the hard human gate. A `confidence.design` below the fixed threshold of 70 counts as `true` (`needsDesign`, `scripts/lib/route-flags.ts`) |
 | `needs_brainstorm` | boolean | Confidence-gated (`confidence.brainstorm` vs. the fixed threshold of 70); low-confidence cautious default: `true` (ADR-010 D1). Hard rule: when resolved `true` (post confidence-gate), voids `plan_mode`/`needs_design` for this dispatch — the issue is never directly planned; other flags (`needs_research`, `needs_investigation`, `security_review_required`, `docs_impact`) are unaffected. |
 | `needs_analysis` | boolean | Confidence-gated (`confidence.analysis` vs. the fixed threshold of 70); cautious default `true` for `size:l`+ or `needs_design: true` issues, else `false` (ADR-010 D1) — triggers investigator · analyze sub-mode (step 6) |
 | `task_type` | `feature` \| `bugfix` \| `refactor` \| `docs` | Content-derived, never from forge labels; labels are a cautious tie-break only |

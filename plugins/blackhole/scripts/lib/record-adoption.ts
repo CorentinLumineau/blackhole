@@ -3,6 +3,7 @@ import { withoutPrReview } from './campaign-status/queue.ts';
 import type { QueueIssue } from './campaign-status/types.ts';
 import type { Manifest } from './carry-staged-artifacts.ts';
 import { checkRouteArtifacts, dispatchGaps } from './route-artifacts.ts';
+import { designFlagText, needsDesign } from './route-flags.ts';
 
 // Pure planning for scripts/record-adoption.ts: the parsed queue plus the files named on the command
 // line give the next queue or a refusal reason. Nothing here trusts a worker's claim: `advance`
@@ -71,8 +72,8 @@ export function planAdvance({ queue, issue, to, manifest, diffLines, now }: Adva
   if (to === 'carry') {
     const route = entry.route as Record<string, unknown> | null | undefined;
     if (!route || typeof route !== 'object') return REFUSE(`issue #${issue} has no recorded route; run record-route.ts first`);
-    const open = ROUTE_FLAGS.filter((flag) => route[flag] === true);
-    if (open.length > 0) return REFUSE(`route of #${issue} still sets ${open.join(', ')}; resolve before carrying the plan`);
+    const open = ROUTE_FLAGS.filter((flag) => (flag === 'needs_design' ? needsDesign(route) : route[flag] === true));
+    if (open.length > 0) return REFUSE(`route of #${issue} still sets ${open.map((flag) => (flag === 'needs_design' ? designFlagText(route) : flag)).join(', ')}; resolve and record a new route before carrying the plan`);
   } else {
     const missing = checkRouteArtifacts(manifest, diffLines);
     if (missing.length > 0) return REFUSE(`the PR's changed files lack staged target(s): ${missing.join(', ')}`);

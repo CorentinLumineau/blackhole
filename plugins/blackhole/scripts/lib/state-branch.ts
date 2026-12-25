@@ -891,9 +891,10 @@ const refuseSymlinkedState = (repoRoot: string, tip: string): void => {
 const takeRemoteChanges = (repoRoot: string, baseTip: string | null, remoteTip: string): void => {
   const baseHashes = new Map(baseTip ? treeEntries(repoRoot, baseTip).map(({ rel, hash }) => [rel, hash]) : []);
   // Read before the lock: see pullState.
-  const changed = treeEntries(repoRoot, remoteTip)
-    .filter(({ rel, hash }) => isStatePath(rel) && hash !== baseHashes.get(rel))
-    .map(({ rel }) => ({ rel, content: blobContent(repoRoot, `${remoteTip}:${rel}`) }));
+  const changedEntries = treeEntries(repoRoot, remoteTip)
+    .filter(({ rel, hash }) => isStatePath(rel) && hash !== baseHashes.get(rel));
+  const contents = readBlobs(repoRoot, changedEntries.map(({ rel }) => `${remoteTip}:${rel}`));
+  const changed = changedEntries.map(({ rel }, i) => ({ rel, content: contents[i]! }));
   // The local hashes are read under the lock, so a decision written meanwhile counts as a local change.
   withDecisionsLock(path.join(repoRoot, STATE_DIR), () => {
     const files = listStateFiles(repoRoot);
@@ -1147,9 +1148,10 @@ export const pullState = (repoRoot: string, options: { force?: boolean; remote?:
   const tip = fetchStateTip(repoRoot, options.remote ?? 'origin');
   if (!tip) return { status: 'absent' };
 
-  // One git process per file: a large state would hold the lock past the time other writers wait for it.
-  // The tip is immutable, so its files are read before the lock.
-  const remote = treeEntries(repoRoot, tip).map(({ rel }) => ({ rel, content: blobContent(repoRoot, `${tip}:${rel}`) }));
+  // The tip is immutable, so its files are read in one batch before taking the lock.
+  const entries = treeEntries(repoRoot, tip);
+  const contents = readBlobs(repoRoot, entries.map(({ rel }) => `${tip}:${rel}`));
+  const remote = entries.map(({ rel }, i) => ({ rel, content: contents[i]! }));
   const logRel = `${STATE_DIR}/${DECISIONS_LOG}`;
   // Local lines of the append-only log survive every pull, so a longer log is never a conflict.
   const kept = (rel: string, content: Buffer): Buffer => {
@@ -1190,4 +1192,64 @@ const blobContent = (repoRoot: string, spec: string): Buffer => {
   if (result.error) throw new Error(`git cat-file ${spec}: ${result.error.message}`);
   if (result.status !== 0) throw new Error(`git cat-file ${spec}: ${result.stderr.toString().trim()}`);
   return result.stdout;
+};
+
+/**
+ * Reads git blobs in a single `git cat-file --batch` invocation, returning raw `Buffer` contents
+ * in the same order as `specs`.
+ */
+export const readBlobs = (repoRoot: string, specs: readonly string[]): Buffer[] => {
+  if (specs.length === 0) return [];
+  for (const spec of specs) {
+    if (spec.includes('\n') || spec.includes('\r')) {
+      throw new Error(`git cat-file --batch: spec contains newline: ${JSON.stringify(spec)}`);
+    }
+  }
+  const result = spawnSync('git', ['cat-file', '--batch'], {
+    cwd: repoRoot,
+    input: Buffer.from(`${specs.join('\n')}\n`, 'utf-8'),
+    maxBuffer: FORGE_CLI_MAX_BUFFER,
+  });
+  // Output past the buffer is cut off with status 0 and `error` set: never return partial blobs.
+  if (result.error) throw new Error(`git cat-file --batch: ${result.error.message}`);
+  if (result.status !== 0) throw new Error(`git cat-file --batch: ${result.stderr.toString().trim()}`);
+
+  const stdout = Buffer.isBuffer(result.stdout) ? result.stdout : Buffer.from(result.stdout ?? '');
+  const blobs: Buffer[] = [];
+  let offset = 0;
+
+  for (const spec of specs) {
+    const headerEnd = stdout.indexOf(0x0a, offset);
+    if (headerEnd === -1) {
+      throw new Error(`git cat-file --batch: ${spec}: unexpected end of output reading header`);
+    }
+    const header = stdout.subarray(offset, headerEnd).toString('utf-8');
+    offset = headerEnd + 1;
+
+    if (header === `${spec} missing`) {
+      throw new Error(`git cat-file --batch: ${spec}: missing`);
+    }
+    const match = /^([0-9a-f]+) (\S+) (\d+)$/.exec(header);
+    if (!match) {
+      throw new Error(`git cat-file --batch: ${spec}: unexpected header ${JSON.stringify(header)}`);
+    }
+    const [, , type, sizeStr] = match;
+    if (type !== 'blob') {
+      throw new Error(`git cat-file --batch: ${spec}: expected blob, got ${type}`);
+    }
+    const size = Number(sizeStr);
+    if (!Number.isSafeInteger(size) || size < 0 || offset + size + 1 > stdout.length) {
+      throw new Error(`git cat-file --batch: ${spec}: truncated output (expected ${size} bytes)`);
+    }
+    if (stdout[offset + size] !== 0x0a) {
+      throw new Error(`git cat-file --batch: ${spec}: missing trailing newline after blob payload`);
+    }
+    blobs.push(Buffer.from(stdout.subarray(offset, offset + size)));
+    offset += size + 1;
+  }
+
+  if (offset !== stdout.length) {
+    throw new Error(`git cat-file --batch: unexpected trailing bytes (${stdout.length - offset} unread)`);
+  }
+  return blobs;
 };

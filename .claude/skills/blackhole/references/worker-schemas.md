@@ -72,28 +72,28 @@ When `status: blocked`, `failing_checks` lists failed items:
 - `base_commit` — `plan_base_commit` stamped in frontmatter from `origin/<target_branch>` after fetch (must be an ancestor of `origin/<target_branch>`, never an unmerged local `HEAD`)
 - `design_pending_approval` — design track artifact produced at `plan_path`; blocked pending the
   **mandatory** human gate (ADR-004: "no confidence bypass, human always decides"). Not a
-  quality-gate failure — the design track is *always* blocked by design, regardless of how
+  quality-gate failure: while `autonomy.design_autonomy` is `false`, the design track is blocked however
   complete or unambiguous the design note is. The artifact at `plan_path` carries the full
   analytical substance (Options + trade-off matrix, adversarial evaluation via multiplicity,
   component decomposition, design principles validation, refactoring impact analysis, assumption
   audit) per `planner.md`'s Design Track template — content only, no JSON field change.
-  **ADR-010 D4 amendment** (dispatch still needs a recorded owner approval, ADR-069): when `autonomy.design_autonomy` is `true`, this
+  **ADR-010 D4 amendment** (dispatch still needs a recorded owner approval, ADR-069): when `autonomy.design_autonomy` is not `false`, this
   check is replaced by `scripts/design-aggregate.ts`'s deterministic verdict — see
   `planner-tracks/04-design-track.md` §4.8 and the `design-aggregate` schema below. `design_pending_approval` remains
-  the unconditional outcome whenever that sub-flag is off.
+  the outcome whenever that sub-flag is `false` or the verdict is not `ready`.
 - `brainstorm_confidence_below_threshold` — brainstorm track composite confidence
   (`confidence-gates.md`) fell below the fixed threshold `80`; `blocking_question` names
   the specific product ambiguity (see § Brainstorm track below).
 - `ui_pending_approval` — Quick/Standard track plan produced a `## UI Interpretation Gate`
   section (mockup + Owner said/I interpreted/Open ambiguities); blocked pending the owner's
   review of the interpretation, stamped `ui_gate: pending` in frontmatter (ADR-017). **Narrower
-  than `design_pending_approval`**: `design_pending_approval` blocks *unconditionally* regardless
-  of plan completeness (Design Track's whole point); `ui_pending_approval` fires only when
+  than `design_pending_approval`**: that one blocks regardless of plan completeness; `ui_pending_approval` fires only when
   `route.ui: true` **and** the issue is above trivial size (`size:xs` exempt) — the plan itself
   is otherwise complete and ready, the block is narrowly on the human interpretation-review, not
   on plan quality generally. The orchestrator, not the planner, flips `ui_gate: pending` →
-  `ui_gate: approved` after the owner signals approval via the existing clarify gate — see
-  `orchestrator-delegation.md` § Planner gate. Decide mode enforces it with `scripts/plan-gate.ts`,
+  `ui_gate: approved` after the owner signals approval via the existing clarify gate, or, with
+  `decisions.resolve: recommended`, after it records the recommended option (`decision-parking.md` § Switch: this
+  gate is not owner-gated) — see `orchestrator-delegation.md` § Planner gate. Decide mode enforces it with `scripts/plan-gate.ts`,
   which parks a plan that skipped the gate.
 
 ### Brainstorm track (optional — ADR-010 D3)
@@ -196,7 +196,8 @@ a per-issue watermark and aggregate an owner-facing conflict list:
 ledger was not read). An empty `ruling_conflicts` alongside `rulings_checked_at` is the explicit
 all-clear that authorizes the orchestrator to stamp `queue.json`'s `rulings_checked_at` watermark
 (§ Barrier triage below; `queue-dag.md` field rules); a non-empty array instead sends the issue to
-`status: blocked`, `notes: awaiting-ruling-recheck`.
+`status: blocked`, `notes: awaiting-ruling-recheck`. The owner's answer `proceed` to every listed conflict
+is an all-clear too: it stamps the same number.
 
 ## Design Track Critic (blind sub-invocation)
 
@@ -545,7 +546,7 @@ change to `AggregateOutput`'s shape either way.
 
 ## Design aggregate (`scripts/design-aggregate.ts`)
 
-Orchestrator/planner invokes when `autonomy.design_autonomy` is `true`
+Orchestrator/planner invokes when `autonomy.design_autonomy` is not `false`
 (`planner-tracks/04-design-track.md` §4.8, ADR-010 D4). Not a worker agent — deterministic script output the planner
 reads but never overrides:
 
