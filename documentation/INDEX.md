@@ -194,6 +194,7 @@
 | plans/plan-docs-architecture-fix-stale-committed-trees-table-and-five-agents-in-the-archite.md | Plan — fix stale committed-target-trees table and "five agents" claim in the architecture maps (issue #706, R-03) | plan | archived | on release |
 | plans/plan-docs-canonical-work-state-machine-reference-tied-to-claim-labels-ts.md | Plan for a canonical work-state-machine reference listing every state, transition owner and label, tied to code constants by a doc test | plan | archived | on issue-close #2303 |
 | plans/plan-docs-contract-root-index-generator-carry-step-and-roadmap-sync-should-use-the-re.md | Implementation plan for issue #1803: root-index generator, carry step and roadmap sync use the resolved doc-contract archive rule | plan | archived | on issue-close #1803 |
+| plans/plan-docs-design-track-the-texts-disagree-on-an-absent-design-autonomy-and-one-calls.md | The design switch has one rule: only false turns it off, and an absent key means on | plan | archived | on issue-close #3204 |
 | plans/plan-docs-dispatch-phase-implement-checklist-names-the-record-route-step-and-fix-roun.md | Plan for naming the record-route step and fix-round respawn skip in the dispatch playbooks | plan | archived | on issue-close #1900 |
 | plans/plan-docs-implement-make-the-pre-pr-duplicate-guard-detect-merged-duplicates-and-spli.md | Make the pre-PR duplicate guard detect merged duplicates and split parents (#2151) | plan | archived | on issue-close #2151 |
 | plans/plan-docs-lifecycle-blackhole-doc-health-checks-never-see-the-consumer-tree.md | Plan for issue #1395: let the advisory doc-health signal run against a consumer documentation/ tree via --repo-root and flag ADR files missing a decisions/INDEX.md row | plan | archived | on file change |
@@ -655,6 +656,7 @@
 | reviews/review-docs-canonical-work-state-machine-reference-tied-to-claim-labels-ts.md | Review artifact for issue #2303 (LGTM) | review | current | on file change |
 | reviews/review-docs-contract-root-index-generator-carry-step-and-roadmap-sync-should-use-the-re.md | Review artifact for issue #1803 (LGTM) | review | current | on file change |
 | reviews/review-docs-decision-log-record-steady-state-baseline-for-decision-log-silent-prs.md | Review artifact for issue #767 (LGTM) | review | current | on file change |
+| reviews/review-docs-design-track-the-texts-disagree-on-an-absent-design-autonomy-and-one-calls.md | Review artifact for issue #3204 (LGTM) | review | current | on file change |
 | reviews/review-docs-dev-process-skill-inventory-and-old-new-mapping-table.md | Review artifact for issue #2300 (LGTM) | review | current | on file change |
 | reviews/review-docs-dispatch-name-record-route-in-phase-implement-checklist-skip-on-fix-round.md | Review artifact for issue #1900 (LGTM) | review | current | on file change |
 | reviews/review-docs-findings-ledger-id-shape-entity-key-asymmetry-consumer-path-resolution.md | Review artifact for issue #796 (LGTM, 1 deferred WARN) | review | current | on file change |
