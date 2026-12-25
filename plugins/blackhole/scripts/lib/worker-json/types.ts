@@ -1,4 +1,6 @@
-export type Role = 'planner' | 'implementer' | 'reviewer' | 'router' | 'investigator' | 'hunter' | 'auditor';
+import type { ROLES } from './constants.ts';
+
+export type Role = (typeof ROLES)[number];
 
 export type HookInput = {
   subagent_type?: string;

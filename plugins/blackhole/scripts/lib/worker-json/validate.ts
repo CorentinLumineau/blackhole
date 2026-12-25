@@ -9,25 +9,21 @@ import { validatePlanner } from './validators/planner.ts';
 import { validateReviewer } from './validators/reviewer.ts';
 import { validateRouter } from './validators/router.ts';
 
+export const VALIDATORS: Record<Role, (data: unknown) => string[]> = {
+  planner: validatePlanner,
+  implementer: validateImplementer,
+  reviewer: validateReviewer,
+  router: validateRouter,
+  investigator: validateInvestigator,
+  hunter: validateHunter,
+  auditor: validateAuditor,
+};
+
 export function validateWorker(role: Role, data: unknown): string[] {
-  switch (role) {
-    case 'planner':
-      return validatePlanner(data);
-    case 'implementer':
-      return validateImplementer(data);
-    case 'reviewer':
-      return validateReviewer(data);
-    case 'router':
-      return validateRouter(data);
-    case 'investigator':
-      return validateInvestigator(data);
-    case 'hunter':
-      return validateHunter(data);
-    case 'auditor':
-      return validateAuditor(data);
-    default:
-      return [`role: unsupported role "${role as string}"`];
+  if (!Object.hasOwn(VALIDATORS, role)) {
+    return [`role: unsupported role "${role as string}"`];
   }
+  return VALIDATORS[role](data);
 }
 
 export function extractFromHookInput(input: HookInput): unknown {
