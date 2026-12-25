@@ -5,7 +5,8 @@ import * as path from 'path';
 import { originHeadSha, originMerge } from '../../e2e-forge.ts';
 import { withTempGitRepo } from '../test-fixtures.ts';
 import type { ForgeContext } from './fake-forge.ts';
-import { FORGE_EVENT_HANDLERS, runForgeEvent, type ForgeEventKind, type ForgeEventScenario } from './forge-events.ts';
+import { runForgeEvent, type ForgeEventScenario } from './forge-events.ts';
+import { readForgeLog } from './live/sandbox.ts';
 import { BARE_ORIGIN, createBareOrigin, createSeedCommit, runGitCommit, sandboxGitEnv } from './sandbox-git.ts';
 
 const seedForgeState = (repo = 'acme/widgets') => ({
@@ -16,15 +17,6 @@ const seedForgeState = (repo = 'acme/widgets') => ({
   ],
   prs: [],
 });
-
-const readWrites = (logPath: string): Array<Record<string, unknown>> =>
-  fs.existsSync(logPath)
-    ? fs
-        .readFileSync(logPath, 'utf8')
-        .split('\n')
-        .filter(Boolean)
-        .map((line) => JSON.parse(line) as Record<string, unknown>)
-    : [];
 
 const withForgeSandbox = async (
   scenario: ForgeEventScenario,
@@ -47,16 +39,6 @@ const withForgeSandbox = async (
   });
 };
 
-describe('FORGE_EVENT_HANDLERS', () => {
-  test('registers a handler function for every ForgeEventStep variant', () => {
-    const expected: ForgeEventKind[] = ['open-pr', 'review', 'check-run', 'merge-pr', 'rebase', 'edit-pr'];
-    expect(Object.keys(FORGE_EVENT_HANDLERS).sort()).toEqual([...expected].sort());
-    for (const kind of expected) {
-      expect(typeof FORGE_EVENT_HANDLERS[kind]).toBe('function');
-    }
-  });
-});
-
 describe('runForgeEvent', () => {
   test('open-pr (untracked) creates the PR and forces the local branch to HEAD', async () => {
     const scenario: ForgeEventScenario = { repo: 'acme/widgets' };
@@ -70,7 +52,7 @@ describe('runForgeEvent', () => {
       const head = spawnSync('git', ['-C', env.repoPath, 'rev-parse', 'HEAD'], { encoding: 'utf8', env: sandboxGitEnv() }).stdout.trim();
       const branch = spawnSync('git', ['-C', env.repoPath, 'rev-parse', 'refs/heads/feat/issue-11'], { encoding: 'utf8', env: sandboxGitEnv() }).stdout.trim();
       expect(branch).toBe(head);
-      const writes = readWrites(env.logPath);
+      const writes = readForgeLog(env.logPath);
       expect(writes).toHaveLength(1);
       expect(writes[0]).toMatchObject({ op: 'pr-create', via: 'event', head: 'feat/issue-11', base: 'main', title: 'Resolve #11' });
     });
@@ -96,7 +78,7 @@ describe('runForgeEvent', () => {
       );
       expect(bad.status).not.toBe(0);
       expect(bad.args).toEqual([12, 'bad..branch']);
-      expect(readWrites(env.logPath)).toHaveLength(1);
+      expect(readForgeLog(env.logPath)).toHaveLength(1);
     });
   });
 
@@ -120,42 +102,55 @@ describe('runForgeEvent', () => {
     });
   });
 
-  test('dispatches check-run, review, merge-pr, rebase, and edit-pr with expected arguments and defaults', async () => {
+  test('open-pr whose branch cannot be pushed fails before the API call', async () => {
+    // The sandbox has no `origin`; only the event's scenario asks for one.
+    await withForgeSandbox({ repo: 'acme/widgets' }, (env) => {
+      const res = runForgeEvent(
+        { repo: 'acme/widgets', origin: BARE_ORIGIN },
+        { forge_event: 'open-pr', issue: 11, branch: 'feat/unpushed', body: 'Closes #11' },
+        env,
+      );
+      expect(res.status).not.toBe(0);
+      expect(res.args).toEqual([11, 'feat/unpushed']);
+      expect(readForgeLog(env.logPath)).toEqual([]);
+    });
+  });
+
+  test('check-run, review, merge-pr, rebase and edit-pr send what the step says, with their defaults', async () => {
     const scenario: ForgeEventScenario = { repo: 'acme/widgets' };
     await withForgeSandbox(scenario, (env) => {
-      expect(runForgeEvent(scenario, { forge_event: 'open-pr', issue: 11, branch: 'b11', body: 'Closes #11' }, env).status).toBe(0);
-      expect(runForgeEvent(scenario, { forge_event: 'open-pr', issue: 12, branch: 'b12', base: 'b11', body: 'Closes #12' }, env).status).toBe(0);
-
-      const check = runForgeEvent(scenario, { forge_event: 'check-run', pr: 13, name: 'ci' }, env);
-      expect(check).toMatchObject({ status: 0, args: [13, 'ci', 'success'] });
-
-      const review = runForgeEvent(scenario, { forge_event: 'review', pr: 13, event: 'APPROVE', body: 'LGTM' }, env);
-      expect(review).toMatchObject({ status: 0, args: [13, 'APPROVE'] });
-
-      const merged = runForgeEvent(scenario, { forge_event: 'merge-pr', pr: 13 }, env);
-      expect(merged).toMatchObject({ status: 0, args: [13, 'squash'] });
-
-      const rebased = runForgeEvent(scenario, { forge_event: 'rebase', pr: 14, base: 'main' }, env);
-      expect(rebased).toMatchObject({ status: 0, args: [14, 'main'] });
-
-      const edited = runForgeEvent(scenario, { forge_event: 'edit-pr', pr: 14, title: 'Updated title', body: 'New body' }, env);
-      expect(edited).toMatchObject({ status: 0, args: [14] });
-
-      const state = JSON.parse(fs.readFileSync(env.statePath, 'utf8')) as {
-        prs: Array<{ number: number; title: string; body: string }>;
+      type Pr = { number: number; title: string; body: string; base: { ref: string }; head: { sha: string } };
+      const pr = (number: number) => (JSON.parse(fs.readFileSync(env.statePath, 'utf8')) as { prs: Pr[] }).prs.find((p) => p.number === number) as Pr;
+      const run = (step: Parameters<typeof runForgeEvent>[1]) => {
+        const res = runForgeEvent(scenario, step, env);
+        expect(res.status).toBe(0);
+        return res.args;
       };
-      expect(state.prs.find((p) => p.number === 14)).toMatchObject({ title: 'Updated title', body: 'New body' });
+      run({ forge_event: 'open-pr', issue: 11, branch: 'b11', body: 'Closes #11' });
+      run({ forge_event: 'open-pr', issue: 12, branch: 'b12', base: 'b11', body: 'Closes #12' });
+      const shas = { 13: pr(13).head.sha, 14: pr(14).head.sha };
+      expect(shas[13]).not.toBe(shas[14]);
 
-      const writes = readWrites(env.logPath);
-      expect(writes.map((w) => w.op)).toEqual([
-        'pr-create',
-        'pr-create',
-        'check-run',
-        'pr-review',
-        'pr-merge',
-        'pr-edit',
-        'pr-update-branch',
-        'pr-edit',
+      expect(run({ forge_event: 'check-run', pr: 13, name: 'ci' })).toEqual([13, 'ci', 'success']);
+      expect(run({ forge_event: 'check-run', pr: 14, name: 'slow', status: 'in_progress', conclusion: null })).toEqual([14, 'slow', null]);
+      expect(run({ forge_event: 'review', pr: 13, event: 'APPROVE', body: 'LGTM' })).toEqual([13, 'APPROVE']);
+      expect(run({ forge_event: 'merge-pr', pr: 13 })).toEqual([13, 'squash']);
+      expect(run({ forge_event: 'rebase', pr: 14, base: 'release' })).toEqual([14, 'release']);
+      expect(pr(14).base.ref).toBe('release');
+      expect(run({ forge_event: 'edit-pr', pr: 14, title: 'Updated title', body: 'New body', base: 'main' })).toEqual([14]);
+      expect(pr(14)).toMatchObject({ title: 'Updated title', body: 'New body', base: { ref: 'main' } });
+      expect(run({ forge_event: 'merge-pr', pr: 14, merge_method: 'rebase' })).toEqual([14, 'rebase']);
+
+      const writes = readForgeLog(env.logPath);
+      expect(writes.slice(2)).toMatchObject([
+        { op: 'check-run', sha: shas[13], name: 'ci', status: 'completed', conclusion: 'success' },
+        { op: 'check-run', sha: shas[14], name: 'slow', status: 'in_progress', conclusion: null },
+        { op: 'pr-review', number: 13, state: 'APPROVED', body: 'LGTM' },
+        { op: 'pr-merge', number: 13, merge_method: 'squash' },
+        { op: 'pr-edit', number: 14, fields: ['base'] },
+        { op: 'pr-update-branch', number: 14, expected_head_sha: shas[14] },
+        { op: 'pr-edit', number: 14, fields: ['title', 'body', 'base'] },
+        { op: 'pr-merge', number: 14, merge_method: 'rebase' },
       ]);
       expect(writes.every((w) => w.via === 'event')).toBe(true);
     });

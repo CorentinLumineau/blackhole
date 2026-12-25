@@ -3,7 +3,6 @@ import * as fs from 'fs';
 import * as path from 'path';
 import { originHeadSha, originMerge } from '../../e2e-forge.ts';
 import { readJsonFile } from '../fs.ts';
-import { cleanGitEnv } from '../git-env-guard.ts';
 import { withTempGitRepo } from '../test-fixtures.ts';
 import type { ForgeContext } from './fake-forge.ts';
 import { runForgeEvent, type ForgeEventStep } from './forge-events.ts';
@@ -16,6 +15,7 @@ import {
   createSeedCommit,
   runGitCommit,
   SANDBOX_GIT_ENV,
+  sandboxGitEnv,
   type GitCommitStep,
 } from './sandbox-git.ts';
 import { CHECKOUT_ROOT, SCENARIOS_DIR, listScenarios } from './scenarios.ts';
@@ -116,10 +116,9 @@ const buildSandboxEnv = (shimDir: string, statePath: string, logPath: string): N
     UNHARNESSED_BIN: _unharnessedBin,
     ...hostEnv
   } = process.env;
-  // Without `cleanGitEnv` a run inside a git hook hands the scripts the host's `GIT_DIR`, and they push there.
+  // Without `sandboxGitEnv` a run inside a git hook hands the scripts the host's `GIT_DIR`, and they push there.
   return {
-    ...cleanGitEnv(hostEnv),
-    ...SANDBOX_GIT_ENV,
+    ...sandboxGitEnv(hostEnv),
     PATH: `${shimDir}${path.delimiter}${process.env.PATH ?? ''}`,
     E2E_FORGE_STATE: statePath,
     E2E_FORGE_LOG: logPath,

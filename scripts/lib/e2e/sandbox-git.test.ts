@@ -153,6 +153,29 @@ describe('prepareTrackedBranch and forceLocalBranch', () => {
     });
   });
 
+  test('forceLocalBranch moves an existing branch to HEAD', async () => {
+    await withTempGitRepo('sandbox-git-force-', async (repo) => {
+      createSeedCommit(repo);
+      const ahead = runGitCommit(repo, { git_commit: 'work', branch: 'moved' });
+      expect(gitOut(repo, ['rev-parse', 'refs/heads/moved'])).toBe(ahead.stdout);
+      expect(forceLocalBranch(repo, 'moved')).toBeNull();
+      expect(gitOut(repo, ['rev-parse', 'refs/heads/moved'])).toBe(gitOut(repo, ['rev-parse', 'HEAD']));
+    });
+  });
+
+  test('prepareTrackedBranch reports a failed push and a failed worktree instead of a head sha', async () => {
+    await withTempGitRepo('sandbox-git-setup-err-', async (repo) => {
+      createSeedCommit(repo);
+      const noOrigin = prepareTrackedBranch(repo, 'unpushed', { push: true });
+      expect(noOrigin).toMatchObject({ status: expect.any(Number), stderr: expect.stringContaining('origin') });
+
+      fs.mkdirSync(path.join(repo, 'taken'));
+      fs.writeFileSync(path.join(repo, 'taken', 'file.txt'), 'x');
+      const noWorktree = prepareTrackedBranch(repo, 'unplaced', { worktree: 'taken' });
+      expect(noWorktree).toMatchObject({ status: expect.any(Number), stderr: expect.stringContaining('taken') });
+    });
+  });
+
   test('returns a non-zero error for invalid ref names in both prepareTrackedBranch and forceLocalBranch', async () => {
     await withTempGitRepo('sandbox-git-branch-err-', async (repo) => {
       createSeedCommit(repo);

@@ -20,28 +20,28 @@ export type ForgeEventStep =
   | { forge_event: 'rebase'; pr: number; base: string }
   | { forge_event: 'edit-pr'; pr: number; body?: string; title?: string; base?: string };
 
-export type ForgeEventKind = ForgeEventStep['forge_event'];
-export type ForgeEventOf<K extends ForgeEventKind> = Extract<ForgeEventStep, { forge_event: K }>;
+type ForgeEventKind = ForgeEventStep['forge_event'];
+type ForgeEventOf<K extends ForgeEventKind> = Extract<ForgeEventStep, { forge_event: K }>;
 
-export type ForgeFiles = { statePath: string; logPath: string; ctx: ForgeContext };
+type ForgeFiles = { statePath: string; logPath: string; ctx: ForgeContext };
 export type ForgeEventScenario = { repo: string; origin?: string };
-export type ForgeEventResult = { status: number; stderr: string; args: unknown[] };
+type ForgeEventResult = { status: number; stderr: string; args: unknown[] };
 
 type ForgeCaller = (argv: string[], body?: unknown) => ReturnType<typeof runForgeCall>;
 
-export type ForgeEventHandlerEnv = {
+type ForgeEventHandlerEnv = {
   scenario: ForgeEventScenario;
   repoPath: string;
   files: ForgeFiles;
   call: ForgeCaller;
 };
 
-export type ForgeEventHandler<K extends ForgeEventKind> = (
+type ForgeEventHandler<K extends ForgeEventKind> = (
   step: ForgeEventOf<K>,
   env: ForgeEventHandlerEnv,
 ) => ForgeEventResult;
 
-export type ForgeEventHandlerMap = {
+type ForgeEventHandlerMap = {
   [K in ForgeEventStep['forge_event']]: ForgeEventHandler<K>;
 };
 
@@ -124,7 +124,7 @@ const handleEditPr: ForgeEventHandler<'edit-pr'> = (step, { scenario, call }) =>
   return { status: res.status, stderr: res.stderr, args: [step.pr] };
 };
 
-export const FORGE_EVENT_HANDLERS: ForgeEventHandlerMap = {
+const FORGE_EVENT_HANDLERS: ForgeEventHandlerMap = {
   'open-pr': handleOpenPr,
   review: handleReview,
   'check-run': handleCheckRun,
@@ -133,6 +133,7 @@ export const FORGE_EVENT_HANDLERS: ForgeEventHandlerMap = {
   'edit-pr': handleEditPr,
 };
 
+/** Applies one scripted event to the fake forge and returns its failure instead of throwing; `args` is what the trace records. */
 export const runForgeEvent = (
   scenario: ForgeEventScenario,
   step: ForgeEventStep,

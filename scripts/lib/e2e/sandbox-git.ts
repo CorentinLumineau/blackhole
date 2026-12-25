@@ -35,12 +35,14 @@ export const SANDBOX_GIT_ENV = {
   LC_ALL: 'C',
 } as const;
 
+/** `baseEnv` for a git call or a scenario step: the host's `GIT_DIR` and its like removed, then `SANDBOX_GIT_ENV` on top. */
 export const sandboxGitEnv = (baseEnv: NodeJS.ProcessEnv = process.env): NodeJS.ProcessEnv => ({
   ...cleanGitEnv(baseEnv),
   ...SANDBOX_GIT_ENV,
 });
 
-export const runSandboxGit = (
+// Not exported: `git-network-guard` sees spawn calls only, so a fetch or push through it from another module would go unseen.
+const runSandboxGit = (
   repoPath: string,
   args: string[],
   options: { input?: string; extraEnv?: NodeJS.ProcessEnv } = {},
