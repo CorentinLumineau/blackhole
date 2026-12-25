@@ -615,14 +615,33 @@ describe('release-cadence.yml interval trigger (2026-12-03)', () => {
   });
 
   test('a failed cut and a failed publish are both reported on the tracking issue', () => {
-    type Job = { needs?: string[]; if?: string; permissions?: Record<string, string>; steps: { if?: string; with?: { script?: string } }[] };
+    type Step = {
+      name?: string;
+      if?: string;
+      uses?: string;
+      env?: Record<string, string>;
+      with?: { script?: string; 'fetch-depth'?: number; 'persist-credentials'?: boolean };
+    };
+    type Job = { needs?: string[]; if?: string; permissions?: Record<string, string>; steps: Step[] };
     const { jobs } = Bun.YAML.parse(yaml) as { jobs: Record<string, Job> };
     const report = jobs['report-failure'];
     expect(report.needs).toEqual(['cut', 'publish']);
     expect(report.if).toBe("always() && (needs.cut.result == 'failure' || needs.publish.result == 'failure' || needs.publish.result == 'cancelled')");
-    expect(report.steps[0].with?.script).toContain('["failure", "cancelled"].includes(process.env.PUBLISH_RESULT)');
-    expect(report.permissions).toEqual({ issues: 'write' });
-    expect(report.steps[0].with?.script).toContain('const title = "release-cadence cut is failing on main"');
+    expect(report.permissions).toEqual({ contents: 'read', issues: 'write' });
+    const cutCheckout = jobs.cut.steps.find((s) => s.uses?.startsWith('actions/checkout@'));
+    const reportCheckout = report.steps.find((s) => s.uses?.startsWith('actions/checkout@'));
+    expect(reportCheckout?.uses).toBe(cutCheckout?.uses);
+    expect(reportCheckout?.with?.['persist-credentials']).toBe(false);
+    const reportStep = report.steps.find((s) => s.name === 'Report the failing job');
+    expect(reportStep?.env).toEqual({
+      PUBLISH_RESULT: '${{ needs.publish.result }}',
+      TAG: '${{ needs.cut.outputs.tag || needs.cut.outputs.unpublished }}',
+    });
+    expect(reportStep?.with?.script).toContain('require("./scripts/lib/release-cadence-issue.cjs")');
+    expect(reportStep?.with?.script).toContain('reportFailureIssue');
+    const closeStep = jobs.cut.steps.find((s) => s.name === 'Close the failing-cut issue');
+    expect(closeStep?.with?.script).toContain('require("./scripts/lib/release-cadence-issue.cjs")');
+    expect(closeStep?.with?.script).toContain('closeTrackingIssue');
     expect(jobs.cut.steps.some((s) => s.if === 'failure()')).toBe(false);
   });
 

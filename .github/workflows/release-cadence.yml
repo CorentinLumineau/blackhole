@@ -117,33 +117,8 @@ jobs:
         uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9
         with:
           script: |
-            const title = "release-cadence cut is failing on main";
-            const runUrl = `${context.serverUrl}/${context.repo.owner}/${context.repo.repo}/actions/runs/${context.runId}`;
-            const open = await github.paginate(github.rest.issues.listForRepo, {
-              owner: context.repo.owner,
-              repo: context.repo.repo,
-              state: "open",
-              labels: "blackhole/backlog",
-              per_page: 100,
-            });
-            const existing = open.find(
-              (issue) => !issue.pull_request && issue.title === title,
-            );
-            if (!existing) return;
-            await github.rest.issues.createComment({
-              owner: context.repo.owner,
-              repo: context.repo.repo,
-              issue_number: existing.number,
-              body: `A later cut succeeded: ${runUrl}. Closing.`,
-            });
-            await github.rest.issues.update({
-              owner: context.repo.owner,
-              repo: context.repo.repo,
-              issue_number: existing.number,
-              state: "closed",
-              state_reason: "completed",
-            });
-            core.notice(`Closed tracking issue #${existing.number}`);
+            const { closeTrackingIssue } = require("./scripts/lib/release-cadence-issue.cjs");
+            await closeTrackingIssue({ github, context, core });
 
   # A tag pushed with GITHUB_TOKEN does not trigger release.yml's `push: tags`,
   # so the cadence calls it directly for the tag it just pushed, or for an earlier one
@@ -166,8 +141,14 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 5
     permissions:
+      contents: read         # checkout scripts/lib/release-cadence-issue.cjs
       issues: write          # file/comment the persistent-failure tracking issue
     steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 1
+          persist-credentials: false
+
       - name: Report the failing job
         uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9
         env:
@@ -175,49 +156,11 @@ jobs:
           TAG: ${{ needs.cut.outputs.tag || needs.cut.outputs.unpublished }}
         with:
           script: |
-            const title = "release-cadence cut is failing on main";
-            const runUrl = `${context.serverUrl}/${context.repo.owner}/${context.repo.repo}/actions/runs/${context.runId}`;
-            const publishFailed = ["failure", "cancelled"].includes(process.env.PUBLISH_RESULT);
-            const tag = process.env.TAG;
-            const body = [
-              publishFailed
-                ? `The publish job of the release cadence failed: ${tag} is tagged and has no GitHub Release.`
-                : `The release-cadence cut job failed. No release will be cut until this is fixed.`,
-              ``,
-              `Failing run: ${runUrl}`,
-              ``,
-              `See documentation/runbooks/release-cadence.md.`,
-              ``,
-              `Pareto: gain=8 effort=3 priority=64`,
-            ].join("\n");
-
-            const open = await github.paginate(github.rest.issues.listForRepo, {
-              owner: context.repo.owner,
-              repo: context.repo.repo,
-              state: "open",
-              labels: "blackhole/backlog",
-              per_page: 100,
+            const { reportFailureIssue } = require("./scripts/lib/release-cadence-issue.cjs");
+            await reportFailureIssue({
+              github,
+              context,
+              core,
+              publishResult: process.env.PUBLISH_RESULT,
+              tag: process.env.TAG,
             });
-            const existing = open.find(
-              (issue) => !issue.pull_request && issue.title === title,
-            );
-
-            if (existing) {
-              await github.rest.issues.createComment({
-                owner: context.repo.owner,
-                repo: context.repo.repo,
-                issue_number: existing.number,
-                body,
-              });
-              core.notice(`Commented on existing tracking issue #${existing.number}`);
-              return;
-            }
-
-            const created = await github.rest.issues.create({
-              owner: context.repo.owner,
-              repo: context.repo.repo,
-              title,
-              body,
-              labels: ["blackhole/backlog"],
-            });
-            core.notice(`Opened tracking issue #${created.data.number}`);
