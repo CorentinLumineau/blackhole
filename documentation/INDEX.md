@@ -431,6 +431,7 @@
 | plans/plan-kaizen-loop-silent-catches.md | [Kaizen] loop silent-catches | plan | archived | on issue-close #2810 |
 | plans/plan-kaizen-release-cadence-decide-whether-the-model-token-for-release-notes-goes-awa.md | [Kaizen] release-cadence: decide whether the model token for release notes goes away | plan | archived | on issue-close #2750 |
 | plans/plan-kaizen-release-cadence-publish-a-pushed-tag-that-has-no-release.md | [Kaizen] release-cadence: publish a pushed tag that has no release | plan | archived | on issue-close #2760 |
+| plans/plan-kaizen-repeated-uncached-fs-readfilesync-expandincludes-and-heading-parsing-per.md | The V-code citation check reads and expands each cited file once | plan | archived | on issue-close #3224 |
 | plans/plan-kaizen-the-forge-adapter-exports-command-runners-nobody-imports-from-it.md | The forge adapter index exports only what is imported from it, and runGtText is gone | plan | archived | on issue-close #3173 |
 | plans/plan-kaizen-the-status-page-is-called-current-after-a-question-was-parked-or-the-scop.md | The status page is stale when a parked question, the config or the checkpoint is newer than it | plan | archived | on issue-close #3172 |
 | plans/plan-kaizen-worker-json-validators-name-the-object-a-missing-field-belongs-to.md | Worker-JSON validators name the object a missing or wrong field belongs to | plan | archived | on issue-close #3170 |
