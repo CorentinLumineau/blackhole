@@ -753,8 +753,8 @@ describe('sweepMergedBranches', () => {
         [
           // issue-10 has three merged PRs: same latest mergedAt tie-broken by highest PR number (105 > 104)
           makePr({ number: 103, headRefName: 'antigravity/issue-10', headRefOid: HEAD_SHA, mergedAt: '2026-12-01T09:00:00Z' }),
-          makePr({ number: 105, headRefName: 'antigravity/issue-10', headRefOid: OTHER_SHA, mergedAt: '2026-12-02T10:00:00Z' }),
           makePr({ number: 104, headRefName: 'antigravity/issue-10', headRefOid: HEAD_SHA, mergedAt: '2026-12-02T10:00:00Z' }),
+          makePr({ number: 105, headRefName: 'antigravity/issue-10', headRefOid: OTHER_SHA, mergedAt: '2026-12-02T10:00:00Z' }),
           makePr({ number: 112, headRefName: 'antigravity/issue-12', headRefOid: HEAD_SHA }),
           makePr({ number: 113, headRefName: 'antigravity/issue-13', state: 'CLOSED', mergedAt: null }),
         ],
@@ -910,6 +910,26 @@ describe('sweepMergedBranches against real throwaway git repos', () => {
 
     expect(git(origin, 'rev-parse', 'refs/heads/antigravity/issue-10')).toBe(lateTip);
     expect(report.results[0].remote).toEqual({ outcome: 'refused', reason: 'remote-tip-mismatch' });
+    expect(report.errors).toEqual([]);
+  });
+
+  test('a remote branch deleted after the remote tips were read is already absent', async () => {
+    const { repo, origin, prHead } = setup();
+    let reads = 0;
+    const racing: GitRunner = (cwd, args) => {
+      const run = defaultGit(cwd, args);
+      if (args[0] === 'ls-remote' && reads++ === 0) git(origin, 'update-ref', '-d', 'refs/heads/antigravity/issue-10');
+      return run;
+    };
+
+    const report = await sweepMergedBranches({
+      repoRoot: repo,
+      lane: 'antigravity',
+      adapter: makeAdapter([], [makePr({ headRefOid: prHead })]),
+      git: racing,
+    });
+
+    expect(report.results[0]).toMatchObject({ status: 'cleaned', remote: { outcome: 'already-absent' } });
     expect(report.errors).toEqual([]);
   });
 
