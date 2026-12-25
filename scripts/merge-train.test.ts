@@ -100,7 +100,7 @@ describe('merge-train step', () => {
   });
 
   test('stops reading at the ready PR it merges: later PRs get no landing or readiness read that step (#3238)', () => {
-    writeQueue([{ pr: 1 }, { pr: 2 }, { pr: 3, status: 'blocked', last_reason: 'gate-failure' }, { pr: 4 }]);
+    writeQueue([{ pr: 1 }, { pr: 2 }, { pr: 3, status: 'blocked', last_reason: 'gate-failure' }, { pr: 4 }, { pr: 5, status: 'merged' }, { pr: 6, status: 'dropped' }, { pr: 7, last_class: 'stuck', last_reason: 'gate run absent' }]);
     const h = harness();
     const run = runStep(queuePath, h.deps) as Extract<StepRun, { exitCode: 0 }>;
     expect(run.result.action).toBe('merged');
@@ -112,6 +112,7 @@ describe('merge-train step', () => {
       { pr: 2, class: 'waiting', reason: 'not read: #1 merges first' },
       { pr: 3, class: 'blocked', reason: 'gate-failure' },
       { pr: 4, class: 'waiting', reason: 'not read: #1 merges first' },
+      { pr: 7, class: 'stuck', reason: 'gate run absent' },
     ]);
     expect(entryOf(2).status).toBe('queued');
     expect(entryOf(3).status).toBe('blocked');

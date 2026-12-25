@@ -144,12 +144,13 @@ const step = (queuePath: string, deps: StepDeps): StepResult => {
   // A ready PR that is not the retry of an expired block is the one nextReady picks: nothing later in the
   // queue can come before it. When the target lets it merge, the PRs after it are not read this step (no
   // landing, no readiness): a step merges at most one PR and each read costs several forge calls.
-  // A held target merges nothing, so the whole queue is read as before.
+  // A held target merges nothing, so the whole queue is read.
   let chosen: number | null = null;
   for (const queued of queue.prs) {
     if (chosen !== null) {
-      if (queued.status === 'blocked') classes.push({ pr: queued.pr, class: 'blocked', reason: queued.last_reason ?? 'blocked' });
-      else if (queued.status !== 'merged' && queued.status !== 'dropped') classes.push({ pr: queued.pr, class: 'waiting', reason: `not read: #${chosen} merges first` });
+      if (queued.status === 'merged' || queued.status === 'dropped') continue;
+      const stored = queued.status === 'blocked' ? 'blocked' : queued.last_class === 'stuck' ? 'stuck' : null;
+      classes.push(stored ? { pr: queued.pr, class: stored, reason: queued.last_reason ?? stored } : { pr: queued.pr, class: 'waiting', reason: `not read: #${chosen} merges first` });
       continue;
     }
     const entry = reconcile(queued, queue.repo, deps, nowIso);
