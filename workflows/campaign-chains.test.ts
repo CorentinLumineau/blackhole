@@ -265,10 +265,12 @@ describe('decide mode', () => {
     expect(prompt).not.toContain('task_type');
   });
 
-  test('the investigate-route planner prompt carries the route flags too', async () => {
-    const route = { needs_research: true, docs_impact: 'minor' };
-    const { calls } = await run({ mode: 'decide', ...BASE, issues: [{ issue: 5, route }] }, { agent: answer(null) });
-    expect(String(byRole(calls, 'planner')[0].prompt)).toContain('docs_impact=minor');
+  test('the planner of an investigated issue gets the flags of the re-routed route', async () => {
+    const issues = [{ issue: 5, route: { needs_research: true, docs_impact: 'minor' } }];
+    const { calls } = await run({ mode: 'decide', ...BASE, issues }, { agent: rerouting({ needs_research: true, docs_impact: 'major' }) });
+    const prompt = String(byRole(calls, 'planner')[0].prompt);
+    expect(prompt).toContain('docs_impact=major');
+    expect(prompt).not.toContain('docs_impact=minor');
   });
 
   test('the investigate-route plan prompt skips the dispatch check too', async () => {
@@ -994,6 +996,13 @@ describe('an investigated design issue', () => {
     const { result, calls } = await decide({ route }, route);
     expect(labels(calls)).toEqual([`investigate #6 ${subMode}`, 'route #6', ...DESIGN_STEPS]);
     expect(result.outcomes[0]).toMatchObject({ outcome: 'design-concept', route, router: { route }, design_verdict: { status: 'ready' } });
+  });
+
+  test('a design confidence that is still low after the investigation designs too', async () => {
+    const route = { needs_design: false, needs_research: true, confidence: { design: ROUTER_CONFIDENCE_THRESHOLD - 1 } };
+    const { result, calls } = await decide({ route }, route);
+    expect(labels(calls)).toEqual(['investigate #6 research', 'route #6', ...DESIGN_STEPS]);
+    expect(result.outcomes[0].outcome).toBe('design-concept');
   });
 
   test('the draft reads the investigator notes, the blind critics do not hear of them', async () => {
