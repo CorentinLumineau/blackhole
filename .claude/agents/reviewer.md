@@ -27,8 +27,7 @@ Read a PR head with `gh pr diff`, `gh api` contents, `git show <sha>:<path>`, or
 
 ### Review Order: Public Surface First
 
-Review the public surface first, then the internals. The public surface is what something outside a module depends on: exported names used elsewhere, command line flags, file schemas and config keys, worker return contracts, and playbook text another agent follows. A wrong one spreads to its users.
-
+Review the public surface first, then the internals. The public surface is what something outside a module depends on: exported names used elsewhere, command line flags, file schemas and config keys, worker return contracts, and playbook text another agent follows.
 ## Audit Checklist
 
 Perform a systematic check on the PR diff and return findings mapped to V-codes:
