@@ -39,31 +39,19 @@ single isolated finding or a single merged PR in isolation:
    the same `vcode` **and** a common file/module path prefix. A qualifying cluster is
    summarized as a candidate, e.g. "V-DRY-02 ×5 in `scripts/checks/*` → extract shared helper
    epic."
-2. **Touch-path hotspots.** Read the merged PRs of the band by number, at most 100 numbers per band,
-   from the local history first. Run `git fetch origin <target_branch>`, then:
+2. **Touch-path hotspots.** Run `git fetch origin <target_branch>`, then, for at most 100 numbers per band:
 
    ```bash
-   git log --first-parent --name-only --format='=== %s' origin/<target_branch> | awk -v lo=<first> -v hi=<last> -v min=3 '
-     /^=== / { pr = 0
-       if (match($0, /\(#[0-9]+\)$/)) pr = substr($0, RSTART + 2, RLENGTH - 3) + 0
-       else if (match($0, /^=== Merge pull request #[0-9]+/)) pr = substr($0, 25, RLENGTH - 24) + 0
-       if (pr >= lo && pr <= hi) read[pr] = 1; else pr = 0
-       next }
-     pr && $0 != "" && !seen[pr, $0]++ { count[$0]++ }
-     END { printf "read:"; for (n = lo; n <= hi; n++) if (n in read) printf " %d", n; print ""
-       for (f in count) if (count[f] >= min) print count[f] "\t" f }'
+   bun run --cwd "$BLACKHOLE_PLUGIN_ROOT" scripts/hunt-hotspots.ts --campaign-dir <abs repo-root>/.blackhole --ref origin/<target_branch> --from <first> --to <last>
    ```
 
-   The first line lists the PRs it read, the others are `<PRs>\t<file>`. Only the last `(#<n>)` of a
-   subject is the PR: one before it is the issue. For each number of the window that is neither on the
-   first line nor an issue in `queue.json` (a shallow clone, a rebase merge), read
-   `gh api "repos/{owner}/{repo}/pulls/<n>" --jq .merged_at` (a 404 is an issue, `null` was never
-   merged: skip both), then `gh api --paginate "repos/{owner}/{repo}/pulls/<n>/files" --jq '.[].filename'`
-   for each merged one. When there is one, run the command again with `min=1` and add its files to the counts.
-   Never use a list of the newest merged PRs: it does not hold an older window, and the band would
-   read as clean. A number that fails for another reason, or a band that ends above the newest number,
-   leaves the band unread
-   (`worker-schemas.md` § Hunter, `territory.bands_scanned`). A
+   It reads the merged PRs of the band by number, from the local history first and from the forge for
+   each number the history does not hold, and prints `prs_read` and `hotspots`: each file that 3 or
+   more of them touch, with their numbers. Never use a list of the newest merged PRs: it does not
+   hold an older window, and the band would read as clean. A non-zero exit, or a band that ends above
+   the newest number, leaves the band unread (`worker-schemas.md` § Hunter, `territory.bands_scanned`).
+   An old squash subject can end with its issue number alone, and an issue missing from `queue.json` is
+   then taken for a PR: open the PRs of a hotspot before you confirm it. A
    qualifying hotspot is the **same file path** touched across **3 or more merged issues'**
    PRs — a signal that the file is a de facto shared dependency no single issue's plan ever
    accounted for.

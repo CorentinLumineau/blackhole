@@ -1,1 +1,21 @@
-{"repo":"acme/widgets","issues":[],"prs":[]}
+{
+  "repo": "acme/widgets",
+  "issues": [],
+  "prs": [],
+  "prFiles": {
+    "1": [
+      "src/retry.ts"
+    ],
+    "2": [
+      "src/retry.ts"
+    ],
+    "3": [
+      "src/retry.ts",
+      "src/sweep.ts"
+    ],
+    "4": [
+      "src/retry.ts",
+      "src/sweep.ts"
+    ]
+  }
+}

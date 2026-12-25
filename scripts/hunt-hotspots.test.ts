@@ -1,0 +1,120 @@
+import { describe, expect, test } from 'bun:test';
+import { spawnSync } from 'child_process';
+import * as fs from 'fs';
+import * as path from 'path';
+import { pathToFileURL } from 'url';
+import { findHotspots } from './hunt-hotspots.ts';
+import type { ForgePr } from './lib/forge-adapter/types.ts';
+import { makeTempDir } from './lib/fs.ts';
+import { cleanGitEnv, runGit, withTempGitRepo } from './lib/test-fixtures.ts';
+
+const BAND = { from: 10, to: 20 };
+const NONE: ReadonlySet<number> = new Set();
+
+/** A forge that knows these pull requests (null: closed unmerged), answers 404 for any other number and records what it was asked. */
+const forgeOf = (prs: Record<number, string[] | null> = {}) => {
+  const asked: number[] = [];
+  return {
+    asked,
+    prView: async (n: number) => {
+      asked.push(n);
+      if (!(n in prs)) throw new Error(`gh api failed: HTTP 404: Not Found (pulls/${n})`);
+      return { mergedAt: prs[n] ? '2026-01-01T00:00:00Z' : null } as ForgePr;
+    },
+    prFiles: async (n: number) => prs[n]!,
+  };
+};
+
+const commitIn = (dir: string) => (subject: string, ...files: string[]) => {
+  for (const file of files) fs.appendFileSync(path.join(dir, file), `${subject}\n`);
+  runGit(dir, ['add', '-A']);
+  runGit(dir, ['commit', '--quiet', '-m', subject]);
+};
+
+const inRepo = (fn: (dir: string, commit: ReturnType<typeof commitIn>) => Promise<void>) =>
+  withTempGitRepo('hunt-hotspots-', async (dir) => {
+    commitIn(dir)('chore: root', 'root');
+    await fn(dir, commitIn(dir));
+  });
+
+describe('findHotspots', () => {
+  test('counts each pull request of the band once per file, both edges included', () =>
+    inRepo(async (dir, commit) => {
+      commit('fix: before the band (#9)', 'near', 'hot');
+      commit('fix: first number (#10)', 'near', 'hot', 'é');
+      commit('fix: issue then pull request (#11) (#12)', 'near', 'é');
+      commit('fix: again (#12)', 'near', 'hot');
+      commit('fix: last number (#20)', 'hot', 'é');
+      commit('fix: after the band (#21)', 'near', 'é');
+      const forge = forgeOf();
+      expect(await findHotspots(dir, 'HEAD', BAND, NONE, forge)).toEqual({ prs_read: [10, 12, 20], hotspots: [{ file: 'hot', prs: [10, 12, 20] }, { file: 'é', prs: [10, 12, 20] }] });
+      expect(forge.asked).toEqual([11, 13, 14, 15, 16, 17, 18, 19]);
+    }));
+
+  test('adds the merged pull requests that only the forge knows, and lists the most touched file first', () =>
+    inRepo(async (dir, commit) => {
+      commit('fix: one (#12)', 'a', 'b');
+      commit('fix: two (#13)', 'a', 'b');
+      const forge = forgeOf({ 14: ['a', 'b'], 16: null, 20: ['b'] });
+      expect(await findHotspots(dir, 'HEAD', BAND, NONE, forge)).toEqual({
+        prs_read: [12, 13, 14, 20],
+        hotspots: [{ file: 'b', prs: [12, 13, 14, 20] }, { file: 'a', prs: [12, 13, 14] }],
+      });
+    }));
+
+  test('a subject that only names a number, or ends with a known issue, is no pull request', () =>
+    inRepo(async (dir, commit) => {
+      commit('fix: follow-up of (#12) on the parser', 'a');
+      commit('fix: squash with the issue number alone (#13)', 'a');
+      const forge = forgeOf({ 14: ['a'] });
+      expect(await findHotspots(dir, 'HEAD', BAND, new Set([13]), forge)).toEqual({ prs_read: [14], hotspots: [] });
+      expect(forge.asked).toContain(12);
+      expect(forge.asked).not.toContain(13);
+    }));
+
+  test('the oldest commit of a shallow clone, which lists the whole tree, is read from the forge', () =>
+    inRepo(async (dir, commit) => {
+      commit('chore: seed', 'hot', 'cold');
+      for (const n of [12, 13, 14]) commit(`fix: change (#${n})`, 'hot', `only-${n}`);
+      const clone = path.join(makeTempDir('hunt-hotspots-shallow-'), 'clone');
+      try {
+        runGit(dir, ['clone', '--quiet', '--depth', '3', pathToFileURL(dir).href, clone]);
+        const forge = forgeOf({ 12: ['hot', 'only-12'] });
+        expect(await findHotspots(clone, 'HEAD', BAND, NONE, forge)).toEqual(await findHotspots(dir, 'HEAD', BAND, NONE, forgeOf()));
+        expect(forge.asked).toContain(12);
+      } finally {
+        fs.rmSync(path.dirname(clone), { recursive: true, force: true });
+      }
+    }));
+
+  test('a number that fails for another reason fails the band', () =>
+    inRepo(async (dir) => {
+      const forge = { ...forgeOf(), prView: async () => Promise.reject(new Error('gh api failed: HTTP 403: rate limit')) };
+      await expect(findHotspots(dir, 'HEAD', BAND, NONE, forge)).rejects.toThrow('HTTP 403');
+    }));
+});
+
+describe('the command', () => {
+  const run = (...args: string[]) => spawnSync(process.execPath, [path.join(import.meta.dir, 'hunt-hotspots.ts'), ...args], { encoding: 'utf-8', env: cleanGitEnv() });
+
+  test.each([
+    ['no band', []],
+    ['a band above 100 numbers', ['--from', '1', '--to', '101']],
+    ['a reversed band', ['--from', '20', '--to', '10']],
+    ['an unknown flag', ['--from', '1', '--to', '100', '--min', '3']],
+  ])('refuses %s', (_name, band) => {
+    expect(run('--campaign-dir', '.blackhole', '--ref', 'HEAD', ...band)).toMatchObject({ status: 2, stdout: '' });
+  });
+
+  test('prints the band of a campaign checkout, and exits 1 on a ref it cannot read', () =>
+    inRepo(async (dir, commit) => {
+      for (const n of [12, 13, 14]) commit(`fix: change (#${n})`, 'hot');
+      const campaign = path.join(dir, '.blackhole');
+      fs.mkdirSync(campaign);
+      fs.writeFileSync(path.join(campaign, 'config.json'), JSON.stringify({ repo: 'acme/widgets', forge: 'github' }));
+      fs.writeFileSync(path.join(campaign, 'queue.json'), JSON.stringify({ issues: { 15: {} } }));
+      const band = ['--campaign-dir', campaign, '--from', '12', '--to', '15'];
+      expect(run(...band, '--ref', 'HEAD')).toMatchObject({ status: 0, stdout: '{"prs_read":[12,13,14],"hotspots":[{"file":"hot","prs":[12,13,14]}]}\n' });
+      expect(run(...band, '--ref', 'origin/absent')).toMatchObject({ status: 1, stdout: '' });
+    }));
+});
