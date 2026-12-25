@@ -49,9 +49,9 @@ function unreleased(decisions: OwnerDecision[], refs: number[], holds: (d: Owner
  */
 export const holdInForce = (decisions: OwnerDecision[], refs: number[]): OwnerDecision | undefined => unreleased(decisions, refs, isHold);
 
-/** Whether `hold` itself, a card's too, still stands for `ref`, whatever other holds do. */
-export const stands = (decisions: OwnerDecision[], hold: OwnerDecision, ref: number): boolean =>
-  saysHold(hold) && unreleased(decisions.filter((d) => !saysHold(d) || d === hold), [ref], saysHold) === hold;
+/** Whether `hold` itself, a card's too, still stands for one of `refs`, whatever other holds do. */
+export const stands = (decisions: OwnerDecision[], hold: OwnerDecision, refs: number[]): boolean =>
+  saysHold(hold) && unreleased(decisions.filter((d) => !saysHold(d) || d === hold), refs, saysHold) === hold;
 
 /**
  * `next` as it is recorded after `decisions`. A hold gets a nonce, so that two holds of the same words stay two rows. A
@@ -61,6 +61,6 @@ export const stands = (decisions: OwnerDecision[], hold: OwnerDecision, ref: num
 export function stampRuling(decisions: OwnerDecision[], next: OwnerDecision): OwnerDecision {
   if (saysHold(next)) return { ...next, nonce: randomBytes(6).toString('hex') };
   if (!next.refs?.length) return next;
-  const seen = decisions.filter((d) => d.refs?.some((ref) => stands(decisions, d, ref)));
+  const seen = decisions.filter((d) => d.refs?.some((ref) => stands(decisions, d, [ref])));
   return { ...next, releases: [...new Set(seen.map(holdKey))].sort() };
 }

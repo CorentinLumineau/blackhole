@@ -133,9 +133,9 @@ export function addDecision(decisions: OwnerDecision[], next: OwnerDecision): Ow
     (a.concept_approval?.issue ?? null) === (b.concept_approval?.issue ?? null) &&
     (a.concept_approval?.body_hash ?? null) === (b.concept_approval?.body_hash ?? null);
   const twins = decisions.filter((d) => d.date === next.date && d.text === next.text && d.id === next.id && sameApproval(d, next));
-  const isHeld = (ref: number) => decisions.some((d) => stands(decisions, d, ref));
+  const isHeld = (ref: number) => decisions.some((d) => stands(decisions, d, [ref]));
   const isRecorded = saysHold(next)
-    ? twins.some((twin) => (next.refs ?? []).every((ref) => stands(decisions, twin, ref)))
+    ? twins.some((twin) => (next.refs ?? []).every((ref) => stands(decisions, twin, [ref])))
     : twins.length > 0 && !(next.refs ?? []).some(isHeld);
   return isRecorded ? decisions : [...decisions, stampRuling(decisions, next)];
 }
