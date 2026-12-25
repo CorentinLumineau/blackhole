@@ -175,13 +175,20 @@ describe('CI runner trust gate, evaluated per job', () => {
   });
 
   test('hosted-only workflows and jobs never name the pool', () => {
-    for (const f of ['release.yml', 'release-cadence.yml', 'agent-claim.yml']) {
+    for (const f of ['release.yml', 'release-cadence.yml', 'release-notes-gate.yml', 'agent-claim.yml']) {
       const text = fs.readFileSync(path.join(WORKFLOWS, f), 'utf-8');
       expect(text, f).not.toContain('self-hosted');
       expect(text, f).not.toContain('mba');
       expect(text, f).not.toContain('macmini');
     }
-    expect(jobRunsOn('verify.yml', 'release-notes-gate')).toBe('ubuntu-latest');
+    expect(jobRunsOn('release-notes-gate.yml', 'release-notes-gate')).toBe('ubuntu-latest');
+  });
+
+  const triggers = (file: string): string => /^on:\n((?: .*\n)+)/m.exec(fs.readFileSync(path.join(WORKFLOWS, file), 'utf-8'))?.[1] ?? '';
+
+  test('a release tag starts the notes gate and no job of verify.yml', () => {
+    expect(triggers('verify.yml')).toBe('  push:\n    branches: [main, master]\n  pull_request:\n');
+    expect(triggers('release-notes-gate.yml')).toBe("  push:\n    tags: ['v*']\n");
   });
 });
 
@@ -197,11 +204,10 @@ describe('verify.yml macOS need detection and green-tree step skipping', () => {
     return block.split(/\n\n+ {2}#/)[0];
   };
 
-  test('verify-macos is gated on the detect job macos output, runs when it is missing, and still skips tags', () => {
+  test('verify-macos is gated on the detect job macos output, and runs when it is missing', () => {
     const block = jobBlock('verify-macos');
     expect(block).toMatch(/^ {4}needs: \[detect\]$/m);
     expect(block).toContain("needs.detect.outputs.macos != 'false'");
-    expect(block).toContain("!startsWith(github.ref, 'refs/tags/')");
   });
 
   test('detect runs hosted, exposes macos and fails safe to true', () => {
@@ -291,6 +297,20 @@ describe('verify.yml macOS need detection and green-tree step skipping', () => {
     expect(block).toMatch(/^ {4}needs: \[verify, test-ubuntu, claude-plugin-validate\]$/m);
     expect(block).not.toContain('detect');
     for (const job of ['verify', 'test-ubuntu', 'claude-plugin-validate']) expect(jobBlock(job)).not.toContain('outputs.macos');
+  });
+
+  test.each(['verify', 'verify-macos'])('%s builds and verifies through the shared action, after the tests', (job) => {
+    const block = jobBlock(job);
+    expect(block.match(/uses: \.\/\.github\/actions\/build-and-verify\n/g)).toHaveLength(1);
+    expect(block).not.toMatch(/run: bun run (build|verify|install:verify)$/m);
+    expect(block.indexOf('scripts/lib/test-ci.ts')).toBeLessThan(block.indexOf('actions/build-and-verify'));
+  });
+
+  test('the shared action builds once, before the checks that read the build', () => {
+    const action = fs.readFileSync(path.join(REPO, '.github', 'actions', 'build-and-verify', 'action.yml'), 'utf-8');
+    expect([...action.matchAll(/^ {6}run: (bun run .+|\|)$/gm)].map((m) => m[1])).toEqual(['bun run build', 'bun run verify', '|', 'bun run install:verify']);
+    expect(action).toContain('VERIFY_SKIP_BUILD: "1"');
+    expect(action).toContain("'git', 'status', '--porcelain'");
   });
 
   const ACTION = fs.readFileSync(path.join(REPO, '.github', 'actions', 'green-tree', 'action.yml'), 'utf-8');

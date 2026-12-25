@@ -1,28 +1,22 @@
 name: Verify
 
+# Tags stay out of the triggers: release.yml builds and verifies a tag, release-notes-gate.yml checks its notes.
 on:
   push:
     branches: [main, master]
-    tags: ['v*']
   pull_request:
 
-# Cancel superseded in-progress runs on the same branch/PR, but never cancel a tag run
-# (a release build must complete).
 # Least privilege for every job; detect and green-tree jobs re-declare only the read scopes they need.
 permissions:
   contents: read
 
 concurrency:
   group: verify-${{ github.ref }}
-  cancel-in-progress: ${{ !startsWith(github.ref, 'refs/tags/') }}
+  cancel-in-progress: true
 
 jobs:
   verify:
     name: Protocol Conformance (${{ matrix.os }})
-    # Skip on tag pushes: release.yml already runs build + verify for tags, and the
-    # release-notes-gate job below covers the tag-specific check. Avoids a duplicate
-    # full build+verify on a tag.
-    if: ${{ !startsWith(github.ref, 'refs/tags/') }}
     strategy:
       fail-fast: false
       matrix:
@@ -91,26 +85,9 @@ jobs:
         if: ${{ steps.green.outputs.hit != 'true' && runner.os == 'Windows' }}
         run: bun test --timeout 60000 scripts/lib/resource-gate.test.ts scripts/lib/run-context.test.ts scripts/lib/usage-source.test.ts scripts/lib/usage-budget.test.ts scripts/lib/catchup.test.ts scripts/lib/argv-flags.test.ts scripts/lib/platform-adapter.test.ts scripts/lib/fs.test.ts scripts/lib/frontend-paths.test.ts scripts/lib/campaign-status/keep-awake.test.ts scripts/lib/forge-adapter/gt-stub-path.test.ts
 
-      # Build once here; verify below skips its internal build (VERIFY_SKIP_BUILD) so the
-      # build runs exactly once, and the sync-check still diffs a fresh build.
-      - name: Run build
+      - name: Build and verify
         if: ${{ steps.green.outputs.hit != 'true' }}
-        run: bun run build
-
-      - name: Run verify
-        if: ${{ steps.green.outputs.hit != 'true' }}
-        run: bun run verify
-        env:
-          VERIFY_SKIP_BUILD: "1"
-
-      - name: Verify build is in sync
-        if: ${{ steps.green.outputs.hit != 'true' }}
-        run: |
-          bun -e "const s = Bun.spawnSync(['git', 'status', '--porcelain'], { stdout: 'pipe' }).stdout.toString().trim(); if (s) { console.error('Error: Uncommitted changes after build. Run bun run build locally.\n' + s); Bun.spawnSync(['git', 'diff'], { stdio: ['inherit', 'inherit', 'inherit'] }); process.exit(1); }"
-
-      - name: Run install:verify
-        if: ${{ steps.green.outputs.hit != 'true' }}
-        run: bun run install:verify
+        uses: ./.github/actions/build-and-verify
 
       - name: Record green tree
         if: ${{ success() && steps.green.outputs.hit != 'true' }}
@@ -124,7 +101,6 @@ jobs:
   # The shard list and the total in `--shard` change together (scripts/lib/test-ci.test.ts holds them equal).
   test-ubuntu:
     name: Test Suite (ubuntu-latest, shard ${{ matrix.shard }})
-    if: ${{ !startsWith(github.ref, 'refs/tags/') }}
     strategy:
       fail-fast: false
       matrix:
@@ -185,7 +161,6 @@ jobs:
   # request, only when it touches platform code. Fails safe: any API error, truncated list or unknown base yields macos=true.
   detect:
     name: Detect macOS need
-    if: ${{ !startsWith(github.ref, 'refs/tags/') }}
     runs-on: ubuntu-latest
     timeout-minutes: 5
     permissions:
@@ -238,7 +213,7 @@ jobs:
     name: Protocol Conformance (macos-latest)
     needs: [detect]
     # Skipped when detect says so; stays out of the aggregate's needs so a skip is harmless.
-    if: ${{ !startsWith(github.ref, 'refs/tags/') && needs.detect.outputs.macos != 'false' }}
+    if: ${{ needs.detect.outputs.macos != 'false' }}
     # Trusted events use the pool; forks and other events stay on GitHub-hosted macOS.
     runs-on: ${{ fromJSON((github.event_name == 'push' || (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository)) && '["self-hosted","macmini"]' || '["macos-latest"]') }}
     permissions:
@@ -280,31 +255,16 @@ jobs:
         if: ${{ steps.green.outputs.hit != 'true' }}
         run: bun install --frozen-lockfile --ignore-scripts
 
-      # Stays before "Run build", for the reason given in test-ubuntu.
+      # Stays before "Build and verify", for the reason given in test-ubuntu.
       - name: Run test suite
         if: ${{ steps.green.outputs.hit != 'true' }}
         run: bun run scripts/lib/test-ci.ts --workers 3 --cap-env MBA_JOB_WORKERS
         env:
           CI_SKIP_E2E_FALSIFIABLE: "1"
 
-      - name: Run build
+      - name: Build and verify
         if: ${{ steps.green.outputs.hit != 'true' }}
-        run: bun run build
-
-      - name: Run verify
-        if: ${{ steps.green.outputs.hit != 'true' }}
-        run: bun run verify
-        env:
-          VERIFY_SKIP_BUILD: "1"
-
-      - name: Verify build is in sync
-        if: ${{ steps.green.outputs.hit != 'true' }}
-        run: |
-          bun -e "const s = Bun.spawnSync(['git', 'status', '--porcelain'], { stdout: 'pipe' }).stdout.toString().trim(); if (s) { console.error('Error: Uncommitted changes after build. Run bun run build locally.\n' + s); Bun.spawnSync(['git', 'diff'], { stdio: ['inherit', 'inherit', 'inherit'] }); process.exit(1); }"
-
-      - name: Run install:verify
-        if: ${{ steps.green.outputs.hit != 'true' }}
-        run: bun run install:verify
+        uses: ./.github/actions/build-and-verify
 
       - name: Record green tree
         if: ${{ success() && steps.green.outputs.hit != 'true' }}
@@ -316,7 +276,6 @@ jobs:
 
   claude-plugin-validate:
     name: Claude Plugin Validate (ubuntu-latest)
-    if: ${{ !startsWith(github.ref, 'refs/tags/') }}
     runs-on: ubuntu-latest
     permissions:
       contents: read
@@ -373,7 +332,7 @@ jobs:
     name: Protocol Conformance
     needs: [verify, test-ubuntu, claude-plugin-validate]
     # Compares needs.*.result only and checks nothing out on ubuntu-latest.
-    if: ${{ !startsWith(github.ref, 'refs/tags/') && always() }}
+    if: ${{ always() }}
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
@@ -383,38 +342,3 @@ jobs:
             echo "verify=${{ needs.verify.result }} test-ubuntu=${{ needs.test-ubuntu.result }} claude-plugin-validate=${{ needs.claude-plugin-validate.result }}"
             exit 1
           fi
-
-
-  release-notes-gate:
-    name: Release Notes Gate
-    # Checkout plus a shell existence check — seconds of real work, not worth a heavier job.
-    # Stays GitHub-hosted: it gates a release tag, and a release must not depend on the Mac mini being online.
-    runs-on: ubuntu-latest
-    if: startsWith(github.ref, 'refs/tags/v')
-    # The ceiling is here to bound a hang, not to pace the work.
-    timeout-minutes: 10
-
-    steps:
-      - name: Checkout repository
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          fetch-depth: 0
-
-      - name: Verify release notes file exists
-        run: |
-          TAG="${GITHUB_REF#refs/tags/}"
-          if ! echo "$TAG" | grep -Eq '^v[0-9]+\.[0-9]+\.[0-9]+$'; then
-            echo "Skipping gate for non-semver tag: $TAG"
-            exit 0
-          fi
-          if [ "$(git cat-file -t "refs/tags/$TAG" 2>/dev/null || echo missing)" != "tag" ]; then
-            echo "Skipping gate for lightweight tag: $TAG"
-            exit 0
-          fi
-          if [ ! -f ".github/releases/${TAG}.md" ]; then
-            echo "Error: Missing .github/releases/${TAG}.md for annotated tag ${TAG}."
-            echo "Releases are cut by release-cadence.yml; see documentation/runbooks/release-cadence.md"
-            echo "See: .claude/skills/prj-create-release/SKILL.md"
-            exit 1
-          fi
-          echo "Release notes file present for ${TAG}"
