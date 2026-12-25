@@ -629,6 +629,13 @@ describe('release-cadence.yml interval trigger (2026-12-03)', () => {
   test('no checkout sets ref', () => {
     expect(yaml).not.toMatch(/^\s*(?:- )?ref:/m);
   });
+
+  test('failing-cut tracking issue lookup uses bounded search instead of unbounded paginate (#3312)', () => {
+    expect(yaml).not.toContain('github.paginate(github.rest.issues.listForRepo');
+    const matches = yaml.match(/github\.rest\.search\.issuesAndPullRequests/g) ?? [];
+    expect(matches).toHaveLength(2);
+    expect(yaml).toContain('per_page: 5');
+  });
 });
 
 describe('release policy docs (1324)', () => {
