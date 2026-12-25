@@ -106,14 +106,15 @@ export const collectDeclaredSupersessionViolations = (repoRoot: string): { issue
 // before the capture excludes this check's own vcode id, same rationale as links.check.ts's
 // ADR-reference scan — see that file's comment on its `(?<!V-)ADR-(\d+)` match.
 const PHRASE_SCAN_SOURCE = String.raw`\b(?:supersedes|reverses|contrary to|do not amend)\b(?!:)[^.\n]*?(?<!V-)(ADR-\d+)`;
+const PHRASE_SCAN_RE = new RegExp(PHRASE_SCAN_SOURCE, 'gi');
 
 export const extractPhraseScanCitations = (content: string): { line: number; adr: string }[] => {
   const out: { line: number; adr: string }[] = [];
   const lines = content.split('\n');
   for (let i = 0; i < lines.length; i++) {
-    const re = new RegExp(PHRASE_SCAN_SOURCE, 'gi');
+    PHRASE_SCAN_RE.lastIndex = 0;
     let m: RegExpExecArray | null;
-    while ((m = re.exec(lines[i]))) out.push({ line: i + 1, adr: m[1] });
+    while ((m = PHRASE_SCAN_RE.exec(lines[i]))) out.push({ line: i + 1, adr: m[1] });
   }
   return out;
 };

@@ -136,6 +136,43 @@ describe('extractPhraseScanCitations (leg 2)', () => {
     const content = 'this plan reverses a decision, triggering V-ADR-06 leg 2.';
     expect(extractPhraseScanCitations(content)).toEqual([]);
   });
+
+  test('extracts multiple citations on the same line and across consecutive lines', () => {
+    const content = [
+      'This supersedes ADR-001. It also reverses ADR-002 on the same line.',
+      'This is contrary to ADR-003.',
+      'Please do not amend ADR-004.',
+    ].join('\n');
+    expect(extractPhraseScanCitations(content)).toEqual([
+      { line: 1, adr: 'ADR-001' },
+      { line: 1, adr: 'ADR-002' },
+      { line: 2, adr: 'ADR-003' },
+      { line: 3, adr: 'ADR-004' },
+    ]);
+  });
+
+  test('repeated consecutive calls produce identical results without leaking lastIndex state', () => {
+    const content = 'supersedes ADR-007 and reverses ADR-009\ncontrary to ADR-011';
+    const expected = [
+      { line: 1, adr: 'ADR-007' },
+      { line: 1, adr: 'ADR-009' },
+      { line: 2, adr: 'ADR-011' },
+    ];
+    expect(extractPhraseScanCitations(content)).toEqual(expected);
+    expect(extractPhraseScanCitations(content)).toEqual(expected);
+    expect(extractPhraseScanCitations(content)).toEqual(expected);
+  });
+
+  test('case-insensitive matching works consistently across repeated calls', () => {
+    const content = 'SUPERSEDES ADR-007\nContrary To adr-008\nDo Not Amend Adr-009';
+    const expected = [
+      { line: 1, adr: 'ADR-007' },
+      { line: 2, adr: 'adr-008' },
+      { line: 3, adr: 'Adr-009' },
+    ];
+    expect(extractPhraseScanCitations(content)).toEqual(expected);
+    expect(extractPhraseScanCitations(content)).toEqual(expected);
+  });
 });
 
 describe('findPhraseScanViolations (leg 2)', () => {
