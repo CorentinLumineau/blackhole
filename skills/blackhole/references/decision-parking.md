@@ -170,8 +170,7 @@ Schema and fixture: `pending-decisions.ts`, `fixtures/decision-parking/pending-d
      Approve / Hold rule: **Keep** sets `notes: null` and `status: ready`. **Archive**: close the issue on the forge in the same turn and never promote it, even
      where `resolve` prints `Unblock`; forge sync releases an entry on an `Owner decision PD-NN` comment whatever it answers, but never a closed issue's.
    Record each PR or BR answer with `campaign-record.ts decision --text "<question> → <answer>"
-   --refs <blocks>`; `resolve` takes only `PD-` ids. Keep the option's own words after the arrow: a recorded **Hold** then leaves an earlier hold on
-   those numbers in place, and any other answer releases it. The card's **Hold** itself holds nothing beyond the item's own gate.
+   --refs <blocks>`; `resolve` takes only `PD-` ids.
    `resolve`, `decision` and `park` then print one `State: <status> <target>` line (a `--json-in`
    run prints it to stderr): `pushed` to `blackhole/state` on `state_store: branch`. On a
    tracked-state repo the default is `local`: `owner-decisions.json` and `pending-decisions.json`
