@@ -241,7 +241,7 @@ export function runVerify(repoRoot: string, deps: RunVerifyDeps = {}): DoctorChe
     return [{ id: 'D-VERIFY-01', severity: 'BLOCK', ok: true }];
   }
 
-  const spawn = deps.spawn ?? spawnSync;
+  const spawn: RunVerifySpawn = deps.spawn ?? spawnSync;
   const result = spawn('bun', ['run', 'verify'], {
     cwd: repoRoot,
     stdio: 'pipe',
