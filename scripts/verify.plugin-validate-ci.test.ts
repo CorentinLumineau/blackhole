@@ -1,7 +1,9 @@
 import { describe, expect, test } from 'bun:test';
+import { spawnSync } from 'child_process';
 import * as fs from 'fs';
 import * as os from 'os';
 import * as path from 'path';
+import { cleanGitEnv, withTempGitRepo } from './lib/test-fixtures.ts';
 
 // Pins the Claude Code plugin-validate CI step: `--strict` on `.` and the marketplace bundle,
 // plus `claude plugin test` only when a tests/ tree exists. The step must run on pull_request
@@ -308,10 +310,23 @@ describe('verify.yml macOS need detection and green-tree step skipping', () => {
 
   test('the shared action builds once, before the checks that read the build', () => {
     const action = fs.readFileSync(path.join(REPO, '.github', 'actions', 'build-and-verify', 'action.yml'), 'utf-8');
+    expect(action).not.toContain('continue-on-error');
     expect([...action.matchAll(/^ {6}run: (bun run .+|\|)$/gm)].map((m) => m[1])).toEqual(['bun run build', 'bun run verify', '|', 'bun run install:verify']);
     expect(action).toContain('VERIFY_SKIP_BUILD: "1"');
-    expect(action).toContain("'git', 'status', '--porcelain'");
   });
+
+  test('the sync check of the shared action fails on a tree that the build changed, and names the file', () =>
+    withTempGitRepo('sync-check-', async (dir) => {
+      const action = fs.readFileSync(path.join(REPO, '.github', 'actions', 'build-and-verify', 'action.yml'), 'utf-8');
+      const script = /- name: Verify build is in sync\n {6}shell: bash\n {6}run: \|\n {8}(.+)\n/.exec(action)?.[1] ?? '';
+      const check = () => spawnSync('bash', ['-eo', 'pipefail', '-c', script], { cwd: dir, encoding: 'utf-8', env: cleanGitEnv() });
+      expect(script).not.toBe('');
+      expect(check()).toMatchObject({ status: 0, stderr: '' });
+      fs.writeFileSync(path.join(dir, 'stale.md'), 'built\n');
+      const dirty = check();
+      expect(dirty.status).toBe(1);
+      expect(dirty.stderr).toContain('stale.md');
+    }));
 
   const ACTION = fs.readFileSync(path.join(REPO, '.github', 'actions', 'green-tree', 'action.yml'), 'utf-8');
 
@@ -351,12 +366,15 @@ describe('verify.yml macOS need detection and green-tree step skipping', () => {
     for (const f of ['pr-lint.yml', 'secret-scan.yml']) expect(fs.readFileSync(path.join(WORKFLOWS, f), 'utf-8')).not.toContain('green-tree');
   });
 
-  test('verify.yml declares least-privilege workflow permissions', () => {
-    expect(yaml).toMatch(/^permissions:\n {2}contents: read\n/m);
+  const NOTES_GATE = fs.readFileSync(path.join(WORKFLOWS, 'release-notes-gate.yml'), 'utf-8');
+
+  test('verify.yml and the release notes gate declare least-privilege workflow permissions', () => {
+    for (const text of [yaml, NOTES_GATE]) expect(text).toMatch(/^permissions:\n {2}contents: read\n\n/m);
+    expect(NOTES_GATE.match(/permissions:/g)).toHaveLength(1);
   });
 
-  test('every actions/* reference in verify.yml and the green-tree action is SHA-pinned', () => {
-    const uses = (yaml + ACTION).split('\n').filter((l) => /uses: actions\//.test(l));
+  test('every actions/* reference in verify.yml, the release notes gate and the green-tree action is SHA-pinned', () => {
+    const uses = (yaml + NOTES_GATE + ACTION).split('\n').filter((l) => /uses: actions\//.test(l));
     expect(uses.length).toBeGreaterThan(0);
     for (const l of uses) expect(l).toMatch(/@[0-9a-f]{40}\b/);
   });
