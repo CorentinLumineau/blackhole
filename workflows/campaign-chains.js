@@ -19,7 +19,7 @@ export const meta = {
 // `decide` outcomes carry `route` (the flags) and, when the router ran, `router` (its whole return, the
 // file scripts/record-route.ts --route-file takes).
 // They carry `planner`, the plan's whole return as worker-schemas.md § Planner words it, when a planner answered: the file
-// scripts/validate-worker-json.ts --role planner takes. A design's planners report only through `design_verdict`, without their ruling conflicts.
+// scripts/validate-worker-json.ts --role planner takes. A design's planners never set it, so their ruling conflicts are not reported.
 // `decide` outcomes of a standard or group plan also carry `plan_critic: {audits}`, the file scripts/plan-critic.ts record takes.
 // `issues` is one wave as computeWaves cut it: this script never re-sorts it and never slices it, and it
 // writes no campaign state. The only forge write is the claim label.
