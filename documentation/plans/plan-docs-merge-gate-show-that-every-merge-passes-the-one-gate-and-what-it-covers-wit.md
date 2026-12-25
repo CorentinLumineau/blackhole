@@ -27,6 +27,8 @@ Constraints: the text names no repository and works for GitHub, Gitea and GitLab
 - `scripts/lib/merge-gate/merge-risk.ts` and its test (the comment names the owner)
 - `scripts/lib/merge-gate/batch-verify.ts` (comment only)
 - `e2e/scenarios/capacity-and-merge-risk/golden/trace.json`
+- `src/references/orchestrator-dispatch.md` (the resume after a semantic conflict)
+- `ARCHITECTURE.md` (one line that names who decides a held pull request)
 - `src/references/phase-loop.md`
 - `src/references/merge-gate.md`
 - `src/references/merge-risk.md`
@@ -37,7 +39,7 @@ Constraints: the text names no repository and works for GitHub, Gitea and GitLab
 Not touched: `scripts/lib/pareto-order.ts` and `mergeEligible` in `merge-gate.md` § 1 (the open pull request 3196 fixes the shared pull request there), `scripts/merge-risk.ts` (an override flag would let one command line lift the hold).
 
 ## Documentation Impact
-- `phase-loop.md`: new section `## Merge paths and a target branch without protection`, after the Merge protocol. The train sentence states the rule: `merge_command` is a wrapper that runs every gate `step` leaves out and merges the exact `{head}`; a bare forge merge command is not allowed. Step 4 names the one exception to its hold: a recorded owner answer for this head and these categories. Step 2 resumes at 2.5, not 3, and reads step 0 again. The file has room for 60 lines.
+- `phase-loop.md`: new section `## Merge paths and a target branch without protection`, after the Merge protocol. The train sentence states the rule: `merge_command` is a wrapper that runs every gate `step` leaves out and pins its merge to the head it checked; a bare forge merge command is not allowed. Step 4 names the one exception to its hold: a recorded owner answer for this head and this verdict. After the CI wait, step 2 runs the protocol again from step 0. The file has room for 60 lines.
 - `merge-gate.md`: the list of gates the train does not run, and the list of steps that stay per pull request in a batch, are complete. The head of the file points to the new section.
 - `merge-risk.md`: what happens after a decision on a held pull request: the question is parked for the owner, the recorded answer is the only permission, the label and the note are both cleared, the pull request leaves the train.
 - `project-thread-mode.md`: a CI event runs the protocol from step 0, not from 2.5.
@@ -60,13 +62,13 @@ None.
 ## Threat Model
 | Threat | Description | Severity | Status |
 |---|---|---|---|
-| Spoofing | A comment on the pull request, or a decision row an agent wrote, claims that a held change was approved | High | Mitigated: the permission is the owner's bare `Merge` to that question's `PD-` id, which only `resolve` writes; a refusal of the id voids it |
+| Spoofing | A comment on the pull request, or a decision row an agent wrote, claims that a held change was approved | High | Mitigated: the permission is the owner's bare approval of that question's `PD-` id, which only `resolve` writes; a refusal of the id voids it |
 | Tampering | Commits are pushed after the decision on a held pull request | High | Mitigated: the decision covers one head SHA, and the merge call pins it |
 | Repudiation | A held pull request lands with no trace of who decided | Medium | Mitigated: the answer, the head and the categories are recorded in `owner-decisions.json` and repeated on the pull request |
 | Information Disclosure | None: no new output beyond the merge mode | Low | Accepted Risk: a config value the operator set |
 | Denial of Service | A campaign in `leave-open` that used the train or the stack script stops merging | Medium | Mitigated: that mode promises that the campaign never merges; the refusal names the config key |
 | Elevation of Privilege | A path merges without review, hold check or merge risk because its text leaves them out | High | Mitigated: this change |
-| Elevation of Privilege | The train starts a `merge_command` that checks nothing | Medium | Accepted Risk: only the operator who already may merge writes that key, so nobody gains a right; the script cannot know what a command checks, the text forbids it and the new section lists it as not covered |
+| Elevation of Privilege | The train starts a `merge_command` that checks nothing | Medium | Accepted Risk: whoever can write the train's queue file and start the train can already run a forge merge with the same credentials, so nobody gains a right; the script cannot know what a command checks, the text forbids it and the new section lists it as not covered |
 | Elevation of Privilege | A person, or an agent that skips a step, merges or pushes on an unprotected branch | Medium | Accepted Risk: the forge already gives them that right and this change neither adds to it nor can take it away; the new section says so and names branch protection as the control |
 
 ## Dependency Blast-Radius

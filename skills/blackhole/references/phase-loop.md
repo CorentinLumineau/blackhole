@@ -223,7 +223,7 @@ Then run `bun run "${BLACKHOLE_PLUGIN_ROOT:-.agents/skills/blackhole}"/scripts/n
    on the issue (ADR-005 — see `merge-gate.md` § 3 for why: this is the sole signal
    `V-MERGE-01`/`V-MERGE-02` attribution relies on; `status: in-flight` alone does not indicate
    blackhole itself performed the merge and must not be used for attribution).
-   Exit 1: **do not merge**, unless the owner's recorded `Merge` covers this head and this verdict (`merge-risk.md` § After the decision). Ensure label `needs-chef` exists (`gh label create needs-chef
+   Exit 1: **do not merge**, unless the owner's recorded `Approve` covers this head and this verdict (`merge-risk.md` § After the decision). Ensure label `needs-chef` exists (`gh label create needs-chef
    --color E4A820 --description "Awaiting Chef (owner) merge decision"` — ignore
    already-exists), `gh api -X POST repos/{owner}/{repo}/issues/<n>/labels -f 'labels[]=needs-chef'`, and if no existing comment starts
    with `needs-chef:`, `gh pr comment <n>` with the script's `comment` field. Set `queue.json`
@@ -301,7 +301,7 @@ follows, not a lock: where the forge does not protect the target branch, nothing
 | Stacked child into its parent's branch (`merge-gate.md` § 8) | The whole protocol for the child, and again for the parent, whose review must cover the head that holds the child's commits |
 | One PR for several issues, or a fold (`queue-dag.md` Step 3b) | The whole protocol, with LGTM and `mergeEligible` true for **every** issue the PR closes; for a folded issue, the rule of Step 3b. One held issue holds the PR |
 | Adopted PR of another lane or a bot (`phase-catchup.md`) | The whole protocol; the claim check of step 4 is what keeps two lanes apart, `merge-risk.ts` does not compare them |
-| PR released from `needs-chef` | The owner's `Merge` for that head, then the whole protocol again (`merge-risk.md` § After the decision) |
+| PR released from `needs-chef` | The owner's `Approve` for that head, then the whole protocol again (`merge-risk.md` § After the decision) |
 | A merge script of the host repository (`merge-pr.sh`), called by hand or as `merge_command` | What that script runs, plus whatever step above it leaves out: the caller owns the difference |
 
 These land without the gate, by design: a PR that a person merges (`leave-open`, an audit draft), the two decision files that
