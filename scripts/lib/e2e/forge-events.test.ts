@@ -6,7 +6,7 @@ import { originHeadSha, originMerge } from '../../e2e-forge.ts';
 import { withTempGitRepo } from '../test-fixtures.ts';
 import type { ForgeContext } from './fake-forge.ts';
 import { FORGE_EVENT_HANDLERS, runForgeEvent, type ForgeEventKind, type ForgeEventScenario } from './forge-events.ts';
-import { BARE_ORIGIN, createBareOrigin, createSeedCommit, runGitCommit } from './sandbox-git.ts';
+import { BARE_ORIGIN, createBareOrigin, createSeedCommit, runGitCommit, sandboxGitEnv } from './sandbox-git.ts';
 
 const seedForgeState = (repo = 'acme/widgets') => ({
   repo,
@@ -67,8 +67,8 @@ describe('runForgeEvent', () => {
         env,
       );
       expect(res).toMatchObject({ status: 0, args: [11, 'feat/issue-11'] });
-      const head = spawnSync('git', ['-C', env.repoPath, 'rev-parse', 'HEAD'], { encoding: 'utf8' }).stdout.trim();
-      const branch = spawnSync('git', ['-C', env.repoPath, 'rev-parse', 'refs/heads/feat/issue-11'], { encoding: 'utf8' }).stdout.trim();
+      const head = spawnSync('git', ['-C', env.repoPath, 'rev-parse', 'HEAD'], { encoding: 'utf8', env: sandboxGitEnv() }).stdout.trim();
+      const branch = spawnSync('git', ['-C', env.repoPath, 'rev-parse', 'refs/heads/feat/issue-11'], { encoding: 'utf8', env: sandboxGitEnv() }).stdout.trim();
       expect(branch).toBe(head);
       const writes = readWrites(env.logPath);
       expect(writes).toHaveLength(1);
@@ -114,7 +114,7 @@ describe('runForgeEvent', () => {
       const bareSha = spawnSync(
         'git',
         ['--git-dir', path.join(env.repoPath, '.git', 'e2e-origin.git'), 'rev-parse', 'refs/heads/feat/bare'],
-        { encoding: 'utf8' },
+        { encoding: 'utf8', env: sandboxGitEnv() },
       ).stdout.trim();
       expect(bareSha).toBe(committed.stdout);
     });
@@ -140,6 +140,11 @@ describe('runForgeEvent', () => {
 
       const edited = runForgeEvent(scenario, { forge_event: 'edit-pr', pr: 14, title: 'Updated title', body: 'New body' }, env);
       expect(edited).toMatchObject({ status: 0, args: [14] });
+
+      const state = JSON.parse(fs.readFileSync(env.statePath, 'utf8')) as {
+        prs: Array<{ number: number; title: string; body: string }>;
+      };
+      expect(state.prs.find((p) => p.number === 14)).toMatchObject({ title: 'Updated title', body: 'New body' });
 
       const writes = readWrites(env.logPath);
       expect(writes.map((w) => w.op)).toEqual([

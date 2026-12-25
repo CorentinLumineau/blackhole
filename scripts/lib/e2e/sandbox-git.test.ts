@@ -17,7 +17,7 @@ import {
   sandboxGitEnv,
 } from './sandbox-git.ts';
 
-const git = (dir: string, args: string[]) => spawnSync('git', ['-C', dir, ...args], { encoding: 'utf8' });
+const git = (dir: string, args: string[]) => spawnSync('git', ['-C', dir, ...args], { encoding: 'utf8', env: sandboxGitEnv() });
 const gitOut = (dir: string, args: string[]) => git(dir, args).stdout.trim();
 
 describe('sandboxGitEnv', () => {
@@ -122,7 +122,7 @@ describe('applyOrigin and createBareOrigin', () => {
       expect(readOriginUrl(repo)).toBe(barePath);
       expect(fs.existsSync(path.join(barePath, 'HEAD'))).toBe(true);
       const headSha = gitOut(repo, ['rev-parse', 'HEAD']);
-      const bareMainSha = spawnSync('git', ['--git-dir', barePath, 'rev-parse', 'refs/heads/main'], { encoding: 'utf8' }).stdout.trim();
+      const bareMainSha = spawnSync('git', ['--git-dir', barePath, 'rev-parse', 'refs/heads/main'], { encoding: 'utf8', env: sandboxGitEnv() }).stdout.trim();
       expect(bareMainSha).toBe(headSha);
     });
   });
@@ -139,7 +139,7 @@ describe('prepareTrackedBranch and forceLocalBranch', () => {
       if ('headSha' in created) {
         expect(created.headSha).toBe(gitOut(repo, ['rev-parse', 'HEAD']));
         const barePath = path.join(repo, '.git', 'e2e-origin.git');
-        const pushedSha = spawnSync('git', ['--git-dir', barePath, 'rev-parse', 'refs/heads/new-branch'], { encoding: 'utf8' }).stdout.trim();
+        const pushedSha = spawnSync('git', ['--git-dir', barePath, 'rev-parse', 'refs/heads/new-branch'], { encoding: 'utf8', env: sandboxGitEnv() }).stdout.trim();
         expect(pushedSha).toBe(created.headSha);
       }
 
