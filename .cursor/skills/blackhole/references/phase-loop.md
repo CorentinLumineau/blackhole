@@ -223,7 +223,7 @@ Then run `bun run "${BLACKHOLE_PLUGIN_ROOT:-.cursor}"/scripts/native-stack.ts gu
    on the issue (ADR-005 — see `merge-gate.md` § 3 for why: this is the sole signal
    `V-MERGE-01`/`V-MERGE-02` attribution relies on; `status: in-flight` alone does not indicate
    blackhole itself performed the merge and must not be used for attribution).
-   Exit 1: **do not merge**, unless the owner's recorded `Approve` covers this head and this verdict (`merge-risk.md` § After the decision). Ensure label `needs-chef` exists (`gh label create needs-chef
+   Exit 1: **do not merge**, unless the owner was asked and `bun run "${BLACKHOLE_PLUGIN_ROOT:-.cursor}"/scripts/merge-approval.ts --pr <n> --head <green sha> --verdict <abs json of this output> --id PD-<n> --campaign-dir <abs .blackhole>` exits 0 (`merge-risk.md` § After the decision); then merge as on exit 0; on its exit 2, fix the input and run it again. Otherwise ensure label `needs-chef` exists (`gh label create needs-chef
    --color E4A820 --description "Awaiting Chef (owner) merge decision"` — ignore
    already-exists), `gh api -X POST repos/{owner}/{repo}/issues/<n>/labels -f 'labels[]=needs-chef'`, and if no existing comment starts
    with `needs-chef:`, `gh pr comment <n>` with the script's `comment` field. Set `queue.json`
