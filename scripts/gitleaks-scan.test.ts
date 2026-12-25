@@ -4,7 +4,7 @@ import * as fs from 'fs';
 import * as path from 'path';
 import { IS_WINDOWS, withTempDir } from './lib/test-fixtures.ts';
 
-// Only the offline branches are exercised: each case exits before the script downloads gitleaks.
+// Nothing here touches the network: a case ends before the download, or runs with stubs for it.
 const SCRIPT_PATH = path.join(import.meta.dir, 'gitleaks-scan.sh');
 
 // Isolated from the developer's git config (hooks, signing) so fixture commits stay hermetic.
@@ -118,6 +118,126 @@ describe.skipIf(IS_WINDOWS)('gitleaks-scan.sh offline guards', () => {
       const r = scanPastGuards(dir, base, head);
       expect(r.stderr).not.toContain('refused');
       expect(r.status).toBe(CURL_STUB_EXIT);
+    });
+  });
+
+  // Past the download: `sha256sum` answers with the pin and `tar` unpacks a stand-in for gitleaks. Like the real one, it searches
+  // the patches of `git log -p -U0 <log-opts>` and ignores what git prints on stderr and how it ends.
+  const LEAK = 'LEAKED-MARKER';
+  const FAKE_GITLEAKS = `#!/bin/sh
+for arg; do case "$arg" in --log-opts=*) opts=\${arg#--log-opts=} ;; esac; done
+if git log -p -U0 $opts 2>/dev/null | grep -aq '^+.*${LEAK}'; then exit 1; fi
+`;
+  const fullScan = (dir: string, base: string, env: Record<string, string> = {}) =>
+    withTempDir('gitleaks-bin', (bin) => {
+      const put = (name: string, body: string) => fs.writeFileSync(path.join(bin, name), body, { mode: 0o755 });
+      put('gitleaks-stub', FAKE_GITLEAKS);
+      put('uname', '#!/bin/sh\n[ "$1" = -m ] && echo x86_64 || echo Linux\n');
+      put('curl', '#!/bin/sh\n: > "$3"\n');
+      put('sha256sum', '#!/bin/sh\necho "a65b5253807a68ac0cafa4414031fd740aeb55f54fb7e55f386acb52e6a840eb  $1"\n');
+      put('tar', `#!/bin/sh\ncp "${bin}/gitleaks-stub" "$4/gitleaks"\n`);
+      return spawnSync('sh', [SCRIPT_PATH, base, git(dir, 'rev-parse', 'HEAD')], {
+        cwd: dir,
+        encoding: 'utf-8',
+        env: { ...GIT_ENV, PATH: `${bin}:${process.env.PATH}`, RUNNER_TEMP: bin, ...env },
+      });
+    });
+  const configEnv = (key: string, value: string) => ({ GIT_CONFIG_COUNT: '1', GIT_CONFIG_KEY_0: key, GIT_CONFIG_VALUE_0: value });
+  /** Merges `branches` into HEAD, with `files` as the hand edit of the merge commit. */
+  const mergeCommit = (dir: string, branches: string[], files: Record<string, string>): void => {
+    git(dir, 'merge', '-q', '--no-ff', '--no-commit', ...branches);
+    for (const [rel, content] of Object.entries(files)) fs.writeFileSync(path.join(dir, rel), content);
+    git(dir, 'add', '-A');
+    git(dir, 'commit', '-q', '-m', 'merge');
+  };
+  const branchWith = (dir: string, name: string, from: string, rel: string, content?: string): void => {
+    git(dir, 'switch', '-q', '-c', name, from);
+    commitFile(dir, rel, content);
+  };
+
+  test('a clean range passes', () => {
+    withTempDir('gitleaks-clean', (dir) => {
+      const base = initRepo(dir);
+      commitFile(dir, 'a.txt');
+      expect(fullScan(dir, base).status).toBe(0);
+    });
+  });
+
+  describe('a secret is found in what git log leaves out by default', () => {
+    const hidden: Record<string, { files: Record<string, string>; env?: Record<string, string> }> = {
+      'a file with a -diff attribute': { files: { '.gitattributes': '*.dat -diff\n', 'a.dat': `${LEAK}\n` } },
+      'a file with a NUL byte': { files: { 'a.bin': `x\0y\n${LEAK}\n` } },
+      'a file a textconv masks': { files: { '.gitattributes': '*.env diff=mask\n', 'a.env': `${LEAK}\n` }, env: configEnv('diff.mask.textconv', 'sed s/.*/masked/') },
+      'color.ui=always': { files: { 'a.txt': `${LEAK}\n` }, env: configEnv('color.ui', 'always') },
+    };
+    for (const [name, { files, env }] of Object.entries(hidden)) {
+      test(name, () => {
+        withTempDir('gitleaks-hidden', (dir) => {
+          const base = initRepo(dir);
+          for (const [rel, content] of Object.entries(files)) commitFile(dir, rel, content);
+          expect(fullScan(dir, base, env).status).toBe(1);
+        });
+      });
+    }
+
+    test('a commit that a replace ref covers with a clean one', () => {
+      withTempDir('gitleaks-replace', (dir) => {
+        const base = initRepo(dir);
+        const leaked = commitFile(dir, 'a.txt', `${LEAK}\n`);
+        branchWith(dir, 'clean', base, 'a.txt', 'clean\n');
+        const clean = git(dir, 'rev-parse', 'HEAD');
+        git(dir, 'replace', leaked, clean);
+        git(dir, 'switch', '-q', '--detach', leaked);
+        expect(fullScan(dir, base).status).toBe(1);
+      });
+    });
+
+    for (const parents of [2, 3]) {
+      test(`the hand edit of a merge with ${parents} parents`, () => {
+        withTempDir('gitleaks-merge', (dir) => {
+          const base = initRepo(dir);
+          const sides = Array.from({ length: parents - 1 }, (_, i) => `side${i}`);
+          for (const side of sides) branchWith(dir, side, base, `${side}.txt`);
+          branchWith(dir, 'topic', base, 'topic.txt');
+          mergeCommit(dir, sides, { 'topic.txt': `${LEAK}\n` });
+          expect(fullScan(dir, base).status).toBe(1);
+        });
+      });
+    }
+  });
+
+  test('a merge of the base is not judged by what the base already holds', () => {
+    withTempDir('gitleaks-merge-base', (dir) => {
+      const fork = initRepo(dir);
+      commitFile(dir, 'old.txt', `${LEAK}\n`);
+      const base = commitFile(dir, '.gitleaksignore');
+      branchWith(dir, 'topic', fork, 'topic.txt');
+      mergeCommit(dir, [base], {});
+      expect(fullScan(dir, base).status).toBe(0);
+    });
+  });
+
+  test('an allowlist file added by the hand edit of a merge is refused', () => {
+    withTempDir('gitleaks-merge-allowlist', (dir) => {
+      const base = initRepo(dir);
+      branchWith(dir, 'side', base, 'side.txt');
+      branchWith(dir, 'topic', base, 'topic.txt');
+      mergeCommit(dir, ['side'], { '.gitleaksignore': 'x\n' });
+      const r = fullScan(dir, base);
+      expect(r.status).toBe(1);
+      expect(r.stderr).toContain('refused');
+    });
+  });
+
+  test('an error git prints while it reads the patches exits 4, not as a clean range', () => {
+    withTempDir('gitleaks-git-error', (dir) => {
+      const base = initRepo(dir);
+      commitFile(dir, '.gitattributes', '*.x @bad\n');
+      commitFile(dir, 'a.txt');
+      const r = fullScan(dir, base);
+      expect(r.status).toBe(4);
+      expect(r.stderr).toContain('git could not read every patch');
+      expect(r.stderr).toContain('@bad');
     });
   });
 

@@ -1,20 +1,36 @@
 #!/bin/sh
 # Secret scan of a PR's own range with a pinned, checksum-verified gitleaks.
 # Usage: gitleaks-scan.sh <base-sha> <head-sha>
-# Exit: 0 clean, 1 finding or allowlist file in range, 2 no merge-base / bad usage, 3 checksum mismatch.
+# Exit: 0 scanned and clean, 1 finding or allowlist file in range, 2 no merge-base / bad usage, 3 checksum mismatch,
+# 4 git could not read every patch. Any other code is a tool that failed. Only 0 means the range was verified.
 set -eu
+export GIT_NO_REPLACE_OBJECTS=1 # a replace ref changes what git log shows, not what is pushed
 
 VERSION=8.28.0
 [ $# -eq 2 ] || { echo "usage: $0 <base-sha> <head-sha>" >&2; exit 2; }
 BASE=$(git merge-base "$1" "$2" 2>/dev/null || true)
 [ -n "$BASE" ] || { echo "no merge-base for $1 and $2" >&2; exit 2; }
 
+RANGE="$BASE..$2"
+
+# Runs "$@" on the commits of the range, with the options that make git print what each kind of commit changes. A merge shows
+# only what differs from git's own merge of its parents, not what it brings in; git has no such view for three or more parents.
+for_each_kind() {
+  "$@" --no-merges
+  [ -z "$(git rev-list -n 1 --min-parents=2 --max-parents=2 "$RANGE")" ] || "$@" --min-parents=2 --max-parents=2 --remerge-diff
+  [ -z "$(git rev-list -n 1 --min-parents=3 "$RANGE")" ] || "$@" --min-parents=3 --diff-merges=separate
+}
+
 # Allowlist files the scanner would read from the PR tree. Any commit in the range touching one fails,
 # so an add-then-remove across commits is caught too.
-if git log --name-only --format= "$BASE..$2" | grep -qE '(^|/)\.gitleaks(ignore|\.toml)$'; then
-  echo "refused: the range adds or modifies .gitleaksignore or .gitleaks.toml" >&2
-  exit 1
-fi
+refuse_allowlist() {
+  FILES=$(git log --name-only --format= "$@" "$RANGE") || exit 4
+  if printf '%s\n' "$FILES" | grep -qE '(^|/)\.gitleaks(ignore|\.toml)$'; then
+    echo "refused: the range adds or modifies .gitleaksignore or .gitleaks.toml" >&2
+    exit 1
+  fi
+}
+for_each_kind refuse_allowlist
 
 # Pinned per platform: GitHub-hosted Linux and the Mac mini pool (macOS ARM64). Checksums are from
 # gitleaks_${VERSION}_checksums.txt.
@@ -40,6 +56,19 @@ tar -xzf "$DIR/$ARCHIVE" -C "$DIR" gitleaks
 # Ruleset, ignore file and inline allow comments never come from the PR tree.
 printf '[extend]\nuseDefault = true\n' > "$DIR/config.toml"
 mkdir "$DIR/noignore"
-"$DIR/gitleaks" git --redact --no-banner --ignore-gitleaks-allow \
-  --config "$DIR/config.toml" --gitleaks-ignore-path "$DIR/noignore" \
-  --log-opts="$BASE..$2" .
+
+# gitleaks scans the patches git prints, so a line git leaves out is never scanned: a colored one, a binary or `-diff` file,
+# the input of a textconv or external diff command. When git prints an error, gitleaks drops its findings and exits 0; so
+# git first reads every patch without it.
+scan() {
+  LOG="--no-color --text --no-textconv --no-ext-diff $* $RANGE"
+  if ! git log -p -U0 $LOG >/dev/null 2>"$DIR/git-errors" || [ -s "$DIR/git-errors" ]; then
+    echo "git could not read every patch, so nothing was verified:" >&2
+    cat "$DIR/git-errors" >&2
+    exit 4
+  fi
+  "$DIR/gitleaks" git --redact --no-banner --ignore-gitleaks-allow \
+    --config "$DIR/config.toml" --gitleaks-ignore-path "$DIR/noignore" \
+    --log-opts="$LOG" .
+}
+for_each_kind scan

@@ -1,0 +1,38 @@
+---
+type: plan
+summary: "The secret scan reads what git log leaves out by default, and refuses a range git could not read"
+status: archived
+outcome: implemented
+review_trigger: "on issue-close #3216"
+created: 2026-12-25
+last_updated: 2026-12-25
+issue: "#3216"
+track: quick
+supersedes_adr: null
+---
+
+# Plan - Issue #3216
+
+## Objective
+`scripts/gitleaks-scan.sh` exits 0 only when every changed line of the range was read. The exit codes for a clean range, a finding, an allowlist file and an unknown base stay as they are.
+
+## Touch-Paths
+- `scripts/gitleaks-scan.sh`
+- `scripts/gitleaks-scan.test.ts`
+- plus all generated dist trees per `scripts/lib/build/targets.ts`
+
+## Documentation Impact
+None outside the script: its header is the one place that lists the exit codes. `recovery-protocol.md` names the scan and an open list of reasons; `pushRecovered` already turns every code other than 0 and 1 into `scan-failed`.
+
+## Root cause
+gitleaks scans the text of `git log -p`, not the files. What git leaves out of that text is not scanned, and gitleaks still says "no leaks found". It also drops its findings when git prints an error. The script passed a plain range and trusted exit 0.
+
+- **Chosen**: pass the options that make git print every changed line (`--no-color --text --no-textconv --no-ext-diff`), read merges in their own passes, ignore replace refs, and let git read the whole range once before gitleaks does. Any error there is exit 4.
+- **Merges**: `--remerge-diff` shows only what differs from git's own merge of two parents, so a merge of the base does not bring the base's history into the scan. Git has no such view for three or more parents; those are compared with each parent, which can only find more.
+- **Rejected**: scan the files of the head instead. A secret that was added and removed inside the range is still published.
+- **Rejected**: one pass with `--diff-merges=separate` for every merge. Each merge of the base would report what the base already holds.
+- **Rejected**: read gitleaks' own output for "ERR" or for the number of commits. The text is not a contract, and the number is right in most of the cases above.
+
+## Task Breakdown
+- [ ] **Scanner**: the options, the three kinds of commit, the allowlist check on the same three kinds, exit 4. — **AC**: every case of the issue and of its comment is found or refused with the pinned binary; the four existing results are unchanged.
+- [ ] **Specs**: offline, with a stand-in for gitleaks that searches the text git prints for the options it was given. — **AC**: each hidden case has a spec that fails with the old script; no spec opens the network.
