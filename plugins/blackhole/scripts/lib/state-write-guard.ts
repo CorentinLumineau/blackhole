@@ -351,8 +351,8 @@ const asRecord = (value: unknown): Record<string, unknown> | undefined =>
   typeof value === 'object' && value !== null && !Array.isArray(value) ? (value as Record<string, unknown>) : undefined;
 
 // The fields a forge-sync link of an entry's own PR writes: the PR number, the phase, `pr_facts` (the facts forge-sync derives from that PR),
-// and the review state, which the entry takes over from the other issues of that PR and loses for an earlier one.
-const ADVANCE_KEYS = ['pr', 'phase', 'pr_facts', 'last_review', 'review_iteration'];
+// the review state, which the entry takes over from the other issues of that PR and loses for an earlier one, and the CI watch of an earlier one, which it loses too.
+const ADVANCE_KEYS = ['pr', 'phase', 'pr_facts', 'last_review', 'review_iteration', 'ci_watch'];
 // Fields the forge sync derives from the issue on every pass (`syncQueue`, `reconcile` in scripts/lib/forge-sync.ts).
 // One missing here refuses every sync that changes it together with an advance.
 const RECONCILE_KEYS = ['title', 'labels', 'milestone', 'size', 'ac_count', 'depends_on', 'landed_deps', 'pareto', 'touch_paths', 'touch_paths_stamp', 'epic_parent', 'kind'];

@@ -60,11 +60,14 @@ export const openIssuesOfPr = (issues: Record<string, QueueIssue>, pr: number): 
     .sort((a, b) => a - b);
 
 /**
- * The review state of pull request `pr`, read off its entries: the newest verdict and the highest round count. An unreadable date is the oldest.
- * An entry still linked to another pull request gives nothing: its verdict and rounds are of that one.
+ * Why nothing about pull request `pr` is recorded through this entry, or null when it may be. An entry linked to another one holds the verdict and
+ * the rounds of that one: they would count for `pr`, and be overwritten.
  */
-export const prReviewOf = (members: QueueIssue[], pr: number): { last_review?: LastReview; review_iteration: number } => {
-  const entries = members.filter((e) => (e.pr ?? pr) === pr);
+export const otherPrReason = (issue: number, entry: QueueIssue, pr: number): string | null =>
+  typeof entry.pr === 'number' && entry.pr !== pr ? `issue #${issue} is linked to PR #${entry.pr}, not #${pr}: run the forge sync first, or name an issue of PR #${pr}` : null;
+
+/** The review state of one pull request, read off its entries: the newest verdict and the highest round count. An unreadable date is the oldest. */
+export const prReviewOf = (entries: QueueIssue[]): { last_review?: LastReview; review_iteration: number } => {
   const time = (review: LastReview): number => Date.parse(review.at) || 0;
   const [newest] = entries.flatMap((e) => e.last_review ?? []).sort((a, b) => time(b) - time(a));
   return { ...(newest ? { last_review: newest } : {}), review_iteration: Math.max(0, ...entries.map((e) => Number(e.review_iteration) || 0)) };

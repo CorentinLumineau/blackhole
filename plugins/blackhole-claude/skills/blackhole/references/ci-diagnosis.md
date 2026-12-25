@@ -142,7 +142,8 @@ bun run "${BLACKHOLE_PLUGIN_ROOT:-${CLAUDE_PLUGIN_ROOT:?blackhole plugin root un
    - **Once per head**: the same PR and head recorded twice counts once (`recorded: false`).
    - **Refusals** (exit 1, nothing written): an `undiagnosed` result, an `environment` one unless
      `--environment-rerun-used` says the one repair rerun was spent, and a named issue that waits for the owner below the
-     round limit, whose note the round would replace: record it after the answer. A refused queue write restores the ledger.
+     round limit, whose note the round would replace: record it after the answer. So is an issue linked to another PR, here and in
+     `record-review.ts`: run the forge sync first. A refused queue write restores the ledger.
 3. **STOP** merge protocol steps 3–5 for this turn — do not attempt `gh pr merge`.
 4. **Spawn implementer** on the next scheduling pass with CI context (below), or continue the
    warm one per `orchestrator-delegation.md` § Fix-round continuation (SendMessage).
