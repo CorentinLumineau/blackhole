@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'bun:test';
-import { checkpointSection } from './dashboard.ts';
+import { checkpointSection } from './checkpoint.ts';
 import { buildBlockers, buildHeadline } from './overview.ts';
 import type { StageCounts } from './types.ts';
 
