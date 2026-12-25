@@ -232,7 +232,7 @@ rebased source is a latent conflict for the *next* PR, not a fixed one.
 
    ```bash
    git -C <repo-root> fetch origin <headRefName>
-   bun run --cwd <plugin root> "${BLACKHOLE_PLUGIN_ROOT:-${CLAUDE_PLUGIN_ROOT:?blackhole plugin root unset, see blackhole#1269}}"/scripts/review-worktree.ts --repo <abs repo-root> --commit <headRefOid> --path <scratchpad>/wt-<issue>-conflict-<headRefOid>
+   bun run --cwd "$BLACKHOLE_PLUGIN_ROOT" "${BLACKHOLE_PLUGIN_ROOT:-${CLAUDE_PLUGIN_ROOT:?blackhole plugin root unset, see blackhole#1269}}"/scripts/review-worktree.ts --repo <abs repo-root> --commit <headRefOid> --path <scratchpad>/wt-<issue>-conflict-<headRefOid>
    ```
 
    No git hook runs in that new worktree, since a relative `core.hooksPath` would run the hooks the PR brings: run the project's

@@ -172,10 +172,10 @@ describe('conflict worker delegation', () => {
       const wt = join(dir, `wt-9-conflict-${oid}`);
       const run = (command: string) => {
         const filled = Object.entries({
-          'plugin root': join(import.meta.dir, '..'), 'abs repo-root': repo, 'repo-root': repo, scratchpad: dir, issue: '9', worktree: wt, headRefName: 'claude/issue-9-2', headRefOid: oid,
+          'abs repo-root': repo, 'repo-root': repo, scratchpad: dir, issue: '9', worktree: wt, headRefName: 'claude/issue-9-2', headRefOid: oid,
         }).reduce((c, [name, value]) => c.replaceAll(`<${name}>`, value), command);
         expect(filled).not.toMatch(/<\w[\w -]*>/);
-        return spawnSync('bash', ['-ec', filled], { cwd: dir, encoding: 'utf8', env: cleanGitEnv() }).status;
+        return spawnSync('bash', ['-ec', filled], { cwd: dir, encoding: 'utf8', env: { ...cleanGitEnv(), BLACKHOLE_PLUGIN_ROOT: join(import.meta.dir, '..') } }).status;
       };
       expect(run(open)).toBe(0);
       expect(issuesOf({ path: wt, branch: null })).toEqual(['9']);

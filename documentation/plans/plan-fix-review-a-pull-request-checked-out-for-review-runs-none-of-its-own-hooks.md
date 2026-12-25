@@ -57,3 +57,5 @@ The attacker writes the branch of a pull request, hook files included. The revie
 
 ## Scope Amendments
 - 2026-12-25 — widen — `scripts/stack-docs-contract.test.ts` — it runs the conflict worker commands of the protocol text, which now call the new script
+- 2026-12-25 — widen — `scripts/lib/e2e/coverage.ts`, `scripts/lib/e2e/coverage.test.ts` — the coverage check asks every new script for a tier
+- 2026-12-25 — widen — `fixtures/evals/fixtures.lock.json` — the lock holds the hash of `src/agents/reviewer.md`
