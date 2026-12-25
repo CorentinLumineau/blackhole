@@ -61,25 +61,44 @@ export const runGit: GitRunner = (cwd, args) => {
   return r.status === 0 ? r.stdout : null;
 };
 
+type GuardQueueIssues = Record<string, { pr?: unknown; worktree?: unknown; adopted?: unknown }>;
+
+/** Shared snapshot of `queue.json` issues and `refs/remotes/origin` branches for batch claim guards. */
+export type GuardContext = {
+  issues: GuardQueueIssues;
+  branches: Array<{ ref: string; committedAt: string }>;
+};
+
+/** Loads `queue.json` and enumerates `refs/remotes/origin` once so batch callers avoid N+1 disk/git reads. */
+export const readGuardContext = (campaignDir: string, git: GitRunner): GuardContext => {
+  const queuePath = path.join(campaignDir, 'queue.json');
+  const queue = fs.existsSync(queuePath) ? (readJsonFile(queuePath, queuePath) as { issues?: GuardQueueIssues }) : {};
+  const refs = git(path.dirname(path.resolve(campaignDir)), ['for-each-ref', '--format=%(refname:short)%09%(committerdate:iso-strict)', 'refs/remotes/origin']) ?? '';
+  const branches = refs
+    .split(/\r?\n/)
+    .map((line) => line.split('\t'))
+    .filter((cols) => cols.length === 2 && cols[0] !== '')
+    .map(([ref, committedAt]) => ({ ref, committedAt }));
+  return { issues: queue.issues ?? {}, branches };
+};
+
 /** The queue entry's own view of the issue and the remote refs, for the claim guard. */
 export const guardFor = (
   campaignDir: string,
   issue: number,
   git: GitRunner,
+  context?: GuardContext,
 ): { guard: Omit<ClaimGuard, 'probeOnly'>; entryPr: number | null; adoptedPr: number | null } => {
-  const queuePath = path.join(campaignDir, 'queue.json');
-  const queue = fs.existsSync(queuePath) ? (readJsonFile(queuePath, queuePath) as { issues?: Record<string, { pr?: unknown; worktree?: unknown; adopted?: unknown }> }) : {};
-  const entry = queue.issues?.[String(issue)];
+  const { issues, branches } = context ?? readGuardContext(campaignDir, git);
+  const entry = issues[String(issue)];
   const worktree = typeof entry?.worktree === 'string' && fs.existsSync(entry.worktree) ? entry.worktree : null;
   const ownBranch = worktree ? (git(worktree, ['rev-parse', '--abbrev-ref', 'HEAD'])?.trim() || null) : null;
-  const refs = git(path.dirname(path.resolve(campaignDir)), ['for-each-ref', '--format=%(refname:short)%09%(committerdate:iso-strict)', 'refs/remotes/origin']) ?? '';
-  const branches = refs.split(/\r?\n/).map((line) => line.split('\t')).filter((cols) => cols.length === 2 && cols[0] !== '').map(([ref, committedAt]) => ({ ref, committedAt }));
   const marker = entry ? liveMarker(entry as Parameters<typeof liveMarker>[0]) : null;
   const adopted = marker !== null;
   const entryPr = typeof entry?.pr === 'number' ? entry.pr : null;
   const adoptedPr = marker ? marker.pr : null;
   return {
-    guard: { hasOwnPr: entryPr !== null, ...(adopted ? { adopted } : {}), branches, ownBranch },
+    guard: { hasOwnPr: entryPr !== null, ...(adopted ? { adopted } : {}), branches: [...branches], ownBranch },
     entryPr,
     adoptedPr,
   };
@@ -152,7 +171,9 @@ export async function runClaim(argv: string[], opts: { adapter?: ForgeAdapter; g
   const adapter = opts.adapter ?? adapterForCampaign(campaignDir, { repo: config.repo as string, forge: config.forge });
   if (release !== null) return { ...(await adapter.release(issue, lane as string)), issue, lane };
 
-  const views = new Map(issues.map((n) => [n, guardFor(campaignDir, n, opts.git ?? runGit)] as const));
+  const git = opts.git ?? runGit;
+  const guardContext = readGuardContext(campaignDir, git);
+  const views = new Map(issues.map((n) => [n, guardFor(campaignDir, n, git, guardContext)] as const));
   const ownPrs = new Set([...views.values()].flatMap(({ entryPr, adoptedPr }) => [entryPr, adoptedPr]).filter((n) => n !== null));
   const openPrs = typeof adapter.prList === 'function' ? await adapter.prList({ state: 'open', limit: COUNT_LIMIT }) : [];
   const listTruncated = openPrs.length >= COUNT_LIMIT;

@@ -541,12 +541,14 @@ export async function withForge(
     const config = (fs.existsSync(configPath) ? readJsonFile(configPath, configPath) : {}) as { repo?: string; forge?: string; catchup?: unknown };
     if (!config.repo && !opts.adapter) throw new Error(`${configPath} has no "repo": the forge cannot be read.`);
     // Only this leg reads the forge: every other caller starts without the claim and adapter code.
-    const { guardFor, probeIssue, runGit } = await import('./claim.ts');
+    const { guardFor, probeIssue, readGuardContext, runGit } = await import('./claim.ts');
     const { adapterForCampaign } = await import('./lib/forge-adapter/for-campaign.ts');
     const adapter = opts.adapter ?? adapterForCampaign(campaignDir, { repo: config.repo as string, forge: config.forge as never });
     const { lane, leaseHours } = readLaneConfig(config);
+    const git = opts.git ?? runGit;
+    const guardContext = issues.length > 0 ? readGuardContext(campaignDir, git) : undefined;
     probeFor = async (issue) => {
-      const { guard } = guardFor(campaignDir, issue, opts.git ?? runGit);
+      const { guard } = guardFor(campaignDir, issue, git, guardContext);
       // This campaign's own lane is never a peer: its label (ownLanes) and its `<lane>/issue-N` branches (filtered here, since the claim guard only knows one ownBranch).
       const own = { ...guard, ownLanes: [...ownLanes(lane)], branches: (guard.branches ?? []).filter((b) => !isCampaignWorkerBranch(b.ref, lane)) };
       const probe = await probeIssue(adapter, issue, own, { leaseHours });
