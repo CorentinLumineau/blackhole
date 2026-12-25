@@ -1214,19 +1214,13 @@ describe('decide plan critic', () => {
     expect(calls[3].prompt.match(/<\/UNTRUSTED-CRITIC-OUTPUT>/g)).toHaveLength(1);
   });
 
-  test('a finding counts although the critic also names a text it did not get', async () => {
-    const { outcome, labels } = await decide({ critics: [{ findings: [GAP], not_read: 'issue #6 waits' }, { findings: [] }] });
-    expect(labels.slice(2)).toEqual(['plan critic 1 #5', 'plan revision #5', 'plan critic 2 #5']);
-    expect(outcome.plan_critic).toEqual(audits([GAP], []));
-  });
-
   test('a nit sends nothing back', async () => {
     const { labels, outcome } = await decide({ critics: [{ findings: [{ ...GAP, severity: 'nit' }] }] });
     expect(labels).toHaveLength(3);
     expect(outcome.outcome).toBe('implement');
   });
 
-  test.each([[null], [{}], [{ findings: [], not_read: 'issue #5 waits' }], [new Error('boom')]])('a critic answering %p is recorded as not run and does not block', async (answer) => {
+  test.each([[null], [{}], [{ findings: [], not_read: 'issue #5 waits' }], [{ findings: [GAP], not_read: 'issue #6 waits' }], [new Error('boom')]])('a critic answering %p is recorded as not run and does not block', async (answer) => {
     const { outcome, labels } = await decide({ critics: [answer] });
     expect(labels).toHaveLength(3);
     expect(outcome.outcome).toBe('implement');

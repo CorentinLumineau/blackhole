@@ -1,4 +1,4 @@
-import { underHold } from './author-trust.ts';
+import { awaitsAcceptance, underHold } from './author-trust.ts';
 import type { Initiative, QueueIssue, QueueJson } from './campaign-status/types.ts';
 import { terminalOf } from './lifecycle.ts';
 import { resumed } from './stop-rules.ts';
@@ -34,7 +34,7 @@ export function moveEntry(queue: QueueJson, move: Move, at: string): Moved {
     // The start of work is not put under a wait for acceptance: the write guard has to see it, to refuse it.
     const after = move.to === 'in-flight' ? change(entry) : underHold(entry, change);
     next.issues![String(move.issue)] = after;
-    return { queue: { ...next, refreshed_at: at }, moved: `#${move.issue}`, from, ...(after.status === move.to ? {} : { waits: true as const }) };
+    return { queue: { ...next, refreshed_at: at }, moved: `#${move.issue}`, from, ...(after.status === 'blocked' && awaitsAcceptance(after) ? { waits: true as const } : {}) };
   }
   const ini = next.initiatives?.[move.initiative];
   if (!ini) throw new Error(`initiative ${move.initiative} is not in the queue`);

@@ -426,8 +426,8 @@ describe('state branch store (ADR-049)', () => {
     }
   });
 
-  test('a block one clone wrote on running work lies under the wait the other began, with its status', () => {
-    const base = { status: 'in-flight', phase: 'review', pr: 7, notes: null };
+  test.each([null, INGEST_NOTE, 'ci-red'])('a block one clone wrote on running work (note %p) lies under the wait the other began, with its status', (notes) => {
+    const base = { status: 'in-flight', phase: 'review', pr: 7, notes };
     const blocked = { ...base, status: 'blocked', notes: 'awaiting-user: which one?' };
     const waiting = asHeld(base, OUTSIDE_AUTHOR);
     for (const [local, remote] of [[blocked, waiting], [waiting, blocked]]) {

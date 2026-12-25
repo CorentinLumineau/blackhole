@@ -119,7 +119,9 @@ const mergeQueueEntry = (
   const [base, local, remote] = [baseEntry, localEntry, remoteEntry].map((e): Record<string, unknown> => {
     const lifted = withoutHold(e as QueueIssue) as Record<string, unknown>;
     // The start of a wait took the worker off. That is no step of the work, and as one it would outvote the status the other side wrote with its note.
-    const under = baseEntry.status === 'in-flight' && awaitsAcceptance(e as QueueIssue) && e.status === 'blocked' && e.held_from === undefined ? { ...lifted, status: 'in-flight' } : lifted;
+    const from = (e as QueueIssue).held_from;
+    const onlyStopped = from === undefined || (from.status === 'ready' && from.notes === (baseEntry.notes ?? null));
+    const under = baseEntry.status === 'in-flight' && awaitsAcceptance(e as QueueIssue) && e.status === 'blocked' && onlyStopped ? { ...lifted, status: 'in-flight' } : lifted;
     return (localWaits || remoteWaits) && under.notes === INGEST_NOTE ? { ...under, notes: null } : under;
   });
   const out = mergeRecord3Way(base, local, remote);

@@ -70,9 +70,11 @@ describe('acceptanceOf', () => {
   });
 });
 
-test('the digest ignores spacing and nothing else', () => {
+test('the digest ignores the kind of line end and blanks at the end, and nothing else', () => {
   const plain = textDigest(issue());
-  expect(textDigest(issue({ body: 'As  CSV.\r\n' }))).toBe(plain);
+  expect(textDigest(issue({ body: 'As CSV.\r\n' }))).toBe(plain);
+  expect(textDigest(issue({ body: 'a\r\nb' }))).toBe(textDigest(issue({ body: 'a\nb' })));
+  for (const body of ['As\nCSV.', 'As  CSV.', '    As CSV.']) expect(textDigest(issue({ body }))).not.toBe(plain);
   expect(textDigest(issue({ body: 'As CSV.\n\nPareto: gain=6 effort=3 priority=48' }))).not.toBe(plain);
   expect(textDigest(issue({ title: 'Other' }))).not.toBe(plain);
   expect(isUnacceptedText({ accepted_text: plain }, issue())).toBe(false);
@@ -182,7 +184,13 @@ test.each([
   ['This waits until somebody comments `Owner decision PD-0`.', false],
   ['```\nOwner decision PD-0\n```', false],
   ['```\nOwner decision PD-0', false],
-  ['```\ncode\n```\nOwner decision PD-0', true],
+  ['Owner decision PD-0\n\n```\ncode\n```', true],
+  ['```\ncode\n```\nOwner decision PD-0', false],
+  ['````\n```\nOwner decision PD-0\n```\n````', false],
+  ['- ~~~\n  Owner decision PD-0\n  ~~~', false],
+  ['For example:\n\n    Owner decision PD-0', false],
+  ['For example:\n\n\tOwner decision PD-0', false],
+  ['<!--\nOwner decision PD-0\n-->', false],
   ['Owner decision PD-0: rejected', false],
   ['Owner decision PD-12', false],
 ])('isAcceptComment reads %j as %p', (body, expected) => expect(isAcceptComment(body)).toBe(expected));

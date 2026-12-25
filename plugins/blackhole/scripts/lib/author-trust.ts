@@ -17,11 +17,15 @@ export const ACCEPT_LABEL = 'ready';
 /** The id of the owner decision that does the same, as a comment. */
 export const ACCEPT_DECISION = 'PD-0';
 
-const FENCED = /^[ \t]*(```|~~~)[\s\S]*?(?:^[ \t]*\1|(?![\s\S]))/gm;
-const ACCEPT_LINE = new RegExp(`^[ \\t]*Owner decision ${ACCEPT_DECISION}[ \\t]*\\.?[ \\t]*\\r?$`, 'im');
+/** What can make a later line of a comment part of a code block or an HTML comment. Where one ends is for Markdown to say, so none may stand before the phrase. */
+const MAY_ENCLOSE = /```|~~~|</;
+const ACCEPT_LINE = new RegExp(`^ {0,3}Owner decision ${ACCEPT_DECISION}[ \\t]*\\.?[ \\t]*\\r?$`, 'im');
 
 /** Whether a comment accepts the issue: the phrase alone on a line, so a quote of it or a sentence about it does not. */
-export const isAcceptComment = (body: string): boolean => ACCEPT_LINE.test(body.replace(FENCED, ''));
+export const isAcceptComment = (body: string): boolean => {
+  const at = body.search(ACCEPT_LINE);
+  return at >= 0 && !MAY_ENCLOSE.test(body.slice(0, at));
+};
 
 /** The hold notes. They start with `awaiting-owner:`, so every reader of an owner gate knows them. */
 export const OUTSIDE_AUTHOR = `awaiting-owner: filed by an outside account, label it \`${ACCEPT_LABEL}\` to accept it`;
@@ -129,10 +133,10 @@ export const withoutText = (issue: ForgeIssue): ForgeIssue => ({
   body: '',
 });
 
-/** Identifies the text the owner accepted. The campaign writes nothing into that text (`applyScores`), so another digest is an edit by somebody else. */
+/** Identifies the text the owner accepted. Only the kind of line end and blanks at the very end are left out: a line break elsewhere can change what a text says. The campaign writes nothing into that text (`applyScores`), so another digest is an edit by somebody else. */
 export const textDigest = ({ title, body }: Pick<ForgeIssue, 'title' | 'body'>): string =>
   createHash('sha256')
-    .update(`${title}\n${body ?? ''}`.replace(/\s+/g, ' ').trim())
+    .update(`${title}\n${body ?? ''}`.replace(/\r\n?/g, '\n').trimEnd())
     .digest('hex');
 
 /** Whether the owner accepted another text than the issue has now, so nothing may read it before the next sync judged it. */

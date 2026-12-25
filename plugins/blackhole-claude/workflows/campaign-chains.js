@@ -418,7 +418,7 @@ const notRun = (reason) => ({ critic_status: 'not_run', findings: [], reason })
 const auditPlan = async (it, round) => {
   try {
     const got = await agent(planCriticPrompt(it), { agentType: role('planner'), model: 'sonnet', label: `plan critic ${round} #${it.issue}`, phase: 'Decide', schema: PLAN_CRITIC_SCHEMA })
-    if (got && got.not_read && !(got.findings || []).length) return notRun(`the critic got no issue text: ${got.not_read}`)
+    if (got && got.not_read) return notRun(`the critic got no issue text: ${got.not_read}`)
     return got && Array.isArray(got.findings) ? { critic_status: 'completed', findings: got.findings } : notRun('the critic returned no findings list')
   } catch (err) {
     return notRun(messageOf(err))

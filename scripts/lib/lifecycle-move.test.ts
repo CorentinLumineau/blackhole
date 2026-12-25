@@ -31,9 +31,12 @@ describe('moveEntry', () => {
     expect(answered.queue.issues!['7']).toEqual({ status: 'blocked', phase: 'review', pr: 9, notes: OUTSIDE_AUTHOR, awaiting_acceptance: true });
     expect(withoutHold(answered.queue.issues!['7'])).toMatchObject({ status: 'ready', notes: null });
 
-    const asked = moveEntry(held, { kind: 'issue', issue: 7, to: 'blocked', notes: 'awaiting-user: scope' }, AT).queue.issues!['7'];
-    expect(withoutHold(asked)).toMatchObject({ status: 'blocked', notes: 'awaiting-user: scope' });
-    expect(moveEntry(held, { kind: 'issue', issue: 7, to: 'closed' }, AT).queue.issues!['7']).toMatchObject({ status: 'closed', phase: 'done', awaiting_acceptance: true });
+    const asked = moveEntry(held, { kind: 'issue', issue: 7, to: 'blocked', notes: 'awaiting-user: scope' }, AT);
+    expect(asked.waits).toBe(true);
+    expect(withoutHold(asked.queue.issues!['7'])).toMatchObject({ status: 'blocked', notes: 'awaiting-user: scope' });
+    const closed = moveEntry(held, { kind: 'issue', issue: 7, to: 'closed' }, AT);
+    expect(closed.waits).toBeUndefined();
+    expect(closed.queue.issues!['7']).toMatchObject({ status: 'closed', phase: 'done', awaiting_acceptance: true });
   });
 
   test('the start of work on an entry that waits for acceptance is left for the write guard to refuse', () => {
