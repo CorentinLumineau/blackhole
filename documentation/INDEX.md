@@ -862,6 +862,7 @@
 | reviews/review-initiatives-take-milestones-from-a-plan-file-in-the-repo-and-write-their-results.md | Review artifact for issue #2724 (LGTM) | review | current | on file change |
 | reviews/review-journal-de-d-cisions-consultable.md | Review artifact for issue #2046 (LGTM) | review | current | on file change |
 | reviews/review-kaizen-bug-forge-sync-releases-a-fold-delivered-issue-to-ready-when-its-closed-p.md | Review artifact for issue #2344 (LGTM) | review | current | on file change |
+| reviews/review-kaizen-nested-o-i-m-loop-in-closecandidates-compiles-regexp-and-re-parses-every.md | Review artifact for issue #3225 (LGTM) | review | current | on file change |
 | reviews/review-kaizen-release-cadence-publish-a-pushed-tag-that-has-no-release.md | Review artifact for issue #2760 (LGTM) | review | current | on file change |
 | reviews/review-kaizen-the-forge-adapter-exports-command-runners-nobody-imports-from-it.md | Review artifact for issue #3173 (LGTM) | review | current | on file change |
 | reviews/review-kaizen-the-status-page-is-called-current-after-a-question-was-parked-or-the-scop.md | Review artifact for issue #3172 (LGTM) | review | current | on file change |
