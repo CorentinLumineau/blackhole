@@ -1,3 +1,5 @@
+import { needsDesign } from './route-flags.ts';
+
 // The closed vocabulary of drain steps and the one definition of which are light and which heavy.
 // A worker step is spawned for an own open PR; an action is a script the orchestrator runs itself.
 // A chain step is one step of a new issue's route (`ROUTE_CHAINS`); it shares the weight table.
@@ -33,7 +35,7 @@ type Flags = Record<string, unknown>;
 /** Ordered, first match wins: brainstorm, design, docs, skip, investigate, research, default (parks are handled before this table). */
 export const ROUTE_CHAINS: Array<{ name: string; when: (route: Flags) => boolean; steps: ChainStep[] }> = [
   { name: 'brainstorm', when: (r) => r.needs_brainstorm === true, steps: ['brainstorm', 'design', 'plan', 'implement', 'review'] },
-  { name: 'design', when: (r) => r.needs_design === true, steps: ['design', 'plan', 'implement', 'review'] },
+  { name: 'design', when: needsDesign, steps: ['design', 'plan', 'implement', 'review'] },
   { name: 'docs', when: (r) => r.task_type === 'docs', steps: ['plan', 'implement-docs', 'review'] },
   { name: 'skip', when: (r) => r.plan_mode === 'skip', steps: ['plan', 'implement', 'review'] },
   { name: 'investigate', when: (r) => r.needs_investigation === true, steps: ['investigate', 'plan', 'implement', 'review'] },
