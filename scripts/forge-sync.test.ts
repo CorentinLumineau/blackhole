@@ -376,6 +376,22 @@ describe('forge-sync of issues by authors who are not trusted', () => {
     expect((read('queue.json').issues as Record<string, { status: string }>)['1'].status).toBe(status);
   });
 
+  test('an acceptance of a text that came after the list was read queues the issue with that text, not with the one in the list', async () => {
+    configure({ forge: 'github' });
+    const listed = issue(1, by('someone', { authorAssociation: 'NONE', body: 'As CSV.' }));
+    const edited = { ...listed, body: 'As PDF.' };
+    const comments = { 1: [{ id: 1, body: 'Owner decision PD-0', createdAt: '2026-11-17T11:00:00Z', authorAssociation: 'OWNER' }] };
+    const textTimes = { 1: { body: edited.body, edited: '2026-11-17T10:00:00Z', labelled: null } };
+    const sync = async (row: ForgeIssue) => {
+      await runForgeSync(campaign(), { adapter: fakeForge({ forge: 'github', issues: [row], prs: { all: [] }, comments, textTimes }), now: NOW });
+      return (read('queue.json').issues as Record<string, { status: string; accepted_text?: string }>)['1'];
+    };
+    const first = await sync(listed);
+    expect(first).toMatchObject({ status: 'blocked', awaiting_acceptance: true, title: 'Issue by someone' });
+    expect(first).not.toHaveProperty('accepted_text');
+    expect(await sync(edited)).toMatchObject({ status: 'ready', accepted_text: textDigest(edited) });
+  });
+
   test.each(['gitea', 'gitlab'] as const)('on %s neither a comment of the owner nor the label accepts an outside issue, whenever its text was edited', async (forge) => {
     configure({ forge });
     const said = Date.parse('2026-11-17T11:00:00.000Z');

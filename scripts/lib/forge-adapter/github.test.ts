@@ -342,8 +342,8 @@ describe('GitHubForgeAdapter (REST)', () => {
 
     test('textTimes asks for the edits and labels of the issue in one read, and throws when it fails', async () => {
       const nodes = [{ __typename: 'LabeledEvent', createdAt: '2026-11-12T00:00:00Z', actor: { __typename: 'User', login: 'boss' }, label: { name: 'ready' } }];
-      mockApi(() => ({ stdout: { data: { repository: { issue: { lastEditedAt: '2026-11-11T00:00:00Z', author: { login: 'someone' }, timelineItems: { nodes } } } } } }));
-      expect(await adapter.textTimes(78, 'ready')).toEqual({ edited: '2026-11-11T00:00:00Z', labelled: '2026-11-12T00:00:00Z' });
+      mockApi(() => ({ stdout: { data: { repository: { issue: { title: 't', body: 'b', lastEditedAt: '2026-11-11T00:00:00Z', author: { login: 'someone' }, timelineItems: { nodes } } } } } }));
+      expect(await adapter.textTimes(78, 'ready')).toEqual({ title: 't', body: 'b', edited: '2026-11-11T00:00:00Z', labelled: '2026-11-12T00:00:00Z' });
       expect(calls).toHaveLength(1);
       expect(calls[0]).toMatchObject({ method: 'POST', endpoint: 'graphql', body: { variables: { owner: 'owner', name: 'repo', number: 78 } } });
       mockApi(() => ({ status: 1, stderr: 'HTTP 502' }));

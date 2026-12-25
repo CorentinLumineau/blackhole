@@ -4,8 +4,9 @@ import { readTextTimes, textTimesRequest } from './text-times.ts';
 const at = (hour: number): string => `2026-11-17T${String(hour).padStart(2, '0')}:00:00Z`;
 const labelled = (hour: number, login: string | null, name = 'ready', type = 'User') => ({ __typename: 'LabeledEvent', createdAt: at(hour), actor: login ? { __typename: type, login } : null, label: { name } });
 const renamed = (hour: number) => ({ __typename: 'RenamedTitleEvent', createdAt: at(hour) });
+const TEXT = { title: 'Add export', body: 'As CSV.' };
 const answer = (nodes: Array<ReturnType<typeof labelled> | ReturnType<typeof renamed>>, lastEditedAt: string | null = null, author: string | null = 'someone') => ({
-  data: { repository: { issue: { lastEditedAt, author: author ? { login: author } : null, timelineItems: { nodes } } } },
+  data: { repository: { issue: { ...TEXT, lastEditedAt, author: author ? { login: author } : null, timelineItems: { nodes } } } },
 });
 
 describe('readTextTimes', () => {
@@ -18,7 +19,7 @@ describe('readTextTimes', () => {
     ['no time for a label of an unknown account', answer([labelled(8, null)]), { edited: null, labelled: null }],
     ['no time for a label a bot set', answer([labelled(8, 'boss'), labelled(10, 'helper', 'ready', 'Bot')]), { edited: null, labelled: at(8) }],
     ['no time for another label', answer([labelled(8, 'boss', 'bug')]), { edited: null, labelled: null }],
-  ])('states %s', (_name, given, expected) => expect(readTextTimes(given, 'ready')).toEqual(expected));
+  ])('states %s', (_name, given, expected) => expect(readTextTimes(given, 'ready')).toEqual({ ...TEXT, ...expected }));
 
   test('an answer without the issue throws, so nothing is accepted on it', () => {
     for (const given of [{}, { data: { repository: null } }, { data: { repository: { issue: null } } }]) expect(() => readTextTimes(given, 'ready')).toThrow('no edit times');
@@ -29,4 +30,5 @@ test('the request names the repository and the issue as variables, not in the qu
   const { query, variables } = textTimesRequest('acme/widgets', 7);
   expect(variables).toEqual({ owner: 'acme', name: 'widgets', number: 7 });
   expect(query).not.toContain('acme');
+  expect(query).toMatch(/\btitle\s+body\s+lastEditedAt\b/);
 });

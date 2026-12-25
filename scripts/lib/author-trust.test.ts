@@ -85,12 +85,17 @@ const EDITED = '2026-11-17T12:00:00Z';
 const BEFORE = '2026-11-17T11:59:59Z';
 const AFTER = '2026-11-17T12:00:01Z';
 type Said = { createdAt: string | null; authorAssociation?: string; body?: string };
-const forge = (opts: { edited?: string | null; labelled?: string | null; said?: Said[]; row?: ForgeIssue | null } = {}) => {
+/** `now` is the text the forge has when it is asked for the times: that of the row, unless it changed since. */
+const forge = (opts: { edited?: string | null; labelled?: string | null; said?: Said[]; row?: ForgeIssue | null; now?: { title?: string; body?: string } } = {}) => {
   const calls: string[] = [];
   const adapter = {
     issueView: async () => (calls.push('issueView'), opts.row === undefined ? issue() : opts.row),
     issueComments: async () => (calls.push('issueComments'), (opts.said ?? []).map((c) => ({ body: 'Owner decision PD-0', authorAssociation: 'OWNER', ...c }))),
-    textTimes: async () => (calls.push('textTimes'), { edited: opts.edited ?? null, labelled: opts.labelled ?? null }),
+    textTimes: async () => {
+      calls.push('textTimes');
+      const { title, body } = opts.row ?? issue();
+      return { title, body, ...opts.now, edited: opts.edited ?? null, labelled: opts.labelled ?? null };
+    },
   };
   return { adapter: adapter as unknown as ForgeAdapter, calls };
 };
@@ -106,6 +111,10 @@ describe('isAcceptedOnForge', () => {
     ['a label that is off again', issue(), { labelled: AFTER }, false],
     ['a comment after the edit', issue(), { edited: EDITED, said: [{ createdAt: AFTER }] }, true],
     ['a comment before the edit', issue(), { edited: EDITED, said: [{ createdAt: BEFORE }] }, false],
+    ['a comment on a body that came after the row', issue(), { edited: EDITED, said: [{ createdAt: AFTER }], now: { body: 'As PDF.' } }, false],
+    ['a comment on a title that came after the row', issue(), { edited: EDITED, said: [{ createdAt: AFTER }], now: { title: 'Other' } }, false],
+    ['a label on a body that came after the row', labelled, { edited: EDITED, labelled: AFTER, now: { body: 'As PDF.' } }, false],
+    ['a comment on the same text with other line ends', issue({ body: 'As\nCSV.' }), { edited: EDITED, said: [{ createdAt: AFTER }], now: { body: 'As\r\nCSV.\r\n' } }, true],
     ['a newer remark behind an accepting comment', issue(), { edited: EDITED, said: [{ createdAt: AFTER }, { createdAt: AFTER, body: 'Thanks' }] }, true],
     ['a comment of a contributor', issue(), { said: [{ createdAt: AFTER, authorAssociation: 'CONTRIBUTOR' }] }, false],
     ['a comment with another text', issue(), { said: [{ createdAt: AFTER, body: 'Owner decision PD-3' }] }, false],
@@ -143,6 +152,7 @@ describe('waitsOnForge', () => {
     ['the accepted text', { accepted_text: text }, {}, false],
     ['a text edited since', { accepted_text: text }, { row: issue({ body: 'As PDF.' }), edited: EDITED, said: [{ createdAt: BEFORE }] }, true],
     ['an edited text accepted again', { accepted_text: text }, { row: issue({ body: 'As PDF.' }), edited: EDITED, said: [{ createdAt: AFTER }] }, false],
+    ['a text read before the one the owner accepted', undefined, { edited: EDITED, said: [{ createdAt: AFTER }], now: { body: 'As PDF.' } }, true],
     ['an outside issue with no entry', undefined, {}, true],
     ['a trusted issue with no entry', undefined, { row: issue({ authorAssociation: 'OWNER' }) }, false],
     ['an issue of a listed bot with no entry', undefined, { row: issue({ author: { login: 'helper[bot]' } }) }, false],

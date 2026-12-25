@@ -54,17 +54,18 @@ describe('runClaim', () => {
     ['an outside account', { authorAssociation: 'NONE' }, 'HELD'],
     ['an outside account, accepted by label', { authorAssociation: 'NONE', labels: [{ name: 'ready' }], lastEdit: '2026-11-17T11:00:00Z' }, 'CLAIMED'],
     ['an outside account, edited after the label', { authorAssociation: 'NONE', labels: [{ name: 'ready' }], lastEdit: '2026-11-17T13:00:00Z' }, 'HELD'],
+    ['an outside account, whose text changed and was accepted after it was read', { authorAssociation: 'NONE', labels: [{ name: 'ready' }], lastEdit: '2026-11-17T11:00:00Z', acceptedBody: 'other' }, 'HELD'],
     ['a member, by a read of the access', { author: { login: 'dev' } }, 'CLAIMED'],
     ['an account whose access cannot be read', { author: { login: 'down' } }, 'HELD'],
     ['an unknown author', { author: undefined }, 'HELD'],
   ])('an issue with no queue entry, by %s, is judged on the forge', async (_name, row, verdict) => {
     writeConfig({ catchup: { lane: 'acct-a' }, trusted_authors: ['helper[bot]'] });
     const f = fakeAdapter();
-    const { lastEdit, ...shown } = row as { lastEdit?: string };
+    const { lastEdit, acceptedBody = '', ...shown } = row as { lastEdit?: string; acceptedBody?: string };
     const adapter = Object.assign(f.adapter, {
       issueView: async (number: number) => ({ number, title: 't', body: '', labels: [], milestone: null, state: 'OPEN' as const, author: { login: 'someone' }, ...shown }),
       issueComments: async () => [],
-      textTimes: async () => ({ edited: lastEdit ?? null, labelled: '2026-11-17T12:00:00Z' }),
+      textTimes: async () => ({ title: 't', body: acceptedBody, edited: lastEdit ?? null, labelled: '2026-11-17T12:00:00Z' }),
       associationReader: () => async ({ login }: { login: string }) => {
         if (login === 'down') throw new Error('HTTP 500');
         return login === 'dev' ? 'MEMBER' : 'NONE';

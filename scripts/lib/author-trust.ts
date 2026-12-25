@@ -141,8 +141,9 @@ const isAfter = (at: string | null, edited: string | null): boolean => at !== nu
 
 /**
  * Whether the owner accepted the text the row holds: with the label, or with a comment (`isAcceptComment`), after the text
- * was last edited. The times are read after the row, so an edit in between accepts nothing. A read that fails throws. On a
- * forge without `ForgeAdapter.textTimes` nothing accepts.
+ * was last edited. The times are read after the row, and the text may have changed and been accepted in between, so they
+ * count only when the text read with them is the one of the row. A read that fails throws. On a forge without
+ * `ForgeAdapter.textTimes` nothing accepts.
  */
 export async function isAcceptedOnForge(adapter: Pick<ForgeAdapter, 'issueComments' | 'textTimes'>, issue: ForgeIssue): Promise<boolean> {
   if (!adapter.textTimes) return false;
@@ -151,6 +152,7 @@ export async function isAcceptedOnForge(adapter: Pick<ForgeAdapter, 'issueCommen
   const said = comments.filter((c) => isOwnerAssociation(c.authorAssociation) && isAcceptComment(c.body)).map((c) => c.createdAt);
   if (!labelled && said.length === 0) return false;
   const times = await adapter.textTimes(issue.number, ACCEPT_LABEL);
+  if (textDigest(times) !== textDigest(issue)) return false;
   return [...said, labelled ? times.labelled : null].some((at) => isAfter(at, times.edited));
 }
 
