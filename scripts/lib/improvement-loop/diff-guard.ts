@@ -110,7 +110,7 @@ const checkBaselineOrFloor = (d: FileDiff, isFloorConfig: boolean): GuardFinding
     (isFloorConfig ? lines.filter((l) => !valuesOf([l], COUNT).size) : lines).length;
   const grown = entries(d.added) - entries(d.removed);
   const numeric = isFloorConfig
-    ? findingsFor(d.path, 'floor-lowered', worsened(d, COUNT, lower, null))
+    ? findingsFor(d.path, 'floor-lowered', worsened(d, COUNT, lower, -1))
     : findingsFor(d.path, 'baseline-raised', worsened(d, COUNT, higher, null));
   return grown > 0 ? [...numeric, ...findingsFor(d.path, 'baseline-raised', [`${grown} entries added`])] : numeric;
 };
