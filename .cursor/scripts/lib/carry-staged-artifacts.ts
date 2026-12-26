@@ -16,6 +16,7 @@ import {
   type ValidEntry,
 } from './carry-manifest.ts';
 import { checkCarryPathAccess, isWithinRoot } from './carry-staged-artifacts.path-guard.ts';
+import { normalizeCarryTargetPath, safePackageRoot } from './carry-target-allowlist.ts';
 import { executeCarryPlan, type PlannedCarryEntry } from './carry-writer.ts';
 import {
   activeConstraintsBullets,
@@ -105,7 +106,7 @@ export const decideCopyMode = (entry: { produced_by: string; sub_mode: string | 
 // `plan` entry is closed in its own issue's PR (archived in place); any other doc has an aliased
 // status collapsed. ADR files keep their own status enum.
 const closeVerbatimStatus = (raw: string, entry: { route: string; target_path: string }): string => {
-  if (isAdrPath(entry.target_path)) return raw;
+  if (isAdrPath(normalizeCarryTargetPath(entry.target_path))) return raw;
   return entry.route === 'plan' ? archivePlanInContent(raw) : normalizeStatusInContent(raw);
 };
 
@@ -150,22 +151,30 @@ const planNewFileEntry = (
     decideCopyMode(entry) === 'rewrite' ? rewriteInvestigatorFrontmatter(raw, entry, ctx.today) : closeVerbatimStatus(raw, entry);
   // The root index is regenerated after the writes, so a frontmatter value it cannot render
   // (an embedded newline in `summary`, say) must refuse here, before anything is on disk.
-  if (entry.target_path.startsWith('documentation/')) {
-    const row = rootIndexRowFor(entry.target_path.slice('documentation/'.length), content, ctx.archiveRule);
+  const normalizedTarget = normalizeCarryTargetPath(entry.target_path);
+  if (normalizedTarget.startsWith('documentation/')) {
+    const row = rootIndexRowFor(normalizedTarget.slice('documentation/'.length), content, ctx.archiveRule);
     if (row) renderIndexRowLine(row);
   }
   return { kind: 'write', targetAbs, content };
+};
+
+const isArchitectureTarget = (normalizedTarget: string, packageRoot: string | undefined): boolean => {
+  if (normalizedTarget === 'ARCHITECTURE.md') return true;
+  const pkgRoot = safePackageRoot(packageRoot);
+  return pkgRoot !== '' && normalizedTarget === `${pkgRoot}/ARCHITECTURE.md`;
 };
 
 const planAppendRowEntry = (
   entry: ValidEntry,
   stagedAbs: string,
   targetAbs: string,
-  ctx: Pick<CarryPlanContext, 'today'>,
+  ctx: Pick<CarryPlanContext, 'today' | 'packageRoot'>,
   pendingContent: ReadonlyMap<string, string>,
 ): CarryEntryDecision => {
+  const normalizedTarget = normalizeCarryTargetPath(entry.target_path);
   // Issue #832 (ADR-031 Phase 2, Task 7a): root documentation/INDEX.md row appends are retired.
-  if (entry.target_path === ROOT_DOC_INDEX_PATH) {
+  if (normalizedTarget === ROOT_DOC_INDEX_PATH) {
     return {
       kind: 'skip',
       reason: 'root documentation/INDEX.md row appends are retired — regenerated automatically (ADR-031 Phase 2, issue #832)',
@@ -174,10 +183,9 @@ const planAppendRowEntry = (
   const fragment = fs.readFileSync(stagedAbs, 'utf-8').trim();
   const existing =
     pendingContent.get(targetAbs) ?? (fs.existsSync(targetAbs) ? fs.readFileSync(targetAbs, 'utf-8') : '');
-  const result =
-    entry.target_path === 'ARCHITECTURE.md'
-      ? appendConstraintBulletIfAbsent(existing, fragment)
-      : appendPipeTableRowIfAbsent(existing, fragment, { today: ctx.today });
+  const result = isArchitectureTarget(normalizedTarget, ctx.packageRoot)
+    ? appendConstraintBulletIfAbsent(existing, fragment)
+    : appendPipeTableRowIfAbsent(existing, fragment, { today: ctx.today });
   return result.appended ? { kind: 'write', targetAbs, content: result.content } : { kind: 'noop' };
 };
 

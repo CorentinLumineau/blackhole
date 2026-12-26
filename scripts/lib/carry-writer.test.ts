@@ -35,8 +35,10 @@ describe('writeCarryTarget', () => {
 describe('shouldRegenerateRootIndex', () => {
   test('triggers only for new_file targets under root documentation/ outside documentation/decisions/', () => {
     expect(shouldRegenerateRootIndex({ target_kind: 'new_file', target_path: 'documentation/plans/x.md' })).toBe(true);
+    expect(shouldRegenerateRootIndex({ target_kind: 'new_file', target_path: './documentation/plans/x.md' })).toBe(true);
     expect(shouldRegenerateRootIndex({ target_kind: 'new_file', target_path: 'documentation/guide.md' })).toBe(true);
     expect(shouldRegenerateRootIndex({ target_kind: 'new_file', target_path: 'documentation/decisions/ADR-001.md' })).toBe(false);
+    expect(shouldRegenerateRootIndex({ target_kind: 'new_file', target_path: './documentation/decisions/ADR-001.md' })).toBe(false);
     expect(shouldRegenerateRootIndex({ target_kind: 'new_file', target_path: 'ARCHITECTURE.md' })).toBe(false);
     expect(shouldRegenerateRootIndex({ target_kind: 'new_file', target_path: 'services/x/documentation/guide.md' })).toBe(false);
     expect(shouldRegenerateRootIndex({ target_kind: 'append_row', target_path: 'documentation/plans/x.md' })).toBe(false);

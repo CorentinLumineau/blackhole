@@ -51,6 +51,10 @@ export const inferWorkspacePackageRoot = (normalizedTargetPath: string, repoRoot
   }
 };
 
+/** Normalizes a manifest `target_path` to POSIX separators with `.` and `..` segments collapsed. */
+export const normalizeCarryTargetPath = (targetPath: string): string =>
+  path.posix.normalize(targetPath.replace(/\\/g, '/'));
+
 /**
  * Whether the carry step may write `targetPath`. Staying inside the repo is not enough:
  * `package.json`, `.github/workflows/*.yml` and `.git/hooks/pre-commit` are all inside it, and the
@@ -71,7 +75,7 @@ export function isCarryTargetAllowed(targetPath: string, packageRoot?: string, r
   // path (raw string vs. resolved path); `path.posix.normalize` collapses `..` segments before
   // this predicate answers, closing that mismatch without rejecting `..` outright (a legitimate
   // `documentation/a/../b.md` must still resolve to an allowed target).
-  const normalized = path.posix.normalize(targetPath.replace(/\\/g, '/'));
+  const normalized = normalizeCarryTargetPath(targetPath);
   if (normalized === 'ARCHITECTURE.md' || normalized.startsWith('documentation/')) return true;
   const root = packageRoot !== undefined && packageRoot !== '' ? safePackageRoot(packageRoot) : inferWorkspacePackageRoot(normalized, repoRoot);
   return root !== '' && (normalized === `${root}/ARCHITECTURE.md` || normalized.startsWith(`${root}/documentation/`));
