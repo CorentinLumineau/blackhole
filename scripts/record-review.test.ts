@@ -125,7 +125,7 @@ describe('record-review CLI', () => {
     expect(JSON.parse(first.stdout)).toEqual({ recorded: true, issue: 7, status: 'changes_requested', appended: 1, resolved: 0 });
     const text = fs.readFileSync(comment, 'utf-8');
     expect(text.split('\n')[0]).toBe(`<!-- blackhole:review head=${HEAD} status=changes_requested reviewer=blackhole:reviewer -->`);
-    expect(text).toContain('V-DRY-01 `a.ts:3`: dup');
+    expect(text).toContain('Open findings: 1 WARN.');
     fs.rmSync(comment);
     expect(JSON.parse((await record(file, flags)).stdout)).toEqual({ recorded: false, issue: 7 });
     expect(fs.existsSync(comment)).toBe(false);
@@ -135,6 +135,15 @@ describe('record-review CLI', () => {
     const comment = path.join(dir, 'comment.md');
     expect((await record(aggFile({ status: 'error', findings: [] }), ['--comment-file', comment])).code).toBe(1);
     expect(fs.existsSync(comment)).toBe(false);
+  });
+
+  test('a comment that cannot be written records nothing, so the verdict can be recorded again', async () => {
+    const before = [read('queue.json'), read('findings-ledger.json')];
+    const file = aggFile({ status: 'approved', findings: [] });
+    const r = await record(file, ['--comment-file', path.join(dir, 'missing', 'comment.md')]);
+    expect(r.code).toBe(1);
+    expect([read('queue.json'), read('findings-ledger.json')]).toEqual(before);
+    expect(JSON.parse((await record(file, ['--comment-file', path.join(dir, 'comment.md')])).stdout)).toMatchObject({ recorded: true });
   });
 
   test('--comment-file without a path exits 2 and records nothing', async () => {

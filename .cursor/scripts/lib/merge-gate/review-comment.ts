@@ -6,27 +6,22 @@ import { OWNER_ASSOCIATIONS } from '../forge-sync.ts';
 // It states that a review was recorded; it proves nothing about who wrote it, since agents share one account.
 
 export type ReviewMark = { head_sha: string; status: string; reviewer: string | null };
-type Finding = { severity?: unknown; vcode?: unknown; file?: unknown; line?: unknown; summary?: unknown };
 
 const MARKER = /^<!-- blackhole:review head=([0-9a-f]{40}) status=(approved|changes_requested|rethink) reviewer=([\w:.-]+) -->/;
 const AGENT = /^[\w:.-]+$/;
+const SEVERITIES = ['BLOCK', 'WARN', 'INFO'];
 
-/** One line of text that notifies nobody and opens no HTML comment. */
-const inline = (value: unknown): string =>
-  String(value ?? '').replace(/\s+/g, ' ').replace(/<!--/g, '&lt;!--').replace(/@(?=\w)/g, '@\u200b').trim();
-
-export const renderReviewComment = (input: { head: string; status: string; reviewerAgent?: string; findings: Finding[] }): string => {
+/** Counts the open findings and quotes none: the comment is public, and a finding can describe a weakness that is not fixed yet. */
+export const renderReviewComment = (input: { head: string; status: string; reviewerAgent?: string; findings: { severity?: unknown; status?: unknown }[] }): string => {
   const head = input.head.toLowerCase();
   const reviewer = input.reviewerAgent !== undefined && AGENT.test(input.reviewerAgent) ? input.reviewerAgent : 'unknown';
-  const rows = input.findings.map((f) => {
-    const at = inline(f.file) + (f.line === undefined || f.line === null ? '' : `:${inline(f.line)}`);
-    return `- **${inline(f.severity)}** ${inline(f.vcode)} \`${at}\`: ${inline(f.summary)}`;
-  });
+  const open = input.findings.filter((f) => f.status === undefined || f.status === 'open');
+  const counts = SEVERITIES.map((s) => [open.filter((f) => f.severity === s).length, s] as const).filter(([n]) => n > 0);
   return [
     `<!-- blackhole:review head=${head} status=${input.status} reviewer=${reviewer} -->`,
     `**Review: ${input.status.replace('_', ' ')}** at \`${head}\``,
     '',
-    ...(rows.length ? rows : ['No findings.']),
+    `Open findings: ${counts.map(([n, s]) => `${n} ${s}`).join(', ') || 'none'}.`,
     '',
   ].join('\n');
 };

@@ -64,10 +64,22 @@ try {
   if (!plan.ok) fail(plan.reason);
   else if (!plan.recorded) console.log(JSON.stringify({ recorded: false, issue }));
   else {
+    // Before the state: a verdict recorded without its comment could never be posted, since a repeat writes none.
+    if (typeof commentFile === 'string') {
+      const { findings } = aggregate as { findings: { severity?: unknown; status?: unknown }[] };
+      fs.writeFileSync(commentFile, renderReviewComment({ head: head as string, status: plan.status, reviewerAgent: reviewerAgent as string | undefined, findings }), 'utf-8');
+    }
+    const dropComment = (): void => {
+      if (typeof commentFile === 'string') fs.rmSync(commentFile, { force: true });
+    };
     const ledgerInstall = installStateFile({ livePath: ledgerPath, archiveDir, content: `${JSON.stringify(plan.ledger, null, 2)}\n`, entityKey: 'findings' });
-    if (!ledgerInstall.ok) fail(`ledger write refused: ${ledgerInstall.reason}`);
+    if (!ledgerInstall.ok) {
+      dropComment();
+      fail(`ledger write refused: ${ledgerInstall.reason}`);
+    }
     const queueInstall = installStateFile({ livePath: queuePath, archiveDir, content: `${JSON.stringify(plan.queue, null, 2)}\n`, entityKey: 'issues' });
     if (!queueInstall.ok) {
+      dropComment();
       // The two stores must agree: put the ledger back as it was before reporting the refusal.
       if (ledgerText === null) fs.rmSync(ledgerPath, { force: true });
       else {
@@ -77,10 +89,6 @@ try {
       fail(`queue write refused (ledger restored): ${queueInstall.reason}`);
     }
     ensureHeartbeatForCampaign(dir, undefined, { claim: issue });
-    if (typeof commentFile === 'string') {
-      const { findings } = aggregate as { findings: Record<string, unknown>[] };
-      fs.writeFileSync(commentFile, renderReviewComment({ head: head as string, status: plan.status, reviewerAgent: reviewerAgent as string | undefined, findings }), 'utf-8');
-    }
     console.log(JSON.stringify({ recorded: true, issue, status: plan.status, appended: plan.appended, resolved: plan.resolved }));
   }
 } catch (error) {
