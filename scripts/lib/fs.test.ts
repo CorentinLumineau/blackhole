@@ -349,4 +349,58 @@ describe('JSON-lines logs', () => {
     }
     expect(readJsonl(log, isAny)).toEqual([{ n: 1 }, { n: 2 }]);
   });
+
+  test('uses PID-scoped unique temp paths with utf-8 encoding and leaves no .tmp behind', () => {
+    const log = path.join(dir, 'usage-history.jsonl');
+    const writeSpy = spyOn(fs, 'writeFileSync');
+    try {
+      writeJsonlCapped(log, [{ n: 1 }], 10);
+      writeJsonlCapped(log, [{ n: 1 }, { n: 2 }], 10);
+
+      const calls = writeSpy.mock.calls.filter(([target]) => String(target).startsWith(`${log}.`));
+      expect(calls).toHaveLength(2);
+      const [firstTmp, , firstEnc] = calls[0];
+      const [secondTmp, , secondEnc] = calls[1];
+      const pattern = new RegExp(`^${log.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}\\.${process.pid}\\.[0-9a-f]{8}\\.tmp$`);
+      expect(String(firstTmp)).toMatch(pattern);
+      expect(String(secondTmp)).toMatch(pattern);
+      expect(String(firstTmp)).not.toBe(String(secondTmp));
+      expect(firstEnc).toBe('utf-8');
+      expect(secondEnc).toBe('utf-8');
+    } finally {
+      writeSpy.mockRestore();
+    }
+    expect(fs.readdirSync(dir)).toEqual(['usage-history.jsonl']);
+    expect(readJsonl(log, isAny)).toEqual([{ n: 1 }, { n: 2 }]);
+  });
+
+  test('removes orphaned temp file on rename failure and preserves existing log', () => {
+    const log = path.join(dir, 'pace-log.jsonl');
+    writeJsonlCapped(log, [{ n: 1 }], 10);
+
+    const renameSpy = spyOn(fs, 'renameSync').mockImplementation(() => {
+      throw Object.assign(new Error('EPERM: rename failed'), { code: 'EPERM' });
+    });
+    try {
+      expect(() => writeJsonlCapped(log, [{ n: 1 }, { n: 2 }], 10)).toThrow(/EPERM/);
+    } finally {
+      renameSpy.mockRestore();
+    }
+    expect(fs.readdirSync(dir)).toEqual(['pace-log.jsonl']);
+    expect(readJsonl(log, isAny)).toEqual([{ n: 1 }]);
+  });
+
+  test('caps records to newest maxLines and treats maxLines <= 0 as empty', () => {
+    const log = path.join(dir, 'capped.jsonl');
+    writeJsonlCapped(log, [{ n: 1 }, { n: 2 }, { n: 3 }], 2);
+    expect(readJsonl(log, isAny)).toEqual([{ n: 2 }, { n: 3 }]);
+
+    writeJsonlCapped(log, [{ n: 1 }, { n: 2 }], 0);
+    expect(fs.readFileSync(log, 'utf-8')).toBe('');
+    expect(readJsonl(log, isAny)).toEqual([]);
+
+    writeJsonlCapped(log, [{ n: 1 }, { n: 2 }], -5);
+    expect(fs.readFileSync(log, 'utf-8')).toBe('');
+    expect(readJsonl(log, isAny)).toEqual([]);
+  });
 });
