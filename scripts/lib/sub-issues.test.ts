@@ -67,6 +67,55 @@ describe('planSubIssues', () => {
     expect(row({ '5': q(9) }, {}, 5)).toMatchObject({ action: 'deferred', ops: [] });
   });
 
+  test('reparent defers when destination queue parent is unread even if forge holds the old parent', () => {
+    const r = planSubIssues(
+      { '5': q(2, { forge_parent: synced(1) }) },
+      { '1': [5] },
+      { '2': '404 Not Found' },
+    ).find((entry) => entry.child === 5);
+    expect(r).toMatchObject({
+      action: 'deferred',
+      ops: [],
+      forge: 1,
+      queue: 2,
+      epicParent: 2,
+      synced: 1,
+      reason: '#2 not read: 404 Not Found',
+    });
+  });
+
+  test('reparent defers when destination queue parent was deferred by the read budget even if forge holds the old parent', () => {
+    const r = planSubIssues(
+      { '5': q(2, { forge_parent: synced(1) }) },
+      { '1': [5] },
+    ).find((entry) => entry.child === 5);
+    expect(r).toMatchObject({
+      action: 'deferred',
+      ops: [],
+      forge: 1,
+      queue: 2,
+      epicParent: 2,
+      synced: 1,
+      reason: 'parent read deferred by the per-sync read budget',
+    });
+  });
+
+  test('moving away from an unread old parent still links the child to its read destination parent', () => {
+    const r = planSubIssues(
+      { '5': q(2, { forge_parent: synced(1) }) },
+      { '2': [] },
+      { '1': '404 Not Found' },
+    ).find((entry) => entry.child === 5);
+    expect(r).toMatchObject({
+      action: 'push',
+      ops: [{ op: 'add', parent: 2, child: 5 }],
+      forge: null,
+      queue: 2,
+      epicParent: 2,
+      synced: 2,
+    });
+  });
+
   test('writes stop at the write budget, the rest are deferred rows', () => {
     const issues: Record<string, SubIssueEntry> = {};
     for (let i = 0; i < SUB_ISSUE_WRITE_BUDGET + 5; i++) issues[String(100 + i)] = q(1);

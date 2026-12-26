@@ -78,7 +78,7 @@ export function planSubIssues(issues: Record<string, SubIssueEntry>, children: R
 
     const missing = [queue, last].find((p) => p !== null && children[String(p)] === undefined);
     const movedOn = queue !== null && missing !== queue && unread[String(missing)] !== undefined;
-    if (forge === null && missing != null && !movedOn) {
+    if (missing != null && !movedOn && (forge === null || missing === queue)) {
       const why = unread[String(missing)];
       rows.push(row('deferred', [], queue, last, why ? `#${missing} not read: ${why}` : 'parent read deferred by the per-sync read budget'));
       continue;
