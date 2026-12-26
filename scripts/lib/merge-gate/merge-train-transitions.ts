@@ -82,6 +82,8 @@ const classifyPostGateChecks = (
   if (failedChecks !== undefined) return classification('blocked', failedChecks);
   if (readiness.blocking_reasons.includes('checks-pending')) return timedWait(entry, ctx, 'checks pending');
   if (readiness.mergeable === null) return classification('waiting', 'mergeable-unknown');
+  const ownerApprovalBlock = readiness.blocking_reasons.find((r) => r.startsWith('owner-approval-'));
+  if (ownerApprovalBlock !== undefined) return classification('blocked', ownerApprovalBlock);
   if (ctx.gated && readiness.owner_approved_fresh !== true) return classification('blocked', 'owner-approval-not-fresh');
   if (!SHA.test(readiness.head_sha)) return classification('blocked', 'head-sha-unreadable');
   return null;
@@ -90,11 +92,12 @@ const classifyPostGateChecks = (
 /**
  * Where one queued PR stands. A draft is `waiting`: a merge attempt on it would block the entry until
  * its head changes. `ready` needs a passing gate run, no failed non-gate check, a
- * known-mergeable PR without the `needs-chef` hold whose base passes `assertPreMergeBase`, and, when it
- * carries the owner gate's pending label, a fresh owner approval. Absent gate runs, pending non-ignored
- * checks, truncated check snapshots, and unreadable check snapshots are `waiting` until
- * `stuckAfterMinutes` have passed since first observed (`gate_absent_since`), then `stuck`.
- * An unknown mergeability (`mergeable: null`) is `waiting`, never `blocked`.
+ * known-mergeable PR without the `needs-chef` hold whose base passes `assertPreMergeBase`, no
+ * `owner-approval-*` blocking reason, and, when it carries the owner gate's pending label, a fresh
+ * owner approval. Absent gate runs, pending non-ignored checks, truncated check snapshots, and
+ * unreadable check snapshots are `waiting` until `stuckAfterMinutes` have passed since first observed
+ * (`gate_absent_since`), then `stuck`. An unknown mergeability (`mergeable: null`) is `waiting`, never
+ * `blocked`.
  */
 export const classifyPr = (
   readiness: PrReadiness,
