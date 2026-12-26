@@ -12,9 +12,12 @@ const MAX_SPELLINGS = 256;
 const globMatches = (glob: string, file: string): boolean =>
   new Bun.Glob(glob).match(file) || (glob.includes('[') && new Bun.Glob(glob.replace(/[[\]]/g, '\\$&')).match(file));
 
+const stripLeadingPath = (value: string): string => value.replace(/^(?:\.?\/+)+/, '');
+
 export const staticPrefix = (glob: string): string => {
-  const cut = glob.search(WILDCARD);
-  return (cut === -1 ? glob : glob.slice(0, cut)).replace(/\/+$/, '');
+  const clean = stripLeadingPath(glob);
+  const cut = clean.search(WILDCARD);
+  return (cut === -1 ? clean : clean.slice(0, cut)).replace(/\/+$/, '');
 };
 
 const hasWildcard = (glob: string): boolean => WILDCARD.test(glob);
@@ -49,8 +52,10 @@ export const mayTouch = (declared: string, pattern: string): boolean => {
 export const isFilePath = (declared: string): boolean => !hasWildcard(declared) && looksLikeFile(declared);
 
 /** True when every path is one somebody narrowed: none is a config default (`default_touch_paths`) or broad, and there is at least one. */
-export const narrowPaths = (paths: string[], defaults: string[] = []): boolean =>
-  paths.length > 0 && paths.every((g) => !defaults.includes(g) && !isBroad(g));
+export const narrowPaths = (paths: string[], defaults: string[] = []): boolean => {
+  const normalizedDefaults = new Set(defaults.map(stripLeadingPath));
+  return paths.length > 0 && paths.every((g) => !normalizedDefaults.has(stripLeadingPath(g)) && !isBroad(g));
+};
 
 /** Every alternative of a glob's brace groups; null when there are too many to compare. */
 export const expandBraces = (glob: string): string[] | null => {
@@ -91,10 +96,11 @@ const prefixlessPathsMeet = (a: string, b: string): boolean => {
 
 /** Whether two brace-free globs can reach one file. A path that ends first names a directory, so all of it. */
 export const pathsMeet = (a: string, b: string): boolean => {
-  if (a === b) return true;
+  const [na, nb] = [stripLeadingPath(a), stripLeadingPath(b)];
+  if (na === nb) return true;
   // A pattern with no literal head reaches only a named file it matches; a bare `**` says nothing.
-  if (staticPrefix(a) === '' || staticPrefix(b) === '') return prefixlessPathsMeet(a, b);
-  const [sa, sb] = [a, b].map((g) => g.replace(/^(\.\/)+|\/+$/g, '').split('/'));
+  if (staticPrefix(na) === '' || staticPrefix(nb) === '') return prefixlessPathsMeet(na, nb);
+  const [sa, sb] = [na, nb].map((g) => g.replace(/\/+$/g, '').split('/'));
   for (let i = 0; i < Math.min(sa.length, sb.length); i++) {
     if (sa[i] === '**' || sb[i] === '**') return true;
     if (!segmentsMeet(sa[i], sb[i])) return false;
@@ -117,11 +123,14 @@ const namedPathMatchesFile = (named: string, file: string): boolean =>
   || (named.includes('[') && [named, `${named}/**`].some((n) => globMatches(n, file)));
 
 /** True when any of `globs` matches any concrete file path. A path without a wildcard may name a directory: it covers every file below it. */
-export const globsMatchFiles = (globs: string[], files: string[]): boolean =>
-  globs.some((g) => {
+export const globsMatchFiles = (globs: string[], files: string[]): boolean => {
+  const normalizedFiles = files.map(stripLeadingPath);
+  return globs.some((raw) => {
+    const g = stripLeadingPath(raw);
     if (!hasWildcard(g)) {
       const named = g.replace(/\/+$/, '');
-      return files.some((f) => namedPathMatchesFile(named, f));
+      return normalizedFiles.some((f) => namedPathMatchesFile(named, f));
     }
-    return files.some((f) => globMatches(g, f));
+    return normalizedFiles.some((f) => globMatches(g, f));
   });
+};
