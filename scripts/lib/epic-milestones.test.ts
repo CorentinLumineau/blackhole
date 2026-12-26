@@ -51,6 +51,21 @@ describe('planEpicMilestones in milestone mode', () => {
     expect(plans[2]).toMatchObject({ milestone_plan_id: '10-m3', stack_on: '10-m2', depends_on: ['10-m1', '10-m2'] });
   });
 
+  test('orders milestones topologically and stacks on the latest upstream milestone when an earlier-seen goal depends on a later-seen goal', () => {
+    const children: EpicChild[] = [
+      { number: 1, goal: 'A' },
+      { number: 2, goal: 'B' },
+      { number: 3, goal: 'A', depends_on: [2] },
+      { number: 4, goal: 'C', depends_on: [3, 2] },
+    ];
+    const plans = planEpicMilestones(10, children, 'milestone');
+    expect(plans).toEqual([
+      { milestone_plan_id: '10-m1', lead: 2, children: [2], stack_on: null, depends_on: [] },
+      { milestone_plan_id: '10-m2', lead: 1, children: [1, 3], stack_on: '10-m1', depends_on: ['10-m1'] },
+      { milestone_plan_id: '10-m3', lead: 4, children: [4], stack_on: '10-m2', depends_on: ['10-m1', '10-m2'] },
+    ]);
+  });
+
   test('a cycle between milestones is an error naming the milestone ids', () => {
     const children: EpicChild[] = [
       { number: 11, goal: 'A', depends_on: [14] },
