@@ -13,6 +13,8 @@ export type MergeCheckDeps = {
   readiness: (repo: string, pr: number) => PrReadiness;
   targetHealth: (repo: string, branch: string) => CiVerdict;
   targetHealthPolicy?: TargetHealthPolicy;
+  /** The checks of the PR head judged with the required checks of the config, which `readiness` does not know. */
+  headChecks: (repo: string, sha: string) => CiVerdict;
   /** The newest review mark on the pull request; throws when its comments cannot be read. */
   review: (repo: string, pr: number) => ReviewMark | null;
   pendingLabel: string;
@@ -38,7 +40,9 @@ export const NOT_CHECKED = [
   'project build command',
   'legacy commit statuses',
   'merge risk (merge-risk.ts)',
+  'open BLOCK findings in the ledger',
   'findings closed by their author (check-review-independence.ts)',
+  'issue link in the pull request body',
   'another pull request that closes the same issue',
   'target branch changes to the same files since the merge base',
   'attribution lines',
@@ -63,6 +67,12 @@ const reviewReason = (review: ReviewMark | null | Error, head: string): string |
   return review.status === 'approved' ? null : `review: ${review.status}`;
 };
 
+const headReason = (checks: CiVerdict | Error): string | null => {
+  if (checks instanceof Error) return `head checks unreadable: ${checks.message}`;
+  if (checks.verdict === 'green') return null;
+  return `head checks ${checks.verdict}: ${(checks.verdict === 'red' ? checks.failing : checks.pending).join(', ') || 'no check ran'}`;
+};
+
 export const checkMerge = ({ repo, pr, targetBranch }: { repo: string; pr: number; targetBranch: string }, deps: MergeCheckDeps): MergeCheck => {
   const readiness = deps.readiness(repo, pr);
   const verdict = classifyPr(
@@ -70,6 +80,7 @@ export const checkMerge = ({ repo, pr, targetBranch }: { repo: string; pr: numbe
     { gate_absent_since: null },
     { gated: readiness.labels.includes(deps.pendingLabel), now: deps.now(), stuckAfterMinutes: DEFAULT_STUCK_AFTER_MINUTES, targetBranch },
   );
+  const head = readiness.head_sha === '' ? null : attempt(() => deps.headChecks(repo, readiness.head_sha));
   const health = attempt(() => deps.targetHealth(repo, targetBranch));
   const held = targetHealthBlock(targetBranch, health, deps.targetHealthPolicy ?? 'strict');
   const review = attempt(() => deps.review(repo, pr));
@@ -77,6 +88,7 @@ export const checkMerge = ({ repo, pr, targetBranch }: { repo: string; pr: numbe
   const reasons = [...new Set([
     ...(verdict.class === 'ready' ? [] : [verdict.reason]),
     ...readiness.blocking_reasons,
+    ...[head === null ? null : headReason(head)].filter((r) => r !== null),
     ...(held === null ? [] : [held.reason]),
     ...[reviewReason(review, readiness.head_sha)].filter((r) => r !== null),
   ])];

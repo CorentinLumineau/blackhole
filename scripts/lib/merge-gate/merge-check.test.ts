@@ -18,6 +18,7 @@ const check = (readiness: Partial<PrReadiness> = {}, deps: Partial<MergeCheckDep
         owner_approved_fresh: null, blocking_reasons: [], ...readiness,
       }),
       targetHealth: () => GREEN,
+      headChecks: () => GREEN,
       review: () => ({ head_sha: HEAD, status: 'approved', reviewer: 'reviewer' }),
       pendingLabel: 'needs-owner',
       ...deps,
@@ -57,6 +58,19 @@ describe('checkMerge', () => {
     ['unreadable comments', boom, 'review unreadable: HTTP 502'],
   ])('%s blocks', (_name, review, reason) => {
     expect(check({}, { review })).toMatchObject({ mergeable: false, class: 'ready', reasons: [reason] });
+  });
+
+  test.each<[string, MergeCheckDeps['headChecks'], string]>([
+    ['a required check that never ran', () => ({ ...GREEN, verdict: 'pending', pending: ['pr-lint'] }), 'head checks pending: pr-lint'],
+    ['a failed required check', () => ({ ...GREEN, verdict: 'red', failing: ['verify'] }), 'head checks red: verify'],
+    ['a head where nothing ran', () => ({ ...GREEN, verdict: 'pending' }), 'head checks pending: no check ran'],
+    ['unreadable head checks', boom, 'head checks unreadable: HTTP 502'],
+  ])('%s blocks', (_name, headChecks, reason) => {
+    expect(check({}, { headChecks })).toMatchObject({ mergeable: false, reasons: [reason] });
+  });
+
+  test('the checks of a closed PR, which has no head, are not read', () => {
+    expect(check({ blocking_reasons: ['pr-not-open'], head_sha: '' }, { headChecks: boom }).reasons).not.toContain('head checks unreadable: HTTP 502');
   });
 
   test('a red or unreadable target blocks', () => {

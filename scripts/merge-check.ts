@@ -1,7 +1,10 @@
 #!/usr/bin/env bun
 import { parseFlags, unknownFlagKeys } from './lib/argv-flags.ts';
-import { listIssueComments } from './lib/forge-adapter/github-rest.ts';
+import { ownerGateConfig } from './lib/campaign-status/owner-gate.ts';
+import { listCheckRunsSnapshot, listIssueComments, listWorkflowRunsForSha } from './lib/forge-adapter/github-rest.ts';
+import type { IssueComment } from './lib/forge-adapter/types.ts';
 import { readJsonFile } from './lib/fs.ts';
+import { ciVerdict, ignoredChecksFromConfig, readHeadChecks, requiredChecksFromConfig, type HeadChecksReader } from './lib/merge-gate/ci-verdict.ts';
 import { checkMerge, type MergeCheckDeps } from './lib/merge-gate/merge-check.ts';
 import { latestReviewMark } from './lib/merge-gate/review-comment.ts';
 import { makeDeps as makeTrainDeps } from './merge-train.ts';
@@ -11,7 +14,7 @@ import { makeDeps as makeTrainDeps } from './merge-train.ts';
 
 const USAGE = 'Usage: bun run scripts/merge-check.ts --pr <N> [--config <path>]\n' +
   '  prints one JSON object: whether that PR can merge now, why not, and what is not checked\n' +
-  '  --config: campaign config (default .blackhole/config.json); decisions.owner_gate must carry gate_workflow';
+  '  --config: campaign config (default .blackhole/config.json); decisions.owner_gate must carry gate_workflow, and merge_mode leave-open is refused';
 
 export type MainIo = {
   makeDeps: (configPath: string) => MergeCheckDeps;
@@ -19,8 +22,25 @@ export type MainIo = {
   error: (line: string) => void;
 };
 
+export type HeadReader = HeadChecksReader & { listIssueComments: (repo: string, pr: number) => IssueComment[] };
+
+/** The merge train's readers plus the two this check adds; throws when the config is unusable. */
+export const makeDeps = (configPath: string, reader: HeadReader = { listCheckRunsSnapshot, listWorkflowRunsForSha, listIssueComments }): MergeCheckDeps => {
+  const { now, readiness, targetHealth, targetHealthPolicy, pendingLabel } = makeTrainDeps(configPath);
+  const config = readJsonFile(configPath, configPath) as Record<string, unknown>;
+  const owner = ownerGateConfig(config);
+  const gateWorkflows = owner === null || 'invalid' in owner ? [] : [...(owner.gate_workflow ? [owner.gate_workflow] : []), ...(owner.gate_workflows ?? [])];
+  const requiredChecks = requiredChecksFromConfig(config);
+  const ignoredChecks = ignoredChecksFromConfig(config);
+  return {
+    now, readiness, targetHealth, targetHealthPolicy, pendingLabel,
+    headChecks: (repo, sha) => ciVerdict(readHeadChecks(repo, sha, reader, { requiredChecks, gateWorkflows, ignoredChecks }), { requiredChecks, ignoredChecks }),
+    review: (repo, pr) => latestReviewMark(reader.listIssueComments(repo, pr)),
+  };
+};
+
 const realIo: MainIo = {
-  makeDeps: (configPath) => ({ ...makeTrainDeps(configPath), review: (repo, pr) => latestReviewMark(listIssueComments(repo, pr)) }),
+  makeDeps,
   write: (l) => console.log(l),
   error: (l) => console.error(l),
 };

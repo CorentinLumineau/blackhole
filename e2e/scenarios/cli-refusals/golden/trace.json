@@ -171,6 +171,6 @@
     ],
     "exit": 2,
     "stdout": "",
-    "stderr": "Usage: bun run scripts/merge-check.ts --pr <N> [--config <path>]\n  prints one JSON object: whether that PR can merge now, why not, and what is not checked\n  --config: campaign config (default .blackhole/config.json); decisions.owner_gate must carry gate_workflow\n"
+    "stderr": "Usage: bun run scripts/merge-check.ts --pr <N> [--config <path>]\n  prints one JSON object: whether that PR can merge now, why not, and what is not checked\n  --config: campaign config (default .blackhole/config.json); decisions.owner_gate must carry gate_workflow, and merge_mode leave-open is refused\n"
   }
 ]
