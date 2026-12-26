@@ -139,7 +139,14 @@ export async function applyAndVerifySubIssueOps(
     await (op.op === 'add' ? adapter.addSubIssue(op.parent, op.child) : adapter.removeSubIssue(op.parent, op.child));
   }
   for (const parent of new Set(ops.map((o) => o.parent))) {
-    const back = (await adapter.getSubIssues(parent)).children;
+    const res = await adapter.getSubIssues(parent);
+    if (!res.supported) {
+      throw new Error(`#${parent} read-back failed: native sub-issues are not supported`);
+    }
+    if (res.unread !== undefined) {
+      throw new Error(`#${parent} read-back failed: ${res.unread}`);
+    }
+    const back = res.children;
     const mismatch = ops.find((op) => op.parent === parent && back.includes(op.child) !== (op.op === 'add'));
     if (mismatch) {
       throw new Error(`#${mismatch.child} did not read back as ${mismatch.op === 'add' ? 'a sub-issue' : 'removed'} of #${parent}`);
