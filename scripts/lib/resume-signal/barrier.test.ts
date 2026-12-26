@@ -1,6 +1,7 @@
 import { describe, expect, spyOn, test } from 'bun:test';
 import * as fs from 'fs';
 import * as path from 'path';
+import { withTempDir } from '../test-fixtures.ts';
 import {
   checkpointInFlightWorkersNonEmpty,
   checkpointReadySetNonEmpty,
@@ -13,6 +14,7 @@ import {
 
 const root = path.resolve(import.meta.dirname, '../../..');
 const fixturesDir = path.join(root, 'fixtures/resume-signal');
+const transcriptFixturesDir = path.join(root, 'fixtures/worker-json/transcripts');
 
 const readJsonFixture = (name: string) =>
   JSON.parse(fs.readFileSync(path.join(fixturesDir, name), 'utf-8'));
@@ -89,5 +91,79 @@ describe('workerArtifactsSatisfyGate and detectStaleBarrier', () => {
     } finally {
       spy.mockRestore();
     }
+  });
+
+  test('satisfies gate from agent_transcript_path when summary is empty', () => {
+    const checkpoint = readTextFixture('checkpoint-stale-barrier.md');
+    const handbackTranscript = path.join(transcriptFixturesDir, 'desktop-subagent-handback.jsonl');
+    const textTranscript = path.join(transcriptFixturesDir, 'cli-subagent-text-return.jsonl');
+
+    const handbackInput = {
+      subagent_type: 'router',
+      status: 'completed',
+      summary: '',
+      agent_transcript_path: handbackTranscript,
+    };
+    const textInput = {
+      subagent_type: 'router',
+      status: 'completed',
+      summary: '',
+      agent_transcript_path: textTranscript,
+    };
+
+    expect(workerArtifactsSatisfyGate(handbackInput, 'router')).toBe(true);
+    expect(detectStaleBarrier(handbackInput, 'router', checkpoint)).toBe(true);
+    expect(workerArtifactsSatisfyGate(textInput, 'router')).toBe(true);
+    expect(detectStaleBarrier(textInput, 'router', checkpoint)).toBe(true);
+  });
+
+  test('returns false for transcript-only stops with invalid or missing worker JSON', () => {
+    withTempDir('resume-barrier-transcript-', (dir) => {
+      const invalidSchemaPath = path.join(dir, 'invalid-schema.jsonl');
+      fs.writeFileSync(
+        invalidSchemaPath,
+        JSON.stringify({
+          type: 'assistant',
+          message: { content: [{ type: 'text', text: '```json\n{"status":"routed"}\n```' }] },
+        }),
+      );
+      expect(
+        workerArtifactsSatisfyGate(
+          { subagent_type: 'router', summary: '', agent_transcript_path: invalidSchemaPath },
+          'router',
+        ),
+      ).toBe(false);
+
+      const noJsonPath = path.join(dir, 'no-json.jsonl');
+      fs.writeFileSync(
+        noJsonPath,
+        JSON.stringify({
+          type: 'assistant',
+          message: { content: [{ type: 'text', text: 'Finished without structured output.' }] },
+        }),
+      );
+      const spy = spyOn(console, 'error').mockImplementation(() => {});
+      try {
+        expect(
+          workerArtifactsSatisfyGate(
+            { subagent_type: 'router', summary: '', agent_transcript_path: noJsonPath },
+            'router',
+          ),
+        ).toBe(false);
+        expect(
+          workerArtifactsSatisfyGate(
+            {
+              subagent_type: 'router',
+              summary: '',
+              agent_transcript_path: path.join(dir, 'missing.jsonl'),
+            },
+            'router',
+          ),
+        ).toBe(false);
+        expect(spy).toHaveBeenCalledTimes(2);
+      } finally {
+        spy.mockRestore();
+      }
+    });
   });
 });

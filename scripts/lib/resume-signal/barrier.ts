@@ -3,7 +3,7 @@ import { waitReason } from '../campaign-status/blocked-classes.ts';
 import type { QueueJson } from '../campaign-status/types.ts';
 import { checkpointItems, checkpointWorkers } from '../campaign-status/dashboard.ts';
 import {
-  extractWorkerJson,
+  extractFromHookInput,
   resolveRole,
   validateWorker,
   type HookInput,
@@ -90,13 +90,12 @@ export function hasWorkRemaining(queue: QueueJson, checkpointBody = ''): boolean
 
 export function workerArtifactsSatisfyGate(input: HookInput, role: Role): boolean {
   try {
-    const summary = input.summary ?? '';
-    const workerJson = extractWorkerJson(summary);
+    const workerJson = extractFromHookInput(input);
     return validateWorker(role, workerJson).length === 0;
   } catch (error) {
-    // Issue #864: this used to swallow silently. A worker summary that fails to parse is a real
-    // gate failure (the stale-barrier resume never fires), not a routine "no artifacts yet" —
-    // log it so the campaign has a trail when the doorbell unexpectedly stays quiet.
+    // Issue #864: this used to swallow silently. A worker summary or transcript that fails to
+    // parse is a real gate failure (the stale-barrier resume never fires), not a routine
+    // "no artifacts yet" — log it so the campaign has a trail when the doorbell stays quiet.
     console.error(
       `resume hook: worker artifact gate check failed — ${error instanceof Error ? error.message : String(error)}`,
     );
