@@ -1,4 +1,4 @@
-import { DONE_STATUSES } from './queue.ts';
+import { DONE_STATUSES, isSameRepoKey } from './queue.ts';
 import type { ParallelWork, QueueJson, RunPanel } from './types.ts';
 
 // The Run panel's three rows on parallel work: how many workers and why, who holds the shared slots of an account, and
@@ -20,7 +20,7 @@ const ISSUES_SHOWN = 5;
 const HOLDER = /^another (lane|session): (?:in-progress:|agent:)?(\S+)/;
 
 export function buildParallelWork(queue: QueueJson, input: ParallelInput): ParallelWork {
-  const open = Object.entries(queue.issues ?? {}).filter(([, i]) => !DONE_STATUSES.includes(i.status ?? ''));
+  const open = Object.entries(queue.issues ?? {}).filter(([key, i]) => isSameRepoKey(key) && !DONE_STATUSES.includes(i.status ?? ''));
   const held = new Map<string, number[]>();
   for (const [key, issue] of open) {
     const match = HOLDER.exec(issue.notes ?? '');
