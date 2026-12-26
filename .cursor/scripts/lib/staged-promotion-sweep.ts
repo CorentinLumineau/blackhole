@@ -1,4 +1,4 @@
-import { isCarryTargetAllowed } from './carry-target-allowlist.ts';
+import { isCarryTargetAllowed, normalizeCarryTargetPath } from './carry-target-allowlist.ts';
 import { DONE_STATUSES } from './campaign-status/queue.ts';
 import { appendConstraintBulletIfAbsent, appendPipeTableRowIfAbsent } from './carry-staged-artifacts.ts';
 import { ROOT_DOC_INDEX_PATH } from './doc-index-generate.ts';
@@ -92,16 +92,19 @@ export function evaluatePreMergeStagedGate(rows: SweepRow[]): PreMergeStagedGate
   return { ok: blocking.length === 0, blocking, messages, notices };
 }
 
+const isArchitectureTargetPath = (normalizedTarget: string): boolean =>
+  normalizedTarget === 'ARCHITECTURE.md' || normalizedTarget.endsWith('/ARCHITECTURE.md');
+
 /**
  * Whether the staged `append_row` fragment is already in the target, judged by the carry step's
  * own dedup (`appended === false`). Any throw (malformed fragment or index) means not carried.
  */
 const rowIsCarried = (targetPath: string, target: string, fragment: string): boolean => {
   try {
-    const result =
-      targetPath === 'ARCHITECTURE.md'
-        ? appendConstraintBulletIfAbsent(target, fragment)
-        : appendPipeTableRowIfAbsent(target, fragment);
+    const normalized = normalizeCarryTargetPath(targetPath);
+    const result = isArchitectureTargetPath(normalized)
+      ? appendConstraintBulletIfAbsent(target, fragment)
+      : appendPipeTableRowIfAbsent(target, fragment);
     return !result.appended;
   } catch {
     return false;
@@ -144,8 +147,9 @@ export function sweepStaged(input: SweepInput): SweepRow[] {
       } else if (!isCarryTargetAllowed(e.target_path, input.packageRoot, input.repoRoot)) {
         rows.push(row(index, e.target_path, 'target_outside_allowlist'));
       } else if (input.targetExists(e.target_path)) {
+        const normalizedTarget = normalizeCarryTargetPath(e.target_path);
         const verify =
-          e.target_kind === 'append_row' && e.target_path !== ROOT_DOC_INDEX_PATH && input.readTarget && input.readStaged;
+          e.target_kind === 'append_row' && normalizedTarget !== ROOT_DOC_INDEX_PATH && input.readTarget && input.readStaged;
         if (!verify) {
           const [staged, landed] =
             e.route === 'plan' && e.target_kind === 'new_file' && !isMerged(status) ? [input.readStaged?.(e.staged_path), input.readTarget?.(e.target_path)] : [];
@@ -157,7 +161,7 @@ export function sweepStaged(input: SweepInput): SweepRow[] {
         const target = input.readTarget!(e.target_path);
         if (fragment === undefined || target === null) {
           rows.push(row(index, e.target_path, waiver ? 'waived' : 'staged_path_missing', waiver));
-        } else if (rowIsCarried(e.target_path, target, fragment)) {
+        } else if (rowIsCarried(normalizedTarget, target, fragment)) {
           rows.push(row(index, e.target_path, 'carried'));
         } else if (waiver) {
           rows.push(row(index, e.target_path, 'waived', waiver));
