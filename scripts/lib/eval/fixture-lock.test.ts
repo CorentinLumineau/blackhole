@@ -17,6 +17,7 @@ import {
   staleFor,
 } from './fixture-lock.ts';
 import { INVENTORY_JSON_PATH, VCODES_PATH } from './enforcement-inventory.ts';
+import { sha256Text } from './fixture-spec.ts';
 
 function writeFile(root: string, rel: string, content: string): void {
   const abs = path.join(root, rel);
@@ -557,6 +558,48 @@ describe('fixture-lock per-run caching (#3293)', () => {
       expect(counts.get(path.resolve(dir, VCODES_PATH))).toBe(1);
       expect(counts.get(path.resolve(dir, 'src/agents/reviewer.md'))).toBe(1);
       expect(counts.get(path.resolve(dir, 'fixtures/seeds/shared-seed.txt'))).toBe(1);
+    } finally {
+      fs.rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  it('buildEntry expands {{INCLUDE:references/audits/*}} in an external repoRoot so scoped hashes track inlined audit edits (#3529)', () => {
+    const dir = makeMiniRepo();
+    try {
+      writeFile(dir, 'src/agents/reviewer.md', '# Reviewer\n\n{{INCLUDE:references/audits/*}}\n');
+      const evalsRoot = path.join(dir, DEFAULT_EVALS_REL);
+      const fixtures = discoverFixtures(evalsRoot);
+      const secFx = fixtures.find((f) => f.id === 'sec-case')!;
+      const uxFx = fixtures.find((f) => f.id === 'ux-case')!;
+
+      const secBefore = buildEntry(dir, secFx);
+      const uxBefore = buildEntry(dir, uxFx);
+      const emptyDigest = sha256Text('');
+      expect(secBefore.inputs['composed-scope:src/agents/reviewer.md']).not.toBe(emptyDigest);
+      expect(uxBefore.inputs['composed-scope:src/agents/reviewer.md']).not.toBe(emptyDigest);
+
+      writeFile(
+        dir,
+        'src/references/audits/security.md',
+        [
+          '---',
+          'section: Security Audit',
+          'vcodes: [V-SEC-01]',
+          '---',
+          '### Security Audit',
+          'Reject unparameterized SQL and template literals (`V-SEC-01`).',
+          '',
+        ].join('\n'),
+      );
+
+      const secAfter = buildEntry(dir, secFx);
+      const uxAfter = buildEntry(dir, uxFx);
+      expect(secAfter.inputs['composed-scope:src/agents/reviewer.md']).not.toBe(
+        secBefore.inputs['composed-scope:src/agents/reviewer.md'],
+      );
+      expect(uxAfter.inputs['composed-scope:src/agents/reviewer.md']).toBe(
+        uxBefore.inputs['composed-scope:src/agents/reviewer.md'],
+      );
     } finally {
       fs.rmSync(dir, { recursive: true, force: true });
     }

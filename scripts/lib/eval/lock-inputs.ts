@@ -59,7 +59,10 @@ export function composeAgentDoc(repoRoot: string, rel: string, cache?: LockBuild
     if (!fs.existsSync(abs)) {
       throw new FixtureError(`agent doc "${rel}" does not exist under ${repoRoot}`);
     }
-    composed = expandIncludes(fs.readFileSync(abs, 'utf-8'), abs);
+    composed = expandIncludes(fs.readFileSync(abs, 'utf-8'), abs, [], undefined, {
+      root: repoRoot,
+      srcDir: path.join(repoRoot, 'src'),
+    });
   }
   cache?.composedAgents.set(rel, composed);
   return composed;

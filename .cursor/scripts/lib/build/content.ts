@@ -43,26 +43,42 @@ const moduleBody = (raw: string): string => parseMdFrontmatter(raw).body;
 // primitive against a throwaway shell path outside the two real sites — can declare their own
 // fixture site without mutating the production fact (mirrors `extraSources`'s own
 // test-injectable-with-production-default convention on this same function).
+export interface ExpandIncludesOptions {
+  /** Override the repo root used for declared-site matching and `extraSources` paths (defaults to module `root`). */
+  root?: string;
+  /** Override the `src/` base directory for resolving `<dir>` in `{{INCLUDE:<dir>/*}}` (defaults to `<root>/src`). */
+  srcDir?: string;
+}
+
 export const expandIncludes = (
   content: string,
   srcPath: string,
   extraSources: string[] = [],
-  siteList: string[] = INCLUDE_MARKER_SITES
+  siteList: string[] = INCLUDE_MARKER_SITES,
+  options: ExpandIncludesOptions = {}
 ): string => {
-  const relToRoot = path.relative(root, srcPath).split(path.sep).join('/');
+  const effectiveRoot = options.root !== undefined ? path.resolve(options.root) : root;
+  const effectiveSrcDir =
+    options.srcDir !== undefined
+      ? path.resolve(options.srcDir)
+      : options.root !== undefined
+        ? path.join(effectiveRoot, 'src')
+        : srcDir;
+  const resolvedSrcPath = path.resolve(srcPath);
+  const relToRoot = path.relative(effectiveRoot, resolvedSrcPath).split(path.sep).join('/');
   if (!siteList.includes(relToRoot)) return content;
 
   return content.replace(INCLUDE_MARKER, (_match, dirRel: string) => {
-    const dirAbs = path.join(srcDir, dirRel);
+    const dirAbs = path.join(effectiveSrcDir, dirRel);
     const files = fs.existsSync(dirAbs)
       ? walkFilesAbs(dirAbs).filter((f) => f.endsWith('.md')).sort()
       : [];
     if (files.length === 0) {
       throw new Error(
-        `expandIncludes: {{INCLUDE:${dirRel}/*}} in ${path.relative(root, srcPath)} names a directory that does not exist or has zero .md files: ${dirRel}`
+        `expandIncludes: {{INCLUDE:${dirRel}/*}} in ${relToRoot} names a directory that does not exist or has zero .md files: ${dirRel}`
       );
     }
-    for (const f of files) extraSources.push(path.relative(root, f).split(path.sep).join('/'));
+    for (const f of files) extraSources.push(path.relative(effectiveRoot, f).split(path.sep).join('/'));
     return files.map((f) => moduleBody(fs.readFileSync(f, 'utf-8'))).join('\n');
   });
 };
