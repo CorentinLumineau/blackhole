@@ -1,6 +1,7 @@
 import * as fs from 'fs';
 import * as path from 'path';
 import { realPathRefusal } from './carry-staged-artifacts.path-guard.ts';
+import { normalizeCarryTargetPath } from './carry-target-allowlist.ts';
 import type { ArchiveRule } from './doc-contract.ts';
 import { ROOT_DOC_INDEX_PATH, isRegenerableRootIndex, renderRootIndexFile } from './doc-index-generate.ts';
 
@@ -47,10 +48,14 @@ export const writeCarryTarget = (targetAbs: string, content: string): WriteCarry
  * ADR-031 Phase 2, Task 7b): a `new_file` entry under `documentation/` outside
  * `documentation/decisions/` (which is governed by its own per-folder INDEX.md).
  */
-export const shouldRegenerateRootIndex = (entry: { target_kind: string; target_path: string }): boolean =>
-  entry.target_kind === 'new_file' &&
-  entry.target_path.startsWith('documentation/') &&
-  !entry.target_path.startsWith('documentation/decisions/');
+export const shouldRegenerateRootIndex = (entry: { target_kind: string; target_path: string }): boolean => {
+  const normalized = normalizeCarryTargetPath(entry.target_path);
+  return (
+    entry.target_kind === 'new_file' &&
+    normalized.startsWith('documentation/') &&
+    !normalized.startsWith('documentation/decisions/')
+  );
+};
 
 /**
  * Auto-regenerates `documentation/INDEX.md` once after the per-entry write pass, preserving

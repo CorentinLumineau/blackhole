@@ -1810,3 +1810,194 @@ describe('carryManifest — new_file whose target already exists', () => {
     });
   });
 });
+
+describe('carryManifest — normalized target_path dispatch for append_row and new_file (issue #3530)', () => {
+  const appendEntry = (staged_path: string, target_path: string) => ({
+    route: 'design',
+    sub_mode: null,
+    produced_by: 'planner',
+    declared_at: '2026-12-26T00:00:00.000Z',
+    staged_path,
+    target_path,
+    target_kind: 'append_row' as const,
+  });
+
+  test('package-scoped ARCHITECTURE.md dispatches to appendConstraintBulletIfAbsent and is idempotent', () => {
+    withTempDir('carry-pkg-arch', (repoRoot) => {
+      const stagedRel = '.blackhole/staged/3530/constraint.md';
+      const bullet = '- Keep imports acyclic (ADR-005)';
+      fs.mkdirSync(path.join(repoRoot, path.dirname(stagedRel)), { recursive: true });
+      fs.writeFileSync(path.join(repoRoot, stagedRel), `${bullet}\n`);
+
+      const archAbs = path.join(repoRoot, 'services/app/ARCHITECTURE.md');
+      fs.mkdirSync(path.dirname(archAbs), { recursive: true });
+      fs.writeFileSync(archAbs, '# App Architecture\n\n## Active Constraints\n');
+
+      const manifest: Manifest = {
+        issue: 3530,
+        updated_at: '2026-12-26T00:00:00.000Z',
+        entries: [appendEntry(stagedRel, 'services/app/ARCHITECTURE.md')],
+      };
+
+      const first = carryManifest(manifest, repoRoot, {
+        packageRoot: 'services/app',
+        docsGovernanceActive: true,
+        today: '2026-12-26',
+      });
+      expect(first.skippedEntries).toEqual([]);
+      expect(first.carriedPaths).toEqual(['services/app/ARCHITECTURE.md']);
+      expect(fs.readFileSync(archAbs, 'utf-8')).toBe(`# App Architecture\n\n## Active Constraints\n${bullet}\n`);
+
+      const second = carryManifest(manifest, repoRoot, {
+        packageRoot: 'services/app',
+        docsGovernanceActive: true,
+        today: '2026-12-26',
+      });
+      expect(second.skippedEntries).toEqual([]);
+      expect(second.carriedPaths).toEqual([]);
+    });
+  });
+
+  test('./-prefixed package-scoped ARCHITECTURE.md and unnormalized packageRoot dispatch to appendConstraintBulletIfAbsent', () => {
+    withTempDir('carry-dot-pkg-arch', (repoRoot) => {
+      const stagedRel = '.blackhole/staged/3530/constraint.md';
+      const bullet = '- Keep imports acyclic (ADR-005)';
+      fs.mkdirSync(path.join(repoRoot, path.dirname(stagedRel)), { recursive: true });
+      fs.writeFileSync(path.join(repoRoot, stagedRel), `${bullet}\n`);
+
+      const archAbs = path.join(repoRoot, 'services/app/ARCHITECTURE.md');
+      fs.mkdirSync(path.dirname(archAbs), { recursive: true });
+      fs.writeFileSync(archAbs, '# App Architecture\n\n## Active Constraints\n');
+
+      const manifest: Manifest = {
+        issue: 3530,
+        updated_at: '2026-12-26T00:00:00.000Z',
+        entries: [appendEntry(stagedRel, './services/app/ARCHITECTURE.md')],
+      };
+
+      const outcome = carryManifest(manifest, repoRoot, {
+        packageRoot: './services/app/',
+        docsGovernanceActive: true,
+        today: '2026-12-26',
+      });
+      expect(outcome.skippedEntries).toEqual([]);
+      expect(outcome.carriedPaths).toEqual(['./services/app/ARCHITECTURE.md']);
+      expect(fs.readFileSync(archAbs, 'utf-8')).toBe(`# App Architecture\n\n## Active Constraints\n${bullet}\n`);
+    });
+  });
+
+  test('./ARCHITECTURE.md dispatches to appendConstraintBulletIfAbsent and is idempotent', () => {
+    withTempDir('carry-dot-arch', (repoRoot) => {
+      const stagedRel = '.blackhole/staged/3530/constraint.md';
+      const bullet = '- Keep imports acyclic (ADR-005)';
+      fs.mkdirSync(path.join(repoRoot, path.dirname(stagedRel)), { recursive: true });
+      fs.writeFileSync(path.join(repoRoot, stagedRel), `${bullet}\n`);
+
+      const archAbs = path.join(repoRoot, 'ARCHITECTURE.md');
+      fs.writeFileSync(archAbs, '# ARCHITECTURE\n\n## Active Constraints\n');
+
+      const manifest: Manifest = {
+        issue: 3530,
+        updated_at: '2026-12-26T00:00:00.000Z',
+        entries: [appendEntry(stagedRel, './ARCHITECTURE.md')],
+      };
+
+      const first = carryManifest(manifest, repoRoot, { today: '2026-12-26' });
+      expect(first.skippedEntries).toEqual([]);
+      expect(first.carriedPaths).toEqual(['./ARCHITECTURE.md']);
+      expect(fs.readFileSync(archAbs, 'utf-8')).toBe(`# ARCHITECTURE\n\n## Active Constraints\n${bullet}\n`);
+
+      const second = carryManifest(manifest, repoRoot, { today: '2026-12-26' });
+      expect(second.skippedEntries).toEqual([]);
+      expect(second.carriedPaths).toEqual([]);
+    });
+  });
+
+  test('./documentation/INDEX.md append_row is skipped as retired, not piped into appendPipeTableRowIfAbsent', () => {
+    withTempDir('carry-dot-root-index', (repoRoot) => {
+      const stagedRel = '.blackhole/staged/3530/index-row.md';
+      fs.mkdirSync(path.join(repoRoot, path.dirname(stagedRel)), { recursive: true });
+      fs.writeFileSync(path.join(repoRoot, stagedRel), '| documentation/audits/foo.md | s | analysis | current | on file change |');
+
+      const indexAbs = path.join(repoRoot, 'documentation/INDEX.md');
+      const initialIndex = '# Documentation Index\n\n| path | summary | type | status | review_trigger |\n|------|---------|------|--------|----------------|\n';
+      fs.mkdirSync(path.dirname(indexAbs), { recursive: true });
+      fs.writeFileSync(indexAbs, initialIndex);
+
+      const manifest: Manifest = {
+        issue: 3530,
+        updated_at: '2026-12-26T00:00:00.000Z',
+        entries: [appendEntry(stagedRel, './documentation/INDEX.md')],
+      };
+
+      const outcome = carryManifest(manifest, repoRoot, { today: '2026-12-26' });
+      expect(outcome.carriedPaths).toEqual([]);
+      expect(outcome.skippedEntries).toHaveLength(1);
+      expect(outcome.skippedEntries[0]!.reason).toContain('regenerated automatically');
+      expect(fs.readFileSync(indexAbs, 'utf-8')).toBe(initialIndex);
+    });
+  });
+
+  test('./documentation/ new_file still validates index renderability and regenerates root documentation/INDEX.md', () => {
+    withTempDir('carry-dot-doc-new-file', (repoRoot) => {
+      const stagedRel = '.blackhole/staged/3530/doc.md';
+      fs.mkdirSync(path.join(repoRoot, path.dirname(stagedRel)), { recursive: true });
+      fs.writeFileSync(
+        path.join(repoRoot, stagedRel),
+        '---\ntype: reference\nsummary: "Normalized doc"\nstatus: current\nreview_trigger: "on file change"\n---\n# Doc\n',
+      );
+
+      const manifest: Manifest = {
+        issue: 3530,
+        updated_at: '2026-12-26T00:00:00.000Z',
+        entries: [
+          {
+            route: 'design',
+            sub_mode: null,
+            produced_by: 'planner',
+            declared_at: '2026-12-26T00:00:00.000Z',
+            staged_path: stagedRel,
+            target_path: './documentation/reference/doc.md',
+            target_kind: 'new_file',
+          },
+        ],
+      };
+
+      const outcome = carryManifest(manifest, repoRoot, { today: '2026-12-26' });
+      expect(outcome.skippedEntries).toEqual([]);
+      expect(outcome.carriedPaths).toContain('documentation/INDEX.md');
+      const indexContent = fs.readFileSync(path.join(repoRoot, 'documentation/INDEX.md'), 'utf-8');
+      expect(indexContent).toContain('reference/doc.md');
+    });
+  });
+
+  test('./documentation/ new_file with unrenderable summary refuses before writing to disk', () => {
+    withTempDir('carry-dot-doc-invalid-summary', (repoRoot) => {
+      const stagedRel = '.blackhole/staged/3530/bad-doc.md';
+      fs.mkdirSync(path.join(repoRoot, path.dirname(stagedRel)), { recursive: true });
+      fs.writeFileSync(
+        path.join(repoRoot, stagedRel),
+        '---\ntype: reference\nsummary: "line1\\nline2"\nstatus: current\nreview_trigger: "on file change"\n---\n# Doc\n',
+      );
+
+      const manifest: Manifest = {
+        issue: 3530,
+        updated_at: '2026-12-26T00:00:00.000Z',
+        entries: [
+          {
+            route: 'design',
+            sub_mode: null,
+            produced_by: 'planner',
+            declared_at: '2026-12-26T00:00:00.000Z',
+            staged_path: stagedRel,
+            target_path: './documentation/reference/bad-doc.md',
+            target_kind: 'new_file',
+          },
+        ],
+      };
+
+      expect(() => carryManifest(manifest, repoRoot, { today: '2026-12-26' })).toThrow(/summary.*embedded newline/);
+      expect(fs.existsSync(path.join(repoRoot, 'documentation/reference/bad-doc.md'))).toBe(false);
+    });
+  });
+});
