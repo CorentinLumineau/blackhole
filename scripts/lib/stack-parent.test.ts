@@ -703,3 +703,84 @@ describe('withDispatchPlanTouchPaths (#3247)', () => {
     expect(readCalls).toEqual([]);
   });
 });
+
+describe('cross-repo queue keys (#3544)', () => {
+  test('pickStackParent ignores cross-repo open-PR entries instead of crashing with TypeError', () => {
+    const onlyCrossRepo = {
+      'org/other#42': { status: 'in-flight', pr: 99, touch_paths: ['src/a/x.ts'] },
+      '11': { status: 'ready', pr: null, touch_paths: ['src/a/x.ts'] },
+    };
+    expect(pickStackParent(onlyCrossRepo, 11)).toBeNull();
+
+    const withSameRepo = {
+      'org/other#42': { status: 'in-flight', pr: 99, touch_paths: ['src/a/x.ts'] },
+      '10': { status: 'in-flight', pr: 100, touch_paths: ['src/a/x.ts'] },
+      '11': { status: 'ready', pr: null, touch_paths: ['src/a/x.ts'] },
+    };
+    expect(pickStackParent(withSameRepo, 11)).toEqual({
+      parent: 10,
+      parentBranch: 'blackhole/issue-10',
+      parentPr: 100,
+      issueLinkKeyword: 'Part of',
+    });
+  });
+
+  test('queueGraph skips cross-repo keys without probing issues["NaN"] during chainTip walk', () => {
+    const raw = {
+      'org/other#42': { status: 'in-flight', pr: 99, stacked_on: 11, touch_paths: ['src/other/z.ts'] },
+      '10': { status: 'in-flight', pr: 100, touch_paths: ['src/a/x.ts'] },
+      '11': { status: 'in-flight', pr: 101, stacked_on: 10, touch_paths: ['src/a/y.ts'] },
+      '12': { status: 'ready', pr: null, touch_paths: ['src/a/x.ts'] },
+    };
+    const probedKeys: string[] = [];
+    const tracked = new Proxy(raw, {
+      get(target, prop, receiver) {
+        if (typeof prop === 'string') probedKeys.push(prop);
+        return Reflect.get(target, prop, receiver);
+      },
+    });
+
+    expect(pickStackParent(tracked, 12)).toEqual({
+      parent: 11,
+      parentBranch: 'blackhole/issue-11',
+      parentPr: 101,
+      issueLinkKeyword: 'Part of',
+    });
+    expect(probedKeys).not.toContain('NaN');
+  });
+
+  test('stackMergeOrder ignores cross-repo entries instead of emitting #NaN', () => {
+    const soloWithCrossRepoChild = {
+      '10': { status: 'in-flight', pr: 100 },
+      'org/other#42': { status: 'in-flight', pr: 99, stacked_on: 10 },
+    };
+    expect(stackMergeOrder(soloWithCrossRepoChild)).toEqual([]);
+
+    const realChainWithCrossRepoChild = {
+      '10': { status: 'in-flight', pr: 100 },
+      '11': { status: 'in-flight', pr: 101, stacked_on: 10 },
+      'org/other#42': { status: 'in-flight', pr: 99, stacked_on: 10 },
+      'blackhole#1162': { status: 'in-flight', pr: 102, stacked_on: 11 },
+    };
+    expect(stackMergeOrder(realChainWithCrossRepoChild).map(formatStackMergeOrder)).toEqual([
+      'merge #10, then #11 (stacked on #10)',
+    ]);
+  });
+
+  test('snapshotParentBranches ignores cross-repo entries even when PR numbers collide', () => {
+    const issues = {
+      'org/other#42': { status: 'in-flight', pr: 2067 },
+      '2065': { status: 'in-flight', pr: 2067 },
+    };
+    const snapshot = {
+      status: 'ok' as const,
+      filesSource: 'refs' as const,
+      prs: [
+        { number: 2067, headRefName: 'antigravity/issue-2065', headSha: 'a', baseRefName: 'main', isFork: false, draft: false, createdAt: null, files: [] },
+      ],
+    };
+    expect(snapshotParentBranches(issues, snapshot)).toEqual({
+      '2065': 'antigravity/issue-2065',
+    });
+  });
+});

@@ -1,4 +1,5 @@
 import { parseCampaignWorkerBranch } from './campaign-branch.ts';
+import { isSameRepoKey } from './campaign-status/queue.ts';
 import { LANE_NAME, laneOfLabel } from './lane.ts';
 import type { OpenPrSnapshot } from './open-pr-snapshot.ts';
 import {
@@ -87,7 +88,7 @@ const matchablePaths = (paths: string[] | undefined, defaults: string[] | undefi
 
 /** The open-PR issues of a queue as a stack graph: edges are `stacked_on`, nodes are issues with an open PR. */
 const queueGraph = (issues: Record<string, StackCandidate>): StackGraph => ({
-  nodes: () => Object.keys(issues).map(Number).filter((n) => isOpenPr(issues[String(n)])),
+  nodes: () => Object.keys(issues).filter(isSameRepoKey).map(Number).filter((n) => isOpenPr(issues[String(n)])),
   has: (n) => issues[String(n)] !== undefined,
   parentOf: (n) => {
     const v = issues[String(n)];
@@ -128,7 +129,7 @@ export const snapshotParentBranches = (
   const byPr = new Map(snapshot.prs.map((p) => [p.number, p.headRefName]));
   const out: Record<string, string> = {};
   for (const [id, issue] of Object.entries(issues)) {
-    if (!isOpenPr(issue)) continue;
+    if (!isSameRepoKey(id) || !isOpenPr(issue)) continue;
     const headRefName = byPr.get(issue.pr as number);
     if (isValidBranchRef(headRefName)) out[id] = headRefName;
   }
@@ -167,6 +168,7 @@ const findOverlapRoot = (
   opts: StackParentOptions,
 ): number | null => {
   const roots = Object.entries(issues)
+    .filter(([k]) => isSameRepoKey(k))
     .map(([k, v]) => ({ n: Number(k), v }))
     .filter(({ n, v }) => n !== issue && isOpenPr(v) && candidateOverlaps(n, v, mine, matchable, opts))
     .sort((x, y) => x.n - y.n);
@@ -211,7 +213,7 @@ export type StackStep = { issue: number; stackedOn: number | null };
  */
 export const stackMergeOrder = (issues: Record<string, StackCandidate>): StackStep[][] => {
   const open = Object.entries(issues)
-    .filter(([, v]) => isOpenPr(v))
+    .filter(([k, v]) => isSameRepoKey(k) && isOpenPr(v))
     .map(([k, v]) => ({ n: Number(k), parent: effectiveParent(issues, v) }))
     .sort((a, b) => a.n - b.n);
   const openSet = new Set(open.map((o) => o.n));
