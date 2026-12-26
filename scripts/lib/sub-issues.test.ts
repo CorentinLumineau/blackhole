@@ -123,6 +123,25 @@ describe('planSubIssues', () => {
     expect(rows.filter((r) => r.action === 'push')).toHaveLength(SUB_ISSUE_WRITE_BUDGET);
     expect(rows.filter((r) => r.action === 'deferred')).toHaveLength(5);
   });
+
+  test('skips cross-repo queue keys instead of planning NaN child rows', () => {
+    const rows = planSubIssues(
+      {
+        'blackhole#1162': q(1),
+        'other/repo#9': q(null, { forge_parent: synced(1) }),
+        '5': q(1),
+      },
+      { '1': [] },
+    );
+    expect(rows).toHaveLength(1);
+    expect(rows[0]).toMatchObject({
+      child: 5,
+      action: 'push',
+      ops: [{ op: 'add', parent: 1, child: 5 }],
+      epicParent: 1,
+      synced: 1,
+    });
+  });
 });
 
 describe('parentsToRead', () => {
@@ -132,6 +151,15 @@ describe('parentsToRead', () => {
     const { read, deferred } = parentsToRead(issues);
     expect(read).toHaveLength(SUB_ISSUE_PARENT_READ_BUDGET);
     expect(deferred).toEqual([1, 2, 3, 4, 5]);
+  });
+
+  test('ignores cross-repo queue keys when collecting parents to read', () => {
+    const { read, deferred } = parentsToRead({
+      'blackhole#1162': q(99, { forge_parent: { synced: 98, read_at: '2026-01-01' } }),
+      '5': q(1),
+    });
+    expect(read).toEqual([1]);
+    expect(deferred).toEqual([]);
   });
 });
 
@@ -243,6 +271,39 @@ describe('syncSubIssues', () => {
     };
     return { a: a as unknown as ForgeAdapter, log };
   }
+
+  test('ignores cross-repo queue keys without writing next["NaN"] or updating their read_at', async () => {
+    const readParents: number[] = [];
+    const children: Record<number, number[]> = { 1: [] };
+    const log: string[] = [];
+    const a = {
+      forge: 'github',
+      getSubIssues: async (p: number) => {
+        readParents.push(p);
+        return { supported: true, children: children[p] ?? [] };
+      },
+      addSubIssue: async (p: number, c: number) => void (log.push(`add ${p} ${c}`), (children[p] = [...(children[p] ?? []), c])),
+      removeSubIssue: async (p: number, c: number) => void (log.push(`remove ${p} ${c}`), (children[p] = (children[p] ?? []).filter((x) => x !== c))),
+    } as unknown as ForgeAdapter;
+
+    const issues: Record<string, SubIssueEntry> = {
+      'blackhole#1162': q(1, { forge_parent: { synced: 1, read_at: 'old' } }),
+      'blackhole#1163': q(2),
+      '5': q(1),
+    };
+    const next: Record<string, SubIssueEntry> = { ...issues };
+    const r = await syncSubIssues(a, issues, next, 't');
+
+    expect(readParents).toEqual([1, 1]);
+    expect(log).toEqual(['add 1 5']);
+    expect(r.errors).toEqual([]);
+    expect(r.rows).toHaveLength(1);
+    expect(r.rows[0]).toMatchObject({ child: 5, action: 'push', applied: true });
+    expect('NaN' in next).toBe(false);
+    expect(next['blackhole#1162']).toEqual(q(1, { forge_parent: { synced: 1, read_at: 'old' } }));
+    expect(next['blackhole#1163']).toEqual(q(2));
+    expect(next['5']).toMatchObject({ epic_parent: 1, forge_parent: { synced: 1, read_at: 't' } });
+  });
 
   test('a dry run writes nothing', async () => {
     const f = adapter();

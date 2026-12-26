@@ -1,4 +1,5 @@
 import { mapWithConcurrency } from './bounded-concurrency.ts';
+import { isSameRepoKey } from './campaign-status/queue.ts';
 import { DEFAULT_GH_CONCURRENCY, getGhConcurrencyLimit } from './forge-adapter/cli.ts';
 import type { ForgeAdapter, SubIssueList } from './forge-adapter/types.ts';
 
@@ -43,8 +44,8 @@ const live = (e: SubIssueEntry) => !SATISFIED.has(e.status ?? '');
 /** Every parent a live child names in the queue or recorded at the last sync, oldest read first, split at the read budget. */
 export function parentsToRead(issues: Record<string, SubIssueEntry>): { read: number[]; deferred: number[] } {
   const readAt = new Map<number, string>();
-  for (const e of Object.values(issues)) {
-    if (!live(e)) continue;
+  for (const [key, e] of Object.entries(issues)) {
+    if (!isSameRepoKey(key) || !live(e)) continue;
     for (const p of [e.epic_parent, e.forge_parent?.synced]) {
       if (p == null) continue;
       const at = e.forge_parent?.read_at ?? '';
@@ -64,7 +65,7 @@ export function parentsToRead(issues: Record<string, SubIssueEntry>): { read: nu
 export function planSubIssues(issues: Record<string, SubIssueEntry>, children: Record<string, number[]>, unread: Record<string, string> = {}): SubIssueRow[] {
   const rows: SubIssueRow[] = [];
   let writes = 0;
-  for (const [key, e] of Object.entries(issues).sort(([a], [b]) => Number(a) - Number(b))) {
+  for (const [key, e] of Object.entries(issues).filter(([k]) => isSameRepoKey(k)).sort(([a], [b]) => Number(a) - Number(b))) {
     if (!live(e)) continue;
     const child = Number(key);
     const queue = e.epic_parent ?? null;
@@ -218,6 +219,7 @@ export async function syncSubIssues(
   }
   // A child that needed no write was read too: without its new `read_at` the same oldest parents fill the read budget on every sync.
   for (const [key, entry] of Object.entries(next)) {
+    if (!isSameRepoKey(key)) continue;
     const named = [entry.epic_parent, entry.forge_parent?.synced].filter((p) => p != null);
     if (!live(entry) || !entry.forge_parent || named.length === 0 || named.some((p) => children[String(p)] === undefined && result.unread[String(p)] === undefined)) continue;
     next[key] = { ...entry, forge_parent: { ...entry.forge_parent, read_at: now } };
