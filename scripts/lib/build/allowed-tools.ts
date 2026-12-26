@@ -9,7 +9,10 @@ const splitToolEntries = (text: string): string[] => {
   let depth = 0;
   for (const ch of text) {
     if (ch === '(') depth++;
-    if (ch === ')') depth = Math.max(0, depth - 1);
+    if (ch === ')') {
+      if (depth === 0) throw new Error('allowed-tools: unbalanced parentheses');
+      depth--;
+    }
     if (depth === 0 && (ch === ',' || /\s/.test(ch))) {
       if (cur) entries.push(cur);
       cur = '';
