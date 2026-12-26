@@ -49,6 +49,33 @@ describe('pr-readiness CLI', () => {
     expect(out.map((l) => JSON.parse(l).pr)).toEqual([12, 13]);
   });
 
+  test('valid PR invocations with --json after PRs or with --repo override succeed', () => {
+    const seen: Array<{ repo: string; pr: number }> = [];
+    const spy = reader({
+      viewPr: (repo, n) => {
+        seen.push({ repo, pr: n });
+        return { number: n, title: '', body: '', headRefName: 'b', headRefOid: `sha${n}`, state: 'OPEN', mergedAt: null, labels: [], mergeable: true } as never;
+      },
+    });
+    const trailing = exec(['12', '--json', '--config', GATED], spy);
+    expect(trailing.code).toBe(0);
+    expect(trailing.out.map((l) => JSON.parse(l).pr)).toEqual([12]);
+
+    const multiTrailing = exec(['12', '13', '--json', '--config', GATED], spy);
+    expect(multiTrailing.code).toBe(0);
+    expect(multiTrailing.out.map((l) => JSON.parse(l).pr)).toEqual([12, 13]);
+
+    const withRepo = exec(['--repo', 'other/repo', '12', '--json', '--config', GATED], spy);
+    expect(withRepo.code).toBe(0);
+    expect(withRepo.out.map((l) => JSON.parse(l).pr)).toEqual([12]);
+    expect(seen).toEqual([
+      { repo: 'o/r', pr: 12 },
+      { repo: 'o/r', pr: 12 },
+      { repo: 'o/r', pr: 13 },
+      { repo: 'other/repo', pr: 12 },
+    ]);
+  });
+
   test('a PR whose reads all fail still prints an object and exits 0', () => {
     const boom = () => { throw new Error('HTTP 500'); };
     const { code, out } = exec(['--json', '12', '--config', GATED], reader({ viewPr: boom }));
@@ -58,19 +85,59 @@ describe('pr-readiness CLI', () => {
     expect(JSON.parse(unreadable.out[0]).blocking_reasons).toEqual(['checks-unreadable']);
   });
 
-  test('missing gate_workflow, no PR number, a non-numeric --json value or an unknown flag exit 2 with usage', () => {
+  test('missing gate_workflow, no PR number, malformed PR tokens, or invalid/unknown flags exit 2 with usage without querying forge', () => {
+    const queried: number[] = [];
+    const spy = reader({
+      viewPr: (_r, n) => {
+        queried.push(n);
+        throw new Error(`unexpected viewPr(${n})`);
+      },
+    });
     for (const argv of [
       ['--json', '12', '--config', UNGATED],
       ['--json', '12', '--config', path.join(dir, 'absent.json')],
       ['--json', '--config', GATED],
       ['--json', 'abc', '--config', GATED],
       ['--config', GATED],
+      ['--repo', 'o/r', '12', '--config', GATED],
       ['--json', '12', '--bogus', 'x', '--config', GATED],
+      // #3492: malformed positional tokens (even alongside a valid PR) and PR 0 / leading zeros
+      ['--json', '12', '#13', '--config', GATED],
+      ['--json', '0', '--config', GATED],
+      ['--json', '012', '--config', GATED],
+      ['12', 'abc', '--json', '--config', GATED],
+      ['--json', 'foo', '12', '--config', GATED],
+      ['--json', '-5', '--config', GATED],
+      ['--json', '1.5', '--config', GATED],
+      ['--json', '99999999999999999999999', '--config', GATED],
+      // bare or empty value-taking flags
+      ['--json', '12', '--repo', '--config', GATED],
+      ['--json', '12', '--repo', '', '--config', GATED],
+      ['--json', '12', '--config'],
+      ['--json', '12', '--config', ''],
     ]) {
-      const { code, out, err } = exec(argv);
-      expect(code).toBe(2);
+      const { code, out, err } = exec(argv, spy);
+      expect(code, `argv=${JSON.stringify(argv)}`).toBe(2);
       expect(out).toEqual([]);
       expect(err.join('\n')).toContain('Usage:');
+    }
+    expect(queried).toEqual([]);
+  });
+
+  test('numeric --config filename is not misread as a PR number', () => {
+    const numericCfg = writeConfig('99', {
+      repo: 'o/r',
+      decisions: { owner_gate: { pending_label: 'p', approved_label: 'a', gate_workflow: 'pr-fast-gate' } },
+    });
+    const relDir = path.dirname(numericCfg);
+    const prev = process.cwd();
+    process.chdir(relDir);
+    try {
+      const { code, out } = exec(['--json', '12', '--config', '99']);
+      expect(code).toBe(0);
+      expect(out.map((l) => JSON.parse(l).pr)).toEqual([12]);
+    } finally {
+      process.chdir(prev);
     }
   });
 
