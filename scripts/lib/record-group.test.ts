@@ -56,6 +56,14 @@ describe('planRecordGroup', () => {
     expect(plan.ok && plan.queue.issues['11']).toEqual(ready);
   });
 
+  test('a unit whose members collapse to a singleton after deduplication writes no 1-member group', () => {
+    const dupSingleton: Unit = { id: 'acme#11', step: 'implement', members: [11, 11] };
+    const plan = planRecordGroup({ queue: queueOf(11, 12), receipt: receiptOf([dupSingleton]), campaignDir, now });
+    expect(plan).toMatchObject({ ok: true, written: false, grouped: [] });
+    expect(plan.ok && plan.queue.issues['11']).toEqual(ready);
+    expect(plan.ok ? groupError(plan.queue.issues) : 'failed').toBeNull();
+  });
+
   test('a receipt unit naming a demoted member is refused, so a stale receipt cannot regroup it', () => {
     const queue = queueOf(11, 12);
     queue.issues['12'] = { ...ready, group_demoted: true } as typeof queue.issues['12'];
