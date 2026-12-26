@@ -434,6 +434,49 @@ describe('ciVerdict (ADR-050)', () => {
       expect(run(['--required', '--checks', checks]).status).toBe(2);
       expect(run(['--checks', checks, '--required', '']).status).toBe(2);
     });
+
+    test('#3506 a required check matching ignoredChecks with an IN_PROGRESS rerun alongside an older SUCCESS stays pending, never false green', () => {
+      const checks: ForgeCheck[] = [
+        done('verify', 'SUCCESS'),
+        done('Vercel – prod', 'SUCCESS'),
+        { name: 'Vercel – prod', status: 'IN_PROGRESS', conclusion: null },
+      ];
+      expect(ciVerdict(checks, { requiredChecks: ['Vercel – prod'], ignoredChecks: ['^Vercel'] })).toEqual({
+        verdict: 'pending',
+        failing: [],
+        pending: ['Vercel – prod'],
+        ignored: [],
+      });
+    });
+
+    test('#3506 a required check matching ignoredChecks as the sole COMPLETED/SUCCESS check is green, never false pending', () => {
+      expect(ciVerdict([done('Vercel – prod', 'SUCCESS')], { requiredChecks: ['Vercel – prod'], ignoredChecks: ['^Vercel'] })).toEqual({
+        verdict: 'green',
+        failing: [],
+        pending: [],
+        ignored: [],
+      });
+    });
+
+    test('#3506 a failing required check matching ignoredChecks is red in failing and not ignored, while non-required matches stay ignored', () => {
+      expect(ciVerdict([done('Vercel – prod', 'FAILURE')], { requiredChecks: ['Vercel – prod'], ignoredChecks: ['^Vercel'] })).toEqual({
+        verdict: 'red',
+        failing: ['Vercel – prod'],
+        pending: [],
+        ignored: [],
+      });
+      expect(
+        ciVerdict([done('Vercel – prod', 'SUCCESS'), done('Vercel – preview', 'FAILURE')], {
+          requiredChecks: ['Vercel – prod'],
+          ignoredChecks: ['^Vercel'],
+        }),
+      ).toEqual({
+        verdict: 'green',
+        failing: [],
+        pending: [],
+        ignored: ['Vercel – preview'],
+      });
+    });
   });
 
   test('cancelled and action-required conclusions are red', () => {
