@@ -3,8 +3,9 @@ import * as fs from 'fs';
 import * as os from 'os';
 import * as path from 'path';
 import { runRecord } from '../../campaign-record.ts';
-import { addScopeEntry, isAffirmativeAnswer, isConceptRejection, readDecisions, readScopeEntries, scopeEntryFor } from './record.ts';
-import type { ScopeEntry } from './types.ts';
+import { holdInForce } from '../hold-rulings.ts';
+import { addDecision, addScopeEntry, isAffirmativeAnswer, isConceptRejection, readDecisions, readScopeEntries, scopeEntryFor } from './record.ts';
+import type { OwnerDecision, ScopeEntry } from './types.ts';
 
 const dirs: string[] = [];
 function campaign(config: Record<string, unknown> = { repo: 'acme/widgets', merge_mode: 'leave-open' }): string {
@@ -209,5 +210,60 @@ describe('campaign-record CLI', () => {
     const written = JSON.parse(fs.readFileSync(path.join(dir, 'owner-decisions.json'), 'utf-8'));
     expect(written.decisions).toHaveLength(2);
     expect(written.decisions[0]).toEqual(existing);
+  });
+});
+
+describe('addDecision — refs and cross-ref hold release (#3508)', () => {
+  test('same-day non-hold decisions with identical text and different refs are both recorded, and repeats are idempotent', () => {
+    const first: OwnerDecision = { date: '2026-12-18', text: 'Defer to v2', refs: [10] };
+    const second: OwnerDecision = { date: '2026-12-18', text: 'Defer to v2', refs: [20] };
+    const afterFirst = addDecision([], first);
+    const afterSecond = addDecision(afterFirst, second);
+
+    expect(afterSecond).toHaveLength(2);
+    expect(afterSecond.map((d) => d.refs)).toEqual([[10], [20]]);
+    expect(addDecision(afterSecond, first)).toBe(afterSecond);
+    expect(addDecision(afterSecond, second)).toBe(afterSecond);
+  });
+
+  test('same-day non-hold decisions distinguish ref-less rows from ref-scoped rows, and cover subset refs', () => {
+    const general: OwnerDecision = { date: '2026-12-18', text: 'Defer to v2' };
+    const emptyRefs: OwnerDecision = { date: '2026-12-18', text: 'Defer to v2', refs: [] };
+    const scoped: OwnerDecision = { date: '2026-12-18', text: 'Defer to v2', refs: [10] };
+    const wider: OwnerDecision = { date: '2026-12-18', text: 'Defer to v2', refs: [10, 20] };
+
+    // Ref-less then ref-scoped
+    const generalThenScoped = addDecision(addDecision([], general), scoped);
+    expect(generalThenScoped).toHaveLength(2);
+    expect(addDecision(generalThenScoped, general)).toBe(generalThenScoped);
+    expect(addDecision(generalThenScoped, emptyRefs)).toBe(generalThenScoped);
+
+    // Ref-scoped then ref-less
+    const scopedThenGeneral = addDecision(addDecision([], scoped), general);
+    expect(scopedThenGeneral).toHaveLength(2);
+    expect(addDecision(scopedThenGeneral, general)).toBe(scopedThenGeneral);
+
+    // Partial overlap records the wider row; subset / reordered refs are already covered
+    const expanded = addDecision(addDecision([], scoped), wider);
+    expect(expanded).toHaveLength(2);
+    expect(addDecision(expanded, { date: '2026-12-18', text: 'Defer to v2', refs: [20] })).toBe(expanded);
+    expect(addDecision(expanded, { date: '2026-12-18', text: 'Defer to v2', refs: [20, 10] })).toBe(expanded);
+  });
+
+  test('same-day non-hold decision re-records to release a cross-ref hold added since, then stays idempotent', () => {
+    const goIssue: OwnerDecision = { date: '2026-12-18', text: 'go', refs: [7], answer: 'go' };
+    const holdPr: OwnerDecision = { date: '2026-12-18', text: 'hold', refs: [50], answer: 'hold' };
+
+    const initial = addDecision([], goIssue);
+    const held = addDecision(initial, holdPr);
+    expect(holdInForce(held, [7, 50])).toBe(held[1]);
+
+    const released = addDecision(held, goIssue);
+    expect(released).toHaveLength(3);
+    expect(released[2]?.releases).toHaveLength(1);
+    expect(holdInForce(released, [7, 50])).toBeUndefined();
+
+    // Repeating after the release is stamped is idempotent
+    expect(addDecision(released, goIssue)).toBe(released);
   });
 });
