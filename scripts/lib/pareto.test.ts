@@ -1,6 +1,6 @@
 import { describe, expect, test } from 'bun:test';
 import * as fs from 'fs';
-import { formatParetoLine, paretoBucket, paretoLabel, paretoPriority, parseParetoLine, reconcileParetoLabels, upsertParetoLine } from './pareto.ts';
+import { formatParetoLine, paretoBucket, paretoLabel, paretoPriority, parseParetoLine, reconcileParetoLabels, upsertParetoLine, upsertRationaleLine } from './pareto.ts';
 
 describe('paretoPriority', () => {
   test('is gain * (11 - effort)', () => {
@@ -114,5 +114,15 @@ describe('reconcileParetoLabels', () => {
   });
   test('never removes a non-pareto label', () => {
     expect(reconcileParetoLabels(['ready', 'kind/bug'], 10).remove).toEqual([]);
+  });
+});
+
+describe('upsertRationaleLine', () => {
+  test('does not expand JS replacement $ patterns when replacing an existing rationale line', () => {
+    const body = 'Fix shell escaping\n\nPareto rationale: old reason\n\nPareto: gain=7 effort=5 priority=42';
+    const rationale = "Guards $&, $', $`, and $$ expansion";
+    expect(upsertRationaleLine(body, rationale)).toBe(
+      `Fix shell escaping\n\nPareto rationale: ${rationale}\n\nPareto: gain=7 effort=5 priority=42`,
+    );
   });
 });
