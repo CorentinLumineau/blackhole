@@ -21,6 +21,13 @@ describe('staticPrefix and isBroad', () => {
     expect(staticPrefix('*.md')).toBe('');
     expect(staticPrefix('**')).toBe('');
     expect(staticPrefix('{src,docs}/a.ts')).toBe('');
+    expect(staticPrefix('./src/**')).toBe('src');
+    expect(staticPrefix('././src/**')).toBe('src');
+    expect(staticPrefix('/src/**')).toBe('src');
+    expect(staticPrefix('./src/lib/**')).toBe('src/lib');
+    expect(staticPrefix('./*.md')).toBe('');
+    expect(staticPrefix('./**')).toBe('');
+    expect(staticPrefix('./.github/workflows/**')).toBe('.github/workflows');
   });
 
   test('classifies broad globs (at most one literal segment before a wildcard)', () => {
@@ -28,7 +35,13 @@ describe('staticPrefix and isBroad', () => {
     expect(isBroad('*.md')).toBe(true);
     expect(isBroad('src/**')).toBe(true);
     expect(isBroad('src/*.ts')).toBe(true);
+    expect(isBroad('./src/**')).toBe(true);
+    expect(isBroad('././src/**')).toBe(true);
+    expect(isBroad('/src/**')).toBe(true);
+    expect(isBroad('./src/*.ts')).toBe(true);
     expect(isBroad('src/lib/**')).toBe(false);
+    expect(isBroad('./src/lib/**')).toBe(false);
+    expect(isBroad('/src/lib/**')).toBe(false);
     expect(isBroad('src/lib/a.ts')).toBe(false);
     expect(isBroad('app/[id]/page.tsx')).toBe(false);
   });
@@ -77,6 +90,8 @@ describe('segmentsMeet and pathsMeet', () => {
     expect(pathsMeet('src/a/**', 'src/a/b/c.ts')).toBe(true);
     expect(pathsMeet('src/a', 'src/a/b.ts')).toBe(true);
     expect(pathsMeet('./src/a/', 'src/a/b.ts')).toBe(true);
+    expect(pathsMeet('./**', './src/a.ts')).toBe(false);
+    expect(pathsMeet('./*.md', 'README.md')).toBe(true);
     expect(pathsMeet('src/a', 'src/ab')).toBe(false);
   });
 });
@@ -99,7 +114,10 @@ describe('mayTouch, isFilePath, narrowPaths', () => {
   test('narrowPaths requires non-empty non-default non-broad paths', () => {
     expect(narrowPaths([])).toBe(false);
     expect(narrowPaths(['src/**'])).toBe(false);
+    expect(narrowPaths(['./src/**'], ['src/**'])).toBe(false);
+    expect(narrowPaths(['/src/**'], ['src/**'])).toBe(false);
     expect(narrowPaths(['src/a/b.ts'], ['src/a/b.ts'])).toBe(false);
+    expect(narrowPaths(['./src/a/b.ts'], ['src/a/b.ts'])).toBe(false);
     expect(narrowPaths(['src/a/b.ts', 'scripts/lib/**'], ['src/**'])).toBe(true);
   });
 });
@@ -118,6 +136,18 @@ describe('touchPathsOverlap and globsMatchFiles', () => {
     expect(globsMatchFiles(['app/[id]'], ['app/[id]/page.tsx'])).toBe(true);
     expect(globsMatchFiles(['db/v[0-9].sql'], ['db/v2.sql'])).toBe(true);
     expect(globsMatchFiles(['db/v[0-9].sql'], ['db/vx.sql'])).toBe(false);
+  });
+
+  test('globsMatchFiles normalizes leading ./ and / on both globs and files', () => {
+    expect(globsMatchFiles(['./src/a.ts'], ['src/a.ts'])).toBe(true);
+    expect(globsMatchFiles(['./src/a.ts'], ['./src/a.ts'])).toBe(true);
+    expect(globsMatchFiles(['src/a.ts'], ['./src/a.ts'])).toBe(true);
+    expect(globsMatchFiles(['././src/a.ts'], ['src/a.ts'])).toBe(true);
+    expect(globsMatchFiles(['/src/a.ts'], ['src/a.ts'])).toBe(true);
+    expect(globsMatchFiles(['./src/a/'], ['src/a/b.ts'])).toBe(true);
+    expect(globsMatchFiles(['./src/a/'], ['src/ab/b.ts'])).toBe(false);
+    expect(globsMatchFiles(['./src/a/*.ts'], ['src/a/b.ts'])).toBe(true);
+    expect(globsMatchFiles(['src/a/*.ts'], ['./src/a/b.ts'])).toBe(true);
   });
 });
 
