@@ -126,7 +126,7 @@ export const issueLabels = (config: PromotionConfig, score: { gain: number; effo
 
 /** Files an issue unless one with its exact title exists, open or closed, so that a rerun files nothing twice. */
 export const titleFiler = async (adapter: PromotionAdapter): Promise<(issue: IssueCreateParams) => Promise<{ number: number; reused: boolean }>> => {
-  const issues = await adapter.issueList({ state: 'all', limit: TITLE_SEARCH_LIMIT });
+  const issues = [...(await adapter.issueList({ state: 'all', limit: TITLE_SEARCH_LIMIT }))];
   return async (issue) => {
     const existing = issues.find((i) => i.title === issue.title);
     if (existing) return { number: existing.number, reused: true };
