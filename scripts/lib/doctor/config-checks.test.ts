@@ -23,6 +23,15 @@ describe('doctor/config-checks', () => {
     });
   });
 
+  test('validateConfigJson rejects null, arrays, and JSON primitives without throwing', () => {
+    for (const raw of ['null', '[]', '"hello"', '42', 'true']) {
+      expect(validateConfigJson(raw)).toEqual({
+        ok: false,
+        detail: 'config must be a JSON object',
+      });
+    }
+  });
+
   test('checkConfigExists and checkConfigValid handle missing, invalid, and valid files', () => {
     withTempDir('doctor-config-checks-', (dir) => {
       const missing = path.join(dir, 'missing.json');
@@ -36,6 +45,15 @@ describe('doctor/config-checks', () => {
       const badFile = path.join(dir, 'bad.json');
       fs.writeFileSync(badFile, JSON.stringify({ repo: 'a/b' }));
       expect(checkConfigValid(badFile)).toMatchObject({ id: 'D-CONFIG-02', severity: 'BLOCK', ok: false });
+
+      const nullFile = path.join(dir, 'null.json');
+      fs.writeFileSync(nullFile, 'null');
+      expect(checkConfigValid(nullFile)).toEqual({
+        id: 'D-CONFIG-02',
+        severity: 'BLOCK',
+        ok: false,
+        detail: 'config must be a JSON object',
+      });
     });
   });
 
