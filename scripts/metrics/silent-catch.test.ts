@@ -2,10 +2,12 @@ import { describe, expect, test } from "bun:test";
 import * as fs from "node:fs";
 import * as os from "node:os";
 import * as path from "node:path";
+import { pathToFileURL } from "node:url";
 import {
   METHOD_VERSION,
   METRIC_ID,
   measureSilentCatch,
+  pythonScannerPath,
   scanTypeScriptSource,
   sortFindings,
 } from "./silent-catch.ts";
@@ -85,6 +87,38 @@ describe("blackhole silent-catch AST scanner", () => {
       const report = measureSilentCatch({ root, includeTests: true });
       expect(report.value).toBe(1);
       expect(fs.existsSync(pycacheDir)).toBe(false);
+    });
+  });
+
+  test("decodes percent-encoded file:// URLs when resolving pythonScannerPath", () => {
+    const spacedDir = path.resolve("My Repos", "repo", "scripts", "metrics");
+    const spacedUrl = pathToFileURL(path.join(spacedDir, "silent-catch.ts")).href;
+    expect(spacedUrl).toContain("%20");
+    const spaced = pythonScannerPath(spacedUrl);
+    expect(spaced).toBe(path.join(spacedDir, "scan_python_silent_except.py"));
+    expect(spaced).not.toContain("%20");
+
+    const encodedDir = path.resolve("My Repos", "repo#1", "scripts", "metrics");
+    const encodedUrl = pathToFileURL(path.join(encodedDir, "silent-catch.ts")).href;
+    expect(encodedUrl).toContain("%23");
+    const encoded = pythonScannerPath(encodedUrl);
+    expect(encoded).toBe(path.join(encodedDir, "scan_python_silent_except.py"));
+
+    expect(fs.existsSync(pythonScannerPath())).toBe(true);
+  });
+
+  test("scans Python files under a directory path containing spaces", () => {
+    withTempDir("silent-catch space-", (root) => {
+      fs.writeFileSync(
+        path.join(root, "sample.py"),
+        "def f():\n    try:\n        work()\n    except Exception:\n        pass\n",
+      );
+      const report = measureSilentCatch({ root, includeTests: true });
+      expect(report.value).toBe(1);
+      expect(report.breakdown.python).toBe(1);
+      expect(report.findings).toEqual([
+        { path: "sample.py", line: 4, kind: "python_except_pass" },
+      ]);
     });
   });
 });
