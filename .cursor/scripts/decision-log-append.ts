@@ -224,6 +224,7 @@ function parseArgs(argv: string[]): { logPath: string; recordsFilePath: string }
   const args = parseFlags(argv.slice(2));
   if (unknownFlagKeys(args, KNOWN_KEYS).length > 0) usage();
   if (typeof args['records-file'] !== 'string') usage();
+  if (args.log !== undefined && (typeof args.log !== 'string' || args.log.trim() === '')) usage();
   return {
     logPath: typeof args.log === 'string' ? args.log : `${root}/documentation/reference/decision-log.md`,
     recordsFilePath: args['records-file'] as string,

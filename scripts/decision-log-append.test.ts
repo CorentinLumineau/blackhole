@@ -346,6 +346,45 @@ describe('decision-log-append CLI — argv parsing', () => {
     expect(fs.readFileSync(logFile, 'utf-8')).toBe(FIXTURE_LOG);
   });
 
+  // Issue #3642 regression guard: a valueless `--log` (followed by another flag or at end of argv)
+  // binds `args.log = true` in parseFlags; parseArgs must reject it with exit 2 instead of
+  // falling back to the repo's live documentation/reference/decision-log.md.
+  test('valueless --log before --records-file exits 2 with usage and leaves the live log untouched', async () => {
+    const recordsFile = path.join(dir, 'records.json');
+    fs.writeFileSync(recordsFile, JSON.stringify({ decision_records: [rowFor({ pr: 3642 })] }));
+    const liveLogPath = path.join(repoRoot, 'documentation/reference/decision-log.md');
+    const liveBefore = fs.readFileSync(liveLogPath, 'utf-8');
+    const proc = run(['--log', '--records-file', recordsFile]);
+    const [code, stderr] = await Promise.all([proc.exited, new Response(proc.stderr).text()]);
+    expect(code).toBe(2);
+    expect(stderr).toContain('Usage:');
+    expect(fs.readFileSync(liveLogPath, 'utf-8')).toBe(liveBefore);
+  });
+
+  test('valueless --log after --records-file exits 2 with usage and leaves the live log untouched', async () => {
+    const recordsFile = path.join(dir, 'records.json');
+    fs.writeFileSync(recordsFile, JSON.stringify({ decision_records: [rowFor({ pr: 3642 })] }));
+    const liveLogPath = path.join(repoRoot, 'documentation/reference/decision-log.md');
+    const liveBefore = fs.readFileSync(liveLogPath, 'utf-8');
+    const proc = run(['--records-file', recordsFile, '--log']);
+    const [code, stderr] = await Promise.all([proc.exited, new Response(proc.stderr).text()]);
+    expect(code).toBe(2);
+    expect(stderr).toContain('Usage:');
+    expect(fs.readFileSync(liveLogPath, 'utf-8')).toBe(liveBefore);
+  });
+
+  test('empty --log value exits 2 with usage and leaves the live log untouched', async () => {
+    const recordsFile = path.join(dir, 'records.json');
+    fs.writeFileSync(recordsFile, JSON.stringify({ decision_records: [rowFor({ pr: 3642 })] }));
+    const liveLogPath = path.join(repoRoot, 'documentation/reference/decision-log.md');
+    const liveBefore = fs.readFileSync(liveLogPath, 'utf-8');
+    const proc = run(['--records-file', recordsFile, '--log', '']);
+    const [code, stderr] = await Promise.all([proc.exited, new Response(proc.stderr).text()]);
+    expect(code).toBe(2);
+    expect(stderr).toContain('Usage:');
+    expect(fs.readFileSync(liveLogPath, 'utf-8')).toBe(liveBefore);
+  });
+
   test('an invalid record exits 1 with a one-line reason, not an uncaught stack trace', async () => {
     const recordsFile = path.join(dir, 'records.json');
     fs.writeFileSync(recordsFile, JSON.stringify({ decision_records: [{ pr: 7 }] }));
