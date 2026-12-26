@@ -108,6 +108,35 @@ describe('withPlanTouchPaths and withDispatchPlanTouchPaths', () => {
     expect(out['3']!.touch_paths).toEqual(['docs/**']);
   });
 
+  test('withPlanTouchPaths skips cross-repo and non-same-repo keys without calling readPlan(NaN)', () => {
+    const crossRepo = { status: 'ready', touch_paths: ['src/**'] };
+    const queue = {
+      'org/other#42': crossRepo,
+      'meta': { status: 'ready', touch_paths: ['src/**'] },
+      '': { status: 'ready', touch_paths: ['src/**'] },
+      ' ': { status: 'ready', touch_paths: ['src/**'] },
+      '-1': { status: 'ready', touch_paths: ['src/**'] },
+      '1.5': { status: 'ready', touch_paths: ['src/**'] },
+      '0x10': { status: 'ready', touch_paths: ['src/**'] },
+      '7': { status: 'ready', touch_paths: ['src/**'] },
+    };
+    const calls: number[] = [];
+    const out = withPlanTouchPaths(queue, (n) => {
+      calls.push(n);
+      return planFor(`src/${n}.ts`);
+    });
+    expect(calls).toEqual([7]);
+    expect(calls.some(Number.isNaN)).toBe(false);
+    expect(out['7']!.touch_paths).toEqual(['src/7.ts']);
+    expect(out['org/other#42']).toBe(crossRepo);
+    expect(out['meta']!.touch_paths).toEqual(['src/**']);
+    expect(out['']!.touch_paths).toEqual(['src/**']);
+    expect(out[' ']!.touch_paths).toEqual(['src/**']);
+    expect(out['-1']!.touch_paths).toEqual(['src/**']);
+    expect(out['1.5']!.touch_paths).toEqual(['src/**']);
+    expect(out['0x10']!.touch_paths).toEqual(['src/**']);
+  });
+
   test('withDispatchPlanTouchPaths returns the original object when nothing changes or issue is stacked_on_pr', () => {
     const queue = {
       '10': { status: 'in-flight', pr: 100, touch_paths: ['src/**'] },
@@ -118,9 +147,15 @@ describe('withPlanTouchPaths and withDispatchPlanTouchPaths', () => {
     expect(withDispatchPlanTouchPaths(queue, 12, () => null)).toBe(queue);
   });
 
-  test('withDispatchPlanTouchPaths skips non-integer keys, closed entries, and file-backed open PRs', () => {
+  test('withDispatchPlanTouchPaths skips non-same-repo keys, closed entries, and file-backed open PRs', () => {
     const queue = {
+      'org/other#42': { status: 'in-flight', pr: 98, touch_paths: ['src/**'] },
       'meta': { status: 'in-flight', pr: 99, touch_paths: ['src/**'] },
+      '': { status: 'in-flight', pr: 94, touch_paths: ['src/**'] },
+      ' ': { status: 'in-flight', pr: 95, touch_paths: ['src/**'] },
+      '-1': { status: 'in-flight', pr: 96, touch_paths: ['src/**'] },
+      '1.5': { status: 'in-flight', pr: 97, touch_paths: ['src/**'] },
+      '0x10': { status: 'in-flight', pr: 93, touch_paths: ['src/**'] },
       '10': { status: 'merged', pr: 100, touch_paths: ['src/**'] },
       '11': { status: 'in-flight', pr: 101, touch_paths: ['src/**'] },
       '12': { status: 'in-flight', pr: 102, touch_paths: ['src/**'] },
@@ -140,6 +175,10 @@ describe('withPlanTouchPaths and withDispatchPlanTouchPaths', () => {
     expect(out['13']!.touch_paths).toEqual(['src/13.ts']);
     expect(out['12']!.touch_paths).toEqual(['src/12.ts']);
     expect(out['11']!.touch_paths).toEqual(['src/**']);
+    expect(out['org/other#42']!.touch_paths).toEqual(['src/**']);
+    expect(out['']!.touch_paths).toEqual(['src/**']);
+    expect(out['-1']!.touch_paths).toEqual(['src/**']);
+    expect(out['0x10']!.touch_paths).toEqual(['src/**']);
   });
 });
 

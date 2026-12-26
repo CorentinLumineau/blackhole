@@ -1,5 +1,6 @@
 import path from 'node:path';
 import { parseFrontmatterFields, parseMdFrontmatter } from './build/content.ts';
+import { isSameRepoKey } from './campaign-status/queue.ts';
 import { headingSectionsOnce } from './markdown-headings.ts';
 import { declaredTouchPaths } from './plan-touch-path-ssot-pairs.ts';
 
@@ -93,6 +94,7 @@ export const withPlanTouchPaths = (
 ): Record<string, StackCandidate> =>
   Object.fromEntries(
     Object.entries(issues).map(([k, v]) => {
+      if (!isSameRepoKey(k)) return [k, v];
       const paths = loadPlanTouchPaths(readPlan, Number(k));
       return [k, paths.length ? { ...v, touch_paths: paths } : v];
     }),
@@ -103,7 +105,7 @@ const needsDispatchPlan = (
   targetKey: string,
   entry: StackCandidate,
   parentFiles: Record<string, string[]> | undefined,
-): boolean => key !== targetKey && isOpenPr(entry) && !parentFiles?.[key]?.length && Number.isInteger(Number(key));
+): boolean => key !== targetKey && isOpenPr(entry) && !parentFiles?.[key]?.length && isSameRepoKey(key);
 
 const applyPlanEntry = (
   base: Record<string, StackCandidate>,
