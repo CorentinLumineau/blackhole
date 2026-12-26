@@ -7,6 +7,7 @@ const lease = { leaseHours: 24, now: NOW };
 
 const fake = (snaps: ClaimSnapshot[], prActivity: string | null = null) => {
   const calls: string[] = [];
+  const unassignCurrent: string[][] = [];
   let reads = 0;
   const ops: ClaimOps = {
     read: async () => snaps[Math.min(reads++, snaps.length - 1)],
@@ -15,9 +16,12 @@ const fake = (snaps: ClaimSnapshot[], prActivity: string | null = null) => {
     labelAdd: async (_i, l) => void calls.push(`add ${l}`),
     labelRemove: async (_i, l) => void calls.push(`remove ${l}`),
     assign: async (_i, u) => void calls.push(`assign ${u}`),
-    unassign: async (_i, u) => void calls.push(`unassign ${u}`),
+    unassign: async (_i, u, current) => {
+      calls.push(`unassign ${u}`);
+      unassignCurrent.push(current);
+    },
   };
-  return { ops, calls, reads: () => reads };
+  return { ops, calls, unassignCurrent, reads: () => reads };
 };
 const snap = (labels: string[], extra: Partial<ClaimSnapshot> = {}): ClaimSnapshot => ({ state: 'OPEN', labels, assignees: [], updatedAt: ago(1), ...extra });
 
@@ -88,6 +92,26 @@ describe('claimIssue', () => {
     expect(z.calls).toContain('unassign me');
     const a = fake([snap([]), snap(['in-progress:acct-b', 'in-progress:acct-a'])]);
     expect(await claimIssue(a.ops, 1, 'acct-a', 'me', lease)).toEqual({ verdict: 'CLAIMED' });
+  });
+
+  test('3-lane race picks the lexicographically smallest rival regardless of label order', async () => {
+    const after = snap(['in-progress:gemini', 'in-progress:claude', 'in-progress:cursor'], { assignees: ['winner', 'me'] });
+    const f = fake([snap([]), after]);
+    expect(await claimIssue(f.ops, 1, 'cursor', 'me', lease)).toEqual({ verdict: 'HELD', held_by: 'claude' });
+    expect(f.calls).toContain('remove in-progress:cursor');
+    expect(f.calls).toContain('unassign me');
+  });
+
+  test('losing-lane rollback passes after.assignees to unassign and skips unassign when user is absent', async () => {
+    const withBoth = fake([snap([]), snap(['in-progress:acct-a', 'in-progress:acct-z'], { assignees: ['winner', 'loser'] })]);
+    expect(await claimIssue(withBoth.ops, 1, 'acct-z', 'loser', lease)).toEqual({ verdict: 'HELD', held_by: 'acct-a' });
+    expect(withBoth.unassignCurrent).toEqual([['winner', 'loser']]);
+
+    const overwritten = fake([snap([]), snap(['in-progress:acct-a', 'in-progress:acct-z'], { assignees: ['winner'] })]);
+    expect(await claimIssue(overwritten.ops, 1, 'acct-z', 'loser', lease)).toEqual({ verdict: 'HELD', held_by: 'acct-a' });
+    expect(overwritten.calls).toContain('remove in-progress:acct-z');
+    expect(overwritten.calls).not.toContain('unassign loser');
+    expect(overwritten.unassignCurrent).toEqual([]);
   });
 
   test('ignores phase:* labels when checking foreign claims', async () => {
@@ -178,6 +202,20 @@ describe('claimIssue: the entry owns the PR', () => {
     const lane = fake([snap(['agent:cursor', 'in-progress:cursor'])]);
     expect(await claimIssue(lane.ops, 1, 'acct-a', 'me', { ...lease, guard })).toEqual({ verdict: 'CLAIMED' });
     expect(await claimIssue(fake([snap(['agent:cursor'])]).ops, 1, '', '', { ...lease, guard: { ...guard, probeOnly: true } })).toEqual({ verdict: 'CLEAR' });
+  });
+  test('an adopted entry succeeds when lane > adoptedLane, but rolls back for a new smaller concurrent rival', async () => {
+    const guard = { hasOwnPr: true, adopted: true, branches };
+    const adopted = fake([snap(['in-progress:claude']), snap(['in-progress:claude', 'in-progress:cursor'], { assignees: ['me'] })]);
+    expect(await claimIssue(adopted.ops, 1, 'cursor', 'me', { ...lease, guard })).toEqual({ verdict: 'CLAIMED' });
+    expect(adopted.calls).toEqual(['ensure in-progress:cursor', 'add in-progress:cursor', 'assign me']);
+
+    const raced = fake([
+      snap(['in-progress:claude']),
+      snap(['in-progress:claude', 'in-progress:antigravity', 'in-progress:cursor'], { assignees: ['rival', 'me'] }),
+    ]);
+    expect(await claimIssue(raced.ops, 1, 'cursor', 'me', { ...lease, guard })).toEqual({ verdict: 'HELD', held_by: 'antigravity' });
+    expect(raced.calls).toContain('remove in-progress:cursor');
+    expect(raced.unassignCurrent).toEqual([['rival', 'me']]);
   });
   test('an adopted entry on a closed issue is still CLOSED', async () => {
     expect(await claimIssue(fake([snap([], { state: 'CLOSED' })]).ops, 1, '', '', { ...lease, guard: { adopted: true, probeOnly: true } })).toEqual({ verdict: 'CLOSED' });
