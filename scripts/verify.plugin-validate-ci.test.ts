@@ -279,7 +279,7 @@ describe('verify.yml macOS need detection and green-tree step skipping', () => {
     const platform = new RegExp(PLATFORM);
     // The platform itself, macOS links (`/private`), signals and process groups, and the user id.
     const reads = /process\.platform|os\.platform\(|platform-adapter|\/private\/|realpathSync|process\.kill\(|detached:|getuid/;
-    const files = fs.readdirSync(path.join(REPO, 'scripts'), { recursive: true, encoding: 'utf-8' }).map((f) => `scripts/${f.replaceAll('\\', '/')}`);
+    const files = ['scripts', '.github/actions'].flatMap((dir) => fs.readdirSync(path.join(REPO, dir), { recursive: true, encoding: 'utf-8' }).map((f) => `${dir}/${f.replaceAll('\\', '/')}`));
     const needed = files.filter((f) => f.endsWith('.sh') || (f.endsWith('.ts') && !f.endsWith('.test.ts') && reads.test(fs.readFileSync(path.join(REPO, f), 'utf-8'))));
     expect(needed.length).toBeGreaterThan(10);
     expect(needed.filter((f) => !platform.test(f))).toEqual([]);
