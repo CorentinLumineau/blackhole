@@ -177,6 +177,35 @@ describe('staged-promotion-sweep CLI', () => {
     expect(r.code).toBe(2);
     expect(r.stderr).toContain('--check requires --issue');
   });
+
+  test('#3487 rejects malformed or bare --issue values with exit 2 (with and without --check) while valid --issue 42 works', () => {
+    write('.blackhole/staged/42/leftover.md', 'staged body');
+    stage(42, { issue: 42, entries: [entry('documentation/absent.md', '.blackhole/staged/42/leftover.md')] });
+
+    const invalidArgvs: string[][] = [
+      ['--issue', '#42'],
+      ['--issue', '0'],
+      ['--issue', '042'],
+      ['--issue', ''],
+      ['--issue'],
+    ];
+    for (const args of invalidArgvs) {
+      for (const extra of [[], ['--check']]) {
+        const r = sweep(...extra, ...args);
+        expect(r.code).toBe(2);
+        expect(r.stderr).toContain('--issue must be a positive integer');
+        expect(r.stderr).toContain('Usage:');
+      }
+    }
+    expect(sweep('--issue', '--check').code).toBe(2);
+    expect(sweep('--ref').code).toBe(2);
+    expect(sweep('--package-root').code).toBe(2);
+
+    const ok = sweep('--issue', '42');
+    expect(ok.code).toBe(0);
+    expect(ok.rows.map((row: { issue: number; state: string }) => [row.issue, row.state])).toEqual([[42, 'pending_open_issue']]);
+    expect(sweep('--check', '--issue', '42').code).toBe(1);
+  });
 });
 
 describe('staged-promotion-sweep default ref', () => {
