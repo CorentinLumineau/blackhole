@@ -78,17 +78,24 @@ export function planEpicMilestones(epic: number, children: EpicChild[], mode: Pr
       if (from !== to) upstream[from]!.add(to);
     }
   }
-  const cycle = topoOrder(members.map((_, i) => i), new Map(upstream.map((deps, i) => [i, deps]))).stuck;
+  const { order: milestoneOrder, stuck: cycle } = topoOrder(
+    members.map((_, i) => i),
+    new Map(upstream.map((deps, i) => [i, deps])),
+  );
   if (cycle.length > 0) throw new Error(`epic #${epic}: dependency cycle between milestones ${cycle.map((i) => ids[i]).join(', ')}`);
 
-  return members.map((group, i) => {
-    const deps = [...upstream[i]!].sort((a, b) => a - b);
+  const rankOf = new Map(milestoneOrder.map((origIdx, rank) => [origIdx, rank]));
+  const orderedIds = milestoneOrder.map((_, rank) => `${epic}-m${rank + 1}`);
+
+  return milestoneOrder.map((origIdx, rank) => {
+    const group = members[origIdx]!;
+    const deps = [...upstream[origIdx]!].map((d) => rankOf.get(d)!).sort((a, b) => a - b);
     return {
-      milestone_plan_id: ids[i]!,
+      milestone_plan_id: orderedIds[rank]!,
       lead: group[0]!,
       children: group,
-      stack_on: deps.length > 0 ? ids[deps[deps.length - 1]!]! : null,
-      depends_on: deps.map((d) => ids[d]!),
+      stack_on: deps.length > 0 ? orderedIds[deps[deps.length - 1]!]! : null,
+      depends_on: deps.map((d) => orderedIds[d]!),
     };
   });
 }
