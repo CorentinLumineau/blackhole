@@ -46,6 +46,21 @@ describe('repo state kind', () => {
     });
   });
 
+  test('a repo committing only .blackhole/status-artifact.json is local and never fetched (#3627)', () => {
+    withRemote({ 'README.md': 'x\n', '.blackhole/status-artifact.json': '{"v":1}\n' }, (clone, remote) => {
+      const a = clone('a');
+      const b = clone('b');
+      put(b, '.blackhole/status-artifact.json', '{"v":2}\n');
+      commitAll(b, 'update status artifact');
+      runGit(b, ['push', '--quiet', 'origin', 'main']);
+      expect(detectStateKind(a)).toBe('local');
+      expect(checkStateWrite({ repo: 'o/r', path: a, targetBranch: 'main' })).toEqual({ ok: true, kind: 'local' });
+      // Even with an unreachable remote, checkStateWrite does not fetch because the repo is local.
+      fs.renameSync(remote, `${remote}.gone`);
+      expect(checkStateWrite({ repo: 'o/r', path: a, targetBranch: 'main' })).toEqual({ ok: true, kind: 'local' });
+    });
+  });
+
   test('a tracked repo level with origin is writable', () => {
     withRemote(TRACKED, (clone) => {
       const a = clone('a');
@@ -179,6 +194,17 @@ describe('the info/exclude rule once state is tracked (#2955)', () => {
       put(repo, '.blackhole/status-artifact.json', '{}');
       track(repo, '.blackhole/status-artifact.json');
       ensureStateIgnored(repo);
+      expect(exclude()).toBe(`${OTHER}.blackhole/*\n`);
+    });
+  });
+
+  test('is added when only the status artifact is tracked (#3627)', () => {
+    withRepo((repo, exclude) => {
+      put(repo, '.blackhole/status-artifact.json', '{}');
+      track(repo, '.blackhole/status-artifact.json');
+      runGit(repo, ['commit', '--quiet', '-m', 'status artifact']);
+      expect(detectStateKind(repo)).toBe('local');
+      expect(ensureStateIgnored(repo)).toBe(path.join(repo, '.git', 'info', 'exclude'));
       expect(exclude()).toBe(`${OTHER}.blackhole/*\n`);
     });
   });
