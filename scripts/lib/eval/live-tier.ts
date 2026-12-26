@@ -38,8 +38,9 @@ export function exactInterval(passes: number, k: number): { lower: number; upper
 export type LiveVerdict = 'PASS' | 'FAIL' | 'INCONCLUSIVE';
 
 export function verdict(passes: number, k: number): LiveVerdict {
+  const interval = exactInterval(passes, k);
   if (passes === k) return 'PASS';
-  return exactInterval(passes, k).upper < PASS_RATE_FLOOR ? 'FAIL' : 'INCONCLUSIVE';
+  return interval.upper < PASS_RATE_FLOOR ? 'FAIL' : 'INCONCLUSIVE';
 }
 
 export interface LiveTrialOutcome {
