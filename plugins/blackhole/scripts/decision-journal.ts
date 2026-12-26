@@ -1,10 +1,23 @@
 import * as path from 'path';
-import { parseFlags, type Flags } from './lib/argv-flags.ts';
+import { booleanFlag, parseFlags, unknownFlagKeys, type Flags } from './lib/argv-flags.ts';
 import { resolveDocContract } from './lib/doc-contract.ts';
 import { buildDecisionJournal, filterRecords, type DecisionRecord, type RecordFilters } from './lib/decision-journal.ts';
 
 // Read-only search over the campaign's decision stores, projected into the shared decision record
 // shape. Opens no file for writing.
+
+const KNOWN_FLAGS = [
+  'campaign-dir',
+  'json',
+  'kind',
+  'issue',
+  'pr',
+  'actor',
+  'since',
+  'text',
+  'include-archives',
+  'include-security-text',
+];
 
 const USAGE =
   'Usage: bun run --cwd <plugin root> scripts/decision-journal.ts [--campaign-dir <dir>] [--json] [--kind <kind>] ' +
@@ -32,6 +45,12 @@ const row = (r: DecisionRecord): string =>
 
 function main(): void {
   const flags = parseFlags(process.argv.slice(2));
+  const unknown = unknownFlagKeys(flags, KNOWN_FLAGS);
+  if (unknown.length > 0) fail(`unknown flag(s): ${unknown.map((k) => `--${k}`).join(', ')}`);
+  const includeArchives = booleanFlag(flags, 'include-archives', fail);
+  const includeSecurityText = booleanFlag(flags, 'include-security-text', fail);
+  const json = booleanFlag(flags, 'json', fail);
+
   const campaignDir = path.resolve(stringFlag(flags, 'campaign-dir') ?? '.blackhole');
   const repoRoot = path.dirname(campaignDir);
   const contract = resolveDocContract(repoRoot).contract.decision_record;
@@ -47,11 +66,11 @@ function main(): void {
 
   const journal = buildDecisionJournal(campaignDir, {
     repoRoot, contract,
-    includeArchives: flags['include-archives'] !== undefined,
-    includeSecurityText: flags['include-security-text'] !== undefined,
+    includeArchives,
+    includeSecurityText,
   });
   const records = filterRecords(journal.records, filters);
-  if (flags.json !== undefined) {
+  if (json) {
     console.log(JSON.stringify({ records, skipped: journal.skipped }, null, 2));
     return;
   }
