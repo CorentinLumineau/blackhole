@@ -38,6 +38,8 @@ describe('findGamedChanges flags', () => {
     ['floor-lowered', { path: 'vitest.config.ts', del: ['thresholds: { lines: 80, branches: 80 },'], add: ['thresholds: { lines: 80, branches: 20 },'] }],
     ['floor-lowered', { path: 'bunfig.toml', del: ['coverageThreshold = { line = 0.9 }'], add: ['coverageThreshold = { line = 0.5 }'] }],
     ['floor-lowered', { path: 'coverage-baseline.json', del: ['  "lines": 80,'], add: ['  "lines": 70,'] }],
+    ['floor-lowered', { path: 'coverage-baseline.json', del: ['  "lines": 80,'] }],
+    ['floor-lowered', { path: 'coverage-baseline.json', del: ['  "src/a.ts": 90,'], add: ['  "src/b.ts": 95,'] }],
     ['scope-narrowed', { path: '.eslintignore', add: ['src/legacy'] }],
     ['scope-narrowed', { path: 'vitest.config.ts', add: ["      exclude: ['src/legacy/**'],"] }],
     ['scope-narrowed', { path: 'vitest.config.ts', ctx: ['  exclude: [', "    'dist/**',"], add: ["    'src/legacy/**',"] }],
@@ -64,6 +66,23 @@ describe('findGamedChanges flags', () => {
       ]),
     ).toEqual(['floor-lowered', 'baseline-raised']);
   });
+
+  test('reports removed detail when a coverage floor key is deleted from coverage-baseline.json', () => {
+    const diff = [
+      'diff --git a/coverage-baseline.json b/coverage-baseline.json',
+      '--- a/coverage-baseline.json',
+      '+++ b/coverage-baseline.json',
+      '@@ -1 +1 @@',
+      '-  "lines": 80,',
+      '-  "branches": 0,',
+    ].join('\n');
+    expect(
+      findGamedChanges({ nameStatus: 'M\tcoverage-baseline.json', diff, metricPaths: [] }),
+    ).toEqual([
+      { rule: 'floor-lowered', path: 'coverage-baseline.json', detail: 'lines: 80 -> removed' },
+      { rule: 'floor-lowered', path: 'coverage-baseline.json', detail: 'branches: 0 -> removed' },
+    ]);
+  });
 });
 
 describe('findGamedChanges allows', () => {
@@ -78,6 +97,8 @@ describe('findGamedChanges allows', () => {
     ['a deleted fixture', [{ path: 'fixtures/x.json', status: 'D' }]],
     ['a retitled test and a commented skip', [{ path: 'a.test.ts', del: ["test('should assert x', f)"], add: ["test('verifies x', f)", "// test.skip('y')"] }]],
     ['a raised coverage baseline', [{ path: 'coverage-baseline.json', del: ['"lines": 80,'], add: ['"lines": 85,'] }]],
+    ['a non-floor entry removed from a coverage baseline', [{ path: 'e2e/coverage-baseline.json', del: ['  "script:a",'] }]],
+    ['a numeric entry removed from a non-floor baseline', [{ path: 'dead-code-baseline.json', del: ['  "unused": 3,'] }]],
     ['an un-skipped test', [{ path: 'a.test.ts', del: ["test.skip('x', f)"], add: ["test('x', f)"] }]],
     ['stricter config', [{ path: 'tsconfig.json', add: ['"strict": true,'] }, { path: '.oxlintrc.json', del: ['"no-console": "warn",'], add: ['"no-console": "error",'] }]],
     ['a raised floor and a shrunk baseline', [{ path: 'vitest.config.ts', del: ['lines: 80,'], add: ['lines: 85,'] }, { path: 'dead-code-baseline.json', del: ['"src/a.ts",'] }]],
