@@ -9,7 +9,7 @@ import { attempt, isFailed, type Failed } from './pr-approval-freshness.ts';
 // and uniform gate-source verdict evaluation used by `pr-readiness.ts`.
 
 /** What readiness needs of the gate: `owner_gate` with its `gate_workflow` present, plus optional extra gate workflows and ignored check patterns. */
-export type ReadinessGate = OwnerGateConfig & { gate_workflow: string; gate_workflows?: string[]; ignored_checks?: string[] };
+export type ReadinessGate = OwnerGateConfig & { gate_workflow: string; gate_workflows?: string[]; ignored_checks?: string[]; cancelled_clears_on_later_skip?: string[] };
 
 export type GateRun = { status: 'queued' | 'in_progress' | 'completed'; conclusion: string | null };
 
@@ -92,9 +92,10 @@ const failedNonGate = (
   isGate: IsGate,
   ignoredChecks: string[],
   runs: readonly RestWorkflowRunRow[] = [],
+  clearsOnLaterSkip?: readonly string[],
 ): ForgeCheck[] => {
   // The gate's successes stay in: one of them can prove that a non-gate name is unexpanded.
-  const live = withoutSupersededRuns(withoutCancelledDuplicates(checks, runs, isGate).filter((c) => !isGate(c.name)));
+  const live = withoutSupersededRuns(withoutCancelledDuplicates(checks, runs, isGate, clearsOnLaterSkip).filter((c) => !isGate(c.name)));
   return live.filter((c) => ciVerdict([c], { ignoredChecks }).failing.length > 0);
 };
 
@@ -166,7 +167,7 @@ export const evaluateGateSource = (gateSource: GateSource, gate: ReadinessGate):
   } else {
     if (agg.hasAbsent) reasons.push('gate-absent');
     if (hasOtherPending(checks, isGate, ignoredChecks)) reasons.push('checks-pending');
-    const failed = failedNonGate(checks, isGate, ignoredChecks, runs).filter(
+    const failed = failedNonGate(checks, isGate, ignoredChecks, runs, gate.cancelled_clears_on_later_skip).filter(
       (c) => !jobs || !onlyIgnoredJobsFailed(jobs.get(c.runId ?? -1) ?? [], ignoredChecks),
     );
     reasons.push(...failedReason(failed));

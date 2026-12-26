@@ -12,7 +12,7 @@ import { adapterForCampaign } from './lib/forge-adapter/for-campaign.ts';
 import { listCheckRunsSnapshotAsync, listWorkflowRunsForShaAsync } from './lib/forge-adapter/github-rest.ts';
 import type { ForgeAdapter, ForgeCheck } from './lib/forge-adapter/types.ts';
 import { readJsonFile, readJsonl } from './lib/fs.ts';
-import { ignoredChecksFromConfig, readHeadChecksAsync, requiredChecksFromConfig, unconfiguredPendingMessage, type HeadChecksOptions } from './lib/merge-gate/ci-verdict.ts';
+import { cancelledClearsOnLaterSkipFromConfig, ignoredChecksFromConfig, readHeadChecksAsync, requiredChecksFromConfig, unconfiguredPendingMessage, type HeadChecksOptions } from './lib/merge-gate/ci-verdict.ts';
 import { installStateFile } from './lib/state-write-guard.ts';
 
 // The CI drain of `pipeline.ci_mode: async` (`ci-pipeline.md`): one read of each own open pull request, no wait. It
@@ -68,7 +68,7 @@ export async function run(argv: string[], deps: CiDrainDeps = liveDeps): Promise
   };
 
   let config: Record<string, unknown>;
-  let options: { requiredChecks: string[]; ignoredChecks: string[]; gateWorkflows: string[] };
+  let options: { requiredChecks: string[]; ignoredChecks: string[]; gateWorkflows: string[]; clearsOnLaterSkip: string[] };
   let watched: Map<number, number[]>;
   try {
     config = fs.existsSync(configPath) ? (readJsonFile(configPath, configPath) as Record<string, unknown>) : {};
@@ -85,6 +85,7 @@ export async function run(argv: string[], deps: CiDrainDeps = liveDeps): Promise
     options = {
       requiredChecks: requiredChecksFromConfig(config),
       ignoredChecks: ignoredChecksFromConfig(config),
+      clearsOnLaterSkip: cancelledClearsOnLaterSkipFromConfig(config),
       gateWorkflows: [...(owner?.gate_workflow ? [owner.gate_workflow] : []), ...(owner?.gate_workflows ?? [])],
     };
     watched = watchedPrs(readQueue().issues ?? {});

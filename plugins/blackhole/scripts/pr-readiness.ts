@@ -1,7 +1,7 @@
 import { ownerGateConfig } from './lib/campaign-status/owner-gate.ts';
 import * as fs from 'fs';
 import { readJsonFile } from './lib/fs.ts';
-import { ignoredChecksFromConfig } from './lib/merge-gate/ci-verdict.ts';
+import { cancelledClearsOnLaterSkipFromConfig, ignoredChecksFromConfig } from './lib/merge-gate/ci-verdict.ts';
 import { githubReadinessReader, prReadiness, type ReadinessGate, type ReadinessReader } from './lib/merge-gate/pr-readiness.ts';
 
 // PR readiness for the merge gate: one JSON object per PR per line. Exit 0 once every PR is read,
@@ -66,7 +66,7 @@ export const run = (argv: string[], deps: PrReadinessDeps): number => {
       throw new Error(owner && 'invalid' in owner ? owner.invalid : 'config decisions.owner_gate with gate_workflow is required');
     }
     const ignoredChecks = ignoredChecksFromConfig(config);
-    gate = { ...owner, gate_workflow: primaryWorkflow, ignored_checks: ignoredChecks };
+    gate = { ...owner, gate_workflow: primaryWorkflow, ignored_checks: ignoredChecks, cancelled_clears_on_later_skip: cancelledClearsOnLaterSkipFromConfig(config) };
     const named = parsed.repo ?? config.repo;
     if (typeof named !== 'string' || !named.includes('/')) throw new Error('no repo: pass --repo <owner/name> or set config.repo');
     repo = named;

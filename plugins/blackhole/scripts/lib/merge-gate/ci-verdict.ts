@@ -2,10 +2,12 @@ import { mapRestCheckRun, mapRestStatus, suiteProducers, type RestCheckRun, type
 import type { ForgeCheck } from '../forge-adapter/types.ts';
 import { PASSING, gateCheck, withoutCancelledDuplicates, withoutSupersededRuns } from './check-dedup.ts';
 import {
+  CANCELLED_CLEARS_KEY,
   IGNORED_CHECKS_KEY,
   IGNORED_PATHS_KEY,
   REQUIRED_CHECKS_KEY,
   TARGET_HEALTH_POLICY_KEY,
+  cancelledClearsOnLaterSkipFromConfig,
   ignoredChecksFromConfig,
   ignoredPathsFromConfig,
   isIgnoredCheck,
@@ -15,11 +17,13 @@ import {
 } from './merge-ready-config.ts';
 
 export {
+  CANCELLED_CLEARS_KEY,
   IGNORED_CHECKS_KEY,
   IGNORED_PATHS_KEY,
   PASSING,
   REQUIRED_CHECKS_KEY,
   TARGET_HEALTH_POLICY_KEY,
+  cancelledClearsOnLaterSkipFromConfig,
   gateCheck,
   ignoredChecksFromConfig,
   ignoredPathsFromConfig,
@@ -135,6 +139,8 @@ export type HeadChecksOptions = {
   gateWorkflows?: readonly string[];
   /** `merge_ready.ignored_checks` patterns. */
   ignoredChecks?: readonly string[];
+  /** `cancelledClearsOnLaterSkipFromConfig` names. */
+  clearsOnLaterSkip?: readonly string[];
 };
 
 /**
@@ -142,11 +148,11 @@ export type HeadChecksOptions = {
  * `runs`, less the cancelled duplicates (`withoutCancelledDuplicates`). `suiteProducers` proves only
  * push runs that list no PR and pull_request runs of one PR, so any other cancelled run stays red.
  */
-export const headChecks = (snapshot: unknown, runs?: unknown, { requiredChecks = [], gateWorkflows = [] }: HeadChecksOptions = {}): ForgeCheck[] => {
+export const headChecks = (snapshot: unknown, runs?: unknown, { requiredChecks = [], gateWorkflows = [], clearsOnLaterSkip }: HeadChecksOptions = {}): ForgeCheck[] => {
   const checks = checksFromSnapshot(snapshot, runs);
   const rows = (runs as { workflow_runs: RestWorkflowRunRow[] } | undefined)?.workflow_runs ?? [];
   const isGate = gateCheck(gateWorkflows);
-  return withoutCancelledDuplicates(checks, rows, (name) => isGate(name) || requiredChecks.includes(name));
+  return withoutCancelledDuplicates(checks, rows, (name) => isGate(name) || requiredChecks.includes(name), clearsOnLaterSkip);
 };
 
 export type HeadChecksReader = {

@@ -40,15 +40,16 @@ type TargetHealthQuery = {
   ignored: readonly string[];
   ignoredPaths?: readonly string[];
   gateWorkflows?: readonly string[];
+  clearsOnLaterSkip?: readonly string[];
 };
 
 const judgeTargetSha = (
   sha: string,
-  query: Pick<TargetHealthQuery, 'repo' | 'required' | 'ignored' | 'gateWorkflows'>,
+  query: Pick<TargetHealthQuery, 'repo' | 'required' | 'ignored' | 'gateWorkflows' | 'clearsOnLaterSkip'>,
   reader: HeadChecksReader,
 ): { verdict: CiVerdict; hasRequired: boolean } => {
-  const { repo, required, ignored, gateWorkflows = [] } = query;
-  const checks = readHeadChecks(repo, sha, reader, { requiredChecks: required, gateWorkflows, ignoredChecks: ignored });
+  const { repo, required, ignored, gateWorkflows = [], clearsOnLaterSkip } = query;
+  const checks = readHeadChecks(repo, sha, reader, { requiredChecks: required, gateWorkflows, ignoredChecks: ignored, clearsOnLaterSkip });
   const onTip = required.filter((name) => checks.some((c) => c.name === name));
   if (onTip.length > 0 || required.length === 0) {
     return { verdict: ciVerdict(checks, { requiredChecks: onTip, ignoredChecks: [...ignored] }), hasRequired: true };

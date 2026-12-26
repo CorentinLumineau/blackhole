@@ -4,6 +4,7 @@ export const REQUIRED_CHECKS_KEY = 'merge_ready.required_checks';
 export const IGNORED_CHECKS_KEY = 'merge_ready.ignored_checks';
 export const TARGET_HEALTH_POLICY_KEY = 'merge_ready.target_health_policy';
 export const IGNORED_PATHS_KEY = 'merge_ready.ignored_paths';
+export const CANCELLED_CLEARS_KEY = 'merge_ready.cancelled_clears_on_later_skip';
 
 export type TargetHealthPolicy = 'strict' | 'red_only';
 
@@ -30,6 +31,21 @@ export const requiredChecksFromConfig = (config: Record<string, unknown>): strin
     throw new Error(`config ${REQUIRED_CHECKS_KEY} must be an array of non-empty check names`);
   }
   return value as string[];
+};
+
+/**
+ * Reads `merge_ready.cancelled_clears_on_later_skip`, the exact job names a later skip may clear
+ * (`withoutCancelledDuplicates`), less every `required_checks` name: readiness is not given the
+ * required list, so a required name is removed here. A wrong type throws (fail closed).
+ */
+export const cancelledClearsOnLaterSkipFromConfig = (config: Record<string, unknown>): string[] => {
+  const value = readMergeReadyField(config, 'cancelled_clears_on_later_skip');
+  if (value === undefined) return [];
+  if (!Array.isArray(value) || value.some((n) => typeof n !== 'string' || n === '')) {
+    throw new Error(`config ${CANCELLED_CLEARS_KEY} must be an array of non-empty check names`);
+  }
+  const required = requiredChecksFromConfig(config);
+  return (value as string[]).filter((n) => !required.includes(n));
 };
 
 /** Reads `merge_ready.ignored_checks`; absent is an empty list, a wrong type or an invalid pattern throws (fail closed). */

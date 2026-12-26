@@ -116,10 +116,49 @@ describe('check-dedup', () => {
 
       // sameJob requires an exact-name SUCCESS, so matrixBase stays.
       expect(withoutCancelledDuplicates([expanded, matrixBase], runs, (name) => name === 'ci / test')).toEqual([expanded, matrixBase]);
+    });
 
-      // A SKIPPED sibling of the same name prevents unexpanded-name matching.
-      const skippedSibling = check({ producer: PRODUCER_5, name: 'ci / test', suiteId: 1, runId: 6, conclusion: 'SKIPPED' });
-      expect(withoutCancelledDuplicates([expanded, skippedSibling, matrixBase], runs)).toEqual([expanded, skippedSibling, matrixBase]);
+    const JOB = 'needs-owner (trust)';
+    const job = (suiteId: number, runId: number, conclusion: 'SKIPPED' | 'CANCELLED') =>
+      check({ producer: PRODUCER_5, name: JOB, suiteId, runId, conclusion });
+    const rerunnable = [prWorkflowRun(1, 'success'), prWorkflowRun(2, 'cancelled'), prWorkflowRun(3, 'success')];
+
+    test('a later skip clears a CANCELLED job only for a listed name that is not a sameJob name', () => {
+      const cancelled = job(2, 2, 'CANCELLED');
+      const skipped = job(3, 3, 'SKIPPED');
+      expect(withoutCancelledDuplicates([skipped, cancelled], rerunnable, undefined, [JOB])).toEqual([skipped]);
+      // Unlisted: a mid-run cancel followed by a newer event that skips the job stays red.
+      expect(withoutCancelledDuplicates([skipped, cancelled], rerunnable)).toEqual([skipped, cancelled]);
+      expect(withoutCancelledDuplicates([skipped, cancelled], rerunnable, undefined, ['other'])).toEqual([skipped, cancelled]);
+      expect(withoutCancelledDuplicates([skipped, cancelled], rerunnable, () => true, [JOB])).toEqual([skipped, cancelled]);
+    });
+
+    test('keeps a listed CANCELLED job when the skip is not later in both suite and run id', () => {
+      const cancelled = job(2, 2, 'CANCELLED');
+      // A re-run of an older suite mints a higher run id; a newer suite can hold a lower one.
+      for (const skipped of [job(1, 1, 'SKIPPED'), job(1, 3, 'SKIPPED'), job(3, 1, 'SKIPPED')]) {
+        expect(withoutCancelledDuplicates([skipped, cancelled], rerunnable, undefined, [JOB])).toEqual([skipped, cancelled]);
+      }
+    });
+
+    test('keeps a listed CANCELLED job when the run that skipped it did not succeed or belongs to another producer', () => {
+      const cancelled = job(2, 2, 'CANCELLED');
+      const skipped = job(3, 3, 'SKIPPED');
+      const notPassed = [prWorkflowRun(2, 'cancelled'), prWorkflowRun(3, 'skipped')];
+      expect(withoutCancelledDuplicates([skipped, cancelled], notPassed, undefined, [JOB])).toEqual([skipped, cancelled]);
+      const other = { ...skipped, producer: 'actions:6:pull_request:feat:7:main' };
+      const otherRuns = [prWorkflowRun(2, 'cancelled'), prWorkflowRun(3, 'success', 6)];
+      expect(withoutCancelledDuplicates([other, cancelled], otherRuns, undefined, [JOB])).toEqual([other, cancelled]);
+    });
+
+    test('an older skip of a name never falls through to unexpanded-name matching', () => {
+      const runs = [prWorkflowRun(1, 'success'), prWorkflowRun(2, 'cancelled')];
+      const expanded = check({ producer: PRODUCER_5, name: 'ci / test (ubuntu)', suiteId: 1, runId: 1, conclusion: 'SUCCESS' });
+      const skipped = check({ producer: PRODUCER_5, name: 'ci / test', suiteId: 1, runId: 2, conclusion: 'SKIPPED' });
+      const matrixBase = check({ producer: PRODUCER_5, name: 'ci / test', suiteId: 2, runId: 3, conclusion: 'CANCELLED' });
+      for (const listed of [[], ['ci / test']]) {
+        expect(withoutCancelledDuplicates([expanded, skipped, matrixBase], runs, undefined, listed)).toEqual([expanded, skipped, matrixBase]);
+      }
     });
 
     test('#3507 keeps cancelled ${{ expression checks when the producer successful run had only SKIPPED checks (ran is empty)', () => {
