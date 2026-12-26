@@ -1260,3 +1260,43 @@ describe('the audit draft pull request', () => {
     expect(drainStep({ status, kind: 'audit', pr: 41, notes: 'awaiting-audit-pr #41', pr_facts: { state: 'open', verdict: null } } as never)).toEqual({ kind: 'held', reason: 'owner', weight: null });
   });
 });
+
+describe('cross-repo queue keys (#3616)', () => {
+  test('heldOf ignores cross-repo keys instead of emitting NaN entries', () => {
+    const issues: Record<string, QueueIssue> = {
+      '42': ready({ notes: 'awaiting-user-clarification' }),
+      'other#7': ready({ notes: 'awaiting-user-clarification' }),
+      'other#8': openPr({ notes: 'delivered-at-LGTM (leave-open)', ...facts('LGTM') }),
+    };
+    expect(heldOf(issues)).toEqual([{ issue: 42, reason: 'owner' }]);
+  });
+
+  test('waveOf ignores cross-repo keys instead of inserting NaN waves', () => {
+    const issues: Record<string, QueueIssue> = {
+      '42': ready(),
+      'other#7': ready(),
+    };
+    expect(waveOf(issues)).toEqual({ waves: { 42: 0 }, cycles: [] });
+  });
+
+  test('orderIssues and orderReady ignore cross-repo keys without throwing', () => {
+    const issues: Record<string, QueueIssue> = {
+      '42': ready({ pareto: p(7, 2) }),
+      'other#7': ready({ pareto: p(9, 1) }),
+    };
+    expect(orderIssues(issues, () => true)).toEqual([42]);
+    expect(orderReady(issues)).toEqual([42]);
+  });
+
+  test('planWave ignores cross-repo keys without throwing', () => {
+    const issues: Record<string, QueueIssue> = {
+      '42': ready({ pareto: p(7, 2) }),
+      'other#7': { status: 'merged' },
+      'other#8': ready({ notes: 'awaiting-user-clarification' }),
+      'other#9': ready({ pareto: p(9, 1) }),
+    };
+    const plan = planWave({ campaigns: [{ repo: 'r', issues }], parallelMax: 4 });
+    expect(plan.units.map((u) => u.issue)).toEqual([42]);
+    expect(plan.held).toEqual([]);
+  });
+});
