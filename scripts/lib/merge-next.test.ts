@@ -183,4 +183,19 @@ describe('one pull request that closes several issues', () => {
       '#3 (PR #60) — after CI fix #2',
     ]);
   });
+
+  test('maps multiple CI-fix issues on one PR to its lead node so parents and unrelated PRs get accurate blockers', () => {
+    const issues = {
+      '1': { status: 'in-flight', pr: 11 },
+      '2': { status: 'in-flight', pr: 12, stacked_on: 1 },
+      '3': { status: 'in-flight', pr: 12, stacked_on: 1 },
+      '4': { status: 'in-flight', pr: 13 },
+    };
+    const { items } = mergeNextOrder(issues, [2, 3]);
+    expect(items.map((i) => [i.issue, i.also, i.kind, i.blocker])).toEqual([
+      [1, undefined, 'parent', 'none'],
+      [2, [3], 'ci-fix', 'waits on #1 (stacked on)'],
+      [4, undefined, 'parent', 'after CI fix #2'],
+    ]);
+  });
 });
