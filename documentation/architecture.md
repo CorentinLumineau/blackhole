@@ -100,8 +100,8 @@ bun run build            # compiles src/ -> every git-tracked target: Cursor, Cl
 bun run verify           # validates plugin coherence across all compiled targets
 ```
 
-CI enforces build-in-sync via `.github/workflows/verify.yml`'s "Verify build is in
-sync" step: it runs the build and fails if `git status --porcelain` is non-empty
+CI enforces build-in-sync via the "Verify build is in sync" step of
+`.github/actions/build-and-verify`, which `verify.yml` calls: it runs the build and fails if `git status --porcelain` is non-empty
 afterward — any drift between `src/` and a committed target tree blocks the PR.
 
 ## Complementary docs

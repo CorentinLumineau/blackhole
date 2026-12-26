@@ -418,7 +418,7 @@ describe('Verify workflow parallel test and CI_SKIP_E2E_FALSIFIABLE wiring (#255
     expect(shards).toContain('CI_SKIP_E2E_FALSIFIABLE: "1"');
     // One marker for all shards would let a green shard skip a red one on the same tree.
     expect(shards.match(/^ {10}job: tests-\$\{\{ matrix\.shard \}\}$/gm)).toHaveLength(2);
-    expect(shards).not.toContain('bun run build');
+    expect(shards).not.toMatch(/bun run build|actions\/build-and-verify/);
 
     expect(jobBlock(verifyYaml, 'verify')).toContain('run: bun run scripts/lib/test-ci.ts --pass serial');
 
