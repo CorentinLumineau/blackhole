@@ -549,6 +549,16 @@
         "note": "Behavioural fixture planned for V-DOC-07 (reviewer.md § Comment Discipline Audit)."
       }
     },
+    "V-DOC-08": {
+      "tests": [
+        {
+          "path": "fixtures/evals/incidents/docs-only-missing-evidence",
+          "strength": "row",
+          "kind": "behavioural",
+          "why": "Synthetic seed fixture (hand-authored, not a recorded session): replay guards the assertion and aggregation wiring only; it does not prove the reviewer prompt catches this V-code until re-recorded with bun run eval:record."
+        }
+      ]
+    },
     "V-PROSE-01": {
       "tests": [
         {

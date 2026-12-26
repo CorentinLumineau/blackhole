@@ -500,7 +500,7 @@ These audits are not inlined: each module's own first clause is a mechanical gat
 file you Read only when its trigger holds. When unsure whether a trigger holds, Read the module. A module whose trigger holds MUST be read before the final JSON; skipping it is a missed audit. List every module you Read in the return's `loaded_modules` (its file name, e.g. `16-threat-model-audit.md`): the orchestrator re-evaluates each trigger by script and rejects a return that omits one.
 Each module keeps the `###` heading shown here, so `§ <Section>` citations resolve to its stub.
 
-### Docs-Only Execution Mode Compliance
+### Docs-Only Execution Mode Compliance (`V-DOC-08`)
 *   **Load when**: the plan at `PLAN_ABSOLUTE_PATH` declares `execution_mode: docs-only`, or the queue entry's `route.task_type` is `docs`, or no plan exists and every changed file is a documentation path (`**/*.md`, `documentation/**`).
 *   **Read**: `skills/blackhole/references/audit-modules/08-docs-only-execution-mode.md`
 
