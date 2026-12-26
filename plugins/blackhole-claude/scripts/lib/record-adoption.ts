@@ -53,7 +53,7 @@ export function planAdopt({ queue, issue, pr, headRef, prView, now }: AdoptInput
   if (existing && existing.pr === pr && existing.head_ref === headRef && entry.pr === pr) return { ok: true, recorded: false };
 
   const next: QueueIssue = { ...takenBy(entry, pr), pr, adopted: { pr, head_ref: headRef, at: now, stage: 'plan' } };
-  if (ADOPTION_NOTE.test(entry.notes ?? '')) next.notes = null;
+  if (ADOPTION_NOTE.test(next.notes ?? '')) next.notes = null;
   return withEntry(queue, issue, next, now);
 }
 

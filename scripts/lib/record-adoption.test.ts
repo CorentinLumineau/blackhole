@@ -70,6 +70,31 @@ describe('planAdopt', () => {
     expect(own).toMatchObject({ pr: 90, status: 'blocked', review_iteration: 3 });
   });
 
+  test('clears an adoption note revealed after takenBy strips an older PR CI-limit prefix', () => {
+    const entry: QueueIssue = {
+      status: 'blocked',
+      phase: 'handle',
+      pr: 80,
+      review_iteration: 3,
+      notes: 'awaiting-user: CI fix rounds exhausted at 3/3 on PR #80; awaiting-plan (#2141): adopted PR needs a plan',
+    };
+    const out = issueOf(adopt({ issues: { '2083': entry } }, 2083, 90, 'a/b'), 2083);
+    expect(out.notes).toBeNull();
+    expect(out.pr).toBe(90);
+    expect(out.review_iteration).toBe(0);
+    expect(drainStep(out)).toEqual({ kind: 'worker', step: 'plan', weight: 'light' });
+
+    const ownerApproval: QueueIssue = {
+      status: 'blocked',
+      phase: 'handle',
+      pr: 80,
+      review_iteration: 3,
+      notes: 'awaiting-user: CI fix rounds exhausted at 3/3 on PR #80; awaiting-plan-approval: owner reading',
+    };
+    const kept = issueOf(adopt({ issues: { '2083': ownerApproval } }, 2083, 90, 'a/b'), 2083);
+    expect(kept.notes).toBe('awaiting-plan-approval: owner reading');
+  });
+
   test('is a no-op when the same marker exists, whatever its stage', () => {
     const q = adoptedQueue('carry');
     expect(adopt(q, 9, 90, 'bot/x')).toEqual({ ok: true, recorded: false });
