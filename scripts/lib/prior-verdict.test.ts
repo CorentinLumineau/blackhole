@@ -10,6 +10,17 @@ const ctx = (over: Partial<PriorVerdictContext> = {}): PriorVerdictContext => ({
 });
 
 describe('detectCitations', () => {
+  test('a self-citation whose repo slug differs only by case is not a citation', () => {
+    expect(detectCitations("won't do: https://github.com/owner/plugin/issues/1534", 'Owner/plugin', 1534)).toEqual([]);
+    expect(detectCitations("won't do: owner/PLUGIN#1534", 'Owner/plugin', 1534)).toEqual([]);
+  });
+
+  test('citations differing only by repo-slug case are deduplicated', () => {
+    const found = detectCitations("won't do: #77 and owner/plugin#77", 'Owner/plugin', 1);
+    expect(found).toHaveLength(1);
+    expect(found[0].number).toBe(77);
+  });
+
   test('pairs a cited reference with a verdict phrase on the same line', () => {
     const body = "Evaluate Board.\nPrior: monorepo#5522 / ADR-080 (PR monorepo#5607, non adopté pour l'instant)";
     const found = detectCitations(body, 'Owner/plugin', 1534);
