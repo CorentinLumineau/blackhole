@@ -116,10 +116,33 @@ describe('check-dedup', () => {
 
       // sameJob requires an exact-name SUCCESS, so matrixBase stays.
       expect(withoutCancelledDuplicates([expanded, matrixBase], runs, (name) => name === 'ci / test')).toEqual([expanded, matrixBase]);
+    });
 
-      // A SKIPPED sibling of the same name prevents unexpanded-name matching.
-      const skippedSibling = check({ producer: PRODUCER_5, name: 'ci / test', suiteId: 1, runId: 6, conclusion: 'SKIPPED' });
-      expect(withoutCancelledDuplicates([expanded, skippedSibling, matrixBase], runs)).toEqual([expanded, skippedSibling, matrixBase]);
+    test('drops a CANCELLED job that a successful run of the same producer skipped, but not for a sameJob name', () => {
+      const runs = [prWorkflowRun(1, 'success'), prWorkflowRun(2, 'cancelled')];
+      const skipped = check({ producer: PRODUCER_5, name: 'needs-owner (trust)', suiteId: 1, runId: 3, conclusion: 'SKIPPED' });
+      const cancelled = check({ producer: PRODUCER_5, name: 'needs-owner (trust)', suiteId: 2, runId: 2, conclusion: 'CANCELLED' });
+
+      expect(withoutCancelledDuplicates([skipped, cancelled], runs)).toEqual([skipped]);
+      // A gate or required name needs its own success.
+      expect(withoutCancelledDuplicates([skipped, cancelled], runs, () => true)).toEqual([skipped, cancelled]);
+    });
+
+    test('keeps a CANCELLED job when the run that skipped it is older, did not succeed or belongs to another producer', () => {
+      const older = check({ producer: PRODUCER_5, suiteId: 1, runId: 1, conclusion: 'SKIPPED' });
+      const later = check({ producer: PRODUCER_5, suiteId: 2, runId: 2, conclusion: 'CANCELLED' });
+      expect(withoutCancelledDuplicates([older, later], [prWorkflowRun(1, 'success'), prWorkflowRun(2, 'cancelled')])).toEqual([older, later]);
+
+      const skipped = check({ producer: PRODUCER_5, suiteId: 1, runId: 3, conclusion: 'SKIPPED' });
+      const cancelled = check({ producer: PRODUCER_5, suiteId: 2, runId: 2, conclusion: 'CANCELLED' });
+      for (const runs of [
+        [prWorkflowRun(1, 'skipped'), prWorkflowRun(2, 'cancelled')],
+        [prWorkflowRun(1, 'success', 6), prWorkflowRun(2, 'cancelled')],
+        [prWorkflowRun(2, 'cancelled')],
+      ]) {
+        const own = runs[0]?.workflow_id === 6 ? { ...skipped, producer: 'actions:6:pull_request:feat:7:main' } : skipped;
+        expect(withoutCancelledDuplicates([own, cancelled], runs)).toEqual([own, cancelled]);
+      }
     });
 
     test('#3507 keeps cancelled ${{ expression checks when the producer successful run had only SKIPPED checks (ran is empty)', () => {

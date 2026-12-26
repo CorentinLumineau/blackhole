@@ -80,12 +80,13 @@ const isUnexpandedName = (name: string, ran: readonly string[]): boolean =>
     ran.some((job) => job.startsWith(`${name} / `) || job.startsWith(`${name} (`) || (/&&|\|\|/.test(name) && name.includes(`'${job}'`))));
 
 /**
- * Drops CANCELLED checks of a producer that also ran to success on this head, when that job's own
- * success is proved by a suite whose workflow run concluded `success`: a successful check of the
- * same name, or, for a name no check in those succeeded suites passed or skipped, a successful
- * check showing it is an unexpanded name (`isUnexpandedName`). Concurrency cancels duplicate runs
- * in either id order. Failures are untouched. For a `sameJob` name (the gate, a required check)
- * only a success of that very name counts.
+ * Drops CANCELLED checks of a producer that also ran to success on this head, when a suite whose
+ * workflow run concluded `success` settles that job: a successful check of the same name, a later
+ * (higher `runId`) skipped one (the job's own `if:` left it out), or, for a name no check there
+ * passed or skipped, a successful check showing it is an unexpanded name (`isUnexpandedName`).
+ * Concurrency cancels duplicate runs in either id order, but only a later skip covers: an older one
+ * says nothing about a job a newer event still wanted. Failures are untouched. For a `sameJob` name
+ * (the gate, a required check) only a success of that very name counts.
  */
 export const withoutCancelledDuplicates = (
   checks: readonly ForgeCheck[],
@@ -102,12 +103,14 @@ export const withoutCancelledDuplicates = (
     succeededSuites.add(r.check_suite_id);
     succeeded.add(producer);
   }
-  const wasRun = ({ name, producer }: ForgeCheck): boolean => {
+  const isSettled = ({ name, producer, runId }: ForgeCheck): boolean => {
     const own = checks.filter((c) => c.producer === producer && c.suiteId !== undefined && succeededSuites.has(c.suiteId));
-    const siblings = own.filter((c) => c.name === name).map((c) => c.conclusion);
-    if (siblings.includes('SUCCESS')) return true;
-    if (sameJob(name) || siblings.includes('SKIPPED')) return false;
+    const siblings = own.filter((c) => c.name === name);
+    if (siblings.some((c) => c.conclusion === 'SUCCESS')) return true;
+    if (sameJob(name)) return false;
+    const skipped = siblings.filter((c) => c.conclusion === 'SKIPPED');
+    if (skipped.length > 0) return skipped.some((c) => (c.runId ?? 0) > (runId ?? Infinity));
     return isUnexpandedName(name, own.filter((c) => c.conclusion === 'SUCCESS').map((c) => c.name));
   };
-  return checks.filter((c) => !(c.conclusion === 'CANCELLED' && c.producer !== undefined && succeeded.has(c.producer) && wasRun(c)));
+  return checks.filter((c) => !(c.conclusion === 'CANCELLED' && c.producer !== undefined && succeeded.has(c.producer) && isSettled(c)));
 };

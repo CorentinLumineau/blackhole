@@ -231,9 +231,9 @@ for the lock, the classification (ready, waiting, stuck, blocked) and the state 
   other non-ignored check run is not `COMPLETED` (configure `merge_ready.ignored_checks` to exclude
   noisy checks). A non-gate check or workflow run that failed (`ci-verdict.ts` rules, ignored and
   replaced runs excluded) is `checks-failed:<names>`, which `classifyPr` blocks. Cancelled counts as
-  failed, except when a successful run of the same workflow, event, branch and PR passed that job name, or
-  what an unexpanded name stands for. When only workflow runs are readable (check runs refused), a job the
-  successful run skipped is not seen, and a failed run does not block if every failed
+  failed, except when a successful run of the same workflow, event, branch and PR passed that job name or
+  what an unexpanded name stands for, or later skipped that job name (never for a gate or required name). When
+  only workflow runs are readable (check runs refused), skipped jobs are not seen, and a failed run does not block if every failed
   job in it matches `ignored_checks`; if its jobs cannot be read, it blocks. `classifyPr` routes `gate-absent`, `checks-pending`, `checks-truncated`, and
   `checks-unreadable` through `stuck_after_minutes` (`gate_absent_since`) so persistent stalls reach
   `stuck` rather than waiting forever.
