@@ -14,7 +14,7 @@ import { leaveOpenRefusal } from './lib/merge-modes.ts';
 import { parseFlags, unknownFlagKeys } from './lib/argv-flags.ts';
 import { acquireLock, processAlive } from './lib/file-lock.ts';
 import { readJsonFile } from './lib/fs.ts';
-import { listCheckRunsSnapshot, listWorkflowRunsForSha, updatePrBranch, viewBranchHeadSha, viewCommitSummary } from './lib/forge-adapter/github-rest.ts';
+import { listCheckRunsSnapshot, listIssueComments, listWorkflowRunsForSha, updatePrBranch, viewBranchHeadSha, viewCommitSummary } from './lib/forge-adapter/github-rest.ts';
 import { readPrLanding, type PrLanding } from './lib/forge-adapter/pr-landing.ts';
 import { FORGE_CLI_MAX_BUFFER } from './lib/forge-adapter/spawn.ts';
 import type { PrUpdateBranchResult } from './lib/forge-adapter/types.ts';
@@ -40,6 +40,8 @@ import {
   type TrainPr,
   type TrainQueue,
 } from './lib/merge-gate/merge-train.ts';
+import { checkMerge } from './lib/merge-gate/merge-check.ts';
+import { latestReviewMark, type ReviewMark } from './lib/merge-gate/review-comment.ts';
 import { githubReadinessReader, prReadiness, type PrReadiness, type ReadinessGate } from './lib/merge-gate/pr-readiness.ts';
 import { installStateFile } from './lib/state-write-guard.ts';
 import { refreshHeartbeatForCampaign } from './peer-campaigns.ts';
@@ -50,7 +52,9 @@ import { refreshHeartbeatForCampaign } from './peer-campaigns.ts';
 // state write or an invalid queue file; exit 2 is usage.
 
 const USAGE = 'Usage: bun run scripts/merge-train.ts step --queue <file> [--json] [--config <path>]\n' +
+  '       bun run scripts/merge-train.ts check --pr <N> [--config <path>]\n' +
   '  step: classify every queued PR, merge at most one ready PR while the target branch checks are green, persist the queue file\n' +
+  '  check: read-only; print one JSON object saying whether that PR can merge now, why not, and what is not checked\n' +
   '  --queue: queue file (version, repo, merge_command, prs[]), see merge-gate.md "File-backed merge train"\n' +
   '  --json: print one result object {action, pr, classes[], refreshed_at, target?}\n' +
   '  --config: campaign config (default .blackhole/config.json); decisions.owner_gate must carry gate_workflow';
@@ -67,6 +71,8 @@ export type StepDeps = {
   updateBranch: (repo: string, pr: number, expectedHeadSha: string) => PrUpdateBranchResult;
   pendingLabel: string;
   pidAlive: (pid: number) => boolean;
+  /** The newest review mark on a PR; only `check` reads it. */
+  review?: (repo: string, pr: number) => ReviewMark | null;
   /** Optional in-process peer heartbeat refresh; called once at the start of every step so a long turn keeps its lease. */
   refreshHeartbeat?: () => void;
 };
@@ -268,6 +274,7 @@ export const makeDeps = (configPath: string): StepDeps => {
     targetHealthPolicy,
     readiness: (repo, pr) => prReadiness({ repo, pr, gate }, githubReadinessReader),
     landing: (repo, pr) => readPrLanding('github', repo, pr),
+    review: (repo, pr) => latestReviewMark(listIssueComments(repo, pr)),
     runMerge: (argv) => spawnMerge(argv),
     updateBranch: updatePrBranch,
     pendingLabel: gate.pending_label,
@@ -287,7 +294,33 @@ export type MainIo = {
 
 const realIo: MainIo = { runStep, makeDeps, write: (l) => console.log(l), error: (l) => console.error(l) };
 
+/** `check --pr N`: 0 mergeable, 1 not mergeable (both print the object), 2 usage or config. */
+const runCheck = (argv: string[], io: MainIo): number => {
+  const flags = parseFlags(argv);
+  const { pr, config } = flags;
+  if (unknownFlagKeys(flags, ['pr', 'config']).length || typeof pr !== 'string' || !/^[1-9]\d*$/.test(pr) ||
+    (config !== undefined && typeof config !== 'string')) {
+    io.error(USAGE);
+    return 2;
+  }
+  const configPath = config ?? '.blackhole/config.json';
+  try {
+    const deps = io.makeDeps(configPath);
+    const { repo, target_branch: target } = readJsonFile(configPath, configPath) as { repo?: unknown; target_branch?: unknown };
+    if (typeof repo !== 'string' || !repo.includes('/')) throw new Error('config.repo <owner/name> is required');
+    const { review } = deps;
+    if (review === undefined) throw new Error('no review reader');
+    const result = checkMerge({ repo, pr: Number(pr), targetBranch: typeof target === 'string' && target !== '' ? target : 'main' }, { ...deps, review });
+    io.write(JSON.stringify(result));
+    return result.mergeable ? 0 : 1;
+  } catch (error) {
+    io.error(`${(error as Error).message}\n${USAGE}`);
+    return 2;
+  }
+};
+
 export const main = (argv: string[], io: MainIo = realIo): number => {
+  if (argv[0] === 'check') return runCheck(argv.slice(1), io);
   const flags = parseFlags(argv.slice(1));
   if (argv[0] !== 'step' || unknownFlagKeys(flags, ['queue', 'json', 'config']).length || typeof flags.queue !== 'string' ||
     (flags.json !== undefined && flags.json !== true) || (flags.config !== undefined && typeof flags.config !== 'string')) {

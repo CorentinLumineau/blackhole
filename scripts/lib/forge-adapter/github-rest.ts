@@ -1,6 +1,6 @@
 import { isNotFound, runGhApi, runGhApiAsync, runGhApiRestJson, runGhApiRestJsonAsync, type GhSpawnResult } from './cli.ts';
 import { repoPathFromOrigin } from '../forge-detection.ts';
-import { sizeFacts, type ForgeCheck, type ForgeIssue, type ForgePr, type IssueListFilter, type PrChangeBaseResult, type PrUpdateBranchResult } from './types.ts';
+import { sizeFacts, type ForgeCheck, type ForgeIssue, type ForgePr, type IssueComment, type IssueListFilter, type PrChangeBaseResult, type PrUpdateBranchResult } from './types.ts';
 
 // GitHub REST rows and their mapping to the forge types (ADR-048). Pure mappers are exported so
 // any channel that already holds REST-shaped JSON (an MCP tool result saved to a file, a fixture)
@@ -382,6 +382,20 @@ export const listLabelEvents = (repo: string, number: number): LabelEvent[] =>
     1000,
     (row) => (row.event === 'labeled' && row.label ? { label: row.label.name, created_at: row.created_at } : null),
   );
+
+const COMMENTS_LIMIT = 3000;
+
+/** Every comment of an issue or pull request, oldest first. Blocking. Throws at the limit: the newest comments would be missing. */
+export const listIssueComments = (repo: string, number: number): IssueComment[] => {
+  const comments = listPaged<{ id: number; body?: string | null; created_at?: string | null; author_association?: string | null }, IssueComment>(
+    `repos/${repo}/issues/${number}/comments`,
+    {},
+    COMMENTS_LIMIT,
+    (c) => ({ id: c.id, body: c.body ?? '', createdAt: c.created_at ?? null, authorAssociation: c.author_association ?? null }),
+  );
+  if (comments.length >= COMMENTS_LIMIT) throw new Error(`#${number} has ${COMMENTS_LIMIT} comments or more, so the newest are not read`);
+  return comments;
+};
 
 /** The newest update of a branch, as the forge recorded it. */
 export const headArrivalPath = (repo: string, ref: string): string => `repos/${repo}/activity?${query({ ref: `refs/heads/${ref}`, direction: 'desc', per_page: 1 })}`;

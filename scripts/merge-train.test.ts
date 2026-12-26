@@ -651,6 +651,53 @@ describe('main', () => {
     expect(JSON.parse(t.out[0])).toMatchObject({ action: 'none', pr: null, classes: [] });
   });
 
+  describe('check', () => {
+    let dir: string;
+    let config: string;
+    beforeEach(() => {
+      dir = makeTempDir('merge-train-check');
+      config = path.join(dir, 'config.json');
+      fs.writeFileSync(config, JSON.stringify({ repo: 'o/n', target_branch: 'trunk' }));
+    });
+    afterEach(() => fs.rmSync(dir, { recursive: true, force: true }));
+
+    const checkIo = (h: Harness, status = 'approved') => {
+      h.state.readiness[4] = readiness(4, { base_ref: 'trunk' });
+      return io({ makeDeps: () => ({ ...h.deps, review: () => ({ head_sha: sha(4), status, reviewer: 'reviewer' }) }) });
+    };
+
+    test('prints one object, exits 0 when the PR can merge, and writes, merges and updates nothing', () => {
+      const h = harness();
+      const t = checkIo(h);
+      const before = fs.readdirSync(dir);
+      expect(main(['check', '--pr', '4', '--config', config], t.io)).toBe(0);
+      expect(t.out).toHaveLength(1);
+      expect(JSON.parse(t.out[0])).toMatchObject({ pr: 4, mergeable: true, target: { branch: 'trunk', state: 'green' } });
+      expect(h.targetReads).toEqual(['o/n@trunk']);
+      expect(h.events).toEqual(['readiness:4']);
+      expect([h.merged, h.rebased, fs.readdirSync(dir)]).toEqual([[], [], before]);
+    });
+
+    test('exits 1 and still prints the object when the PR cannot merge', () => {
+      const t = checkIo(harness(), 'changes_requested');
+      expect(main(['check', '--pr', '4', '--config', config], t.io)).toBe(1);
+      expect(JSON.parse(t.out[0])).toMatchObject({ mergeable: false, reasons: ['review: changes_requested'] });
+    });
+
+    test.each([[[]], [['--pr']], [['--pr', '0']], [['--pr', '4x']], [['--pr', '4', '--queue', 'q']], [['--pr', '4', '--config']]])('%p exits 2 with usage', (args) => {
+      const t = checkIo(harness());
+      expect(main(['check', ...args], t.io)).toBe(2);
+      expect(t.err[0]).toContain('Usage:');
+      expect(t.out).toEqual([]);
+    });
+
+    test('a config without a repo, or no config, exits 2', () => {
+      fs.writeFileSync(config, '{}');
+      expect(main(['check', '--pr', '4', '--config', config], checkIo(harness()).io)).toBe(2);
+      expect(main(['check', '--pr', '4', '--config', path.join(dir, 'none.json')], checkIo(harness()).io)).toBe(2);
+    });
+  });
+
   test('a refused state write exits 1 with the reason on stderr', () => {
     const t = io({ runStep: () => ({ exitCode: 1, error: 'state write refused: x' }) });
     expect(main(['step', '--queue', 'q.json', '--json'], t.io)).toBe(1);
