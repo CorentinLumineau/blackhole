@@ -99,21 +99,24 @@ export type DesignAggregateOutput = {
 
 const WEIGHT_SUM_TOLERANCE = 0.001;
 
+function isPlainObject(value: unknown): value is Record<string, unknown> {
+  return typeof value === 'object' && value !== null && !Array.isArray(value);
+}
+
 function isColumnScore(value: unknown): value is ColumnScore {
-  if (typeof value !== 'object' || value === null || Array.isArray(value)) return false;
-  return Object.values(value as Record<string, unknown>).every(
+  if (!isPlainObject(value)) return false;
+  return Object.values(value).every(
     (v) => typeof v === 'number' && Number.isFinite(v),
   );
 }
 
 function isAdrCitation(value: unknown): value is AdrCitation {
-  if (typeof value !== 'object' || value === null) return false;
-  const obj = value as Record<string, unknown>;
+  if (!isPlainObject(value)) return false;
   return (
-    typeof obj.adr === 'string' &&
-    typeof obj.option === 'string' &&
-    typeof obj.amendment_acknowledged === 'boolean' &&
-    (obj.has_amendment === undefined || typeof obj.has_amendment === 'boolean')
+    typeof value.adr === 'string' &&
+    typeof value.option === 'string' &&
+    typeof value.amendment_acknowledged === 'boolean' &&
+    (value.has_amendment === undefined || typeof value.has_amendment === 'boolean')
   );
 }
 
@@ -122,26 +125,24 @@ function isAdrCitationArray(value: unknown): value is AdrCitation[] {
 }
 
 function isCriticScore(value: unknown): value is CriticScore {
-  if (typeof value !== 'object' || value === null) return false;
-  const obj = value as Record<string, unknown>;
-  if (typeof obj.per_option_scores !== 'object' || obj.per_option_scores === null) return false;
-  if (!Object.values(obj.per_option_scores as Record<string, unknown>).every(isColumnScore)) {
+  if (!isPlainObject(value)) return false;
+  if (!isPlainObject(value.per_option_scores)) return false;
+  if (!Object.values(value.per_option_scores).every(isColumnScore)) {
     return false;
   }
-  if (!Array.isArray(obj.findings)) return false;
-  if (!obj.findings.every((f) => isDesignFinding(f))) return false;
-  if (obj.adr_citations !== undefined && !isAdrCitationArray(obj.adr_citations)) return false;
+  if (!Array.isArray(value.findings)) return false;
+  if (!value.findings.every((f) => isDesignFinding(f))) return false;
+  if (value.adr_citations !== undefined && !isAdrCitationArray(value.adr_citations)) return false;
   return true;
 }
 
 function isDesignFinding(value: unknown): value is DesignFinding {
-  if (typeof value !== 'object' || value === null) return false;
-  const obj = value as Record<string, unknown>;
+  if (!isPlainObject(value)) return false;
   return (
-    typeof obj.option === 'string' &&
-    (DESIGN_FINDING_TAGS as readonly unknown[]).includes(obj.tag) &&
-    (DESIGN_FINDING_SEVERITIES as readonly unknown[]).includes(obj.severity) &&
-    typeof obj.note === 'string'
+    typeof value.option === 'string' &&
+    (DESIGN_FINDING_TAGS as readonly unknown[]).includes(value.tag) &&
+    (DESIGN_FINDING_SEVERITIES as readonly unknown[]).includes(value.severity) &&
+    typeof value.note === 'string'
   );
 }
 
@@ -150,7 +151,7 @@ function isDesignFinding(value: unknown): value is DesignFinding {
  *  fail-safe default this function backstops is "any aggregation-input anomaly → blocked", not
  *  a thrown exception (Stop Condition 1). */
 function validateInput(input: DesignAggregateInput): string | null {
-  if (!input.weights || typeof input.weights !== 'object' || Array.isArray(input.weights)) {
+  if (!isPlainObject(input.weights)) {
     return 'missing or invalid weights';
   }
   const weightValues = Object.values(input.weights);
@@ -162,13 +163,16 @@ function validateInput(input: DesignAggregateInput): string | null {
     return `weights must sum to 100 (got ${weightSum})`;
   }
 
-  if (!input.primary || typeof input.primary !== 'object') {
+  if (!isPlainObject(input.primary)) {
     return 'missing primary input';
   }
   if (!Array.isArray(input.primary.refactoring_impact)) {
     return 'primary.refactoring_impact must be an array';
   }
-  const options = Object.keys(input.primary.per_option_scores ?? {});
+  if (!isPlainObject(input.primary.per_option_scores)) {
+    return 'primary.per_option_scores must be a plain object';
+  }
+  const options = Object.keys(input.primary.per_option_scores);
   if (options.length === 0) {
     return 'empty/zero-row trade-off matrix — primary.per_option_scores has no options';
   }
@@ -188,6 +192,23 @@ function validateInput(input: DesignAggregateInput): string | null {
   for (const [i, critic] of input.critics.entries()) {
     if (!isCriticScore(critic)) {
       return `critic ${i} has an invalid shape (expected { per_option_scores, findings })`;
+    }
+  }
+
+  // Every critic must score the exact option set declared by primary — an omitted runner-up
+  // would otherwise compute dominance against a weaker third option and can flip a blocked
+  // verdict to ready, while an extra option makes cross-scorer comparisons incoherent.
+  const primaryOptionSet = new Set(options);
+  for (const [i, critic] of input.critics.entries()) {
+    const criticOptions = Object.keys(critic.per_option_scores);
+    const criticOptionSet = new Set(criticOptions);
+    const missing = options.filter((opt) => !criticOptionSet.has(opt));
+    if (missing.length > 0) {
+      return `critic ${i} is missing option(s) from primary.per_option_scores: ${missing.map((o) => `"${o}"`).join(', ')}`;
+    }
+    const extra = criticOptions.filter((opt) => !primaryOptionSet.has(opt));
+    if (extra.length > 0) {
+      return `critic ${i} has unexpected option(s) not in primary.per_option_scores: ${extra.map((o) => `"${o}"`).join(', ')}`;
     }
   }
 
