@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, spyOn, test } from 'bun:test';
 import * as childProcess from 'child_process';
 import { EventEmitter } from 'events';
-import { listCheckRunsSnapshot, listCheckRunsSnapshotAsync, listLabelEvents, listRunJobs, listWorkflowRunsForSha, listWorkflowRunsForShaAsync, viewBranchHeadSha, viewCommitSummary, viewHeadArrivalTime } from './github-rest.ts';
+import { listCheckRunsSnapshot, listCheckRunsSnapshotAsync, listIssueComments, listLabelEvents, listRunJobs, listWorkflowRunsForSha, listWorkflowRunsForShaAsync, viewBranchHeadSha, viewCommitSummary, viewHeadArrivalTime } from './github-rest.ts';
 
 // Same `gh api` mock as github.test.ts: answers by endpoint, records each one.
 
@@ -44,6 +44,13 @@ describe('readiness readers (REST)', () => {
       mockApi(() => body);
       expect(() => listRunJobs('o/r', 9)).toThrow('jobs of run 9');
     }
+  });
+
+  test('listIssueComments keeps the author role, and refuses a list it cannot read to the end', () => {
+    mockApi(() => [{ id: 5, body: 'hi', created_at: '2026-12-01T09:00:00Z', author_association: 'OWNER' }]);
+    expect(listIssueComments('o/r', 7)).toEqual([{ id: 5, body: 'hi', createdAt: '2026-12-01T09:00:00Z', authorAssociation: 'OWNER' }]);
+    mockApi(() => Array.from({ length: 100 }, (_, id) => ({ id })));
+    expect(() => listIssueComments('o/r', 7)).toThrow('newest are not read');
   });
 
   test('listLabelEvents keeps only labeled events with their label and time', () => {
