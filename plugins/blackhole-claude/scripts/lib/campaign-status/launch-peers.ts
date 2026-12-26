@@ -4,7 +4,7 @@ import type { GitRunner } from '../../claim.ts';
 import type { DetectResult } from '../peer-campaigns.ts';
 import { orderReady } from '../pareto-order.ts';
 import { ownerGateHoldLabelOf } from './blocked-classes.ts';
-import { DONE_STATUSES } from './queue.ts';
+import { DONE_STATUSES, isSameRepoKey } from './queue.ts';
 import { ROADMAP_TOP } from './roadmap-row.ts';
 import type { QueueJson } from './types.ts';
 
@@ -17,7 +17,9 @@ import type { QueueJson } from './types.ts';
  * top ready entries, de-duplicated and capped at `MAX_FORGE_ISSUES`.
  */
 export function launchPeerIssues(queue: QueueJson | undefined, config?: unknown): number[] {
-  const issues = queue?.issues ?? {};
+  const issues = Object.fromEntries(
+    Object.entries(queue?.issues ?? {}).filter(([n]) => isSameRepoKey(n)),
+  );
   const inFlight = Object.entries(issues)
     .filter(([, i]) => i.dispatch && !DONE_STATUSES.includes(i.status ?? ''))
     .map(([n]) => Number(n))
