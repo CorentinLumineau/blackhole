@@ -5,6 +5,7 @@ import * as path from 'path';
 import * as childProcess from 'child_process';
 import { execFileSync, execSync } from 'child_process';
 import { GIT_NETWORK_TIMEOUT_MS } from './lib/git-network.ts';
+import { withTempDir } from './lib/test-fixtures.ts';
 import {
   findManifestVersionMismatches,
   MANIFEST_PATHS,
@@ -569,7 +570,7 @@ describe('pushRelease', () => {
 describe("release.ts's build() step (ADR-007 T2/R5′)", () => {
   test('invokes plain `bun run build`, never a --all/--gemini/--no-codex flag', () => {
     const releaseSrc = fs.readFileSync(path.join(import.meta.dirname, 'release.ts'), 'utf-8');
-    expect(releaseSrc).toContain("execSync('bun run build', { cwd: root, stdio: 'inherit' });");
+    expect(releaseSrc).toContain("execSync('bun run build', { cwd: repoRoot, stdio: 'inherit' });");
     expect(releaseSrc).not.toMatch(/bun run build --all/);
     expect(releaseSrc).not.toMatch(/bun run build --gemini/);
     expect(releaseSrc).not.toMatch(/bun run build --no-codex/);
@@ -645,5 +646,34 @@ describe('bumpVersionAndBuild', () => {
     bumpVersionAndBuild(root, VERSION, { build: () => void seenByBuild.push(read().version) });
     expect(seenByBuild).toEqual([VERSION]);
     expect(read()).toEqual({ name: 'blackhole-test', version: VERSION });
+  });
+
+  test('runs fallback bun run build in repoRoot instead of module-level root and respects deps.build override', () => {
+    const moduleRoot = path.resolve(import.meta.dirname, '..');
+    withTempDir('release-bump-build-', (tempRepoRoot) => {
+      const pkgPath = path.join(tempRepoRoot, 'package.json');
+      fs.writeFileSync(pkgPath, JSON.stringify({ name: 'blackhole-test', version: '1.0.0' }, null, 2) + '\n', 'utf-8');
+
+      const calls: Array<{ cmd: string; opts?: Record<string, unknown> }> = [];
+      const execSpy = spyOn(childProcess, 'execSync').mockImplementation(((cmd: string, opts?: Record<string, unknown>) => {
+        calls.push({ cmd, opts });
+        return '';
+      }) as never);
+      try {
+        bumpVersionAndBuild(tempRepoRoot, '1.2.3');
+
+        expect(JSON.parse(fs.readFileSync(pkgPath, 'utf-8'))).toEqual({ name: 'blackhole-test', version: '1.2.3' });
+        expect(calls).toEqual([{ cmd: 'bun run build', opts: { cwd: tempRepoRoot, stdio: 'inherit' } }]);
+        expect(calls[0]!.opts?.cwd).not.toBe(moduleRoot);
+
+        let overrideCalled = 0;
+        bumpVersionAndBuild(tempRepoRoot, '1.2.4', { build: () => void (overrideCalled += 1) });
+        expect(overrideCalled).toBe(1);
+        expect(calls).toHaveLength(1);
+        expect(JSON.parse(fs.readFileSync(pkgPath, 'utf-8'))).toEqual({ name: 'blackhole-test', version: '1.2.4' });
+      } finally {
+        execSpy.mockRestore();
+      }
+    });
   });
 });
