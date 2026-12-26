@@ -922,6 +922,16 @@ describe('effectiveParent', () => {
     expect(effectiveParent(issues, issues['5'])).toBeNull();
     expect(effectiveParent(issues, issues['7'])).toBeNull();
   });
+
+  test('ignores cross-repo entries whose pr matches stacked_on_pr when no same-repo issue matches', () => {
+    const crossRepoOnly = { 'org/other#42': { pr: 70 } };
+    expect(effectiveParent(crossRepoOnly, { stacked_on_pr: 70 })).toBeNull();
+  });
+
+  test('skips a cross-repo entry preceding a same-repo entry with the same pr', () => {
+    const mixed = { 'org/other#42': { pr: 70 }, '7': { pr: 70 } };
+    expect(effectiveParent(mixed, { stacked_on_pr: 70 })).toBe(7);
+  });
 });
 
 describe('onlyAddsLines (stub git)', () => {
