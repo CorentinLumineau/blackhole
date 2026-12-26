@@ -494,9 +494,9 @@ export function planWave(input: WaveInput): WavePlan {
   if (input.sizing && resolveEffectiveMode(input.sizing).effective === 'milestone') {
     for (const c of campaigns) {
       const mine = cands.filter((x) => x.unit.repo === c.repo && x.unit.kind !== 'drain' && !x.unit.members && !apart.has(x.unit.id));
-      const keys = new Set(mine.map((x) => `${x.unit.kind}:${x.unit.step}`));
+      const keys = new Set(mine.map(shapeOf));
       for (const key of keys) {
-        const same = mine.filter((x) => `${x.unit.kind}:${x.unit.step}` === key);
+        const same = mine.filter((x) => shapeOf(x) === key);
         for (const g of proposeGroups(c.issues, { ...input.sizing, solo_paths: zonesOf(c).solo_paths }, same.map((x) => x.unit.issue), { defaultTouchPaths: c.defaultTouchPaths })) {
           if (g.members.length >= 2) absorb(c, same.find((x) => x.unit.issue === g.lead)!, g.members);
         }
