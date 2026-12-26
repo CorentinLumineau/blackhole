@@ -114,6 +114,13 @@ export const liveOps = (
   };
 };
 
+export const parseRunNumber = (raw: string): number => {
+  if (!/^[1-9]\d*$/.test(raw)) throw new Error(`--run must be a positive integer, got ${JSON.stringify(raw)}`);
+  const n = Number(raw);
+  if (!Number.isSafeInteger(n) || n < 1) throw new Error(`--run must be a positive integer, got ${JSON.stringify(raw)}`);
+  return n;
+};
+
 /** The draft PR and remediation issues use `gh`, so the campaign forge must be GitHub. */
 export const requireGithubForge = (configForge: string | undefined, originUrl: string | null): void => {
   const r = resolveForgeType({ configForge, originUrl });
@@ -133,6 +140,7 @@ if (import.meta.main) {
     } else if (cmd === 'target') {
       console.log(JSON.stringify(resolveAuditTarget(issue, config.repo)));
     } else if (cmd === 'run') {
+      const run = parseRunNumber(requireFlag(flags, 'run'));
       const ledger = typeof flags['ledger-file'] === 'string' ? flags['ledger-file'] : undefined;
       const repoDir = requireFlag(flags, 'repo-dir');
       const origin = defaultSh(['git', '-C', repoDir, 'remote', 'get-url', 'origin']);
@@ -142,7 +150,7 @@ if (import.meta.main) {
           issue,
           configRepo: config.repo,
           envelope: readJsonFile(requireFlag(flags, 'envelope-file'), 'envelope file'),
-          run: Number(requireFlag(flags, 'run')),
+          run,
           base: requireFlag(flags, 'base'),
           now: new Date(),
           reportBody: fs.readFileSync(requireFlag(flags, 'report-file'), 'utf-8'),
