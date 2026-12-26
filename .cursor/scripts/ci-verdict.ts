@@ -21,17 +21,26 @@ const requiredFromArgv = (argv: string[]): string[] | null => {
   for (let i = 0; i < argv.length; i++) {
     if (argv[i] !== '--required') continue;
     const value = argv[i + 1];
-    if (value === undefined || value === '' || value.startsWith('--')) return null;
+    if (value === undefined || value.trim() === '' || value.startsWith('--')) return null;
     names.push(value);
     i++;
   }
   return names;
 };
 
+const isNonEmptyString = (value: unknown): value is string => typeof value === 'string' && value.trim() !== '';
+
 const main = (): number => {
   const argv = process.argv.slice(2);
   const flags = parseFlags(argv);
-  if (unknownFlagKeys(flags, ['checks', 'required', 'config', 'runs']).length || typeof flags.checks !== 'string' || ('runs' in flags && typeof flags.runs !== 'string')) {
+  const checksPath = flags.checks;
+  const badOptional = (key: 'config' | 'runs'): boolean => key in flags && !isNonEmptyString(flags[key]);
+  if (
+    unknownFlagKeys(flags, ['checks', 'required', 'config', 'runs']).length ||
+    !isNonEmptyString(checksPath) ||
+    badOptional('config') ||
+    badOptional('runs')
+  ) {
     console.error(USAGE);
     return 2;
   }
@@ -50,7 +59,7 @@ const main = (): number => {
     const owner = ownerGateConfig(config);
     if (owner && 'invalid' in owner) throw new Error(owner.invalid);
     const gateWorkflows = [...(owner?.gate_workflow ? [owner.gate_workflow] : []), ...(owner?.gate_workflows ?? [])];
-    const checks = headChecks(readJsonFile(flags.checks, flags.checks), runs, { requiredChecks, gateWorkflows });
+    const checks = headChecks(readJsonFile(checksPath, checksPath), runs, { requiredChecks, gateWorkflows });
     const message = unconfiguredPendingMessage(checks, { requiredChecks, ignoredChecks });
     if (message) console.error(message);
     result = ciVerdict(checks, { requiredChecks, ignoredChecks });
