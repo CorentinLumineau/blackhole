@@ -4,7 +4,7 @@ import * as path from 'path';
 import { spawnSync } from 'node:child_process';
 import { CHECKOUT_ROOT } from './lib/e2e/scenarios.ts';
 import { runGit, withTempDir } from './lib/test-fixtures.ts';
-import { assertRunsHead } from './e2e-live.ts';
+import { assertRunsHead, readExitCode } from './e2e-live.ts';
 import { validateAttestation, type Attestation } from './lib/e2e/live/attestation.ts';
 import { RUNS_FILE, declaredHookEvents, evaluateSpike, miniHeld, runLive, runSpike, spikePrintCommand, unscriptedForgeCalls } from './lib/e2e/live/commands.ts';
 import { LIVE_ISOLATION_FLAGS } from './lib/e2e/live/flags.ts';
@@ -86,16 +86,54 @@ describe('the CLI arguments', () => {
     ['run --out <temp> --max-cost-usd 1 --model m --print', '--print'],
     ['mini --dir <temp> --max-budget-usd 1 --model m --out f', '--out'],
     ['spike --max-budget-usd 0.1 --max-budget-usd 9', '--max-budget-usd'],
+    ['spike --check --model opus', '--check'],
+    ['spike --check baseline.jsonl --model opus', '--check'],
+    ['spike --check', '--check'],
+    ['spike --print --check <captures>', '--print'],
+    ['spike --check <captures> --print', '--print'],
   ])('%p exits 2, names %p and spawns nothing', (args, named) => {
     const res = cli(args.split(' '));
     expect(res).toMatchObject({ status: 2, spawned: false });
     expect(res.stderr.split('\n')[0]).toContain(named);
   });
 
+  test('spike --check --model opus reports a usage error instead of ENOENT', () => {
+    const res = cli(['spike', '--check', '--model', 'opus']);
+    expect(res).toMatchObject({ status: 2, spawned: false });
+    expect(res.stderr).toContain('usage:');
+    expect(res.stderr).not.toContain('ENOENT');
+  });
+
+  test('spike --print --check rejects conflicting flags with usage', () => {
+    const res = cli(['spike', '--print', '--check', '<captures>']);
+    expect(res).toMatchObject({ status: 2, spawned: false });
+    expect(res.stderr).toContain('--print');
+    expect(res.stderr).toContain('--check');
+    expect(res.stderr).toContain('usage:');
+  });
+
   test('spike --check reads the two captures, with a flag after them', () => {
     const res = cli(['spike', '--check', '<captures>', '--plugin-dir', path.join(CHECKOUT_ROOT, 'plugins', 'blackhole-claude')]);
     expect(res).toMatchObject({ status: 0, spawned: false });
     expect(res.stdout).toContain('spike: pass');
+  });
+
+  test('spike --check fails with baseline-exit-missing when baseline.exit is empty', () => {
+    withTempDir('e2e-live-empty-exit-', (dir) => {
+      const baseline = path.join(dir, 'baseline.jsonl');
+      const plugin = path.join(dir, 'plugin.jsonl');
+      fs.writeFileSync(baseline, CLEAN_BASELINE);
+      fs.writeFileSync(plugin, PLUGIN_STREAM);
+      fs.writeFileSync(path.join(dir, 'baseline.exit'), '');
+      fs.writeFileSync(path.join(dir, 'plugin.exit'), '0\n');
+      const res = spawnSync(
+        process.execPath,
+        ['run', path.join(CHECKOUT_ROOT, 'scripts', 'e2e-live.ts'), 'spike', '--check', baseline, plugin, '--plugin-dir', path.join(CHECKOUT_ROOT, 'plugins', 'blackhole-claude')],
+        { encoding: 'utf8', env: { ...process.env, PATH: '/nonexistent-bin:/usr/bin:/bin' }, cwd: dir },
+      );
+      expect(res.status).toBe(1);
+      expect(res.stdout).toContain('baseline-exit-missing');
+    });
   });
 
   test('run refuses a plugin tree that is not this checkout built', () => {
@@ -106,6 +144,54 @@ describe('the CLI arguments', () => {
 
   test('known flags still reach the run', () => {
     expect(cli(['spike', '--model', 'opus', '--max-budget-usd', '0.5']).spawned).toBe(true);
+  });
+});
+
+describe('readExitCode', () => {
+  test('returns undefined for empty or whitespace-only .exit files', () => {
+    withTempDir('e2e-live-exit-', (dir) => {
+      const capture = path.join(dir, 'baseline.jsonl');
+      const exitFile = path.join(dir, 'baseline.exit');
+      fs.writeFileSync(capture, CLEAN_BASELINE);
+      for (const content of ['', '\n', '   \n\t ']) {
+        fs.writeFileSync(exitFile, content);
+        expect(readExitCode(capture)).toBeUndefined();
+      }
+    });
+  });
+
+  test('returns undefined when the capture path does not end with .jsonl', () => {
+    withTempDir('e2e-live-exit-', (dir) => {
+      const capture = path.join(dir, 'baseline.txt');
+      fs.writeFileSync(capture, '0\n');
+      fs.writeFileSync(path.join(dir, 'baseline.exit'), '0\n');
+      expect(readExitCode(capture)).toBeUndefined();
+    });
+  });
+
+  test('returns undefined when the .exit file is missing or not a safe integer', () => {
+    withTempDir('e2e-live-exit-', (dir) => {
+      const capture = path.join(dir, 'baseline.jsonl');
+      const exitFile = path.join(dir, 'baseline.exit');
+      fs.writeFileSync(capture, CLEAN_BASELINE);
+      expect(readExitCode(capture)).toBeUndefined();
+      for (const content of ['abc', '1.5', '0 1', '+1', '999999999999999999999999']) {
+        fs.writeFileSync(exitFile, content);
+        expect(readExitCode(capture)).toBeUndefined();
+      }
+    });
+  });
+
+  test('parses valid integer .exit files', () => {
+    withTempDir('e2e-live-exit-', (dir) => {
+      const capture = path.join(dir, 'baseline.jsonl');
+      const exitFile = path.join(dir, 'baseline.exit');
+      fs.writeFileSync(capture, CLEAN_BASELINE);
+      for (const [content, expected] of [['0\n', 0], ['1', 1], ['42\n', 42], ['-1', -1]] as const) {
+        fs.writeFileSync(exitFile, content);
+        expect(readExitCode(capture)).toBe(expected);
+      }
+    });
   });
 });
 
