@@ -10,6 +10,7 @@ import type { ForgeCheck } from '../forge-adapter/types.ts';
 import {
   checksFromSnapshot,
   ciVerdict,
+  headChecks,
   ignoredChecksFromConfig,
   ignoredPathsFromConfig,
   readHeadChecksAsync,
@@ -743,6 +744,62 @@ describe('ciVerdict (ADR-050)', () => {
       } finally {
         errSpy.mockRestore();
       }
+    });
+
+    test('#3507 headChecks + ciVerdict does not report false green when a cancelled ${{ check producer only had SKIPPED jobs in its successful run', () => {
+      const pr7 = [{ number: 7, head: { ref: 'feat' }, base: { ref: 'main' } }];
+      const runs = {
+        workflow_runs: [
+          { check_suite_id: 11, workflow_id: 5, event: 'pull_request', head_branch: 'feat', pull_requests: pr7, conclusion: 'cancelled' },
+          { check_suite_id: 12, workflow_id: 5, event: 'pull_request', head_branch: 'feat', pull_requests: pr7, conclusion: 'success' },
+          { check_suite_id: 21, workflow_id: 6, event: 'pull_request', head_branch: 'feat', pull_requests: pr7, conclusion: 'success' },
+        ],
+      };
+      const allSkippedRetry = {
+        check_runs: [
+          { id: 1, name: '${{ matrix.job }}', status: 'completed', conclusion: 'cancelled', check_suite: { id: 11 } },
+          { id: 2, name: 'ci / test (ubuntu)', status: 'completed', conclusion: 'skipped', check_suite: { id: 12 } },
+          { id: 3, name: 'verify', status: 'completed', conclusion: 'success', check_suite: { id: 21 } },
+        ],
+      };
+      const checksSkipped = headChecks(allSkippedRetry, runs, { requiredChecks: ['verify'] });
+      expect(ciVerdict(checksSkipped, { requiredChecks: ['verify'] })).toEqual({
+        verdict: 'red',
+        failing: ['${{ matrix.job }}'],
+        pending: [],
+        ignored: [],
+      });
+
+      const succeededRetry = {
+        check_runs: [
+          { id: 1, name: '${{ matrix.job }}', status: 'completed', conclusion: 'cancelled', check_suite: { id: 11 } },
+          { id: 2, name: 'ci / test (ubuntu)', status: 'completed', conclusion: 'success', check_suite: { id: 12 } },
+          { id: 3, name: 'verify', status: 'completed', conclusion: 'success', check_suite: { id: 21 } },
+        ],
+      };
+      const checksSucceeded = headChecks(succeededRetry, runs, { requiredChecks: ['verify'] });
+      expect(ciVerdict(checksSucceeded, { requiredChecks: ['verify'] })).toEqual({
+        verdict: 'green',
+        failing: [],
+        pending: [],
+        ignored: [],
+      });
+
+      const cancelledSuiteHadSetupSuccess = {
+        check_runs: [
+          { id: 1, name: 'setup', status: 'completed', conclusion: 'success', check_suite: { id: 11 } },
+          { id: 2, name: '${{ matrix.job }}', status: 'completed', conclusion: 'cancelled', check_suite: { id: 11 } },
+          { id: 3, name: 'ci / test (ubuntu)', status: 'completed', conclusion: 'skipped', check_suite: { id: 12 } },
+          { id: 4, name: 'verify', status: 'completed', conclusion: 'success', check_suite: { id: 21 } },
+        ],
+      };
+      const checksMixedCancelledSuite = headChecks(cancelledSuiteHadSetupSuccess, runs, { requiredChecks: ['verify'] });
+      expect(ciVerdict(checksMixedCancelledSuite, { requiredChecks: ['verify'] })).toEqual({
+        verdict: 'red',
+        failing: ['${{ matrix.job }}'],
+        pending: [],
+        ignored: [],
+      });
     });
   });
 });

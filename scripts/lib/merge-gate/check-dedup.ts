@@ -71,18 +71,21 @@ export const gateCheck = (workflows: readonly string[]) => (name: string): boole
 /**
  * Whether `name` is what a job shows when cancelled before its name was expanded: an expression, raw
  * or with `${{` stripped by the forge and quoting a job in `ran`, or the bare name of the reusable
- * call or matrix whose expanded jobs are in `ran`.
+ * call or matrix whose expanded jobs are in `ran`. Requires at least one job in `ran` (an
+ * all-skipped workflow run has `conclusion: 'success'` on GitHub Actions with zero successful jobs).
  */
 const isUnexpandedName = (name: string, ran: readonly string[]): boolean =>
-  name.includes('${{') ||
-  ran.some((job) => job.startsWith(`${name} / `) || job.startsWith(`${name} (`) || (/&&|\|\|/.test(name) && name.includes(`'${job}'`)));
+  ran.length > 0 &&
+  (name.includes('${{') ||
+    ran.some((job) => job.startsWith(`${name} / `) || job.startsWith(`${name} (`) || (/&&|\|\|/.test(name) && name.includes(`'${job}'`))));
 
 /**
  * Drops CANCELLED checks of a producer that also ran to success on this head, when that job's own
- * success is proved: a successful check of the same name, or, for a name no check of that producer
- * passed or skipped, a successful check showing it is an unexpanded name (`isUnexpandedName`).
- * Concurrency cancels duplicate runs in either id order. Failures are untouched. For a `sameJob`
- * name (the gate, a required check) only a success of that very name counts.
+ * success is proved by a suite whose workflow run concluded `success`: a successful check of the
+ * same name, or, for a name no check in those succeeded suites passed or skipped, a successful
+ * check showing it is an unexpanded name (`isUnexpandedName`). Concurrency cancels duplicate runs
+ * in either id order. Failures are untouched. For a `sameJob` name (the gate, a required check)
+ * only a success of that very name counts.
  */
 export const withoutCancelledDuplicates = (
   checks: readonly ForgeCheck[],
@@ -90,9 +93,17 @@ export const withoutCancelledDuplicates = (
   sameJob: (name: string) => boolean = () => false,
 ): ForgeCheck[] => {
   const suites = suiteProducers({ workflow_runs: runs });
-  const succeeded = new Set(runs.filter((r) => r.conclusion === 'success').map((r) => suites.get(r.check_suite_id ?? -1)));
+  const succeededSuites = new Set<number>();
+  const succeeded = new Set<string>();
+  for (const r of runs) {
+    if (r.conclusion !== 'success' || typeof r.check_suite_id !== 'number') continue;
+    const producer = suites.get(r.check_suite_id);
+    if (producer === undefined) continue;
+    succeededSuites.add(r.check_suite_id);
+    succeeded.add(producer);
+  }
   const wasRun = ({ name, producer }: ForgeCheck): boolean => {
-    const own = checks.filter((c) => c.producer === producer);
+    const own = checks.filter((c) => c.producer === producer && c.suiteId !== undefined && succeededSuites.has(c.suiteId));
     const siblings = own.filter((c) => c.name === name).map((c) => c.conclusion);
     if (siblings.includes('SUCCESS')) return true;
     if (sameJob(name) || siblings.includes('SKIPPED')) return false;
