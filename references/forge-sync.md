@@ -575,6 +575,7 @@ Sites that stamp this marker today:
 | `epic-orchestration.md` § 6 Parent closure | `<!-- blackhole:epic-complete -->` |
 | `forge-sync.md` § Backlog hygiene (stale claim release) | `<!-- blackhole:backlog-release -->` |
 | `forge-sync.md` § Backlog hygiene (close) | `<!-- blackhole:backlog-close -->` |
+| `phase-review.md` (review result, rendered by `scripts/record-review.ts --comment-file`) | `<!-- blackhole:review head=<40-hex-sha> status=<verdict> reviewer=<agent> -->` |
 | `scripts/phase-label.ts` (wave state comment) | `<!-- blackhole:state wave=<N> run=<run-id> phase=<name> lane=<lane> at=<ISO8601> -->` |
 
 Any new campaign comment-posting site MUST stamp a `<!-- blackhole:<purpose> -->` marker at
