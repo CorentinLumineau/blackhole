@@ -1,5 +1,5 @@
 import * as path from 'path';
-import { parseFlags, unknownFlagKeys } from './lib/argv-flags.ts';
+import { booleanFlag, parseFlags, unknownFlagKeys, type Flags } from './lib/argv-flags.ts';
 import { DEFAULT_EVALS_REL } from './lib/eval/fixture-lock.ts';
 import { recordFixtures, type RecordOptions, type RecordSummary } from './lib/eval/record-fixtures.ts';
 import { EvalInfraError } from './lib/eval/types.ts';
@@ -49,28 +49,53 @@ function handleCliError(err: unknown): number {
   return 1;
 }
 
+function optionalStringFlag(flags: Flags, name: string): string | undefined {
+  const value = flags[name];
+  if (value === undefined) return undefined;
+  if (typeof value !== 'string' || value.trim() === '') {
+    throw new Error(`--${name} requires a non-empty value`);
+  }
+  return value;
+}
+
+function parseCliArgs(
+  argv: string[],
+): { repoRoot: string; evalsRoot: string; only?: string; force: boolean } | { error: string } {
+  const flags = parseFlags(argv);
+  const unknown = unknownFlagKeys(flags, ['only', 'force', 'repo-root', 'evals-root']);
+  if (unknown.length > 0) {
+    return { error: `Unknown flag(s): ${unknown.join(', ')}` };
+  }
+  try {
+    const repoRootArg = optionalStringFlag(flags, 'repo-root');
+    const evalsRootArg = optionalStringFlag(flags, 'evals-root');
+    const only = optionalStringFlag(flags, 'only');
+    const force = booleanFlag(flags, 'force');
+    const repoRoot = repoRootArg !== undefined ? path.resolve(repoRootArg) : REPO_ROOT;
+    const evalsRoot =
+      evalsRootArg !== undefined ? path.resolve(evalsRootArg) : path.join(repoRoot, DEFAULT_EVALS_REL);
+    return { repoRoot, evalsRoot, only, force };
+  } catch (e) {
+    return { error: e instanceof Error ? e.message : String(e) };
+  }
+}
+
 export async function runCli(
   argv: string[],
   overrides: Partial<Pick<RecordOptions, 'runner' | 'skipAuthCheck' | 'env'>> = {},
 ): Promise<number> {
-  const flags = parseFlags(argv);
-  const unknown = unknownFlagKeys(flags, ['only', 'force', 'repo-root', 'evals-root']);
-  if (unknown.length > 0) {
-    console.error(`Unknown flag(s): ${unknown.join(', ')}\n${USAGE}`);
+  const parsed = parseCliArgs(argv);
+  if ('error' in parsed) {
+    console.error(`${parsed.error}\n${USAGE}`);
     return 2;
   }
-  const repoRoot = typeof flags['repo-root'] === 'string' ? path.resolve(flags['repo-root']) : REPO_ROOT;
-  const evalsRoot =
-    typeof flags['evals-root'] === 'string'
-      ? path.resolve(flags['evals-root'])
-      : path.join(repoRoot, DEFAULT_EVALS_REL);
 
   try {
     const summary = await recordFixtures({
-      repoRoot,
-      evalsRoot,
-      only: typeof flags.only === 'string' ? flags.only : undefined,
-      force: flags.force === true,
+      repoRoot: parsed.repoRoot,
+      evalsRoot: parsed.evalsRoot,
+      only: parsed.only,
+      force: parsed.force,
       ...overrides,
     });
     printRecordSummary(summary);
