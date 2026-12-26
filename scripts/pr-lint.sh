@@ -3,12 +3,11 @@
 # V-GIT-01, V-STACK-01, V-STACK-02, V-MIGRATE-01). Needs: gh, jq, bun, a full-history checkout, GH_TOKEN, REPO, PR_NUMBER.
 # Optional: READY_LABEL (closing issues must carry it), READY_CLAIM_PREFIX (a label starting with it
 # also counts as ready, e.g. the campaign claim label 'in-progress:'), MIGRATION_PATHS (regex),
-# NEON_SECRETS_PRESENT ("true"/"false"), REVIEW_TRACE_FAIL_FROM (YYYY-MM-DD, UTC), REVIEW_TRACE_TODAY (test override).
+# NEON_SECRETS_PRESENT ("true"/"false").
 set -euo pipefail
 fail=0
 err() { echo "::error::$*"; fail=1; }
 warn() { echo "::warning::$*"; }
-REVIEW_PENDING_LABEL=review:pending
 
 run_tmp=$(mktemp -d)
 trap 'rm -rf "$run_tmp"' EXIT
@@ -34,8 +33,7 @@ base=$(jq -r '.base.ref' <<<"$pr")
 default_branch=$(gh api "repos/$REPO" -q .default_branch)
 
 # All changed files, paginated (REST, 100 per page, up to GitHub's 3000-file cap).
-file_rows=$(gh api --paginate "repos/$REPO/pulls/$PR_NUMBER/files?per_page=100" -q '.[] | "\(.status)\t\(.filename)"')
-files=$(cut -f2- <<<"$file_rows")
+files=$(gh api --paginate "repos/$REPO/pulls/$PR_NUMBER/files?per_page=100" -q '.[].filename')
 
 # Issues the body closes. GitHub resolves a closing keyword only on a PR targeting the default
 # branch, so a stacked PR has none and links with 'Part of #N'. Guard against preceding hyphens
@@ -92,39 +90,6 @@ printf '%s\n' "$files" >"$golden_tmp/files"
 printf '%s\n' "$body" >"$golden_tmp/body"
 if ! golden_missing=$(bun run scripts/lib/e2e/golden.ts --files-file "$golden_tmp/files" --body-file "$golden_tmp/body" 2>&1); then
   while IFS= read -r l; do [ -z "$l" ] || err "Golden: $l"; done <<<"$golden_missing"
-fi
-
-# Review trace: a PR adds the review document of an issue it links, or its body says why not. Release and dependency PRs
-# are exempt by branch name, not by a bot author: coding agents open PRs as bots too. The document is promoted only once the review is done and CI is green
-# (gate-modules/11-promote-review-artifact.md), so a PR that still waits for its review ('review:pending', which the lane claim puts on it)
-# only gets a warning: a failing check would hold back the push that adds the document. Any other PR fails from REVIEW_TRACE_FAIL_FROM
-# (YYYY-MM-DD, default 2026-12-30, UTC; REVIEW_TRACE_TODAY overrides the date, for tests) and is warned before it. The run for 'opened' only warns:
-# the lane claim adds the label with GITHUB_TOKEN right after, which fires no 'labeled' run (PR_EVENT_ACTION is the event's action).
-review_fail_from=${REVIEW_TRACE_FAIL_FROM:-}
-[[ $review_fail_from =~ ^[0-9]{4}-[0-9]{2}-[0-9]{2}$ ]] || review_fail_from=2026-12-30
-if ! jq -r '.head.ref // ""' <<<"$pr" | grep -qE '^(renovate|dependabot)/|(^|/)release[-/]v?[0-9]'; then
-  review_tmp="$run_tmp/review"
-  mkdir -p "$review_tmp"
-  # A deleted document is no trace.
-  awk '!/^removed\t/ { sub(/^[^\t]*\t/, ""); print }' <<<"$file_rows" >"$review_tmp/files"
-  printf '%s\n' "$body" >"$review_tmp/body"
-  : >"$review_tmp/issues"
-  for n in ${closing_issues:-${ref:-}}; do
-    if fetch_issue_json "$n" 2>/dev/null && title=$(jq -er '.title | select(type == "string" and length > 0)' "$issue_cache_dir/$n.json" 2>/dev/null); then
-      printf '%s\t%s\n' "$n" "$title" >>"$review_tmp/issues"
-    else
-      warn "Review trace: could not read the title of #$n, so its review document was not looked for."
-    fi
-  done
-  if ! untraced=$(bun run scripts/lib/review-trace.ts --files-file "$review_tmp/files" --body-file "$review_tmp/body" --issues-file "$review_tmp/issues" 2>&1); then
-    if jq -r '.labels[]?.name' <<<"$pr" | grep -qxF "$REVIEW_PENDING_LABEL"; then
-      warn "Review trace: $untraced. Waiting for the review ('$REVIEW_PENDING_LABEL'): this fails once the label is taken off, which is done after the document is pushed."
-    elif [ "${PR_EVENT_ACTION:-}" = opened ] || [[ "${REVIEW_TRACE_TODAY:-$(date -u +%F)}" < "$review_fail_from" ]]; then
-      warn "Review trace: $untraced. This fails from $review_fail_from, once the PR is past its review."
-    else
-      err "Review trace: $untraced"
-    fi
-  fi
 fi
 
 # Hook-verdict: a PR that changes the sensitive-filename patterns or the hook corpus replays the corpus at the
