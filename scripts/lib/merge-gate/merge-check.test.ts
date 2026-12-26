@@ -42,6 +42,14 @@ describe('checkMerge', () => {
     expect(result.reasons).toContain(reason);
   });
 
+  test.each(['owner-approval-stale', 'owner-approval-missing'])('%s blocks a PR that no longer carries the pending label', (reason) => {
+    expect(check({ labels: ['owner-approved'], owner_approved_fresh: false, blocking_reasons: [reason] })).toMatchObject({ mergeable: false, reasons: [reason] });
+  });
+
+  test('two problems of the PR itself are both reported, each once', () => {
+    expect(check({ blocking_reasons: ['checks-failed:lint', 'not-mergeable'], mergeable: false }).reasons.sort()).toEqual(['checks-failed:lint', 'not-mergeable']);
+  });
+
   test.each<[string, MergeCheckDeps['review'], string]>([
     ['no review', () => null, 'no recorded review'],
     ['a review of an older head', () => ({ head_sha: 'b'.repeat(40), status: 'approved', reviewer: null }), 'review is of bbbbbbbbb, not of the head'],

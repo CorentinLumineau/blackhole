@@ -31,6 +31,12 @@ export type MergeCheck = {
 
 /** Conditions of `phase-loop.md` § Merge protocol this command does not read; a caller still owes them. */
 export const NOT_CHECKED = [
+  'overlap with older open pull requests (stack-parent.ts, stack-check.ts)',
+  'pipeline verdict (ai-review labels)',
+  'pull request head equals the local head',
+  'promoted review artifact (check-review-artifact.ts)',
+  'project build command',
+  'legacy commit statuses',
   'merge risk (merge-risk.ts)',
   'findings closed by their author (check-review-independence.ts)',
   'another pull request that closes the same issue',
@@ -67,11 +73,13 @@ export const checkMerge = ({ repo, pr, targetBranch }: { repo: string; pr: numbe
   const health = attempt(() => deps.targetHealth(repo, targetBranch));
   const held = targetHealthBlock(targetBranch, health, deps.targetHealthPolicy ?? 'strict');
   const review = attempt(() => deps.review(repo, pr));
-  const reasons = [
+  // `classifyPr` names one problem and lets some through as ready, such as a stale owner approval, so the raw reasons count too.
+  const reasons = [...new Set([
     ...(verdict.class === 'ready' ? [] : [verdict.reason]),
+    ...readiness.blocking_reasons,
     ...(held === null ? [] : [held.reason]),
     ...[reviewReason(review, readiness.head_sha)].filter((r) => r !== null),
-  ];
+  ])];
   return {
     pr,
     head_sha: readiness.head_sha,
