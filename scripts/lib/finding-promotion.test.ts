@@ -2,7 +2,7 @@ import { afterEach, beforeEach, describe, expect, test } from 'bun:test';
 import * as fs from 'fs';
 import * as path from 'path';
 import { makeTempDir } from './fs.ts';
-import { promoteFindings, promotionTitle, tagPattern, type PatternRow, type PromotionAdapter } from './finding-promotion.ts';
+import { promoteFindings, promotionTitle, tagPattern, titleFiler, type PatternRow, type PromotionAdapter } from './finding-promotion.ts';
 import type { ForgeIssue, IssueCreateParams, IssueListFilter } from './forge-adapter/types.ts';
 
 const row = (overrides: Partial<PatternRow> & { id: string }): PatternRow => ({
@@ -253,5 +253,16 @@ describe('tagPattern', () => {
     expect(() => tagPattern(ledgerPath, ['F-00001'], 'Copied Parser')).toThrow('kebab-case');
     expect(() => tagPattern(ledgerPath, [], 'copied-parser')).toThrow('--ids');
     expect(fs.readFileSync(ledgerPath, 'utf-8')).toBe(before);
+  });
+});
+
+describe('titleFiler', () => {
+  test('a repeated title files once and the second call reuses the first number', async () => {
+    const { adapter, created } = fakeAdapter();
+    const file = await titleFiler(adapter);
+    const params: IssueCreateParams = { title: 'T', body: 'b', labels: [] };
+    expect(await file(params)).toEqual({ number: 901, reused: false });
+    expect(await file(params)).toEqual({ number: 901, reused: true });
+    expect(created).toHaveLength(1);
   });
 });
