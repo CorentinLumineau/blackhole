@@ -16,7 +16,7 @@ import {
   type ParentLanding,
   type ReplayResult,
 } from '../stack-merge.ts';
-import { forgeOf, gitFetch, printedSlug, readParentState, readQueue, writeQueue } from './context.ts';
+import { campaignDirOf, forgeOf, gitFetch, printedSlug, readParentState, readQueue, writeQueue } from './context.ts';
 import { dispatchMergeOutcome, formatRefusedOutcome, formatUnsupportedOutcome } from './outcome.ts';
 import {
   deriveParentTips,
@@ -30,7 +30,7 @@ import {
   type StackEdge,
   type StackedChild,
 } from './plan.ts';
-import { printCiRetrigger, retargetAndVerify, verifyChildFileCount, verifyPublishedReplay } from './retarget.ts';
+import { nativeRetargetGuard, printCiRetrigger, retargetAndVerify, verifyChildFileCount, verifyPublishedReplay } from './retarget.ts';
 
 // Post-parent-landing recovery (`repair`): retargets stacked children onto the target branch and
 // replays them as a fast-forward merge from the recorded or derived parent tip.
@@ -50,6 +50,7 @@ export type RepairApplyContext = {
   base: string;
   repoSlug: string;
   repoRoot: string;
+  campaignDir: string;
   queue: QueueJson;
   parentState: ForgeParentState;
   acceptPatchIdChange: boolean;
@@ -145,7 +146,7 @@ export const applyOneRepair = (plan: RepairPlan, ctx: RepairApplyContext): boole
   console.log(`#${child.issue}: parent landing is "${kind}" — action ${action}`);
   const expectedFiles = changedFileCount(ctx.repoRoot, parentTip, child.branch, false, ctx.git);
 
-  if (!retargetAndVerify(child, ctx.base, ctx.repoSlug, ctx.forge, ctx.repoRoot)) return false;
+  if (!retargetAndVerify(child, ctx.base, ctx.repoSlug, ctx.forge, ctx.repoRoot, nativeRetargetGuard(ctx.campaignDir))) return false;
 
   if (action === 'retarget-only') {
     const observed = changedFileCount(ctx.repoRoot, target, child.branch, true, ctx.git);
@@ -283,6 +284,7 @@ export const repair = (flags: Flags, fetchRow?: PrRowFetcher, git: GitRunner = r
     base,
     repoSlug,
     repoRoot,
+    campaignDir: campaignDirOf(queuePath),
     queue,
     parentState,
     acceptPatchIdChange: flags['accept-patch-id-change'] === true,

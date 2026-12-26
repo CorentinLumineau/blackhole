@@ -12,10 +12,10 @@ import {
   type ReplayResult,
   type RestackResult,
 } from '../stack-merge.ts';
-import { forgeOf, printedSlug, readQueue, writeQueue } from './context.ts';
+import { campaignDirOf, forgeOf, printedSlug, readQueue, writeQueue } from './context.ts';
 import { dispatchMergeOutcome, formatRefusedOutcome, formatUnsupportedOutcome } from './outcome.ts';
 import { planRestack, recordStackEdge, type QueueIssues, type QueueJson, type StackedChild, type StackedIssue } from './plan.ts';
-import { printCiRetrigger, retargetAndVerify } from './retarget.ts';
+import { nativeRetargetGuard, printCiRetrigger, retargetAndVerify } from './retarget.ts';
 import {
   buildRestackChild,
   checkStaleParentWork,
@@ -38,10 +38,13 @@ export const restoreBaseAfterPushRejected = (
   repoSlug: string,
   forge: ForgeType,
   repoRoot: string,
+  campaignDir: string,
 ): void => {
   // On Gitea the push is what starts CI on the new base, so the base moves first and a rejected push has to undo it.
   if (previousBase === parentBranch) return;
-  const isRestored = previousBase !== null && retargetAndVerify(child, previousBase, repoSlug, forge, repoRoot);
+  const isRestored =
+    previousBase !== null &&
+    retargetAndVerify(child, previousBase, repoSlug, forge, repoRoot, nativeRetargetGuard(campaignDir));
   if (isRestored) return;
   console.error(
     previousBase === null
@@ -57,6 +60,7 @@ type RestackOutcomeContext = {
   repoSlug: string;
   forge: ForgeType;
   repoRoot: string;
+  campaignDir: string;
   git: GitRunner;
   retarget: () => boolean;
 };
@@ -80,7 +84,7 @@ export const handleRestackOutcome = (result: ReplayResult | RestackResult, ctx: 
     refused: (r) => {
       console.error(formatRefusedOutcome(child.issue, 'restack', r.code, r.reason));
       if (r.code === 'push-rejected') {
-        restoreBaseAfterPushRejected(child, parentBranch, ctx.previousBase, repoSlug, forge, repoRoot);
+        restoreBaseAfterPushRejected(child, parentBranch, ctx.previousBase, repoSlug, forge, repoRoot, ctx.campaignDir);
       }
       return false;
     },
@@ -101,6 +105,7 @@ export const handleRestackOutcome = (result: ReplayResult | RestackResult, ctx: 
 
 const executeRestackMerge = (params: {
   repoRoot: string;
+  campaignDir: string;
   queue: QueueJson;
   child: StackedChild;
   parentBranch: string;
@@ -109,9 +114,10 @@ const executeRestackMerge = (params: {
   ctx: RestackForgeContext;
   git: GitRunner;
 }): boolean => {
-  const { repoRoot, queue, child, parentBranch, parentHead, recordedTip, ctx, git } = params;
+  const { repoRoot, campaignDir, queue, child, parentBranch, parentHead, recordedTip, ctx, git } = params;
   const previousBase = readPrBaseRef(ctx.forge, ctx.repoSlug, child.pr as number, ctx.rows);
-  const retarget = (): boolean => retargetAndVerify(child, parentBranch, ctx.repoSlug, ctx.forge, repoRoot);
+  const guard = nativeRetargetGuard(campaignDir);
+  const retarget = (): boolean => retargetAndVerify(child, parentBranch, ctx.repoSlug, ctx.forge, repoRoot, guard);
   const push = { remote: 'origin', queue, retarget };
   const result =
     recordedTip !== null && !isAncestor(repoRoot, recordedTip, parentHead, git)
@@ -124,6 +130,7 @@ const executeRestackMerge = (params: {
     repoSlug: ctx.repoSlug,
     forge: ctx.forge,
     repoRoot,
+    campaignDir,
     git,
     retarget,
   });
@@ -186,7 +193,19 @@ const applyRestack = (params: {
   });
   if (!staleCheck.ok) return 1;
 
-  if (!executeRestackMerge({ repoRoot, queue, child, parentBranch, parentHead, recordedTip: staleCheck.recordedTip, ctx, git })) {
+  if (
+    !executeRestackMerge({
+      repoRoot,
+      campaignDir: campaignDirOf(queuePath),
+      queue,
+      child,
+      parentBranch,
+      parentHead,
+      recordedTip: staleCheck.recordedTip,
+      ctx,
+      git,
+    })
+  ) {
     return 1;
   }
   return persistRestackEdge(queuePath, queue, child.issue, identity, parentBranch, parentHead);

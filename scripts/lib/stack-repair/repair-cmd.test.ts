@@ -1,6 +1,7 @@
 import { describe, expect, spyOn, test } from 'bun:test';
 import * as fs from 'fs';
 import * as path from 'path';
+import * as ghCli from '../forge-adapter/cli.ts';
 import type { GitRunner } from '../stack-merge.ts';
 import { withTempDir } from '../test-fixtures.ts';
 import type { RepairPlan } from './plan.ts';
@@ -22,6 +23,7 @@ describe('applyOneRepair', () => {
         base: 'main',
         repoSlug: 'o/r',
         repoRoot: '/repo',
+        campaignDir: '/repo/.blackhole',
         queue: { issues: {} },
         parentState: { state: 'closed', merged: false, foldedInto: 99 },
         acceptPatchIdChange: false,
@@ -51,6 +53,7 @@ describe('applyOneRepair', () => {
         base: 'main',
         repoSlug: 'o/r',
         repoRoot: '/repo',
+        campaignDir: '/repo/.blackhole',
         queue: { issues: {} },
         parentState: { state: 'closed', merged: true },
         acceptPatchIdChange: false,
@@ -101,6 +104,67 @@ describe('repair', () => {
       }
     });
   });
+
+  test('reads run-context.json from campaignDir (not child worktree) to enforce nativeRetargetGuard', () => {
+    withTempDir('repair-native-guard-', (dir) => {
+      const campaignDir = path.join(dir, 'campaign', '.blackhole');
+      const worktree = path.join(dir, 'child-worktree');
+      fs.mkdirSync(campaignDir, { recursive: true });
+      fs.mkdirSync(worktree, { recursive: true });
+      const tip = 'a'.repeat(40);
+      const queuePath = path.join(campaignDir, 'queue.json');
+      fs.writeFileSync(
+        queuePath,
+        JSON.stringify({ issues: { '1': { pr: 10 }, '2': { status: 'ready', pr: 20, stacked_on: 1, parent_tip_sha: tip } } }),
+      );
+      fs.writeFileSync(path.join(campaignDir, 'run-context.json'), JSON.stringify({ stack_api: { status: 'available', reason: null } }));
+
+      const ghCalls: string[] = [];
+      const errs: string[] = [];
+      const spies = [
+        spyOn(console, 'log').mockImplementation(() => {}),
+        spyOn(console, 'error').mockImplementation((m: string) => void errs.push(m)),
+        spyOn(ghCli, 'runGhApi').mockImplementation((method: string, endpoint: string) => {
+          ghCalls.push(`${method} ${endpoint.split('?')[0]}`);
+          if (endpoint.includes('/stacks')) {
+            return {
+              status: 0,
+              stdout: JSON.stringify([{ number: 7, open: true, base: { ref: 'main' }, pull_requests: [{ number: 20, state: 'open', head: { ref: 'blackhole/issue-2', sha: 'b'.repeat(40) } }] }]),
+              stderr: '',
+              error: null,
+            };
+          }
+          return { status: 0, stdout: JSON.stringify({ number: 20, base: { ref: 'main' } }), stderr: '', error: null };
+        }),
+      ];
+      const git: GitRunner = (_r, args) => {
+        if (args[0] === 'rev-parse') return { ok: true, code: 0, stdout: `${tip}\n`, stderr: '' };
+        if (args[0] === 'diff') return { ok: true, code: 0, stdout: 'a.ts\n', stderr: '' };
+        return { ok: true, code: 0, stdout: '', stderr: '' };
+      };
+      try {
+        const code = repair(
+          {
+            queue: queuePath,
+            'repo-root': worktree,
+            'repo-slug': 'o/r',
+            base: 'main',
+            'parent-issue': '1',
+            'child-issue': '2',
+            'parent-state': 'merged',
+            apply: true,
+          },
+          () => null,
+          git,
+        );
+        expect(code).toBe(1);
+        expect(ghCalls).toEqual(['GET repos/o/r/stacks']);
+        expect(errs.join('\n')).toContain('native stack #7');
+      } finally {
+        for (const s of spies) s.mockRestore();
+      }
+    });
+  });
 });
 
 describe('handleReplayOutcome', () => {
@@ -115,6 +179,7 @@ describe('handleReplayOutcome', () => {
       base: 'main',
       repoSlug: 'o/r',
       repoRoot: '/repo',
+      campaignDir: '/repo/.blackhole',
       queue: { issues: {} },
       parentState: { state: 'closed', merged: true },
       acceptPatchIdChange: false,

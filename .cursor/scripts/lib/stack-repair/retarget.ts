@@ -93,6 +93,11 @@ const changeBase = (forge: ForgeType, repoSlug: string, pr: number, base: string
   }
 };
 
+/**
+ * PATCHes `child`'s PR base and verifies the read-back matches `base`. Callers acting inside a
+ * child worktree must pass `nativeRetargetGuard(campaignDir)` explicitly so the guard reads
+ * `<campaignDir>/run-context.json` rather than falling back to `<checkout>/.blackhole`.
+ */
 export const retargetAndVerify = (
   child: StackedChild,
   base: string,

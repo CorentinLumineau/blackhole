@@ -3,6 +3,7 @@ import * as fs from 'fs';
 import * as path from 'path';
 import { withTempDir } from '../test-fixtures.ts';
 import {
+  campaignDirOf,
   checkoutOf,
   forgeOf,
   gitFetch,
@@ -43,6 +44,13 @@ describe('flag and forge helpers', () => {
   test('forgeOf defaults to github and returns explicit forge', () => {
     expect(forgeOf({})).toBe('github');
     expect(forgeOf({ forge: 'gitea' })).toBe('gitea');
+  });
+
+  test('campaignDirOf resolves the campaign state directory containing queue.json', () => {
+    withTempDir('stack-repair-campaign-dir-', (dir) => {
+      const campaignDir = path.join(dir, '.blackhole');
+      expect(campaignDirOf(path.join(campaignDir, 'queue.json'))).toBe(path.resolve(campaignDir));
+    });
   });
 
   test('checkoutOf prefers --repo-root and falls back to cwd when queue has no git origin', () => {
