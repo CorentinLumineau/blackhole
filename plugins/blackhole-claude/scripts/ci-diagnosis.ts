@@ -72,11 +72,11 @@ export const ENVIRONMENT_PATTERNS: { id: string; pattern: RegExp }[] = [
 /** The lines before a step's end: what stands in for a step that is not found, and where the error that ended a step is. */
 const LOG_TAIL = 200;
 
-
+/** False for a comment, fixture label or quoted string. A GitHub Actions marker (`##[error]`) or a BuildKit step (`#8 ERROR`) is output, not a comment. */
 export function passesContextCheck(line: string): boolean {
-  const trimmed = line.trim();
+  const trimmed = stripLogPrefix(line).trim();
   if (!trimmed) return false;
-  if (/^(#|\/\/)/.test(trimmed)) return false;
+  if (/^(#(?!#\[|\d+ )|\/\/)/.test(trimmed)) return false;
   if (/^(example|fixture):/i.test(trimmed)) return false;
   if (/^\s*["'`].*["'`]\s*$/.test(trimmed)) return false;
   return true;
