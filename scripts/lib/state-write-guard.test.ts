@@ -1262,6 +1262,16 @@ describe('validateStateWrite — queue group coherence', () => {
     expect(refusal({ '11': { ...groupFields }, '12': { ...groupFields, group_lead: 12 } })).toMatch(/member #12 carries group_lead 12 .*differ from #11's/);
     expect(refusal({ '11': { ...groupFields }, '12': { ...groupFields, group_members: [11, 12, 13] } })).toMatch(/member #12 carries .*group_members.*differ from #11's/);
   });
+
+  test('an entry carrying group fields without listing itself in group_members is refused', () => {
+    expect(
+      refusal({
+        '11': { ...groupFields },
+        '12': { ...groupFields },
+        '13': { ...groupFields },
+      }),
+    ).toContain('entry #13 is not in group_members');
+  });
 });
 
 describe('validateStateWrite ledger status enum', () => {
