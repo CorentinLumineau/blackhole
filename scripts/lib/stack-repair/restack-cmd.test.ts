@@ -19,7 +19,7 @@ describe('restoreBaseAfterPushRejected', () => {
     const errs: string[] = [];
     const spy = spyOn(console, 'error').mockImplementation((m: string) => void errs.push(m));
     try {
-      restoreBaseAfterPushRejected(sampleChild, 'p', 'p', 'o/r', 'github', '/repo');
+      restoreBaseAfterPushRejected(sampleChild, 'p', 'p', 'o/r', 'github', '/repo', '/repo/.blackhole');
       expect(errs).toEqual([]);
     } finally {
       spy.mockRestore();
@@ -33,15 +33,50 @@ describe('restoreBaseAfterPushRejected', () => {
       spyOn(ghCli, 'runGhApi').mockReturnValue({ status: 1, stdout: '', stderr: 'HTTP 422', error: null }),
     ];
     try {
-      restoreBaseAfterPushRejected(sampleChild, 'p', null, 'o/r', 'github', '/repo');
+      restoreBaseAfterPushRejected(sampleChild, 'p', null, 'o/r', 'github', '/repo', '/repo/.blackhole');
       expect(errs.join('\n')).toContain('could not be read');
 
       errs.length = 0;
-      restoreBaseAfterPushRejected(sampleChild, 'p', 'main', 'o/r', 'github', '/repo');
+      restoreBaseAfterPushRejected(sampleChild, 'p', 'main', 'o/r', 'github', '/repo', '/repo/.blackhole');
       expect(errs.join('\n')).toContain('set it to main by hand');
     } finally {
       for (const s of spies) s.mockRestore();
     }
+  });
+
+  test('reads run-context.json from campaignDir rather than worktree when restoring base', () => {
+    withTempDir('restack-restore-guard-', (dir) => {
+      const campaignDir = path.join(dir, 'campaign', '.blackhole');
+      const worktree = path.join(dir, 'child-worktree');
+      fs.mkdirSync(campaignDir, { recursive: true });
+      fs.mkdirSync(worktree, { recursive: true });
+      fs.writeFileSync(path.join(campaignDir, 'run-context.json'), JSON.stringify({ stack_api: { status: 'available', reason: null } }));
+
+      const ghCalls: string[] = [];
+      const errs: string[] = [];
+      const spies = [
+        spyOn(console, 'error').mockImplementation((m: string) => void errs.push(m)),
+        spyOn(ghCli, 'runGhApi').mockImplementation((method: string, endpoint: string) => {
+          ghCalls.push(`${method} ${endpoint.split('?')[0]}`);
+          if (endpoint.includes('/stacks')) {
+            return {
+              status: 0,
+              stdout: JSON.stringify([{ number: 9, open: true, base: { ref: 'main' }, pull_requests: [{ number: 42, state: 'open', head: { ref: 'blackhole/issue-2', sha: 'b'.repeat(40) } }] }]),
+              stderr: '',
+              error: null,
+            };
+          }
+          return { status: 0, stdout: JSON.stringify({ number: 42, base: { ref: 'main' } }), stderr: '', error: null };
+        }),
+      ];
+      try {
+        restoreBaseAfterPushRejected(sampleChild, 'p', 'main', 'o/r', 'github', worktree, campaignDir);
+        expect(ghCalls).toEqual(['GET repos/o/r/stacks']);
+        expect(errs.join('\n')).toContain('native stack #9');
+      } finally {
+        for (const s of spies) s.mockRestore();
+      }
+    });
   });
 });
 
@@ -63,6 +98,7 @@ describe('handleRestackOutcome', () => {
       repoSlug: 'o/r',
       forge: 'github' as const,
       repoRoot: '/repo',
+      campaignDir: '/repo/.blackhole',
       git: noopGit,
       retarget: () => {
         retargetCalls++;
@@ -116,6 +152,75 @@ describe('restack', () => {
         expect(
           restack({ queue: queuePath, 'repo-root': dir, 'repo-slug': 'o/r', 'child-issue': '3', 'parent-issue': '1' }),
         ).toBe(1);
+      } finally {
+        for (const s of spies) s.mockRestore();
+      }
+    });
+  });
+
+  test('reads run-context.json from campaignDir (not child worktree) to enforce nativeRetargetGuard', () => {
+    withTempDir('restack-native-guard-', (dir) => {
+      const campaignDir = path.join(dir, 'campaign', '.blackhole');
+      const worktree = path.join(dir, 'child-worktree');
+      fs.mkdirSync(campaignDir, { recursive: true });
+      fs.mkdirSync(worktree, { recursive: true });
+      const parentHead = 'a'.repeat(40);
+      const childHead = 'b'.repeat(40);
+      const queuePath = path.join(campaignDir, 'queue.json');
+      fs.writeFileSync(
+        queuePath,
+        JSON.stringify({
+          issues: {
+            '1': { status: 'in-flight', pr: 10 },
+            '2': { status: 'ready', pr: 20 },
+          },
+        }),
+      );
+      fs.writeFileSync(path.join(campaignDir, 'run-context.json'), JSON.stringify({ stack_api: { status: 'available', reason: null } }));
+
+      const ghCalls: string[] = [];
+      const errs: string[] = [];
+      const spies = [
+        spyOn(console, 'log').mockImplementation(() => {}),
+        spyOn(console, 'error').mockImplementation((m: string) => void errs.push(m)),
+        spyOn(ghCli, 'runGhApi').mockImplementation((method: string, endpoint: string) => {
+          ghCalls.push(`${method} ${endpoint.split('?')[0]}`);
+          if (endpoint.includes('/stacks')) {
+            return {
+              status: 0,
+              stdout: JSON.stringify([{ number: 11, open: true, base: { ref: 'main' }, pull_requests: [{ number: 20, state: 'open', head: { ref: 'blackhole/issue-2', sha: childHead } }] }]),
+              stderr: '',
+              error: null,
+            };
+          }
+          return { status: 0, stdout: JSON.stringify({ number: 20, base: { ref: 'blackhole/issue-1' } }), stderr: '', error: null };
+        }),
+      ];
+      const git: GitRunner = (_r, args) => {
+        if (args[0] === 'merge-tree' && args.includes('-h')) return { ok: true, code: 0, stdout: '--merge-base', stderr: '' };
+        if (args[0] === 'rev-parse') {
+          const ref = args[args.length - 1];
+          if (ref === 'origin/blackhole/issue-1' || ref === parentHead) return { ok: true, code: 0, stdout: `${parentHead}\n`, stderr: '' };
+          return { ok: true, code: 0, stdout: `${childHead}\n`, stderr: '' };
+        }
+        if (args[0] === 'merge-base' && args[1] === '--is-ancestor') {
+          // parentHead is ancestor of childHead (up-to-date), childHead is NOT ancestor of parentHead (no cycle)
+          const ok = args[2] === parentHead && args[3] === childHead;
+          return { ok, code: ok ? 0 : 1, stdout: '', stderr: '' };
+        }
+        return { ok: true, code: 0, stdout: '', stderr: '' };
+      };
+      const fetchRow = (_forge: unknown, _repo: string, pr: number) =>
+        pr === 10 ? { state: 'open', headRefName: 'blackhole/issue-1' } : { state: 'open', headRefName: 'blackhole/issue-2', baseRefName: 'main' };
+      try {
+        const code = restack(
+          { queue: queuePath, 'repo-root': worktree, 'repo-slug': 'o/r', 'child-issue': '2', 'parent-issue': '1', apply: true },
+          fetchRow as never,
+          git,
+        );
+        expect(code).toBe(1);
+        expect(ghCalls).toEqual(['GET repos/o/r/stacks']);
+        expect(errs.join('\n')).toContain('native stack #11');
       } finally {
         for (const s of spies) s.mockRestore();
       }

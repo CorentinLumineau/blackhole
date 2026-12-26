@@ -31,10 +31,13 @@ export const writeQueue = (queuePath: string, queue: QueueJson): string | null =
 
 export const forgeOf = (flags: Flags): ForgeType => (typeof flags.forge === 'string' ? flags.forge : 'github') as ForgeType;
 
+/** The campaign state directory (`<repo>/.blackhole`) that holds `queue.json` and `run-context.json`. */
+export const campaignDirOf = (queuePath: string): string => path.dirname(path.resolve(queuePath));
+
 /** The checkout a command acts for: `--repo-root`, else the one that holds the campaign of `--queue`, else the working directory. */
 export const checkoutOf = (flags: Flags): string => {
   if (typeof flags['repo-root'] === 'string') return flags['repo-root'];
-  const holder = typeof flags.queue === 'string' ? path.dirname(path.dirname(path.resolve(flags.queue))) : null;
+  const holder = typeof flags.queue === 'string' ? path.dirname(campaignDirOf(flags.queue)) : null;
   return holder !== null && readOriginUrl(holder) !== null ? holder : process.cwd();
 };
 
