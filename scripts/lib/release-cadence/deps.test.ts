@@ -136,4 +136,66 @@ describe('createDefaultReleaseCadenceDeps', () => {
         else process.env.GITHUB_REPOSITORY = prevRepo;
       }
     }));
+
+  test('runs default git commands in repoRoot instead of DEFAULT_ROOT', () =>
+    withTempGitRepo('cadence-deps-git-cwd-', async (dir) => {
+      const setupGit = (cmd: string) => execSync(cmd, { cwd: dir, encoding: 'utf-8', env: cleanGitEnv() }).trim();
+      fs.writeFileSync(path.join(dir, 'readme.txt'), 'temp repo\n');
+      setupGit('git add readme.txt && git commit -m "initial"');
+      setupGit('git tag -a v99.88.77 -m "Release v99.88.77"');
+      const expectedSha = setupGit('git rev-parse HEAD');
+
+      const deps = createDefaultReleaseCadenceDeps(dir);
+      expect(deps.headSha()).toBe(expectedSha);
+      expect(deps.latestVTag()).toBe('v99.88.77');
+      expect(deps.tagExists('v99.88.77')).toBe(true);
+      expect(deps.tagExists('v0.0.1')).toBe(false);
+      expect(deps.tagDateIso('v99.88.77')).not.toBeNull();
+      expect(deps.tagCreatedIso('v99.88.77')).not.toBeNull();
+      expect(fs.realpathSync(deps.git('git rev-parse --show-toplevel'))).toBe(dir);
+    }));
+
+  test('runs default gh commands with cwd set to repoRoot and preserves explicit overrides', () => {
+    withTempDir('cadence-deps-gh-cwd-', (dir) => {
+      const ghSpy = spyOn(forgeCli, 'runGh').mockReturnValue({
+        status: 0,
+        stdout: 'false\n',
+        stderr: '',
+        error: undefined,
+      } as ReturnType<typeof forgeCli.runGh>);
+      try {
+        const defaultForDir = createDefaultReleaseCadenceDeps(dir);
+        expect(defaultForDir.releaseState('v99.88.77')).toBe('published');
+        expect(ghSpy).toHaveBeenCalledTimes(1);
+        expect(ghSpy.mock.calls[0]).toEqual([
+          ['release', 'view', 'v99.88.77', '--json', 'isDraft', '--jq', '.isDraft'],
+          { cwd: dir },
+        ]);
+
+        const customGitCalls: string[] = [];
+        const withGitOverride = createDefaultReleaseCadenceDeps(dir, undefined, (cmd) => {
+          customGitCalls.push(cmd);
+          return 'custom-sha';
+        });
+        expect(withGitOverride.headSha()).toBe('custom-sha');
+        expect(customGitCalls).toEqual(['git rev-parse HEAD']);
+        expect(withGitOverride.releaseState('v99.88.77')).toBe('published');
+        expect(ghSpy.mock.calls[1]).toEqual([
+          ['release', 'view', 'v99.88.77', '--json', 'isDraft', '--jq', '.isDraft'],
+          { cwd: dir },
+        ]);
+
+        const customGhCalls: string[] = [];
+        const withGhOverride = createDefaultReleaseCadenceDeps(dir, (cmd) => {
+          customGhCalls.push(cmd);
+          return 'true\n';
+        });
+        expect(withGhOverride.releaseState('v99.88.77')).toBe('draft');
+        expect(customGhCalls).toEqual(['gh release view v99.88.77 --json isDraft --jq .isDraft']);
+        expect(ghSpy).toHaveBeenCalledTimes(2);
+      } finally {
+        ghSpy.mockRestore();
+      }
+    });
+  });
 });
