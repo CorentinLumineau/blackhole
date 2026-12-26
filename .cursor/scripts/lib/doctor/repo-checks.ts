@@ -96,20 +96,23 @@ export function checkMergeGate(repoRoot: string, config: Record<string, unknown>
   const id = 'D-MERGEGATE-01';
   const { requiredChecks, ignoredChecks, issues } = collectMergeReadyConfig(config);
   const owner = ownerGateConfig(config);
-  let gateWorkflow: string | undefined;
+  let gateWorkflows: string[] = [];
 
   if (owner !== null && 'invalid' in owner) {
     issues.push(owner.invalid);
-  } else if (owner?.gate_workflow) {
-    gateWorkflow = owner.gate_workflow;
-    const workflowIssue = verifyGateWorkflow(repoRoot, gateWorkflow);
-    if (workflowIssue) issues.push(workflowIssue);
+  } else if (owner) {
+    gateWorkflows = [...new Set([...(owner.gate_workflow ? [owner.gate_workflow] : []), ...(owner.gate_workflows ?? [])])];
+    for (const wf of gateWorkflows) {
+      const workflowIssue = verifyGateWorkflow(repoRoot, wf);
+      if (workflowIssue) issues.push(workflowIssue);
+    }
   }
 
   if (issues.length > 0) return { id, severity: 'WARN', ok: false, detail: issues.join('; ') };
-  const detail = gateWorkflow
-    ? `gate_workflow=${gateWorkflow}; required_checks=${requiredChecks.length}; ignored_checks=${ignoredChecks.length}`
-    : 'gate_workflow not set (optional: merge gate uses gh pr checks)';
+  const detail =
+    gateWorkflows.length > 0
+      ? `${gateWorkflows.length === 1 ? `gate_workflow=${gateWorkflows[0]}` : `gate_workflows=${gateWorkflows.join(', ')}`}; required_checks=${requiredChecks.length}; ignored_checks=${ignoredChecks.length}`
+      : 'gate_workflow not set (optional: merge gate uses gh pr checks)';
   return { id, severity: 'WARN', ok: true, detail };
 }
 

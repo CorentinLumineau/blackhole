@@ -41,6 +41,77 @@ describe('doctor/repo-checks', () => {
 
       const unmatched = checkMergeGate(dir, { decisions: { owner_gate: { ...baseOwnerGate, gate_workflow: 'Other' } } });
       expect(unmatched).toMatchObject({ id: 'D-MERGEGATE-01', severity: 'WARN', ok: false });
+
+      const unset = checkMergeGate(dir, { decisions: { owner_gate: baseOwnerGate } });
+      expect(unset).toMatchObject({ id: 'D-MERGEGATE-01', severity: 'WARN', ok: true });
+      expect(unset.detail).toContain('gate_workflow not set');
+    });
+  });
+
+  test('checkMergeGate verifies gate_workflows alone and combined with gate_workflow', () => {
+    withTempDir('doctor-merge-gate-multi-', (dir) => {
+      const baseOwnerGate = { pending_label: 'needs-owner', approved_label: 'owner-approved' };
+
+      // gate_workflows only when .github/workflows/ is absent must fail (never false-green)
+      const missingDir = checkMergeGate(dir, {
+        decisions: { owner_gate: { ...baseOwnerGate, gate_workflows: ['Owner Gate'] } },
+      });
+      expect(missingDir).toMatchObject({ id: 'D-MERGEGATE-01', severity: 'WARN', ok: false });
+      expect(missingDir.detail).toContain('gate_workflow=Owner Gate cannot be verified: .github/workflows/ not found');
+
+      const wfDir = path.join(dir, '.github', 'workflows');
+      fs.mkdirSync(wfDir, { recursive: true });
+      fs.writeFileSync(path.join(wfDir, 'gate.yml'), 'name: "Owner Gate"\non: [push]\n');
+      fs.writeFileSync(path.join(wfDir, 'scan.yml'), 'name: Security Scan\non: [push]\n');
+
+      // gate_workflows only: all exist
+      const multiValid = checkMergeGate(dir, {
+        decisions: { owner_gate: { ...baseOwnerGate, gate_workflows: ['Owner Gate', 'Security Scan'] } },
+      });
+      expect(multiValid).toMatchObject({ id: 'D-MERGEGATE-01', severity: 'WARN', ok: true });
+      expect(multiValid.detail).toBe('gate_workflows=Owner Gate, Security Scan; required_checks=0; ignored_checks=0');
+
+      // gate_workflows only: single valid entry
+      const singleInList = checkMergeGate(dir, {
+        decisions: { owner_gate: { ...baseOwnerGate, gate_workflows: ['Security Scan'] } },
+      });
+      expect(singleInList).toMatchObject({ id: 'D-MERGEGATE-01', severity: 'WARN', ok: true });
+      expect(singleInList.detail).toBe('gate_workflow=Security Scan; required_checks=0; ignored_checks=0');
+
+      // gate_workflows only: misspelled/missing workflow must fail (never false-green)
+      const multiMissing = checkMergeGate(dir, {
+        decisions: { owner_gate: { ...baseOwnerGate, gate_workflows: ['Owner Gate', 'Typo Scan'] } },
+      });
+      expect(multiMissing).toMatchObject({ id: 'D-MERGEGATE-01', severity: 'WARN', ok: false });
+      expect(multiMissing.detail).toContain('gate_workflow=Typo Scan does not match');
+      expect(multiMissing.detail).not.toContain('Owner Gate');
+
+      // Combined: gate_workflow valid, one entry in gate_workflows missing
+      const combinedMissing = checkMergeGate(dir, {
+        decisions: {
+          owner_gate: { ...baseOwnerGate, gate_workflow: 'Owner Gate', gate_workflows: ['Security Scan', 'Missing Gate'] },
+        },
+      });
+      expect(combinedMissing).toMatchObject({ id: 'D-MERGEGATE-01', severity: 'WARN', ok: false });
+      expect(combinedMissing.detail).toContain('gate_workflow=Missing Gate does not match');
+      expect(combinedMissing.detail).not.toContain('Owner Gate');
+      expect(combinedMissing.detail).not.toContain('Security Scan');
+
+      // Combined: valid and duplicate workflow names are deduplicated
+      const combinedDedup = checkMergeGate(dir, {
+        decisions: {
+          owner_gate: { ...baseOwnerGate, gate_workflow: 'Owner Gate', gate_workflows: ['Owner Gate', 'Security Scan', 'Security Scan'] },
+        },
+      });
+      expect(combinedDedup).toMatchObject({ id: 'D-MERGEGATE-01', severity: 'WARN', ok: true });
+      expect(combinedDedup.detail).toBe('gate_workflows=Owner Gate, Security Scan; required_checks=0; ignored_checks=0');
+
+      // Combined: duplicate missing workflow is reported only once
+      const dupMissing = checkMergeGate(dir, {
+        decisions: { owner_gate: { ...baseOwnerGate, gate_workflow: 'Ghost', gate_workflows: ['Ghost'] } },
+      });
+      expect(dupMissing).toMatchObject({ id: 'D-MERGEGATE-01', severity: 'WARN', ok: false });
+      expect(dupMissing.detail?.match(/gate_workflow=Ghost/g)).toHaveLength(1);
     });
   });
 
