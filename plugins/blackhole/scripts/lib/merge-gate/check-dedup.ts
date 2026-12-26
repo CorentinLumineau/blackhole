@@ -71,11 +71,13 @@ export const gateCheck = (workflows: readonly string[]) => (name: string): boole
 /**
  * Whether `name` is what a job shows when cancelled before its name was expanded: an expression, raw
  * or with `${{` stripped by the forge and quoting a job in `ran`, or the bare name of the reusable
- * call or matrix whose expanded jobs are in `ran`.
+ * call or matrix whose expanded jobs are in `ran`. Requires at least one job in `ran` (an
+ * all-skipped workflow run has `conclusion: 'success'` on GitHub Actions with zero successful jobs).
  */
 const isUnexpandedName = (name: string, ran: readonly string[]): boolean =>
-  name.includes('${{') ||
-  ran.some((job) => job.startsWith(`${name} / `) || job.startsWith(`${name} (`) || (/&&|\|\|/.test(name) && name.includes(`'${job}'`)));
+  ran.length > 0 &&
+  (name.includes('${{') ||
+    ran.some((job) => job.startsWith(`${name} / `) || job.startsWith(`${name} (`) || (/&&|\|\|/.test(name) && name.includes(`'${job}'`))));
 
 /**
  * Drops CANCELLED checks of a producer that also ran to success on this head, when that job's own
