@@ -9,6 +9,7 @@ import { waitReason } from './campaign-status/blocked-classes.ts';
 import type { QueueJson, VerdictRead } from './campaign-status/types.ts';
 import { claimsOf, peerClaims } from './peer-campaigns.ts';
 import { readScope } from '../forge-scope.ts';
+import { readVerdictDates } from './forge-sync.ts';
 
 const NOW = '2026-11-17T12:00:00.000Z';
 const issue = (number: number, extra: Partial<ForgeIssue> = {}): ForgeIssue => ({
@@ -1115,6 +1116,113 @@ describe('syncQueue — a dated ai-review label', () => {
     expect(run('artifact-unpromoted')).toBeNull();
     expect(run('artifact-unpromoted', { ...stale, promoted_from: 'aaa' })).toBe('LGTM');
     expect(run('ci-red', { ...stale, promoted_from: 'aaa' })).toBeNull();
+  });
+});
+
+describe('readVerdictDates', () => {
+  const entryWithRead = (prNum: number, verdict_read?: VerdictRead) => ({
+    title: 't',
+    status: 'in-flight',
+    phase: 'review',
+    pr: prNum,
+    ...(verdict_read ? { pr_facts: { state: 'open' as const, verdict: 'LGTM', mergeable: true, read_at: 'old', verdict_read } } : {}),
+  });
+
+  test('#3618 sibling entry lacking verdict_read does not overwrite cached verdict_read on shared PR', () => {
+    const cached: VerdictRead = { label: 'LGTM', head: 'sha1', current: true, updated_at: '2026-11-17T11:00:00.000Z' };
+    const queue = {
+      issues: {
+        '10': entryWithRead(50, cached),
+        '11': entryWithRead(50),
+        '12': { title: 't', status: 'in-flight', phase: 'review', pr: 50, pr_facts: { state: 'open', verdict: 'LGTM', mergeable: true, read_at: 'old' } },
+      },
+    } as QueueJson;
+
+    // Unchanged head: cache hit, gapOf not called.
+    let gapCalls = 0;
+    const sameHeadPr = pr(50, { headRefOid: 'sha1', labels: ['ai-review:LGTM'], updatedAt: '2026-11-17T11:00:00.000Z' });
+    const sameRes = readVerdictDates(queue, [50], [sameHeadPr], () => { gapCalls++; return null; }, () => null);
+    expect(gapCalls).toBe(0);
+    expect(sameRes[50]).toEqual(cached);
+
+    // Doc-only push (sha1 -> sha2): preserves promoted_from: 'sha1'.
+    const promotedPr = pr(50, { headRefOid: 'sha2', labels: ['ai-review:LGTM'], updatedAt: '2026-11-17T11:30:00.000Z' });
+    const promotedRes = readVerdictDates(queue, [50], [promotedPr], () => 'stale', (from, to) => (from === 'sha1' && to === 'sha2' ? null : 'code'));
+    expect(promotedRes[50]).toEqual({ label: 'LGTM', head: 'sha2', current: false, updated_at: '2026-11-17T11:30:00.000Z', promoted_from: 'sha1' });
+  });
+
+  test('#3618 ignores cross-repo keys sharing the same PR number', () => {
+    const cached: VerdictRead = { label: 'LGTM', head: 'sha1', current: true, updated_at: '2026-11-17T11:00:00.000Z' };
+    const prRow = pr(50, { headRefOid: 'sha1', labels: ['ai-review:LGTM'], updatedAt: '2026-11-17T11:00:00.000Z' });
+
+    // Cross-repo entry without verdict_read cannot clobber same-repo cache.
+    const queueWithCrossNoRead = {
+      issues: {
+        '10': entryWithRead(50, cached),
+        'other#11': entryWithRead(50),
+      },
+    } as QueueJson;
+    let gapCalls = 0;
+    const res1 = readVerdictDates(queueWithCrossNoRead, [50], [prRow], () => { gapCalls++; return 'stale'; }, () => 'code');
+    expect(gapCalls).toBe(0);
+    expect(res1[50]).toEqual(cached);
+
+    // Cross-repo entry WITH verdict_read cannot satisfy same-repo cache.
+    const queueOnlyCross = {
+      issues: {
+        'other#11': entryWithRead(50, cached),
+      },
+    } as QueueJson;
+    let gapCalls2 = 0;
+    const res2 = readVerdictDates(queueOnlyCross, [50], [prRow], () => { gapCalls2++; return 'stale'; }, () => 'code');
+    expect(gapCalls2).toBe(1);
+    expect(res2[50]).toEqual({ label: 'LGTM', head: 'sha1', current: false, updated_at: '2026-11-17T11:00:00.000Z' });
+  });
+
+  test('#3618 prefers current or promoted_from verdict_read over stale on shared PR regardless of order', () => {
+    const currentRead: VerdictRead = { label: 'LGTM', head: 'sha1', current: true, updated_at: '2026-11-17T11:00:00.000Z' };
+    const promotedRead: VerdictRead = { label: 'LGTM', head: 'sha2', current: false, updated_at: '2026-11-17T11:10:00.000Z', promoted_from: 'sha1' };
+    const staleRead: VerdictRead = { label: 'LGTM', head: 'sha2', current: false, updated_at: '2026-11-17T11:10:00.000Z' };
+
+    // Stale first, current second -> current wins (cache hit on sha1).
+    const prSha1 = pr(50, { headRefOid: 'sha1', labels: ['ai-review:LGTM'], updatedAt: '2026-11-17T11:00:00.000Z' });
+    const qStaleThenCurrent = { issues: { '10': entryWithRead(50, staleRead), '11': entryWithRead(50, currentRead) } } as QueueJson;
+    let calls1 = 0;
+    expect(readVerdictDates(qStaleThenCurrent, [50], [prSha1], () => { calls1++; return 'stale'; }, () => 'code')[50]).toEqual(currentRead);
+    expect(calls1).toBe(0);
+
+    // Current first, stale second -> current still wins.
+    const qCurrentThenStale = { issues: { '10': entryWithRead(50, currentRead), '11': entryWithRead(50, staleRead) } } as QueueJson;
+    let calls2 = 0;
+    expect(readVerdictDates(qCurrentThenStale, [50], [prSha1], () => { calls2++; return 'stale'; }, () => 'code')[50]).toEqual(currentRead);
+    expect(calls2).toBe(0);
+
+    // Stale first, promoted_from second -> promoted_from wins and carries origin across sha2 -> sha3.
+    const prSha3 = pr(50, { headRefOid: 'sha3', labels: ['ai-review:LGTM'], updatedAt: '2026-11-17T11:20:00.000Z' });
+    const qStaleThenPromoted = { issues: { '10': entryWithRead(50, staleRead), '11': entryWithRead(50, promotedRead) } } as QueueJson;
+    expect(readVerdictDates(qStaleThenPromoted, [50], [prSha3], () => 'stale', (from, to) => (from === 'sha1' && to === 'sha3' ? null : 'code'))[50]).toEqual({
+      label: 'LGTM',
+      head: 'sha3',
+      current: false,
+      updated_at: '2026-11-17T11:20:00.000Z',
+      promoted_from: 'sha1',
+    });
+
+    // Promoted_from first, stale second -> promoted_from still wins.
+    const qPromotedThenStale = { issues: { '10': entryWithRead(50, promotedRead), '11': entryWithRead(50, staleRead) } } as QueueJson;
+    expect(readVerdictDates(qPromotedThenStale, [50], [prSha3], () => 'stale', (from, to) => (from === 'sha1' && to === 'sha3' ? null : 'code'))[50]).toEqual({
+      label: 'LGTM',
+      head: 'sha3',
+      current: false,
+      updated_at: '2026-11-17T11:20:00.000Z',
+      promoted_from: 'sha1',
+    });
+
+    // Promoted_from first, current second -> current wins.
+    const qPromotedThenCurrent = { issues: { '10': entryWithRead(50, promotedRead), '11': entryWithRead(50, currentRead) } } as QueueJson;
+    let calls3 = 0;
+    expect(readVerdictDates(qPromotedThenCurrent, [50], [prSha1], () => { calls3++; return 'stale'; }, () => 'code')[50]).toEqual(currentRead);
+    expect(calls3).toBe(0);
   });
 });
 
