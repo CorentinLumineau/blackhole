@@ -150,7 +150,7 @@ function viewOf(p: PilotPrFact, input: PilotInput): PrView {
   const closes = closedIssues(p.body ?? '');
   const roundValues = entries.map((e) => e.rounds_to_lgtm ?? e.review_iteration ?? null).filter((v): v is number => v !== null);
   const catalog: MergedPr = { number: p.number, title: p.title ?? '', mergedAt: p.mergedAt ?? '', closes };
-  const escape = computePrSizingEscapeRate({ issues: {} }, input.ledger, [catalog], null);
+  const escape = computePrSizingEscapeRate(input.queue, input.ledger, [catalog], null);
   return {
     lines: p.additions === undefined || p.deletions === undefined ? null : p.additions + p.deletions,
     files: p.changedFiles ?? null,

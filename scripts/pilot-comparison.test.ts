@@ -72,6 +72,24 @@ describe('buildComparison', () => {
     expect(table.pr_sizing_escape).toEqual(computePrSizingEscapeRate(queue, ledger, merged, null));
   });
 
+  test('counts issue_ref post-merge BLOCK regressions when PR body omits Closes #N and links only via queue.issues', () => {
+    const noBodyPrs = [
+      pr({ number: 100, headRefName: 'initiative/burn-m1', body: undefined }),
+      pr({ number: 200, body: 'Refactored without closing keyword' }),
+    ];
+    const blockLedger = {
+      findings: [
+        { severity: 'BLOCK', created_at: '2026-12-02T00:00:00Z', issue_ref: 10 },
+        { severity: 'BLOCK', created_at: '2026-12-02T00:00:00Z', issue_ref: 20 },
+      ],
+    };
+    const result = buildComparison({ prs: noBodyPrs, queue, ledger: blockLedger });
+    expect(result.initiative.post_merge_block).toBe(1);
+    expect(result.singleton.post_merge_block).toBe(1);
+    expect(result.pr_sizing_escape.grouped.post_merge_regressions).toBe(1);
+    expect(result.pr_sizing_escape.singleton.post_merge_regressions).toBe(1);
+  });
+
   test('unread facts are n/a', () => {
     const md = renderComparison(table);
     expect(table.singleton.ci_reds).toBe(0);
