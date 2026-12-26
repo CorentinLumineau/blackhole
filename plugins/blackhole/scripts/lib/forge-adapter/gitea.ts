@@ -300,7 +300,7 @@ export class GiteaForgeAdapter implements ForgeAdapter {
    * `enough` ends the read after a page.
    */
   private listRest<T>(
-    resource: 'issues' | 'pulls',
+    resource: string,
     query: string,
     limit: number,
     noun: string,
@@ -310,8 +310,9 @@ export class GiteaForgeAdapter implements ForgeAdapter {
     const out: T[] = [];
     let read = 0;
     let total: number | null = null;
+    const prefix = query ? `${query}&` : '';
     for (let page = 1; page <= MAX_LIST_PAGES; page++) {
-      const { data, headers } = this.api<T[]>('GET', `repos/${this.apiSlug()}/${resource}?${query}&page=${page}&limit=${API_PAGE}`);
+      const { data, headers } = this.api<T[]>('GET', `repos/${this.apiSlug()}/${resource}?${prefix}page=${page}&limit=${API_PAGE}`);
       total ??= totalCount(headers);
       if (data.length === 0) {
         if (total !== null && read < total) {
@@ -542,7 +543,7 @@ export class GiteaForgeAdapter implements ForgeAdapter {
   }
 
   private listCommentsRaw(issue: number): GiteaApiComment[] {
-    return this.api<GiteaApiComment[]>('GET', `repos/${this.apiSlug()}/issues/${issue}/comments?limit=100`).data;
+    return this.listRest<GiteaApiComment>(`issues/${issue}/comments`, '', Infinity, `issue #${issue} comment`);
   }
 
   /**
