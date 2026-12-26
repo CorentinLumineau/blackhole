@@ -417,6 +417,74 @@ describe('an issue with no PR yet is mirrored natively (pr: null)', () => {
     expect(p.write).toBe(false);
   });
 
+  test('a queue-owned out-of-queue dependency is idempotent across two syncs while a forge-only out-of-queue edge stays unresolved', () => {
+    const first = planOf(base({ '6': noPr({ depends_on: [99] }) }, { reads: { '6': read() } }), 6);
+    expect(first).toMatchObject({
+      pr: null,
+      dependsOn: [99],
+      forgeDeps: { synced: ['#99'], body_cross: [] },
+      blockedBy: [ref(99)],
+      write: true,
+      unresolved: [],
+    });
+
+    const second = planOf(
+      base({ '6': noPr({ depends_on: first.dependsOn, forge_deps: first.forgeDeps }) }, { reads: { '6': read(nat(99)) } }),
+      6,
+    );
+    expect(second).toMatchObject({
+      pr: null,
+      dependsOn: [99],
+      forgeDeps: { synced: ['#99'], body_cross: [] },
+      blockedBy: [ref(99)],
+      write: false,
+      unresolved: [],
+    });
+
+    const withForgeOnly = planOf(
+      base({ '6': noPr({ depends_on: first.dependsOn, forge_deps: first.forgeDeps }) }, { reads: { '6': read(nat(99), nat(88)) } }),
+      6,
+    );
+    expect(withForgeOnly).toMatchObject({
+      pr: null,
+      dependsOn: [99],
+      forgeDeps: { synced: ['#99'], body_cross: [] },
+      blockedBy: [ref(99), nat(88)],
+      write: false,
+      unresolved: [nat(88)],
+    });
+  });
+
+  test('removing a previously synced out-of-queue dependency from the queue drops it from dependsOn and blockedBy', () => {
+    const p = planOf(
+      base({ '6': noPr({ depends_on: [], forge_deps: { synced: ['#99'], body_cross: [] } }) }, { reads: { '6': read(nat(99)) } }),
+      6,
+    );
+    expect(p).toMatchObject({
+      pr: null,
+      dependsOn: [],
+      forgeDeps: { synced: [], body_cross: [] },
+      blockedBy: [],
+      write: true,
+      unresolved: [],
+    });
+  });
+
+  test('removing a previously synced out-of-queue dependency on the forge drops it from dependsOn', () => {
+    const p = planOf(
+      base({ '6': noPr({ depends_on: [99], forge_deps: { synced: ['#99'], body_cross: [] } }) }, { reads: { '6': read() } }),
+      6,
+    );
+    expect(p).toMatchObject({
+      pr: null,
+      dependsOn: [],
+      forgeDeps: { synced: [], body_cross: [] },
+      blockedBy: [],
+      write: false,
+      unresolved: [],
+    });
+  });
+
   test('GitLab has no pre-PR native edge: no plan', () => {
     expect(planPrDependencies(base({ '6': noPr({ depends_on: [1] }) }, { forge: 'gitlab', reads: { '6': read() } })).some((x) => x.issue === 6)).toBe(false);
   });

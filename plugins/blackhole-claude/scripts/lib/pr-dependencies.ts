@@ -143,16 +143,17 @@ export function planPrDependencies(input: PlanInput): PrDepsPlan[] {
    * nothing to mirror and nothing recorded.
    */
   const planPrePr = (n: number, me: PrDepsIssue, read: PrForgeRead): PrDepsPlan | null => {
+    const deps = me.depends_on ?? [];
+    const queueSame = new Set(deps.filter((d) => !satisfied(d)).map(issueKey));
+    const last = me.forge_deps ? new Set(me.forge_deps.synced.filter((k) => isIssueKey(k) && !satisfied(keyIssue(k)))) : null;
     const forgeSame = new Set<string>();
     const unresolved: DependencyRef[] = [];
     for (const r of read.blockedBy) {
       const dep = r.repo === repo ? resolve(r) : null;
-      if (dep == null || issues[String(dep)] === undefined) unresolved.push(r);
-      else if (dep !== n && !satisfied(dep)) forgeSame.add(issueKey(dep));
+      const key = dep != null ? issueKey(dep) : null;
+      if (dep == null || (issues[String(dep)] === undefined && !queueSame.has(key!) && !last?.has(key!))) unresolved.push(r);
+      else if (dep !== n && !satisfied(dep)) forgeSame.add(key!);
     }
-    const deps = me.depends_on ?? [];
-    const queueSame = new Set(deps.filter((d) => !satisfied(d)).map(issueKey));
-    const last = me.forge_deps ? new Set(me.forge_deps.synced.filter((k) => isIssueKey(k) && !satisfied(keyIssue(k)))) : null;
     const merged = [...merge3(queueSame, forgeSame, last)].map(keyIssue).sort((a, b) => a - b);
     const blockedBy = dedupeRefs([...merged.map((d): DependencyRef => ({ repo, number: d, kind: 'issue' })), ...unresolved], forge);
     if (!blockedBy.length && !read.blockedBy.length && !me.forge_deps?.synced.length) return null;
