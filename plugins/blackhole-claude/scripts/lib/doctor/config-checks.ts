@@ -9,12 +9,16 @@ import type { DoctorCheck } from './types.ts';
 const REQUIRED_CONFIG_KEYS = ['repo', 'target_branch'] as const;
 
 export function validateConfigJson(content: string): { ok: boolean; detail?: string } {
-  let config: Record<string, unknown>;
+  let parsed: unknown;
   try {
-    config = JSON.parse(content) as Record<string, unknown>;
+    parsed = JSON.parse(content);
   } catch {
     return { ok: false, detail: 'invalid JSON' };
   }
+  if (typeof parsed !== 'object' || parsed === null || Array.isArray(parsed)) {
+    return { ok: false, detail: 'config must be a JSON object' };
+  }
+  const config = parsed as Record<string, unknown>;
 
   for (const key of REQUIRED_CONFIG_KEYS) {
     if (!config[key] || typeof config[key] !== 'string') {
