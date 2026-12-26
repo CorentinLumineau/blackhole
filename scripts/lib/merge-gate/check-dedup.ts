@@ -81,17 +81,20 @@ const isUnexpandedName = (name: string, ran: readonly string[]): boolean =>
 
 /**
  * Drops CANCELLED checks of a producer that also ran to success on this head, when a suite whose
- * workflow run concluded `success` settles that job: a successful check of the same name, a later
- * (higher `runId`) skipped one (the job's own `if:` left it out), or, for a name no check there
- * passed or skipped, a successful check showing it is an unexpanded name (`isUnexpandedName`).
- * Concurrency cancels duplicate runs in either id order, but only a later skip covers: an older one
- * says nothing about a job a newer event still wanted. Failures are untouched. For a `sameJob` name
- * (the gate, a required check) only a success of that very name counts.
+ * workflow run concluded `success` settles that job: a successful check of the same name, or, for a
+ * name no check there passed or skipped, a successful check showing it is an unexpanded name
+ * (`isUnexpandedName`). Concurrency cancels duplicate runs in either id order. Failures are
+ * untouched. For a `sameJob` name (the gate, a required check) only a success of that very name counts.
+ *
+ * A skip proves nothing by default: a newer event's job-level `if:` can leave out a job the cancelled
+ * event still needed. Only a name in `clearsOnLaterSkip` is cleared by one, and only a later one,
+ * higher in both `suiteId` and `runId`: a re-run of an older suite mints higher run ids.
  */
 export const withoutCancelledDuplicates = (
   checks: readonly ForgeCheck[],
   runs: readonly RestWorkflowRunRow[],
   sameJob: (name: string) => boolean = () => false,
+  clearsOnLaterSkip: readonly string[] = [],
 ): ForgeCheck[] => {
   const suites = suiteProducers({ workflow_runs: runs });
   const succeededSuites = new Set<number>();
@@ -103,13 +106,16 @@ export const withoutCancelledDuplicates = (
     succeededSuites.add(r.check_suite_id);
     succeeded.add(producer);
   }
-  const isSettled = ({ name, producer, runId }: ForgeCheck): boolean => {
+  const isSettled = ({ name, producer, suiteId, runId }: ForgeCheck): boolean => {
     const own = checks.filter((c) => c.producer === producer && c.suiteId !== undefined && succeededSuites.has(c.suiteId));
     const siblings = own.filter((c) => c.name === name);
     if (siblings.some((c) => c.conclusion === 'SUCCESS')) return true;
     if (sameJob(name)) return false;
     const skipped = siblings.filter((c) => c.conclusion === 'SKIPPED');
-    if (skipped.length > 0) return skipped.some((c) => (c.runId ?? 0) > (runId ?? Infinity));
+    if (skipped.length > 0) {
+      return clearsOnLaterSkip.includes(name) &&
+        skipped.some((c) => (c.suiteId ?? 0) > (suiteId ?? Infinity) && (c.runId ?? 0) > (runId ?? Infinity));
+    }
     return isUnexpandedName(name, own.filter((c) => c.conclusion === 'SUCCESS').map((c) => c.name));
   };
   return checks.filter((c) => !(c.conclusion === 'CANCELLED' && c.producer !== undefined && succeeded.has(c.producer) && isSettled(c)));

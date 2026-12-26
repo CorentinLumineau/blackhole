@@ -5,6 +5,7 @@ import {
   IGNORED_PATHS_KEY,
   REQUIRED_CHECKS_KEY,
   TARGET_HEALTH_POLICY_KEY,
+  cancelledClearsOnLaterSkipFromConfig,
   ignoredChecksFromConfig,
   ignoredPathsFromConfig,
   isIgnoredCheck,
@@ -42,6 +43,18 @@ describe('merge-ready-config', () => {
     expect(() => requiredChecksFromConfig({ merge_ready: { required_checks: [123] } })).toThrow(
       'config merge_ready.required_checks must be an array of non-empty check names',
     );
+  });
+
+  test('cancelledClearsOnLaterSkipFromConfig is empty by default, drops required names and rejects bad types', () => {
+    expect(cancelledClearsOnLaterSkipFromConfig({})).toEqual([]);
+    expect(
+      cancelledClearsOnLaterSkipFromConfig({ merge_ready: { required_checks: ['verify'], cancelled_clears_on_later_skip: ['verify', 'trust'] } }),
+    ).toEqual(['trust']);
+    for (const bad of ['trust', [''], [1]]) {
+      expect(() => cancelledClearsOnLaterSkipFromConfig({ merge_ready: { cancelled_clears_on_later_skip: bad } })).toThrow(
+        'config merge_ready.cancelled_clears_on_later_skip must be an array of non-empty check names',
+      );
+    }
   });
 
   test('ignoredChecksFromConfig returns [] when absent and validates regex arrays', () => {

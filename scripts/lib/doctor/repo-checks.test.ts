@@ -25,6 +25,8 @@ describe('doctor/repo-checks', () => {
       const badMergeReady = checkMergeGate(dir, { merge_ready: 'invalid' });
       expect(badMergeReady).toMatchObject({ id: 'D-MERGEGATE-01', severity: 'WARN', ok: false });
       expect(badMergeReady.detail).toContain('merge_ready must be an object');
+      const badList = checkMergeGate(dir, { merge_ready: { cancelled_clears_on_later_skip: 'trust' } });
+      expect(badList.detail).toContain('merge_ready.cancelled_clears_on_later_skip must be an array');
 
       const baseOwnerGate = { pending_label: 'needs-owner', approved_label: 'owner-approved' };
       const missingDir = checkMergeGate(dir, { decisions: { owner_gate: { ...baseOwnerGate, gate_workflow: 'CI' } } });

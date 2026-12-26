@@ -4,7 +4,7 @@ import { ownerGateConfig } from './lib/campaign-status/owner-gate.ts';
 import { listCheckRunsSnapshot, listIssueComments, listWorkflowRunsForSha } from './lib/forge-adapter/github-rest.ts';
 import type { IssueComment } from './lib/forge-adapter/types.ts';
 import { readJsonFile } from './lib/fs.ts';
-import { ciVerdict, ignoredChecksFromConfig, readHeadChecks, requiredChecksFromConfig, type HeadChecksReader } from './lib/merge-gate/ci-verdict.ts';
+import { cancelledClearsOnLaterSkipFromConfig, ciVerdict, ignoredChecksFromConfig, readHeadChecks, requiredChecksFromConfig, type HeadChecksReader } from './lib/merge-gate/ci-verdict.ts';
 import { checkMerge, type MergeCheckDeps } from './lib/merge-gate/merge-check.ts';
 import { latestReviewMark } from './lib/merge-gate/review-comment.ts';
 import { makeDeps as makeTrainDeps } from './merge-train.ts';
@@ -32,9 +32,10 @@ export const makeDeps = (configPath: string, reader: HeadReader = { listCheckRun
   const gateWorkflows = owner === null || 'invalid' in owner ? [] : [...(owner.gate_workflow ? [owner.gate_workflow] : []), ...(owner.gate_workflows ?? [])];
   const requiredChecks = requiredChecksFromConfig(config);
   const ignoredChecks = ignoredChecksFromConfig(config);
+  const clearsOnLaterSkip = cancelledClearsOnLaterSkipFromConfig(config);
   return {
     now, readiness, targetHealth, targetHealthPolicy, pendingLabel,
-    headChecks: (repo, sha) => ciVerdict(readHeadChecks(repo, sha, reader, { requiredChecks, gateWorkflows, ignoredChecks }), { requiredChecks, ignoredChecks }),
+    headChecks: (repo, sha) => ciVerdict(readHeadChecks(repo, sha, reader, { requiredChecks, gateWorkflows, ignoredChecks, clearsOnLaterSkip }), { requiredChecks, ignoredChecks }),
     review: (repo, pr) => latestReviewMark(reader.listIssueComments(repo, pr)),
   };
 };

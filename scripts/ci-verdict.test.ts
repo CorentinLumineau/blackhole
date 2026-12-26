@@ -111,4 +111,13 @@ describe('ci-verdict CLI', () => {
     expect(exitWithRuns(skippedThenCancelled, runs)).toBe(1);
     expect(exitWithRuns([row(1, 'success'), row(2, 'cancelled', 'e2e')], [run(1, 'success'), run(2, 'cancelled')], ['e2e'])).toBe(1);
   });
+
+  test('a later skip clears a cancelled job only when merge_ready lists it', () => {
+    const rows = [row(1, 'success'), row(2, 'cancelled', 'trust'), row(3, 'skipped', 'trust')];
+    const runs = [run(1, 'success'), run(2, 'cancelled'), run(3, 'success')];
+    const listed = { merge_ready: { required_checks: ['test'], cancelled_clears_on_later_skip: ['trust'] } };
+    expect(exitWithRuns(rows, runs, [], { merge_ready: { required_checks: ['test'] } })).toBe(1);
+    expect(exitWithRuns(rows, runs, [], listed)).toBe(0);
+    expect(exitWithRuns(rows, runs, ['trust'], listed)).toBe(1);
+  });
 });

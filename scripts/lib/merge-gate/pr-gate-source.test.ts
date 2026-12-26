@@ -67,15 +67,17 @@ describe('evaluateGateSource', () => {
     expect(runMulti).toEqual(checkMulti);
   });
 
-  test('a CANCELLED non-gate job is not checks-failed when a later successful run of its workflow skipped it', () => {
+  test('a later skip clears a CANCELLED non-gate job only when the gate config lists its name', () => {
     const job = (suite: number, conclusion: string) => ({ ...row('needs-owner (trust)', 'completed', conclusion), id: suite, check_suite: { id: suite } });
     const source = (passing: string) => ({
       kind: 'check-runs' as const,
       snapshot: { check_runs: [row('pr-fast-gate / gate'), job(10, 'cancelled'), job(11, 'skipped')], check_runs_total_count: 3 },
       runs: [suiteRun(100, 10, 'cancelled', 'contract'), suiteRun(101, 11, passing, 'contract')],
     });
-    expect(evaluateGateSource(source('success'), GATE).reasons).toEqual([]);
-    expect(evaluateGateSource(source('failure'), GATE).reasons).toEqual(['checks-failed:needs-owner (trust)']);
+    const opted = { ...GATE, cancelled_clears_on_later_skip: ['needs-owner (trust)'] };
+    expect(evaluateGateSource(source('success'), opted).reasons).toEqual([]);
+    expect(evaluateGateSource(source('success'), GATE).reasons).toEqual(['checks-failed:needs-owner (trust)']);
+    expect(evaluateGateSource(source('failure'), opted).reasons).toEqual(['checks-failed:needs-owner (trust)']);
   });
 
   test('truncated check-runs reports checks-truncated and still appends visible gate-run failure/pending', () => {

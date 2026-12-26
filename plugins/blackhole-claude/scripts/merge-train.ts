@@ -2,6 +2,7 @@ import * as fs from 'fs';
 import * as path from 'path';
 import { spawnSync } from 'child_process';
 import {
+  cancelledClearsOnLaterSkipFromConfig,
   ignoredChecksFromConfig,
   ignoredPathsFromConfig,
   requiredChecksFromConfig,
@@ -254,15 +255,16 @@ export const makeDeps = (configPath: string): StepDeps => {
   }
   const required = requiredChecksFromConfig(config);
   const ignored = ignoredChecksFromConfig(config);
+  const clearsOnLaterSkip = cancelledClearsOnLaterSkipFromConfig(config);
   const ignoredPaths = ignoredPathsFromConfig(config);
   const targetHealthPolicy = targetHealthPolicyFromConfig(config);
-  const gate: ReadinessGate = { ...owner, gate_workflow: primaryWorkflow, ignored_checks: ignored };
+  const gate: ReadinessGate = { ...owner, gate_workflow: primaryWorkflow, ignored_checks: ignored, cancelled_clears_on_later_skip: clearsOnLaterSkip };
   const campaignDir = path.dirname(path.resolve(configPath));
   return {
     now: () => new Date(),
     targetHealth: (repo, branch) =>
       evaluateTargetHealth(
-        { repo, branch, required, ignored, ignoredPaths, gateWorkflows: [primaryWorkflow, ...(owner.gate_workflows ?? [])] },
+        { repo, branch, required, ignored, clearsOnLaterSkip, ignoredPaths, gateWorkflows: [primaryWorkflow, ...(owner.gate_workflows ?? [])] },
         { viewBranchHeadSha, listCheckRunsSnapshot, listWorkflowRunsForSha, viewCommitSummary },
       ),
     targetHealthPolicy,

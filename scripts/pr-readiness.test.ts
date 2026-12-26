@@ -43,6 +43,29 @@ describe('pr-readiness CLI', () => {
     expect(JSON.parse(out[0])).toMatchObject({ pr: 12, head_sha: 'sha12', gate_run: 'absent', blocking_reasons: ['gate-absent'] });
   });
 
+  test('merge_ready.cancelled_clears_on_later_skip reaches readiness', () => {
+    const listed = writeConfig('listed.json', {
+      repo: 'o/r',
+      decisions: { owner_gate: { pending_label: 'p', approved_label: 'a', gate_workflow: 'pr-fast-gate' } },
+      merge_ready: { cancelled_clears_on_later_skip: ['trust'] },
+    });
+    const checkRun = (id: number, name: string, conclusion: string) => ({ id, name, status: 'completed', conclusion, check_suite: { id } });
+    const run_ = (suite: number, conclusion: string) => ({
+      id: suite, name: 'contract', status: 'completed', conclusion, check_suite_id: suite, workflow_id: 5,
+      event: 'pull_request', head_branch: 'b', pull_requests: [{ number: 12, base: { ref: 'main' } }],
+    });
+    const forge = reader({
+      listCheckRunsSnapshot: () => ({
+        check_runs: [checkRun(1, 'pr-fast-gate / gate', 'success'), checkRun(10, 'trust', 'cancelled'), checkRun(11, 'trust', 'skipped')],
+        check_runs_total_count: 3,
+      }),
+      listWorkflowRunsForSha: () => [run_(10, 'cancelled'), run_(11, 'success')],
+    });
+    const reasons = (config: string) => JSON.parse(exec(['--json', '12', '--config', config], forge).out[0]).blocking_reasons;
+    expect(reasons(GATED)).toContain('checks-failed:trust');
+    expect(reasons(listed)).not.toContain('checks-failed:trust');
+  });
+
   test('--json 12 13 prints two lines', () => {
     const { code, out } = exec(['--json', '12', '13', '--config', GATED]);
     expect(code).toBe(0);

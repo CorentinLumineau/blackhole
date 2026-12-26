@@ -2,7 +2,7 @@ import { parseFlags, unknownFlagKeys } from './lib/argv-flags.ts';
 import * as fs from 'fs';
 import { readJsonFile } from './lib/fs.ts';
 import { ownerGateConfig } from './lib/campaign-status/owner-gate.ts';
-import { ciVerdict, headChecks, ignoredChecksFromConfig, requiredChecksFromConfig, unconfiguredPendingMessage } from './lib/merge-gate/ci-verdict.ts';
+import { cancelledClearsOnLaterSkipFromConfig, ciVerdict, headChecks, ignoredChecksFromConfig, requiredChecksFromConfig, unconfiguredPendingMessage } from './lib/merge-gate/ci-verdict.ts';
 
 // Merge-gate CI verdict from a checks snapshot file (ADR-050). Exit 0 green, 1 red, 3 pending,
 // 2 usage; the verdict JSON is printed either way.
@@ -59,7 +59,7 @@ const main = (): number => {
     const owner = ownerGateConfig(config);
     if (owner && 'invalid' in owner) throw new Error(owner.invalid);
     const gateWorkflows = [...(owner?.gate_workflow ? [owner.gate_workflow] : []), ...(owner?.gate_workflows ?? [])];
-    const checks = headChecks(readJsonFile(checksPath, checksPath), runs, { requiredChecks, gateWorkflows });
+    const checks = headChecks(readJsonFile(checksPath, checksPath), runs, { requiredChecks, gateWorkflows, clearsOnLaterSkip: cancelledClearsOnLaterSkipFromConfig(config) });
     const message = unconfiguredPendingMessage(checks, { requiredChecks, ignoredChecks });
     if (message) console.error(message);
     result = ciVerdict(checks, { requiredChecks, ignoredChecks });
