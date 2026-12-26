@@ -784,6 +784,22 @@ describe('ciVerdict (ADR-050)', () => {
         pending: [],
         ignored: [],
       });
+
+      const cancelledSuiteHadSetupSuccess = {
+        check_runs: [
+          { id: 1, name: 'setup', status: 'completed', conclusion: 'success', check_suite: { id: 11 } },
+          { id: 2, name: '${{ matrix.job }}', status: 'completed', conclusion: 'cancelled', check_suite: { id: 11 } },
+          { id: 3, name: 'ci / test (ubuntu)', status: 'completed', conclusion: 'skipped', check_suite: { id: 12 } },
+          { id: 4, name: 'verify', status: 'completed', conclusion: 'success', check_suite: { id: 21 } },
+        ],
+      };
+      const checksMixedCancelledSuite = headChecks(cancelledSuiteHadSetupSuccess, runs, { requiredChecks: ['verify'] });
+      expect(ciVerdict(checksMixedCancelledSuite, { requiredChecks: ['verify'] })).toEqual({
+        verdict: 'red',
+        failing: ['${{ matrix.job }}'],
+        pending: [],
+        ignored: [],
+      });
     });
   });
 });

@@ -135,6 +135,19 @@ describe('check-dedup', () => {
       expect(withoutCancelledDuplicates([succeeded, rawExpr], runs)).toEqual([succeeded]);
     });
 
+    test('#3507 ignores SUCCESS checks from cancelled suites when evaluating whether a succeeded suite proved the job ran', () => {
+      const runs = [prWorkflowRun(11, 'cancelled'), prWorkflowRun(12, 'success')];
+      const cancelledSuiteSuccess = check({ producer: PRODUCER_5, name: 'setup', suiteId: 11, runId: 1, conclusion: 'SUCCESS' });
+      const rawExpr = check({ producer: PRODUCER_5, name: '${{ matrix.job }}', suiteId: 11, runId: 2, conclusion: 'CANCELLED' });
+      const skippedInSuccessSuite = check({ producer: PRODUCER_5, name: 'ci / test (ubuntu)', suiteId: 12, runId: 3, conclusion: 'SKIPPED' });
+
+      expect(withoutCancelledDuplicates([cancelledSuiteSuccess, rawExpr, skippedInSuccessSuite], runs)).toEqual([
+        cancelledSuiteSuccess,
+        rawExpr,
+        skippedInSuccessSuite,
+      ]);
+    });
+
     test('leaves FAILURE checks, unproved producers, and producers without a succeeded run untouched', () => {
       const runs = [prWorkflowRun(1, 'failure'), prWorkflowRun(2, 'cancelled')];
       const passed = check({ producer: PRODUCER_5, suiteId: 1, runId: 1, conclusion: 'SUCCESS' });
