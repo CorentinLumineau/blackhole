@@ -187,9 +187,9 @@ export function noteShownIdsLocked(campaignDir: string, shown: ReadonlyArray<Pic
 
 /**
  * Parks one decision. The same question parked again with the same options is not listed twice:
- * it gains the new `blocks` and keeps its id and date, so the cost of waiting stays honest. The
- * same question with different options is refused: silently keeping either set would ask the owner
- * something other than what one of the parking gates meant.
+ * it gains the new `blocks`, refreshes `evidence` when given, and keeps its id and date, so the
+ * cost of waiting stays honest. The same question with different options is refused: silently
+ * keeping either set would ask the owner something other than what one of the parking gates meant.
  */
 export function addPendingDecision(
   file: PendingFile,
@@ -204,7 +204,13 @@ export function addPendingDecision(
       );
     }
     const hashes = { ...twin.body_hashes, ...next.body_hashes };
-    const merged = { ...twin, blocks: [...new Set([...twin.blocks, ...next.blocks])], ...(Object.keys(hashes).length ? { body_hashes: hashes } : {}) };
+    const evidence = next.evidence?.trim() ? next.evidence : undefined;
+    const merged = {
+      ...twin,
+      blocks: [...new Set([...twin.blocks, ...next.blocks])],
+      ...(Object.keys(hashes).length ? { body_hashes: hashes } : {}),
+      ...(evidence !== undefined ? { evidence } : {}),
+    };
     return { file: { ...file, decisions: file.decisions.map((d) => (d === twin ? merged : d)) }, decision: merged };
   }
   const decision: PendingDecision = { id: `PD-${file.next_id}`, ...next };
