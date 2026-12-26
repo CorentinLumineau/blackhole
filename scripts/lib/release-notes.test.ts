@@ -25,14 +25,42 @@ describe('readChangelogTrailer', () => {
     expect(readChangelogTrailer('no trailer here')).toBeNull();
   });
 
-  test('opt-out vocabulary: none, internal, skip, dash, with an optional reason', () => {
-    for (const v of ['none', 'None', 'internal', 'skip', '-', 'none — test-only change', 'none: refactor']) {
+  test('opt-out vocabulary: none, internal, skip, n/a, dash, with an optional reason', () => {
+    for (const v of [
+      'none',
+      'None',
+      'internal',
+      'skip',
+      'n/a',
+      'N/A',
+      '-',
+      '- internal',
+      '--',
+      'skip - chore',
+      'none - internal refactor',
+      'none: chore',
+      'none: refactor',
+      'internal — refactor',
+      'none — test-only change',
+      'none – refactor',
+    ]) {
       expect(readChangelogTrailer(`Changelog: ${v}`)).toEqual({ kind: 'opt-out' });
     }
     expect(readChangelogTrailer('Changelog: Skip the gate when the run is a replay.')).toEqual({
       kind: 'sentence',
       text: 'Skip the gate when the run is a replay.',
     });
+  });
+
+  test('does not classify hyphenated compound words starting with opt-out prefixes as opt-outs', () => {
+    const sentences = [
+      'Skip-link focus ring works.',
+      'Internal-only warnings stay hidden.',
+      'None-selected filter shows all rows.',
+    ];
+    for (const text of sentences) {
+      expect(readChangelogTrailer(`Changelog: ${text}`)).toEqual({ kind: 'sentence', text });
+    }
   });
 });
 
@@ -42,8 +70,18 @@ describe('isPublicPr', () => {
   });
 
   test('Changelog: none and synonyms make a feat PR internal', () => {
-    for (const v of ['none', 'internal', 'skip', '-']) {
+    for (const v of ['none', 'internal', 'skip', 'n/a', '-', 'skip - chore']) {
       expect(isPublicPr(pr(1, 'feat: add thing', `Changelog: ${v}`))).toBe(false);
+    }
+  });
+
+  test('hyphenated compound sentences starting with opt-out words keep a PR public', () => {
+    for (const text of [
+      'Skip-link focus ring works.',
+      'Internal-only warnings stay hidden.',
+      'None-selected filter shows all rows.',
+    ]) {
+      expect(isPublicPr(pr(1, 'feat: improve ui', `Changelog: ${text}`))).toBe(true);
     }
   });
 
