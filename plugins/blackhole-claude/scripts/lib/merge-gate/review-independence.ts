@@ -55,9 +55,11 @@ export function promotionGap(repoRoot: string, reviewedHead: string, head: strin
   const fields = diff.stdout.split('\0');
   const other: string[] = [];
   for (let i = 0; i + 1 < fields.length; i += 2) {
-    const [, mode] = fields[i].split(' ');
+    const [srcMode, dstMode] = fields[i].split(' ');
     const file = fields[i + 1];
-    const plain = mode === '100644' || mode === '000000';
+    const plain =
+      (srcMode === ':100644' || srcMode === ':000000') &&
+      (dstMode === '100644' || dstMode === '000000');
     if (!plain || file.includes('\\') || !isCarryTargetAllowed(file, undefined, repoRoot)) other.push(file);
   }
   return other.length === 0 ? null : `changed since ${reviewedHead}: ${other.join(', ')}`;
