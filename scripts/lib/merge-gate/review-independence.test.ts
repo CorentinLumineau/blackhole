@@ -122,11 +122,46 @@ describe('promotionGap', () => {
     withTempDir('promotion-gap', (dir) => {
       git(dir, 'init', '-q');
       const reviewed = commit(dir, { 'src/a.ts': 'a' });
-      const docs = commit(dir, { 'documentation/investigations/note.md': '# note' });
-      expect(promotionGap(dir, reviewed, docs)).toBeNull();
-      expect(promotionGap(dir, docs, reviewed)).toBe(`${docs} is not an ancestor of ${reviewed}`);
+      const added = commit(dir, { 'documentation/investigations/note.md': '# note' });
+      expect(promotionGap(dir, reviewed, added)).toBeNull();
+      const modified = commit(dir, { 'documentation/investigations/note.md': '# updated' });
+      expect(promotionGap(dir, added, modified)).toBeNull();
+      git(dir, 'rm', '-q', 'documentation/investigations/note.md');
+      git(dir, 'commit', '-q', '-m', 'delete');
+      const deleted = git(dir, 'rev-parse', 'HEAD');
+      expect(promotionGap(dir, modified, deleted)).toBeNull();
+      expect(promotionGap(dir, added, reviewed)).toBe(`${added} is not an ancestor of ${reviewed}`);
       const code = commit(dir, { 'src/a.ts': 'b' });
       expect(promotionGap(dir, reviewed, code)).toBe(`changed since ${reviewed}: src/a.ts`);
+    });
+  });
+
+  test.each([
+    ['symlink deletion (120000 -> 000000)', '120000', null, 'documentation/reviews/link.md'],
+    ['symlink typechange to regular file (120000 -> 100644)', '120000', '100644', 'documentation/reviews/link.md'],
+    ['executable deletion (100755 -> 000000)', '100755', null, 'documentation/reviews/run.sh'],
+    ['executable chmod to regular file (100755 -> 100644)', '100755', '100644', 'documentation/reviews/run.sh'],
+    ['gitlink deletion (160000 -> 000000)', '160000', null, 'documentation/reviews/sub'],
+    ['gitlink replacement with regular file (160000 -> 100644)', '160000', '100644', 'documentation/reviews/sub'],
+  ] as const)('#3513 rejects %s under an allowed carry path', (_label, srcMode, dstMode, file) => {
+    withTempDir('promotion-gap-src-mode', (dir) => {
+      git(dir, 'init', '-q');
+      const base = commit(dir, { 'src/a.ts': 'a' });
+      const blob = git(dir, 'rev-parse', 'HEAD:src/a.ts');
+      git(dir, 'update-index', '--add', '--cacheinfo', `${srcMode},${srcMode === '160000' ? base : blob},${file}`);
+      git(dir, 'commit', '-q', '-m', 'add special entry');
+      const reviewed = git(dir, 'rev-parse', 'HEAD');
+
+      if (dstMode === null) {
+        git(dir, 'rm', '--cached', '-q', file);
+      } else {
+        git(dir, 'rm', '--cached', '-q', file);
+        git(dir, 'update-index', '--add', '--cacheinfo', `${dstMode},${blob},${file}`);
+      }
+      git(dir, 'commit', '-q', '-m', 'change special entry');
+      const head = git(dir, 'rev-parse', 'HEAD');
+
+      expect(promotionGap(dir, reviewed, head)).toBe(`changed since ${reviewed}: ${file}`);
     });
   });
 });
