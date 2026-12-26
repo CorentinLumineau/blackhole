@@ -64,7 +64,7 @@ describe('nextCiWatch stuck', () => {
 });
 
 describe('drainVerdict', () => {
-  const check = (name: string, conclusion: ForgeCheck['conclusion'], status: ForgeCheck['status'] = 'COMPLETED'): ForgeCheck => ({ name, status, conclusion });
+  const check = (name: string, conclusion: ForgeCheck['conclusion'], status: ForgeCheck['status'] = 'COMPLETED', extra: Partial<ForgeCheck> = {}): ForgeCheck => ({ name, status, conclusion, ...extra });
   const gate = { gateWorkflows: ['owner-gate'], requiredChecks: ['unit', 'owner-gate'] };
   test('an owner gate that refused is no broken build', () => {
     expect(drainVerdict([check('unit', 'SUCCESS'), check('owner-gate', 'FAILURE')], gate).verdict).toBe('green');
@@ -72,6 +72,22 @@ describe('drainVerdict', () => {
   test('a failing build stays red beside it, and a gate still running keeps the head waiting', () => {
     expect(drainVerdict([check('unit', 'FAILURE'), check('owner-gate', 'FAILURE')], gate)).toMatchObject({ verdict: 'red', failing: ['unit'] });
     expect(drainVerdict([check('unit', 'SUCCESS'), check('owner-gate', null, 'IN_PROGRESS')], gate).verdict).toBe('pending');
+  });
+  test('an active gate rerun after an earlier failure keeps the head pending', () => {
+    const failed = check('owner-gate', 'FAILURE', 'COMPLETED', { runId: 10 });
+    const running = check('owner-gate', null, 'IN_PROGRESS', { runId: 20 });
+    expect(drainVerdict([check('unit', 'SUCCESS'), failed, running], gate)).toMatchObject({ verdict: 'pending', pending: ['owner-gate'], failing: [] });
+
+    const superseded = check('owner-gate', 'FAILURE', 'COMPLETED', { producer: 'owner-gate:pull_request:10', suiteId: 1, runId: 10 });
+    const replacement = check('owner-gate', null, 'IN_PROGRESS', { producer: 'owner-gate:pull_request:10', suiteId: 2, runId: 20 });
+    expect(drainVerdict([check('unit', 'SUCCESS'), superseded, replacement], gate)).toMatchObject({ verdict: 'pending', pending: ['owner-gate'], failing: [] });
+  });
+  test('a queued or succeeded gate rerun after an earlier failure is pending then green', () => {
+    const failed = check('owner-gate', 'FAILURE', 'COMPLETED', { runId: 10 });
+    const queued = check('owner-gate', null, 'QUEUED', { runId: 20 });
+    const passed = check('owner-gate', 'SUCCESS', 'COMPLETED', { runId: 20 });
+    expect(drainVerdict([check('unit', 'SUCCESS'), failed, queued], gate)).toMatchObject({ verdict: 'pending', pending: ['owner-gate'], failing: [] });
+    expect(drainVerdict([check('unit', 'SUCCESS'), failed, passed], gate)).toMatchObject({ verdict: 'green', pending: [], failing: [] });
   });
   test('no check at all is pending, never green', () => {
     expect(drainVerdict([], {}).verdict).toBe('pending');
