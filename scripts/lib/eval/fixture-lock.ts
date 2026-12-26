@@ -340,7 +340,10 @@ export function redeclare(repoRoot: string, evalsRoot: string, id: string): Fixt
   const fx = discoverFixtures(evalsRoot).find((f) => f.id === id);
   if (!fx) throw new FixtureError(`no fixture "${id}" under ${evalsRoot}`);
   const now = buildEntry(repoRoot, fx);
-  const changed = Object.keys(promptInputs(now.inputs)).filter((k) => old.inputs[k] !== now.inputs[k]);
+  const oldPrompt = promptInputs(old.inputs);
+  const nowPrompt = promptInputs(now.inputs);
+  const allPromptKeys = new Set([...Object.keys(oldPrompt), ...Object.keys(nowPrompt)]);
+  const changed = [...allPromptKeys].filter((k) => oldPrompt[k] !== nowPrompt[k]).sort();
   if (changed.length > 0) {
     throw new FixtureError(
       `fixture ${id}: inputs changed (${changed.join(', ')}); re-record with: bun run eval:record --only ${id}`,
