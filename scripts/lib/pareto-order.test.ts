@@ -934,6 +934,30 @@ describe('planWave grouping', () => {
   test('without sizing nothing is grouped', () => {
     expect(planWave({ campaigns: [{ repo: 'r', issues: issues() }], parallelMax: 4 }).units.every((u) => u.members === undefined)).toBe(true);
   });
+
+  test('milestone-mode grouping separates issues with different execution chains while grouping same-chain siblings', () => {
+    const mixed = {
+      '1': related({ route: { task_type: 'docs' }, touch_paths: ['docs/a.md'] }),
+      '2': related({ route: {}, touch_paths: ['src/b.ts'] }),
+      '3': related({ route: {}, touch_paths: ['src/c.ts'] }),
+    };
+    const plan = planWave({ campaigns: [{ repo: 'r', issues: mixed }], parallelMax: 4, sizing: milestone });
+    const docsUnit = plan.units.find((u) => u.issue === 1);
+    const codeUnit = plan.units.find((u) => u.issue === 2);
+    expect(docsUnit?.chain).toContain('implement-docs');
+    expect(docsUnit?.members).toBeUndefined();
+    expect(codeUnit?.chain).toContain('implement');
+    expect(codeUnit?.members).toEqual([2, 3]);
+    expect(plan.held).toEqual([{ id: 'r#3', issue: 3, reason: 'grouped', detail: ['r#2'] }]);
+
+    const overlapping = {
+      '10': related({ route: { task_type: 'docs' }, touch_paths: ['src/foo.ts'] }),
+      '11': related({ route: {}, touch_paths: ['src/foo.ts'] }),
+    };
+    const overlapPlan = planWave({ campaigns: [{ repo: 'r', issues: overlapping }], parallelMax: 4, sizing: milestone });
+    expect(overlapPlan.units.map((u) => [u.id, u.members])).toEqual([['r#10', undefined]]);
+    expect(overlapPlan.held).toEqual([{ id: 'r#11', issue: 11, reason: 'overlap', detail: ['r#10'] }]);
+  });
 });
 
 describe('milestone units', () => {
