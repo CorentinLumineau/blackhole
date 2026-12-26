@@ -94,7 +94,14 @@ const merge3 = (queue: Set<string>, forge: Set<string>, last: Set<string> | null
 export function planPrDependencies(input: PlanInput): PrDepsPlan[] {
   const { repo, forge, issues } = input;
   const sharedNumbers = forge !== 'gitlab';
-  const byPr = new Map(Object.entries(issues).filter(([k, v]) => isSameRepoKey(k) && v.pr != null).map(([k, v]) => [v.pr as number, Number(k)]));
+  const satisfied = (n: number) => SATISFIED.has(issues[String(n)]?.status ?? '');
+  const byPr = new Map<number, number>();
+  for (const [k, v] of Object.entries(issues)) {
+    if (!isSameRepoKey(k) || v.pr == null) continue;
+    const issueNum = Number(k);
+    const prev = byPr.get(v.pr);
+    if (prev === undefined || !satisfied(issueNum)) byPr.set(v.pr, issueNum);
+  }
   const nonForkPrByNumber = new Map<number, OpenPrHead>();
   const nonForkPrsByHead = new Map<string, OpenPrHead[]>();
   for (const p of input.openPrs) {
@@ -104,7 +111,6 @@ export function planPrDependencies(input: PlanInput): PrDepsPlan[] {
     if (list) list.push(p);
     else nonForkPrsByHead.set(p.headRefName, [p]);
   }
-  const satisfied = (n: number) => SATISFIED.has(issues[String(n)]?.status ?? '');
 
   /**
    * The queue issue a same-repo forge ref names; null when it names none for certain. On GitHub and
@@ -199,7 +205,7 @@ export function planPrDependencies(input: PlanInput): PrDepsPlan[] {
     const basePr = read.baseRefName !== undefined ? nonForkPrsByHead.get(read.baseRefName)?.find((p) => p.number !== me.pr) : undefined;
     const baseIssue = basePr ? (byPr.get(basePr.number) ?? null) : null;
     const stackedOn = baseIssue != null && baseIssue !== n ? baseIssue : null;
-    if (stackedOn != null) forgeSame.add(issueKey(stackedOn));
+    if (stackedOn != null && !satisfied(stackedOn)) forgeSame.add(issueKey(stackedOn));
     // A parent's PR closed unmerged, or missed by the listing, removes no edge while the base still names the parent's
     // branch; a merged parent does, even with its issue left open. Without a PR on that branch it is not stacked on it.
     const named = !basePr && read.baseRefName !== undefined ? parseCampaignWorkerBranch(read.baseRefName)?.issue : undefined;
