@@ -1,4 +1,5 @@
 import { isDeepStrictEqual } from 'util';
+import { isSameRepoKey } from './campaign-status/queue.ts';
 import type { CiWatch, QueueIssue, QueueJson } from './campaign-status/types.ts';
 import type { ForgeCheck } from './forge-adapter/types.ts';
 import { ciVerdict, gateCheck, PASSING, type CiVerdict } from './merge-gate/ci-verdict.ts';
@@ -72,7 +73,7 @@ export function drainVerdict(checks: ForgeCheck[], options: { requiredChecks?: s
 export function watchedPrs(issues: Record<string, QueueIssue>): Map<number, number[]> {
   const out = new Map<number, number[]>();
   for (const [key, issue] of Object.entries(issues)) {
-    if (typeof issue.pr !== 'number' || !isCiRead(issue)) continue;
+    if (!isSameRepoKey(key) || typeof issue.pr !== 'number' || !isCiRead(issue)) continue;
     out.set(issue.pr, [...(out.get(issue.pr) ?? []), Number(key)]);
   }
   return out;
@@ -97,6 +98,7 @@ export function planCiDrain({ queue, reads, waves = [], now }: { queue: QueueJso
     written = true;
   };
   for (const [key, issue] of Object.entries(issues)) {
+    if (!isSameRepoKey(key)) continue;
     if (issue.status === 'merged' && issue.ci_watch && issue.ci_watch.state !== 'merged') put(Number(key), { ...issue.ci_watch, state: 'merged' });
   }
   for (const [pr, members] of watchedPrs(issues)) {
