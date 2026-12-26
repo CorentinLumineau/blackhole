@@ -92,6 +92,15 @@ describe('watchedPrs', () => {
     } as Record<string, QueueIssue>;
     expect([...watchedPrs(issues)]).toEqual([[10, [1, 2]], [11, [3]]]);
   });
+
+  test('skips cross-repo keys and only maps numeric same-repo keys', () => {
+    const issues = {
+      '1': pr(),
+      'blackhole#1162': pr({ pr: 10 }),
+      'other/repo#42': pr({ pr: 99 }),
+    } as Record<string, QueueIssue>;
+    expect([...watchedPrs(issues)]).toEqual([[10, [1]]]);
+  });
 });
 
 describe('planCiDrain', () => {
@@ -152,6 +161,22 @@ describe('planCiDrain', () => {
     const pushed = plan(stuck.queue.issues!, [[10, read('pending', { head: 'bbb' })]], { now });
     expect(pushed.queue.issues!['1'].ci_watch?.stuck).toBeUndefined();
     expect(drainStep(pushed.queue.issues!['1'])).toEqual({ kind: 'held', reason: 'awaiting-ci', weight: null });
+  });
+
+  test('does not throw and leaves cross-repo entries untouched for in-flight and merged cross-repo keys', () => {
+    const crossInFlight = pr({ pr: 10 });
+    const crossMerged = pr({ pr: 20, status: 'merged', ci_watch: watch('ready', { pr: 20 }) });
+    const issues = {
+      '1': pr({ pr: 10 }),
+      'blackhole#1162': crossInFlight,
+      'blackhole#1163': crossMerged,
+    } as Record<string, QueueIssue>;
+    const result = plan(issues, [[10, read('green')]]);
+    expect(result.written).toBe(true);
+    expect(result.rows.map((r) => r.issues)).toEqual([[1]]);
+    expect(result.queue.issues!['1'].ci_watch).toEqual(watch('ready', { awaiting_since: T1, settled_at: T1 }));
+    expect(result.queue.issues!['blackhole#1162']).toEqual(crossInFlight);
+    expect(result.queue.issues!['blackhole#1163']).toEqual(crossMerged);
   });
 });
 
