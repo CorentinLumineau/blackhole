@@ -233,7 +233,7 @@ describe('goneSessions', () => {
 });
 
 describe('liveResumedSessionsFromPs', () => {
-  test('parses --resume, --session-id and claude -r from non-zombie processes and skips excludePid and non-host -r flags', () => {
+  test('parses --resume, --session-id and claude -r from non-zombie processes and skips excludePid, leading-dash flags and non-host -r flags', () => {
     const ps = [
       '  100 Ss   claude --resume a1b2c3d4-0000-4000-8000-000000000001 --verbose',
       '  101 S    /usr/local/bin/claude --resume=sess_eq',
@@ -244,9 +244,12 @@ describe('liveResumedSessionsFromPs', () => {
       '  106 S    grep -r sess_grep_false_positive /path/to/claude',
       '  107 S    rm -r sess_rm_false_positive',
       '  108 S    claude --resume ../unsafe',
+      '  109 S    claude --resume --verbose',
+      '  110 S    env FOO=1 BAR=2 claude -r sess_env_claude',
     ].join('\n');
     expect([...liveResumedSessionsFromPs(ps, 105)].sort()).toEqual([
       'a1b2c3d4-0000-4000-8000-000000000001',
+      'sess_env_claude',
       'sess_eq',
       'sess_quoted',
       'sess_short_r',

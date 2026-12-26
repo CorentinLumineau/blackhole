@@ -1311,6 +1311,51 @@ describe('resumed session under a new process id (#3377)', () => {
     expect(run(['refresh', '--hook', '--pid', '0'], realDeps, '').code).toBe(0);
   });
 
+  test('refresh --hook with empty or malformed stdin never falls back to the campaign-dir token record', () => {
+    const gone = deadPid()!;
+    const tokenDeps: RegistryDeps = { ...realDeps, hostSessionId: () => null, hostPid: () => gone, nowMs: () => T0 };
+    expect(run(['heartbeat', '--campaign-dir', campaign(wt1), '--turn', '2'], tokenDeps).code).toBe(0);
+    const token = JSON.parse(fs.readFileSync(path.join(campaign(wt1), '.tmp', 'campaign-session.json'), 'utf-8')).session as string;
+    const recordPath = path.join(registry, `${token}.json`);
+    expect(JSON.parse(fs.readFileSync(recordPath, 'utf-8')).host_pid).toBe(gone);
+
+    // Empty or malformed hook stdin with no host session id leaves the token-mode record untouched.
+    expect(run(['refresh', '--hook', '--campaign-dir', campaign(wt1), '--pid', String(process.pid)], { ...realDeps, hostSessionId: () => null, hostPid: () => null }, '').code).toBe(0);
+    expect(run(['refresh', '--hook', '--campaign-dir', campaign(wt1), '--pid', String(process.pid)], { ...realDeps, hostSessionId: () => null, hostPid: () => null }, '{not json').code).toBe(0);
+    expect(JSON.parse(fs.readFileSync(recordPath, 'utf-8')).host_pid).toBe(gone);
+  });
+
+  test.skipIf(!supportsSymlinks())('refreshSessionPidForCampaign ignores symlinks in the registry dir', () => {
+    fs.mkdirSync(registry, { recursive: true });
+    const target = path.join(root, 'outside-target.json');
+    fs.writeFileSync(
+      target,
+      JSON.stringify({
+        version: 1,
+        session: RESUMED,
+        worktree: fs.realpathSync(wt1),
+        host: realDeps.hostname(),
+        host_session: null,
+        host_pid: deadPid()!,
+        role: 'solo',
+        manager_session: null,
+        turn: 1,
+        started_at: new Date(T0).toISOString(),
+        heartbeat_at: new Date(T0).toISOString(),
+        claims: [],
+      }),
+    );
+    const link = path.join(registry, `${RESUMED}.json`);
+    fs.symlinkSync(target, link);
+    try {
+      expect(refreshSessionPidForCampaign(campaign(wt1), { ...realDeps, hostSessionId: () => RESUMED, hostPid: () => process.pid })).toBe(false);
+      expect(JSON.parse(fs.readFileSync(target, 'utf-8')).host_pid).not.toBe(process.pid);
+    } finally {
+      fs.rmSync(link, { force: true });
+      fs.rmSync(target, { force: true });
+    }
+  });
+
   // POSIX-only: spawns a live child carrying `--resume <session>` and verifies real `ps` detection end-to-end.
   test.skipIf(IS_WINDOWS)('CLI detect sees a dead-pid record as a live peer while a process with --resume <session> is running, then drops it once that process exits', async () => {
     const gone = deadPid()!;

@@ -203,15 +203,21 @@ const isRecordHostGone = (
 ): boolean => r.host === host && r.host_pid !== null && !pidAlive(r.host_pid) && !(r.session !== undefined && sessionAlive(r.session));
 
 const PS_LINE = /^\s*(\d+)\s+(\S+)\s+(.*)$/;
-const RESUME_FLAG_ID = /(?:^|\s)(?:--resume|--session-id)(?:=|\s+)(['"]?)([A-Za-z0-9_-]{1,64})\1(?=\s|$)/g;
-const CLAUDE_SHORT_RESUME_ID = /(?:^|\s)-r(?:=|\s+)(['"]?)([A-Za-z0-9_-]{1,64})\1(?=\s|$)/g;
+const RESUME_FLAG_ID = /(?:^|\s)(?:--resume|--session-id)(?:=|\s+)(['"]?)([A-Za-z0-9_][A-Za-z0-9_-]{0,63})\1(?=\s|$)/g;
+const CLAUDE_SHORT_RESUME_ID = /(?:^|\s)-r(?:=|\s+)(['"]?)([A-Za-z0-9_][A-Za-z0-9_-]{0,63})\1(?=\s|$)/g;
 
 const isClaudeProcess = (args: string): boolean => {
   const tokens = args.trim().split(/\s+/);
   const base = (tok: string | undefined): string => (tok ? tok.replace(/^.*\//, '').replace(/\.exe$/i, '') : '');
-  const first = base(tokens[0]);
-  if (first === 'claude') return true;
-  return (first === 'node' || first === 'bun' || first === 'env') && base(tokens[1]) === 'claude';
+  let i = 0;
+  if (base(tokens[0]) === 'env') {
+    i = 1;
+    while (i < tokens.length && (/^[A-Za-z_][A-Za-z0-9_]*=/.test(tokens[i]!) || tokens[i] === '-i' || tokens[i] === '-0')) i += 1;
+    if (tokens[i] === '--') i += 1;
+  }
+  const cmd = base(tokens[i]);
+  if (cmd === 'claude') return true;
+  return (cmd === 'node' || cmd === 'bun') && base(tokens[i + 1]) === 'claude';
 };
 
 /**

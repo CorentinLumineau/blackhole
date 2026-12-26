@@ -89,7 +89,7 @@ export type RegistryDeps = {
 
 function scanLiveResumedSessions(): Set<string> {
   if (process.platform === 'win32') return new Set();
-  const r = spawnSync('ps', ['-eo', 'pid=,stat=,args='], { encoding: 'utf-8', timeout: 2000 });
+  const r = spawnSync('ps', ['-ww', '-eo', 'pid=,stat=,args='], { encoding: 'utf-8', timeout: 2000 });
   if (r.status !== 0 || !r.stdout) return new Set();
   return liveResumedSessionsFromPs(r.stdout, process.pid);
 }
@@ -389,7 +389,14 @@ export function refreshSessionPidForCampaign(
     const pid = opts.pid !== undefined ? opts.pid : deps.hostPid();
     if (!isPid(pid)) return false;
     const file = path.join(clone.registry, `${session}.json`);
-    if (!fs.existsSync(file)) return false;
+    let stat: fs.Stats;
+    try {
+      stat = fs.lstatSync(file);
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException).code === 'ENOENT') return false;
+      throw error;
+    }
+    if (!stat.isFile()) return false;
     const existing = parseRecord(fs.readFileSync(file, 'utf-8'));
     if (!existing || existing.session !== session || existing.host !== deps.hostname()) return false;
     if (existing.host_pid === pid) return false;
@@ -582,11 +589,19 @@ export function run(argv: string[], deps: RegistryDeps = realDeps, hookStdin?: s
     const parsedPid = pidFlag === null ? null : Number(pidFlag.trim());
     if (pidFlag !== null && (!pidFlag.trim() || !isPid(parsedPid))) return isHook ? { code: 0 } : { code: 2, err: `--pid must be a positive whole number.\n${USAGE}` };
     const campaignDir = path.resolve(optional(flags, 'campaign-dir') ?? (hook.cwd ? path.join(hook.cwd, '.blackhole') : '.blackhole'));
-    if (!isHook && !resolveClone(campaignDir, deps)) return { code: 1, err: `peer-campaigns: cannot resolve the git common dir for ${campaignDir}` };
-    const session = sessionFlag ?? hook.session ?? undefined;
+    if (isHook) {
+      // Never fall back to the shared campaign-dir token file on hook start/resume: only refresh an explicit/host-scoped session.
+      const hostSession = deps.hostSessionId();
+      const session = sessionFlag ?? hook.session ?? (isSessionId(hostSession) ? hostSession : null);
+      if (!session) return { code: 0 };
+      const pid = parsedPid !== null ? parsedPid : undefined;
+      refreshSessionPidForCampaign(campaignDir, deps, { session, ...(pid !== undefined ? { pid } : {}) });
+      return { code: 0 };
+    }
+    if (!resolveClone(campaignDir, deps)) return { code: 1, err: `peer-campaigns: cannot resolve the git common dir for ${campaignDir}` };
+    const session = sessionFlag ?? undefined;
     const pid = parsedPid !== null ? parsedPid : undefined;
     const updated = refreshSessionPidForCampaign(campaignDir, deps, { ...(session !== undefined ? { session } : {}), ...(pid !== undefined ? { pid } : {}) });
-    if (isHook) return { code: 0 };
     const resolvedSession = session ?? sessionIdentity(campaignDir, deps).session;
     const resolvedPid = pid ?? deps.hostPid();
     return { code: 0, out: updated ? `Refresh: session ${resolvedSession} pid updated to ${resolvedPid}.` : 'Refresh: no record updated.' };
