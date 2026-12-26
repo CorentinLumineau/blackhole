@@ -144,6 +144,73 @@ describe('two-way, idempotent sync', () => {
   });
 });
 
+describe('byPr prefers unsatisfied issues and skips satisfied stackedOn', () => {
+  test('a closed or merged higher-numbered sibling sharing a PR does not overwrite a live open issue in byPr', () => {
+    const input = base(
+      {
+        '1': open(101),
+        '2': { status: 'closed', pr: 101 },
+        '4': open(104, { depends_on: [1] }),
+      },
+      {
+        reads: { '4': { blockedBy: [], baseRefName: 'blackhole/issue-1' } },
+      },
+    );
+    const p = planOf(input, 4);
+    expect(p).toMatchObject({
+      stackedOn: 1,
+      dependsOn: [1],
+      forgeDeps: { synced: ['#1'], body_cross: [] },
+      blockedBy: [],
+      write: false,
+      restack: null,
+    });
+  });
+
+  test('a live open issue overwrites an earlier closed/merged sibling sharing the same PR in byPr', () => {
+    const input = base(
+      {
+        '1': { status: 'merged', pr: 101 },
+        '2': open(101),
+        '4': open(104, { depends_on: [2] }),
+      },
+      {
+        reads: { '4': { blockedBy: [], baseRefName: 'blackhole/issue-1' } },
+      },
+    );
+    const p = planOf(input, 4);
+    expect(p).toMatchObject({
+      stackedOn: 2,
+      dependsOn: [2],
+      forgeDeps: { synced: ['#2'], body_cross: [] },
+      blockedBy: [],
+      write: false,
+      restack: null,
+    });
+  });
+
+  test('when only a satisfied issue owns the parent PR, stackedOn is not added to forgeSame or dependsOn', () => {
+    const input = base(
+      {
+        '1': { status: 'closed', pr: 101 },
+        '4': open(104),
+      },
+      {
+        reads: { '4': { blockedBy: [], baseRefName: 'blackhole/issue-1' } },
+      },
+    );
+    const p = planOf(input, 4);
+    expect(p).toMatchObject({
+      stackedOn: 1,
+      dependsOn: [],
+      forgeDeps: { synced: [], body_cross: [] },
+      blockedBy: [],
+      write: false,
+      restack: null,
+    });
+  });
+});
+
 describe('a stacked child whose parent has no listed PR', () => {
   const child = open(104, { depends_on: [1], forge_deps: { synced: ['#1'], body_cross: [] } });
   const stacked = { blockedBy: [], baseRefName: 'blackhole/issue-1' };
