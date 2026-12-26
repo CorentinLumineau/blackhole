@@ -6,6 +6,7 @@ import {
   METHOD_VERSION,
   METRIC_ID,
   measureSilentCatch,
+  pythonScannerPath,
   scanTypeScriptSource,
   sortFindings,
 } from "./silent-catch.ts";
@@ -86,6 +87,43 @@ describe("blackhole silent-catch AST scanner", () => {
       expect(report.value).toBe(1);
       expect(fs.existsSync(pycacheDir)).toBe(false);
     });
+  });
+
+  test("decodes percent-encoded file:// URLs when resolving pythonScannerPath", () => {
+    const spaced = pythonScannerPath(
+      "file:///Users/dev/My%20Repos/repo/scripts/metrics/silent-catch.ts",
+    );
+    expect(spaced).toBe(
+      "/Users/dev/My Repos/repo/scripts/metrics/scan_python_silent_except.py",
+    );
+    expect(spaced).not.toContain("%20");
+
+    const encoded = pythonScannerPath(
+      "file:///Users/dev/My%20Repos/repo%231/scripts/metrics/silent-catch.ts",
+    );
+    expect(encoded).toBe(
+      "/Users/dev/My Repos/repo#1/scripts/metrics/scan_python_silent_except.py",
+    );
+
+    expect(fs.existsSync(pythonScannerPath())).toBe(true);
+  });
+
+  test("scans Python files under a directory path containing spaces", () => {
+    const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "silent-catch space-"));
+    try {
+      fs.writeFileSync(
+        path.join(tmp, "sample.py"),
+        "def f():\n    try:\n        work()\n    except Exception:\n        pass\n",
+      );
+      const report = measureSilentCatch({ root: tmp, includeTests: true });
+      expect(report.value).toBe(1);
+      expect(report.breakdown.python).toBe(1);
+      expect(report.findings).toEqual([
+        { path: "sample.py", line: 4, kind: "python_except_pass" },
+      ]);
+    } finally {
+      fs.rmSync(tmp, { recursive: true, force: true });
+    }
   });
 });
 

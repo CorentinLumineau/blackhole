@@ -12,6 +12,7 @@
 import * as fs from "node:fs";
 import * as path from "node:path";
 import { execFileSync } from "node:child_process";
+import { fileURLToPath } from "node:url";
 import { parseFlags } from "../lib/argv-flags.ts";
 import { asciiCompare, discoverFiles, getCommitSha } from "./repo-files.ts";
 import {
@@ -41,12 +42,16 @@ export interface SilentCatchReport {
   findings: MetricFinding[];
 }
 
-function runPythonScanner(root: string, pyFiles: string[]): MetricFinding[] {
-  if (pyFiles.length === 0) return [];
-  const scriptPath = path.resolve(
-    path.dirname(new URL(import.meta.url).pathname),
+export function pythonScannerPath(moduleUrl: string = import.meta.url): string {
+  return path.resolve(
+    path.dirname(fileURLToPath(moduleUrl)),
     "scan_python_silent_except.py",
   );
+}
+
+function runPythonScanner(root: string, pyFiles: string[]): MetricFinding[] {
+  if (pyFiles.length === 0) return [];
+  const scriptPath = pythonScannerPath();
   const out = execFileSync("python3", ["-B", scriptPath, "--root", root, "--stdin-files"], {
     input: pyFiles.join("\n") + "\n",
     encoding: "utf8",
