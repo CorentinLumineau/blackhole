@@ -463,6 +463,111 @@ describe('assertOwnedBranch', () => {
     expect(() => assertOwnedBranch('stitch/other-branch', { issues: { '5': { pr: 77, adopted } } })).toThrow(/refusing to push/);
     expect(() => assertOwnedBranch(foreign, { issues: { '5': { pr: 78, adopted } } })).toThrow(/refusing to push/);
     expect(() => assertOwnedBranch(foreign, { issues: { '5': { adopted: { ...adopted, pr: undefined } } } })).toThrow(/refusing to push/);
+    for (const unsafe of ['main', 'master', 'HEAD', '-oFoo', 'stitch/foo..bar', 'refs/heads/stitch/fix-queue']) {
+      expect(() =>
+        assertOwnedBranch(unsafe, { issues: { '5': { pr: 77, adopted: { ...adopted, head_ref: unsafe } } } }),
+      ).toThrow(/refusing to push/);
+    }
+  });
+});
+
+describe('adopted PR head branches', () => {
+  const ADOPTED_BRANCH = 'stitch/fix-queue';
+  const adoptedQueue = (headRef = ADOPTED_BRANCH) => ({
+    issues: {
+      '1': {},
+      '5': { pr: 77, adopted: { pr: 77, head_ref: headRef, at: '2026-12-10T00:00:00Z', stage: 'carry' } },
+    },
+  });
+
+  test('replayMerge pushes an adopted PR head branch through realGit and leaves no post-call scope leak', () => {
+    const f = fixture();
+    f.git('checkout', '-q', '-b', ADOPTED_BRANCH, CHILD);
+    f.git('push', '-q', 'origin', ADOPTED_BRANCH);
+    landSquash(f);
+
+    let retargetCalls = 0;
+    const seen: string[][] = [];
+    const recording: GitRunner = (root, args, input) => {
+      seen.push(args);
+      return realGit(root, args, input);
+    };
+    const result = replayMerge({
+      repoRoot: f.work,
+      child: ADOPTED_BRANCH,
+      newBase: 'main',
+      mergeBase: f.parentTip,
+      push: {
+        remote: 'origin',
+        queue: adoptedQueue(),
+        retarget: () => {
+          retargetCalls += 1;
+          return true;
+        },
+      },
+      git: recording,
+    });
+    if (result.status !== 'merged') throw new Error(JSON.stringify(result));
+    expect(result.pushed).toBe(true);
+    expect(retargetCalls).toBe(1);
+    expect(f.originGit('rev-parse', ADOPTED_BRANCH)).toBe(result.sha);
+    expect(seen.filter((a) => a.includes('push'))).toEqual([['push', 'origin', `${result.sha}:refs/heads/${ADOPTED_BRANCH}`]]);
+
+    // Direct realGit outside publish() must still reject non-campaign branches.
+    expect(() => realGit(f.work, ['push', 'origin', `${result.sha}:refs/heads/${ADOPTED_BRANCH}`])).toThrow();
+  });
+
+  test('restackOnto pushes an adopted PR head branch through realGit', () => {
+    const f = fixture();
+    f.git('checkout', '-q', 'main');
+    f.git('checkout', '-q', '-b', ADOPTED_BRANCH);
+    f.write('adopted-child.txt', 'a\n');
+    f.write('shared.txt', lines(10) + 'l11\n');
+    f.commit('adopted child');
+    f.git('push', '-q', 'origin', ADOPTED_BRANCH);
+    f.git('checkout', '-q', 'main');
+
+    let retargetCalls = 0;
+    const result = restackOnto({
+      repoRoot: f.work,
+      child: ADOPTED_BRANCH,
+      parentHead: PARENT,
+      push: {
+        remote: 'origin',
+        queue: adoptedQueue(),
+        retarget: () => {
+          retargetCalls += 1;
+          return true;
+        },
+      },
+    });
+    if (result.status !== 'merged') throw new Error(JSON.stringify(result));
+    expect(result.pushed).toBe(true);
+    expect(retargetCalls).toBe(1);
+    expect(f.originGit('rev-parse', ADOPTED_BRANCH)).toBe(result.sha);
+  });
+
+  test('replayMerge refuses an adopted entry pointing at a protected branch before calling retarget', () => {
+    const f = fixture();
+    landSquash(f);
+    let retargetCalls = 0;
+    const result = replayMerge({
+      repoRoot: f.work,
+      child: CHILD,
+      childBranch: 'main',
+      newBase: 'main',
+      mergeBase: f.parentTip,
+      push: {
+        remote: 'origin',
+        queue: adoptedQueue('main'),
+        retarget: () => {
+          retargetCalls += 1;
+          return true;
+        },
+      },
+    });
+    expect(result.status === 'refused' && result.code).toBe('unowned');
+    expect(retargetCalls).toBe(0);
   });
 });
 
@@ -494,8 +599,50 @@ describe('no history rewriting', () => {
     expect(() => assertAllowedGit(['push', 'origin', `${sha}:refs/heads/blackhole/issue-2-some-slug`])).not.toThrow();
     expect(() => assertAllowedGit(['push', 'origin', `${sha}:refs/heads/claude/issue-2-x`])).not.toThrow();
     expect(() => assertAllowedGit(['push', 'origin', `${sha}:refs/heads/antigravity/issue-2`])).not.toThrow();
-    for (const tail of ['blackhole/issue-2x', 'blackhole/issue-2-', 'blackhole/issue-2/extra', 'feature/someone-elses-work']) {
+    for (const tail of ['blackhole/issue-2x', 'blackhole/issue-2-', 'blackhole/issue-2/extra', 'feature/someone-elses-work', 'stitch/fix-queue']) {
       expect(() => assertAllowedGit(['push', 'origin', `${sha}:refs/heads/${tail}`])).toThrow();
+    }
+  });
+
+  test('assertAllowedGit permits an explicitly authorized safe adopted branch and rejects unsafe or mismatched ones', () => {
+    const sha = 'a'.repeat(40);
+    for (const branch of ['stitch/fix-queue', 'stitch/fix-queue-scheduling-owner-gate', 'fix-login', 'Alice/Fix_v2.1']) {
+      expect(() => assertAllowedGit(['push', 'origin', `${sha}:refs/heads/${branch}`], { allowedBranch: branch })).not.toThrow();
+    }
+    for (const args of [
+      ['push', 'origin', `+${sha}:refs/heads/stitch/fix-queue`],
+      ['push', '--for' + 'ce', 'origin', `${sha}:refs/heads/stitch/fix-queue`],
+      ['push', 'origin', `${sha}:refs/heads/stitch/fix-queue`, '-f'],
+      ['push', 'origin', `${sha}:refs/heads/stitch/fix-queue`, 'extra'],
+      ['push', 'origin', `HEAD:refs/heads/stitch/fix-queue`],
+      ['push', 'origin', `${sha}:refs/heads/stitch/other-branch`],
+    ]) {
+      expect(() => assertAllowedGit(args, { allowedBranch: 'stitch/fix-queue' })).toThrow();
+    }
+    for (const bad of [
+      '',
+      'main',
+      'master',
+      'MAIN',
+      'HEAD',
+      '-f',
+      '--delete',
+      'stitch/foo..bar',
+      'stitch//bar',
+      'stitch/foo.lock',
+      'stitch/.hidden',
+      '/stitch/fix',
+      'stitch/fix/',
+      'stitch/fix.',
+      'stitch/foo bar',
+      'stitch/foo\nbar',
+      'stitch/foo\x00bar',
+      'refs/heads/stitch/fix-queue',
+      '@',
+      'stitch/foo@{0}',
+      'stitch/foo~1',
+    ]) {
+      expect(() => assertAllowedGit(['push', 'origin', `${sha}:refs/heads/${bad}`], { allowedBranch: bad })).toThrow();
     }
   });
 });

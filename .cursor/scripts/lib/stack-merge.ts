@@ -34,9 +34,33 @@ const ALLOWED_SUBCOMMANDS = new Set([
 ]);
 
 const PUSH_REFSPEC = new RegExp(String.raw`^[0-9a-f]{40}:refs\/heads\/[a-z0-9][a-z0-9._-]*\/${CAMPAIGN_BRANCH_TAIL}$`);
+const PUSH_HEAD_PREFIX = /^[0-9a-f]{40}:refs\/heads\/(.+)$/;
+const PROTECTED_BRANCHES = new Set(['main', 'master', 'head']);
+
+/** True when `branch` is a safe bare git branch name (not a default branch, flag, or malformed ref). */
+const isSafeAdoptedBranch = (branch: string): boolean => {
+  if (branch === '' || branch === '@' || PROTECTED_BRANCHES.has(branch.toLowerCase())) return false;
+  if (branch.startsWith('-') || branch.startsWith('/') || branch.endsWith('/') || branch.startsWith('.') || branch.endsWith('.')) return false;
+  if (branch.startsWith('refs/')) return false;
+  if (branch.includes('..') || branch.includes('//') || branch.includes('@{') || branch.includes('/.')) return false;
+  if (/[\x00-\x1f\x7f\s~^:?*[\\]/.test(branch)) return false;
+  return !branch.split('/').some((seg) => seg.endsWith('.lock'));
+};
+
+const isAllowedPushRefspec = (refspec: string, allowedBranch?: string): boolean => {
+  if (PUSH_REFSPEC.test(refspec)) return true;
+  if (allowedBranch === undefined || !isSafeAdoptedBranch(allowedBranch)) return false;
+  const match = PUSH_HEAD_PREFIX.exec(refspec);
+  return match !== null && match[1] === allowedBranch;
+};
+
+export type AllowedGitOptions = {
+  /** Safe bare branch name explicitly authorized for an adopted PR fast-forward push. */
+  allowedBranch?: string;
+};
 
 /** Throws when `args` is not an operation this module is allowed to run. */
-export const assertAllowedGit = (args: string[]): void => {
+export const assertAllowedGit = (args: string[], options?: AllowedGitOptions): void => {
   const sub = args.find((a) => !a.startsWith('-'));
   if (sub === undefined || !ALLOWED_SUBCOMMANDS.has(sub)) {
     throw new Error(`git ${sub ?? '(none)'} is not an allowed stack-merge operation`);
@@ -47,14 +71,37 @@ export const assertAllowedGit = (args: string[]): void => {
   if (sub === 'push') {
     const rest = args.slice(args.indexOf('push') + 1);
     const [remote, refspec, ...extra] = rest;
-    if (extra.length > 0 || remote === undefined || remote.startsWith('-') || refspec === undefined || !PUSH_REFSPEC.test(refspec)) {
-      throw new Error(`push must be exactly "<remote> <sha>:refs/heads/<lane>/issue-N[-slug]" (got: ${rest.join(' ')})`);
+    const allowedBranch = options?.allowedBranch;
+    if (
+      extra.length > 0 ||
+      remote === undefined ||
+      remote.startsWith('-') ||
+      refspec === undefined ||
+      !isAllowedPushRefspec(refspec, allowedBranch)
+    ) {
+      const target =
+        allowedBranch !== undefined && isSafeAdoptedBranch(allowedBranch) ? allowedBranch : '<lane>/issue-N[-slug]';
+      throw new Error(`push must be exactly "<remote> <sha>:refs/heads/${target}" (got: ${rest.join(' ')})`);
     }
   }
 };
 
+// Scoped to the synchronous `publish()` push call so wrappers around `realGit` (which forward only
+// `(repoRoot, args, input)`) still receive the adopted branch already validated by `assertOwnedBranch`.
+let scopedAdoptedBranch: string | undefined;
+
+const withAdoptedPushScope = <T>(branch: string | undefined, fn: () => T): T => {
+  const previous = scopedAdoptedBranch;
+  scopedAdoptedBranch = branch;
+  try {
+    return fn();
+  } finally {
+    scopedAdoptedBranch = previous;
+  }
+};
+
 export const realGit: GitRunner = (repoRoot, args, input) => {
-  assertAllowedGit(args);
+  assertAllowedGit(args, scopedAdoptedBranch === undefined ? undefined : { allowedBranch: scopedAdoptedBranch });
   const result = spawnSync('git', ['-C', repoRoot, ...args], { encoding: 'utf-8', input, maxBuffer: FORGE_CLI_MAX_BUFFER, ...gitSpawnGuard(args) });
   return { ok: result.status === 0, code: result.status ?? -1, stdout: result.stdout ?? '', stderr: gitFailureText(result) };
 };
@@ -147,8 +194,9 @@ const mergeTree = (repoRoot: string, git: GitRunner, sides: [string, string], me
 
 export type QueueLike = { issues?: Record<string, unknown> };
 
-/** True when a queue entry carries a live adoption marker (`liveMarker`) whose head is `branch`. */
+/** True when a queue entry carries a live adoption marker (`liveMarker`) whose head is a safe bare `branch`. */
 const isAdoptedHead = (branch: string, queue: QueueLike): boolean =>
+  isSafeAdoptedBranch(branch) &&
   Object.values(queue.issues ?? {}).some(
     (entry) => typeof entry === 'object' && entry !== null && liveMarker(entry as QueueIssue)?.head_ref === branch,
   );
@@ -236,7 +284,8 @@ const publish = (
     return { ok: false, code: 'unowned', reason: (error as Error).message };
   }
   if (push.retarget?.() === false) return { ok: false, code: 'retarget', reason: 'the PR base was not changed — nothing pushed' };
-  const result = git(repoRoot, ['push', push.remote, `${sha}:refs/heads/${branch}`]);
+  const adoptedBranch = isAdoptedHead(branch, push.queue) ? branch : undefined;
+  const result = withAdoptedPushScope(adoptedBranch, () => git(repoRoot, ['push', push.remote, `${sha}:refs/heads/${branch}`]));
   if (result.ok) return { ok: true };
   const hint = `if ${push.remote}/${branch} is ahead, fetch it and merge it into the local ${branch} before the command is run again`;
   return { ok: false, code: 'push-rejected', reason: `${result.stderr.trim()}\n${hint}` };
