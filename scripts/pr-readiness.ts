@@ -1,5 +1,4 @@
 import { ownerGateConfig } from './lib/campaign-status/owner-gate.ts';
-import { parseFlags, unknownFlagKeys } from './lib/argv-flags.ts';
 import * as fs from 'fs';
 import { readJsonFile } from './lib/fs.ts';
 import { ignoredChecksFromConfig } from './lib/merge-gate/ci-verdict.ts';
@@ -13,25 +12,53 @@ const USAGE = 'Usage: bun run scripts/pr-readiness.ts --json <pr>... [--repo <ow
   '  --repo: default config.repo\n' +
   '  --config: campaign config (default .blackhole/config.json); decisions.owner_gate must carry gate_workflow';
 
-// parseFlags binds the token after --json as its value, so the PR numbers are collected here:
-// every all-digit token.
-const prNumbers = (argv: string[]): number[] => argv.filter((a) => /^\d+$/.test(a)).map(Number);
+const POSITIVE_PR = /^[1-9]\d*$/;
+
+type ParsedArgs = { json: boolean; repo?: string; config?: string; prs: number[] };
+
+// Parse flags and positional PR numbers explicitly: --json is a boolean switch (not a value-taking
+// flag), --repo and --config require a non-empty value, unknown --flags are rejected, and every
+// positional token must be a positive base-10 integer (no leading zeros, #prefix, negatives, etc.).
+const parsePrReadinessArgs = (argv: string[]): ParsedArgs | null => {
+  let json = false;
+  let repo: string | undefined;
+  let config: string | undefined;
+  const prs: number[] = [];
+  for (let i = 0; i < argv.length; i++) {
+    const arg = argv[i];
+    if (arg === '--json') {
+      json = true;
+    } else if (arg === '--repo' || arg === '--config') {
+      const next = argv[i + 1];
+      if (next === undefined || next === '' || next.startsWith('--')) return null;
+      if (arg === '--repo') repo = next;
+      else config = next;
+      i++;
+    } else if (arg.startsWith('--')) {
+      return null;
+    } else {
+      if (!POSITIVE_PR.test(arg)) return null;
+      const pr = Number(arg);
+      if (!Number.isSafeInteger(pr)) return null;
+      prs.push(pr);
+    }
+  }
+  if (!json || prs.length === 0) return null;
+  return { json, repo, config, prs };
+};
 
 export type PrReadinessDeps = { reader: ReadinessReader; write: (line: string) => void; error: (line: string) => void };
 
 export const run = (argv: string[], deps: PrReadinessDeps): number => {
-  const flags = parseFlags(argv);
-  const prs = prNumbers(argv);
-  const numericJson = flags.json === undefined || flags.json === true || /^\d+$/.test(flags.json);
-  if (unknownFlagKeys(flags, ['json', 'repo', 'config']).length || !('json' in flags) || !numericJson || prs.length === 0 ||
-    ('repo' in flags && typeof flags.repo !== 'string') || ('config' in flags && typeof flags.config !== 'string')) {
+  const parsed = parsePrReadinessArgs(argv);
+  if (!parsed) {
     deps.error(USAGE);
     return 2;
   }
   let repo: string;
   let gate: ReadinessGate;
   try {
-    const configPath = typeof flags.config === 'string' ? flags.config : '.blackhole/config.json';
+    const configPath = parsed.config ?? '.blackhole/config.json';
     const config = fs.existsSync(configPath) ? (readJsonFile(configPath, configPath) as Record<string, unknown>) : {};
     const owner = ownerGateConfig(config);
     const primaryWorkflow = owner && !('invalid' in owner) ? (owner.gate_workflow ?? owner.gate_workflows?.[0]) : undefined;
@@ -40,14 +67,14 @@ export const run = (argv: string[], deps: PrReadinessDeps): number => {
     }
     const ignoredChecks = ignoredChecksFromConfig(config);
     gate = { ...owner, gate_workflow: primaryWorkflow, ignored_checks: ignoredChecks };
-    const named = typeof flags.repo === 'string' ? flags.repo : config.repo;
+    const named = parsed.repo ?? config.repo;
     if (typeof named !== 'string' || !named.includes('/')) throw new Error('no repo: pass --repo <owner/name> or set config.repo');
     repo = named;
   } catch (error) {
     deps.error(`${(error as Error).message}\n${USAGE}`);
     return 2;
   }
-  for (const pr of prs) deps.write(JSON.stringify(prReadiness({ repo, pr, gate }, deps.reader)));
+  for (const pr of parsed.prs) deps.write(JSON.stringify(prReadiness({ repo, pr, gate }, deps.reader)));
   return 0;
 };
 
