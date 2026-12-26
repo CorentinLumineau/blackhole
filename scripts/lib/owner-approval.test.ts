@@ -195,4 +195,53 @@ describe('runOwnerApproval', () => {
     expect(message).not.toContain(TOKEN);
     expect(JSON.stringify(f.calls)).not.toContain(TOKEN);
   });
+
+  test('#3565 non-2xx on GET /events page 2 fails and rolls back label instead of trusting stale page-1 event', () => {
+    const page1 = [
+      { event: 'labeled', label: { name: 'owner-approved' }, created_at: '2026-11-13T10:01:00Z', actor: { login: 'the-owner' } },
+      ...Array.from({ length: 99 }, () => ({ event: 'commented', created_at: '2026-11-13T10:02:00Z', actor: { login: 'someone' } })),
+    ];
+    const base = fake();
+    const rest: OwnerApprovalInput['rest'] = (method, path, body) => {
+      if (method === 'GET' && path.includes('/events')) {
+        if (path.endsWith('&page=1')) return { status: 200, body: page1 };
+        return { status: 500, body: { message: 'Server Error' } };
+      }
+      return base.rest(method, path, body);
+    };
+    expect(() => run(base, { rest })).toThrow(/events.*page 2.*HTTP 500.*label removed/i);
+    expect(base.mutations().map((c) => `${c.method} ${c.path}`)).toEqual([
+      'DELETE repos/o/r/issues/7/labels/owner-approved',
+      'POST repos/o/r/issues/7/labels',
+      'DELETE repos/o/r/issues/7/labels/owner-approved',
+    ]);
+  });
+
+  test('#3565 non-2xx on GET /pulls fails with HTTP status (before mutation and after POST with rollback)', () => {
+    const before = fake();
+    const failBefore: OwnerApprovalInput['rest'] = (method, path, body) =>
+      method === 'GET' && /^repos\/o\/r\/pulls\/7$/.test(path) ? { status: 503, body: { message: 'Unavailable' } } : before.rest(method, path, body);
+    expect(() => run(before, { rest: failBefore })).toThrow(/PR #7.*HTTP 503/);
+    expect(before.mutations()).toEqual([]);
+
+    const after = fake();
+    let pullReads = 0;
+    const failAfter: OwnerApprovalInput['rest'] = (method, path, body) => {
+      if (method === 'GET' && /^repos\/o\/r\/pulls\/7$/.test(path) && ++pullReads === 2) {
+        return { status: 502, body: { message: 'Bad Gateway' } };
+      }
+      return after.rest(method, path, body);
+    };
+    expect(() => run(after, { rest: failAfter })).toThrow(/PR #7.*HTTP 502.*label removed/);
+    expect(after.mutations().at(-1)).toEqual({ method: 'DELETE', path: 'repos/o/r/issues/7/labels/owner-approved' });
+  });
+
+  test('#3565 non-2xx on GET head arrival fails with HTTP status and rolls back label', () => {
+    const f = fake();
+    const rest: OwnerApprovalInput['rest'] = (method, path, body) =>
+      method === 'GET' && path.startsWith('repos/o/r/activity?') ? { status: 403, body: { message: 'rate limit' } } : f.rest(method, path, body);
+    expect(() => run(f, { rest })).toThrow(/head arrival.*HTTP 403.*label removed/i);
+    expect(f.mutations().some((c) => c.path.endsWith('/comments'))).toBe(false);
+    expect(f.mutations().at(-1)).toEqual({ method: 'DELETE', path: 'repos/o/r/issues/7/labels/owner-approved' });
+  });
 });
