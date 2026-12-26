@@ -124,7 +124,7 @@ export type CiVerdictOptions = {
    * `merge_ready.required_checks` (`requiredChecksFromConfig`) unless `--required` is given.
    */
   requiredChecks?: string[];
-  /** `merge_ready.ignored_checks` patterns (`isIgnoredCheck`); a matching check never gates and is listed in `ignored`. */
+  /** `merge_ready.ignored_checks` patterns (`isIgnoredCheck`); a matching check never gates and is listed in `ignored`, unless also in `requiredChecks`. */
   ignoredChecks?: string[];
 };
 
@@ -201,7 +201,7 @@ export const readHeadChecksAsync = async (repo: string, sha: string, reader: Asy
 
 export const ciVerdict = (allChecks: ForgeCheck[], options: CiVerdictOptions = {}): CiVerdict => {
   const checks = withoutSupersededRuns(allChecks);
-  const isIgnored = (name: string) => isIgnoredCheck(name, options.ignoredChecks);
+  const isIgnored = (name: string) => !options.requiredChecks?.includes(name) && isIgnoredCheck(name, options.ignoredChecks);
   const ignored = checks.filter((c) => isIgnored(c.name)).map((c) => c.name);
   const gating = checks.filter((c) => !isIgnored(c.name));
   const pending = gating.filter((c) => c.status !== 'COMPLETED').map((c) => c.name);
