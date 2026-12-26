@@ -110,12 +110,12 @@ def quote_label(name: str) -> str:
     return name.replace(":", "%3A")
 
 
-def prs_linking_issue(prs: list[dict[str, Any]], issue: int) -> list[int]:
+def prs_linking_issue(prs: list[dict[str, Any]], issue: int, repo: Optional[str] = None) -> list[int]:
     linked: list[int] = []
     for pr in prs:
         body = pr.get("body") or ""
         head = (pr.get("head") or {}).get("ref") or pr.get("headRefName") or ""
-        if issue in closes_issues(body) or branch_names_issue(head, issue):
+        if issue in closes_issues(body, repo) or branch_names_issue(head, issue):
             n = int(pr["number"])
             if n not in linked:
                 linked.append(n)
@@ -127,7 +127,7 @@ def eligible(gh: Gh, repo: str, issue: int, lane: str) -> tuple[bool, str]:
     foreign = foreign_claims(labels, lane)
     if foreign:
         return False, f"issue #{issue} already has {', '.join(foreign)}"
-    linked = prs_linking_issue(gh.open_prs(repo), issue)
+    linked = prs_linking_issue(gh.open_prs(repo), issue, repo=repo)
     if linked and claim_label(lane) not in labels:
         return False, f"issue #{issue} already has open PR(s) {', '.join('#' + str(n) for n in linked)}"
     return True, "ok"
@@ -168,7 +168,7 @@ def cmd_enforce(gh: Gh, repo: str, pr_number: int, apply: bool) -> int:
     if lane is None:
         print(f"skip: not an agent-lane branch ({ref})")
         return 0
-    issues = closes_issues(body)
+    issues = closes_issues(body, repo)
     if not issues:
         print(f"error: lane PR #{pr_number} ({ref}) has no English Closes #N in its body", file=sys.stderr)
         return 1
