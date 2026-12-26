@@ -32,6 +32,74 @@ describe('prStateOf', () => {
   ])('%s', (_name, p, v, expected) => {
     expect(prStateOf(p, v)).toBe(expected as never);
   });
+
+  test('reads ci-red, dispatch, and review verdicts across all live entries of a multi-issue PR', () => {
+    const groupPr = pr({ body: 'Closes #7\nCloses #8' });
+    const baseView = (issues: Record<string, QueueIssue>): PrView => ({ issues, held: new Set(), now: NOW });
+    expect(
+      prStateOf(
+        groupPr,
+        baseView({
+          '7': entry(reviewed('approved')),
+          '8': entry({ ...reviewed('approved'), notes: 'ci-red' }),
+        }),
+      ),
+    ).toBe('checks-failing');
+    expect(
+      prStateOf(
+        pr({ body: 'Closes #7\nCloses #8', updatedAt: ago(100) }),
+        baseView({
+          '7': entry(),
+          '8': entry({ dispatch: { receipt_id: 'r', role: 'reviewer', step: 'review', at: ago(0) } }),
+        }),
+      ),
+    ).toBe('in-review');
+    expect(
+      prStateOf(
+        pr({ body: 'Closes #7\nCloses #8', updatedAt: ago(100) }),
+        baseView({
+          '7': entry(),
+          '8': entry({ dispatch: { receipt_id: 'r', role: 'implementer', step: 'fix-round', at: ago(0) } }),
+        }),
+      ),
+    ).toBe('open');
+    expect(
+      prStateOf(
+        groupPr,
+        baseView({
+          '7': entry(reviewed('approved')),
+          '8': entry(reviewed('changes_requested')),
+        }),
+      ),
+    ).toBe('changes-requested');
+    expect(
+      prStateOf(
+        groupPr,
+        baseView({
+          '7': entry({ last_review: { status: 'changes_requested', at: ago(2), head_sha: 'a' } } as Partial<QueueIssue>),
+          '8': entry({ last_review: { status: 'approved', at: ago(1), head_sha: 'a' } } as Partial<QueueIssue>),
+        }),
+      ),
+    ).toBe('mergeable');
+    expect(
+      prStateOf(
+        groupPr,
+        baseView({
+          '7': entry(),
+          '8': entry(reviewed('approved')),
+        }),
+      ),
+    ).toBe('mergeable');
+    expect(
+      prStateOf(
+        groupPr,
+        baseView({
+          '7': entry({ pr_facts: { state: 'open', verdict: 'LGTM' } } as Partial<QueueIssue>),
+          '8': entry({ pr_facts: { state: 'open', verdict: 'NEEDS_CHANGES' } } as Partial<QueueIssue>),
+        }),
+      ),
+    ).toBe('changes-requested');
+  });
 });
 
 describe('supersededBy', () => {
