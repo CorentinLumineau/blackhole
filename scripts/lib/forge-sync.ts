@@ -13,7 +13,7 @@ import type { ClaimView } from './claim-sync.ts';
 import { DEFAULT_CLAIM_LEASE_HOURS, isClaimStale, LANE_LABEL_PREFIX, laneLabel, laneOfLabel } from './lane.ts';
 import { parseParetoLine } from './pareto.ts';
 import { liveMarker } from './record-adoption.ts';
-import { ciLimitOf, DONE_STATUSES, isActiveHoldNote, NEEDS_CHEF_LABEL, openIssuesOfPr, prReviewOf, roundsPrOf, takenBy, unmetDependencies, withoutPrReview } from './campaign-status/queue.ts';
+import { ciLimitOf, DONE_STATUSES, isActiveHoldNote, isSameRepoKey, NEEDS_CHEF_LABEL, openIssuesOfPr, prReviewOf, roundsPrOf, takenBy, unmetDependencies, withoutPrReview } from './campaign-status/queue.ts';
 import { hasNeedsChefLabel } from './merge-gate/merge-risk.ts';
 import { ANOTHER_SESSION, isPeerHold } from './peer-campaigns.ts';
 import { PARK_REASON } from './campaign-status/pending-decisions.ts';
@@ -427,7 +427,15 @@ export function readVerdictDates(
   gapOf: (pr: ForgePr, verdict: string) => 'stale' | 'undated' | null,
   headGap: (from: string, to: string) => string | null,
 ): Record<number, VerdictRead> {
-  const kept = new Map(Object.values(queue?.issues ?? {}).map((e) => [e.pr, (e as SyncedEntry).pr_facts?.verdict_read] as const));
+  const kept = new Map<number, VerdictRead>();
+  const rank = (v: VerdictRead): number => (v.current ? 2 : v.promoted_from ? 1 : 0);
+  for (const [key, e] of Object.entries(queue?.issues ?? {})) {
+    if (!isSameRepoKey(key) || typeof e.pr !== 'number') continue;
+    const read = (e as SyncedEntry).pr_facts?.verdict_read;
+    if (read === undefined) continue;
+    const prev = kept.get(e.pr);
+    if (!prev || rank(read) > rank(prev)) kept.set(e.pr, read);
+  }
   const out: Record<number, VerdictRead> = {};
   for (const row of prs.filter((p) => p.state === 'OPEN' && linked.includes(p.number))) {
     const label = reviewOf(row.labels);
