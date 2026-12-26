@@ -211,8 +211,8 @@ function notesPath(repoRoot: string, tag: string): string {
   return path.join(repoRoot, '.github', 'releases', `${tag}.md`);
 }
 
-function defaultGit(cmd: string): string {
-  return execSync(cmd, { cwd: DEFAULT_ROOT, encoding: 'utf-8', ...gitExecGuard(cmd) }).trim();
+function defaultGit(repoRoot: string, cmd: string): string {
+  return execSync(cmd, { cwd: repoRoot, encoding: 'utf-8', ...gitExecGuard(cmd) }).trim();
 }
 
 export function parseLatestVTagList(tagList: string): string | null {
@@ -245,13 +245,13 @@ export function releaseStateVia(run: (cmd: string) => string, tag: string): Rele
   }
 }
 
-function defaultRunGh(cmd: string): string {
+function defaultRunGh(repoRoot: string, cmd: string): string {
   const tokens = cmd.trim().split(/\s+/);
   if (tokens[0] !== 'gh' || tokens.length < 2) {
     throw new Error(`defaultRunGh expects a gh command, got: ${cmd}`);
   }
   const args = tokens.slice(1);
-  const result = runGh(args, { cwd: DEFAULT_ROOT });
+  const result = runGh(args, { cwd: repoRoot });
   if (result.error) throw result.error;
   if (result.status !== 0) {
     const message = result.stderr.trim() || result.stdout.trim() || `gh ${args.join(' ')} failed (exit ${result.status})`;
@@ -278,8 +278,8 @@ function configureCiGitIdentity(repoRoot: string): void {
 
 export function createDefaultReleaseCadenceDeps(
   repoRoot = DEFAULT_ROOT,
-  runGhCmd: (cmd: string) => string = defaultRunGh,
-  git: (cmd: string) => string = defaultGit,
+  runGhCmd: (cmd: string) => string = (cmd) => defaultRunGh(repoRoot, cmd),
+  git: (cmd: string) => string = (cmd) => defaultGit(repoRoot, cmd),
 ): ReleaseCadenceDeps {
   const releaseDeps: ReleaseDeps = { execGit: git };
   return {
