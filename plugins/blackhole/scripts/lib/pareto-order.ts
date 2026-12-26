@@ -472,7 +472,7 @@ export function planWave(input: WaveInput): WavePlan {
     const probe = {
       done: isDone,
       foreign: (i: QueueIssue) => { const s = drainStep(i); return s ? s.kind === 'held' && s.reason === 'foreign' : i.status === 'ready' && readyHold(i) === 'foreign'; },
-      candidate: isCandidate,
+      candidate: (i: QueueIssue) => isCandidate(i, c.ownerGateLabel),
     };
     for (const m of milestoneUnits(c.issues, c.initiatives, probe)) {
       for (const d of m.drops) milestoneDrops.push({ repo: c.repo, initiative: m.initiative, milestone: m.milestone, ...d });

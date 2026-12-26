@@ -1151,6 +1151,19 @@ describe('milestone units', () => {
     expect(out.milestoneDrops).toBeUndefined();
     expect(out.units).toEqual([]);
   });
+
+  test('forwards campaign ownerGateLabel to milestone candidate probe', () => {
+    const issues: Record<string, QueueIssue> = {
+      '10': item({ labels: ['needs-owner'] }),
+      '11': item(),
+    };
+    const out = planWave({
+      campaigns: [{ repo: 'r', issues, ownerGateLabel: null, initiatives: initiatives({}, [10, 11]) }],
+      parallelMax: 4,
+    });
+    expect(out.units.map((u) => [u.id, u.members])).toEqual([['r#10', [10, 11]]]);
+    expect(out.held).toEqual([{ id: 'r#11', issue: 11, reason: 'grouped', detail: ['r#10'] }]);
+  });
 });
 
 describe('releaseOwnSessionHolds', () => {
