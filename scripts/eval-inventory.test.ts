@@ -48,7 +48,7 @@ describe('eval-inventory CLI (#3653)', () => {
   it.each([
     ['--check true', ['--check', 'true']],
     ['--check false', ['--check', 'false']],
-    ['--check /tmp/x', ['--check', '/tmp/x']],
+    ['--check <path>', ['--check', path.join(os.tmpdir(), 'other-repo')]],
   ])('rejects %s with exit 2 and performs zero writes', (_label, argv) => {
     const inventoryAbs = path.join(REPO_ROOT, INVENTORY_JSON_PATH);
     const beforeMtime = fs.statSync(inventoryAbs).mtimeMs;
