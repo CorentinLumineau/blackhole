@@ -36,7 +36,9 @@ export {
 export const PLUGIN_ROOT_UNSET_MESSAGE = 'blackhole plugin root unset, see blackhole#1269';
 export const PLUGIN_ROOT_SHELL_EXPR = `"\${BLACKHOLE_PLUGIN_ROOT:-\${CLAUDE_PLUGIN_ROOT:?${PLUGIN_ROOT_UNSET_MESSAGE}}}"`;
 
-/** SessionStart command that exports the plugin root for every later Bash call. Claude Code runs
+/** SessionStart command that exports the plugin root for every later Bash call and, when this
+ * clone already has a peer-campaign record for the starting/resumed session, refreshes its
+ * `host_pid` to the current host process before any other work (#3377). Claude Code runs
  * shell-form hooks through `sh -c`, which is dash on many Linux hosts, so this must stay strict
  * POSIX: the bash-only quoting directive of printf aborts after the prefix, leaving an empty export
  * that `exit 0` hides. The value is single-quoted with the `'\''` escape so spaces, quotes, `$` and
@@ -47,11 +49,19 @@ export const SESSION_START_EXPORT_COMMAND =
   'command -v bun >/dev/null 2>&1 || [ -x "${BUN_INSTALL:-$HOME/.bun}/bin/bun" ] || echo "blackhole: bun not found, so no blackhole script can run; install it from https://bun.sh"; ' +
   'if [ -n "$CLAUDE_ENV_FILE" ] && [ -x "${BUN_INSTALL:-$HOME/.bun}/bin/bun" ] && ! command -v bun >/dev/null 2>&1; then ' +
   'printf "\\nexport PATH=\\"\\${BUN_INSTALL:-\\$HOME/.bun}/bin:\\$PATH\\"\\n" >> "$CLAUDE_ENV_FILE"; fi; ' +
-  '[ -z "$BLACKHOLE_PLUGIN_ROOT" ] || exit 0; ' +
+  'if [ -z "$BLACKHOLE_PLUGIN_ROOT" ]; then ' +
   'r=; if [ -n "$CLAUDE_ENV_FILE" ] && [ -n "$CLAUDE_PLUGIN_ROOT" ]; then ' +
   'r=$(printf %s "$CLAUDE_PLUGIN_ROOT" | sed "s/\'/\'\\\\\\\\\'\'/g"); fi; ' +
   'if [ -n "$r" ]; then printf "\\nexport BLACKHOLE_PLUGIN_ROOT=\'%s\'\\n" "$r" >> "$CLAUDE_ENV_FILE"; ' +
   'else echo "blackhole: cannot export BLACKHOLE_PLUGIN_ROOT (CLAUDE_ENV_FILE or CLAUDE_PLUGIN_ROOT unset); scripts will not resolve" >&2; fi; ' +
+  'fi; ' +
+  'pr="${BLACKHOLE_PLUGIN_ROOT:-$CLAUDE_PLUGIN_ROOT}"; ' +
+  'if [ -n "$pr" ] && [ -f "$pr/scripts/peer-campaigns.ts" ]; then ' +
+  'b=$(command -v bun 2>/dev/null || printf %s "${BUN_INSTALL:-$HOME/.bun}/bin/bun"); ' +
+  'c=$(git rev-parse --git-common-dir 2>/dev/null || true); ' +
+  'if [ -x "$b" ] && [ -n "$c" ] && [ -d "$c/blackhole/campaigns" ]; then ' +
+  '"$b" run "$pr/scripts/peer-campaigns.ts" refresh --hook --pid "${CLAUDE_PID:-$PPID}" >/dev/null 2>&1 || true; ' +
+  'fi; fi; ' +
   'exit 0';
 
 /** Added to the bundle's SKILL.md: Claude Code expands the placeholder in skill and agent bodies,

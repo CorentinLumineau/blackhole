@@ -1,5 +1,5 @@
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, spyOn, test } from 'bun:test';
-import { spawnSync } from 'child_process';
+import { spawn, spawnSync } from 'child_process';
 import * as fs from 'fs';
 import * as path from 'path';
 import { makeTempDir } from './lib/fs.ts';
@@ -8,10 +8,12 @@ import { IS_WINDOWS, supportsSymlinks } from './lib/test-fixtures.ts';
 import {
   detectForCampaign,
   ensureHeartbeatForCampaign,
+  ownerGoneForCampaign,
   readRegistry,
   realDeps,
   recordedWorktree,
   refreshHeartbeatForCampaign,
+  refreshSessionPidForCampaign,
   run,
   runAsync,
   MAX_FORGE_ISSUES,
@@ -1210,5 +1212,167 @@ describe('ownSessionsForCampaign', () => {
   test('is empty outside a git repo and when the session has no id', () => {
     expect(ownSessionsForCampaign(path.join(root, '..', 'no-such-repo-dir', '.blackhole'), depsFor('x_1', 1))).toEqual([]);
     expect(ownSessionsForCampaign(path.join(campaign(wt2), 'missing'), depsFor(null, 1))).toEqual([]);
+  });
+});
+
+describe('resumed session under a new process id (#3377)', () => {
+  const T0 = Date.parse('2026-12-25T12:54:00.000Z');
+  const T_DETECT = Date.parse('2026-12-25T13:06:00.000Z');
+  const RESUMED = 'resumed-1111-4000-8000-000000000001';
+  const OBSERVER = 'observer-2222-4000-8000-000000000002';
+  const reset = () => fs.rmSync(registry, { recursive: true, force: true });
+  beforeEach(reset);
+  afterEach(reset);
+
+  test('record with dead pid and fresh heartbeat reads as a live peer across detect, heartbeat, supersededSessions and ownerGoneAt while running under another pid', () => {
+    const gone = deadPid()!;
+    const writerDeps: RegistryDeps = { ...realDeps, hostSessionId: () => RESUMED, hostPid: () => gone, nowMs: () => T0 };
+    expect(ensureHeartbeatForCampaign(campaign(wt1), writerDeps, { claim: 10 })).toBe(true);
+    expect(run(['heartbeat', '--campaign-dir', campaign(wt1), '--turn', '4'], writerDeps).code).toBe(0);
+
+    const aliveObserver: RegistryDeps = {
+      ...realDeps,
+      hostSessionId: () => OBSERVER,
+      hostPid: () => process.pid,
+      nowMs: () => T_DETECT,
+      sessionAlive: (s) => s === RESUMED,
+    };
+    // Another worktree sees the resumed session as a live peer and heartbeat does not delete its record.
+    const detected = detectForCampaign(campaign(wt2), aliveObserver);
+    expect(detected?.verdict).toBe('peers');
+    expect(detected?.peers).toHaveLength(1);
+    expect(detected?.peers[0]).toMatchObject({ session: RESUMED, turn: 4, claims: [10] });
+    expect(run(['heartbeat', '--campaign-dir', campaign(wt2), '--turn', '0'], aliveObserver).code).toBe(0);
+    expect(registryFiles().sort()).toEqual([`${OBSERVER}.json`, `${RESUMED}.json`].sort());
+
+    // Another session in the same worktree does not supersede the live resumed session.
+    const sameWt = detectForCampaign(campaign(wt1), aliveObserver);
+    expect(sameWt?.verdict).toBe('peers');
+    expect(sameWt?.peers.map((p) => p.session)).toContain(RESUMED);
+
+    // ownerGoneForCampaign does not prove the resumed session gone during its lease.
+    expect(ownerGoneForCampaign(campaign(wt1), aliveObserver)(T_DETECT)).toBe(false);
+
+    // Once the resumed process exits (sessionAlive false), #3148 still drops it at once everywhere.
+    const deadObserver: RegistryDeps = { ...aliveObserver, sessionAlive: () => false };
+    expect(run(['release', '--campaign-dir', campaign(wt2)], deadObserver).code).toBe(0);
+    expect(detectForCampaign(campaign(wt2), deadObserver)?.verdict).toBe('solo');
+    expect(detectForCampaign(campaign(wt1), deadObserver)?.verdict).toBe('solo');
+    expect(ownerGoneForCampaign(campaign(wt1), deadObserver)(T_DETECT)).toBe(true);
+    expect(run(['heartbeat', '--campaign-dir', campaign(wt2), '--turn', '1'], deadObserver).code).toBe(0);
+    expect(registryFiles()).toEqual([`${OBSERVER}.json`]);
+  });
+
+  test('refreshSessionPidForCampaign and refresh --hook update only host_pid on an existing record and leave non-campaign sessions untouched', () => {
+    const gone = deadPid()!;
+    const writerDeps: RegistryDeps = { ...realDeps, hostSessionId: () => RESUMED, hostPid: () => gone, nowMs: () => T0 };
+    expect(ensureHeartbeatForCampaign(campaign(wt1), writerDeps, { claim: 10 })).toBe(true);
+    expect(run(['heartbeat', '--campaign-dir', campaign(wt1), '--turn', '7', '--host-session', 'host_keep'], writerDeps).code).toBe(0);
+    const before = JSON.parse(fs.readFileSync(path.join(registry, `${RESUMED}.json`), 'utf-8')) as Record<string, unknown>;
+    expect(before.host_pid).toBe(gone);
+
+    // Non-existent session id is a no-op and never creates a record.
+    const noRecordHook = run(
+      ['refresh', '--hook', '--pid', String(process.pid)],
+      { ...realDeps, hostSessionId: () => null, hostPid: () => null },
+      JSON.stringify({ session_id: 'unknown-session-id', cwd: wt1 }),
+    );
+    expect(noRecordHook.code).toBe(0);
+    expect(registryFiles()).toEqual([`${RESUMED}.json`]);
+
+    // Resumed session hook payload refreshes host_pid in place, preserving all other fields.
+    const hookRes = run(
+      ['refresh', '--hook', '--pid', String(process.pid)],
+      { ...realDeps, hostSessionId: () => null, hostPid: () => null },
+      JSON.stringify({ session_id: RESUMED, cwd: wt1, source: 'resume' }),
+    );
+    expect(hookRes.code).toBe(0);
+    const after = JSON.parse(fs.readFileSync(path.join(registry, `${RESUMED}.json`), 'utf-8')) as Record<string, unknown>;
+    expect(after).toEqual({ ...before, host_pid: process.pid });
+
+    // Re-running with the same pid is a no-op.
+    expect(refreshSessionPidForCampaign(campaign(wt1), { ...realDeps, hostSessionId: () => RESUMED, hostPid: () => process.pid })).toBe(false);
+
+    // Another host never overwrites this host's record.
+    expect(refreshSessionPidForCampaign(campaign(wt1), { ...realDeps, hostname: () => 'other-host', hostSessionId: () => RESUMED, hostPid: () => process.ppid })).toBe(false);
+
+    // With host_pid refreshed, detect in wt2 (and another live process in wt1) sees a live peer even with sessionAlive returning false.
+    const observerDeps: RegistryDeps = { ...realDeps, hostSessionId: () => OBSERVER, hostPid: () => process.ppid, nowMs: () => T_DETECT, sessionAlive: () => false };
+    expect(detectForCampaign(campaign(wt2), observerDeps)?.verdict).toBe('peers');
+    expect(detectForCampaign(campaign(wt1), observerDeps)?.verdict).toBe('peers');
+    expect(ownerGoneForCampaign(campaign(wt1), observerDeps)(T_DETECT)).toBe(false);
+
+    // CLI mode reports updates and validates flags.
+    const cliUpd = run(['refresh', '--campaign-dir', campaign(wt1), '--session', RESUMED, '--pid', String(process.ppid)]);
+    expect(cliUpd.code).toBe(0);
+    expect(cliUpd.out).toContain(`pid updated to ${process.ppid}`);
+    expect(run(['refresh', '--campaign-dir', campaign(wt1), '--pid', '0']).code).toBe(2);
+    expect(run(['refresh', '--campaign-dir', campaign(wt1), '--session', '../bad']).code).toBe(2);
+    expect(run(['refresh', '--hook', '--pid', '0'], realDeps, '').code).toBe(0);
+  });
+
+  test('refresh --hook with empty or malformed stdin never falls back to the campaign-dir token record', () => {
+    const gone = deadPid()!;
+    const tokenDeps: RegistryDeps = { ...realDeps, hostSessionId: () => null, hostPid: () => gone, nowMs: () => T0 };
+    expect(run(['heartbeat', '--campaign-dir', campaign(wt1), '--turn', '2'], tokenDeps).code).toBe(0);
+    const token = JSON.parse(fs.readFileSync(path.join(campaign(wt1), '.tmp', 'campaign-session.json'), 'utf-8')).session as string;
+    const recordPath = path.join(registry, `${token}.json`);
+    expect(JSON.parse(fs.readFileSync(recordPath, 'utf-8')).host_pid).toBe(gone);
+
+    // Empty or malformed hook stdin with no host session id leaves the token-mode record untouched.
+    expect(run(['refresh', '--hook', '--campaign-dir', campaign(wt1), '--pid', String(process.pid)], { ...realDeps, hostSessionId: () => null, hostPid: () => null }, '').code).toBe(0);
+    expect(run(['refresh', '--hook', '--campaign-dir', campaign(wt1), '--pid', String(process.pid)], { ...realDeps, hostSessionId: () => null, hostPid: () => null }, '{not json').code).toBe(0);
+    expect(JSON.parse(fs.readFileSync(recordPath, 'utf-8')).host_pid).toBe(gone);
+  });
+
+  test.skipIf(!supportsSymlinks())('refreshSessionPidForCampaign ignores symlinks in the registry dir', () => {
+    fs.mkdirSync(registry, { recursive: true });
+    const target = path.join(root, 'outside-target.json');
+    fs.writeFileSync(
+      target,
+      JSON.stringify({
+        version: 1,
+        session: RESUMED,
+        worktree: fs.realpathSync(wt1),
+        host: realDeps.hostname(),
+        host_session: null,
+        host_pid: deadPid()!,
+        role: 'solo',
+        manager_session: null,
+        turn: 1,
+        started_at: new Date(T0).toISOString(),
+        heartbeat_at: new Date(T0).toISOString(),
+        claims: [],
+      }),
+    );
+    const link = path.join(registry, `${RESUMED}.json`);
+    fs.symlinkSync(target, link);
+    try {
+      expect(refreshSessionPidForCampaign(campaign(wt1), { ...realDeps, hostSessionId: () => RESUMED, hostPid: () => process.pid })).toBe(false);
+      expect(JSON.parse(fs.readFileSync(target, 'utf-8')).host_pid).not.toBe(process.pid);
+    } finally {
+      fs.rmSync(link, { force: true });
+      fs.rmSync(target, { force: true });
+    }
+  });
+
+  // POSIX-only: spawns a live child carrying `--resume <session>` and verifies real `ps` detection end-to-end.
+  test.skipIf(IS_WINDOWS)('CLI detect sees a dead-pid record as a live peer while a process with --resume <session> is running, then drops it once that process exits', async () => {
+    const gone = deadPid()!;
+    expect(cli(['heartbeat', '--campaign-dir', campaign(wt1), '--turn', '3'], RESUMED, gone).code).toBe(0);
+
+    const child = spawn(process.execPath, ['-e', 'setTimeout(() => {}, 30000)', '--', '--resume', RESUMED], { stdio: 'ignore' });
+    try {
+      const whileAlive = JSON.parse(cli(['detect', '--campaign-dir', campaign(wt2)], OBSERVER, process.pid).stdout);
+      expect(whileAlive.verdict).toBe('peers');
+      expect(whileAlive.peers.map((p: { session: string }) => p.session)).toEqual([RESUMED]);
+    } finally {
+      child.kill('SIGKILL');
+      await new Promise<void>((resolve) => child.once('exit', () => resolve()));
+    }
+
+    const afterExit = JSON.parse(cli(['detect', '--campaign-dir', campaign(wt2)], OBSERVER, process.pid).stdout);
+    expect(afterExit.verdict).toBe('solo');
+    expect(afterExit.peers).toEqual([]);
   });
 });
