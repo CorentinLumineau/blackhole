@@ -217,7 +217,7 @@ Persisting after each merge — rather than issuing every `gh pr merge` as one b
 `bun run scripts/merge-train.ts step --queue <file> [--json] [--config <path>]` runs the per-PR
 loop above as one idempotent step per call, so a restart resumes from the queue file instead of
 from memory. `scripts/merge-train.ts` and `scripts/lib/merge-gate/merge-train.ts` are the SSOT
-for the lock, the classification (ready, waiting, stuck, blocked) and the state transitions. `merge-train.ts check --pr <N> [--config <path>]` answers for one PR and is read-only: the same classification and target health, plus a recorded review of the head (the comment of `phase-review.md`). It prints one object and exits 0 when the PR can merge, 1 when not, 2 on usage or config; its `not_checked` list names what the caller still owes.
+for the lock, the classification (ready, waiting, stuck, blocked) and the state transitions. `bun run scripts/merge-check.ts --pr <N> [--config <path>]` answers for one PR and is read-only: the same classification and target health, plus a recorded review of the head (the comment of `phase-review.md`). It prints one object and exits 0 when the PR can merge, 1 when not, 2 on usage or config; its `not_checked` list names what the caller still owes.
 
 - **Queue file** (`.blackhole/merge-train.json`): `version`, `repo`, `merge_command` (an argv
   array with `{pr}` and `{head}`, spawned without a shell), optional `stuck_after_minutes`,

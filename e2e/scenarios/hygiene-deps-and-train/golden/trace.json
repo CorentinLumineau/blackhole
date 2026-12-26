@@ -91,7 +91,7 @@
     ],
     "exit": 2,
     "stdout": "",
-    "stderr": "config decisions.owner_gate with gate_workflow is required\nUsage: bun run scripts/merge-train.ts step --queue <file> [--json] [--config <path>]\n       bun run scripts/merge-train.ts check --pr <N> [--config <path>]\n  step: classify every queued PR, merge at most one ready PR while the target branch checks are green, persist the queue file\n  check: read-only; print one JSON object saying whether that PR can merge now, why not, and what is not checked\n  --queue: queue file (version, repo, merge_command, prs[]), see merge-gate.md \"File-backed merge train\"\n  --json: print one result object {action, pr, classes[], refreshed_at, target?}\n  --config: campaign config (default .blackhole/config.json); decisions.owner_gate must carry gate_workflow\n"
+    "stderr": "config decisions.owner_gate with gate_workflow is required\nUsage: bun run scripts/merge-train.ts step --queue <file> [--json] [--config <path>]\n  step: classify every queued PR, merge at most one ready PR while the target branch checks are green, persist the queue file\n  --queue: queue file (version, repo, merge_command, prs[]), see merge-gate.md \"File-backed merge train\"\n  --json: print one result object {action, pr, classes[], refreshed_at, target?}\n  --config: campaign config (default .blackhole/config.json); decisions.owner_gate must carry gate_workflow\n"
   },
   {
     "step": 8,
@@ -102,6 +102,6 @@
     ],
     "exit": 2,
     "stdout": "",
-    "stderr": "Usage: bun run scripts/merge-train.ts step --queue <file> [--json] [--config <path>]\n       bun run scripts/merge-train.ts check --pr <N> [--config <path>]\n  step: classify every queued PR, merge at most one ready PR while the target branch checks are green, persist the queue file\n  check: read-only; print one JSON object saying whether that PR can merge now, why not, and what is not checked\n  --queue: queue file (version, repo, merge_command, prs[]), see merge-gate.md \"File-backed merge train\"\n  --json: print one result object {action, pr, classes[], refreshed_at, target?}\n  --config: campaign config (default .blackhole/config.json); decisions.owner_gate must carry gate_workflow\n"
+    "stderr": "Usage: bun run scripts/merge-train.ts step --queue <file> [--json] [--config <path>]\n  step: classify every queued PR, merge at most one ready PR while the target branch checks are green, persist the queue file\n  --queue: queue file (version, repo, merge_command, prs[]), see merge-gate.md \"File-backed merge train\"\n  --json: print one result object {action, pr, classes[], refreshed_at, target?}\n  --config: campaign config (default .blackhole/config.json); decisions.owner_gate must carry gate_workflow\n"
   }
 ]
