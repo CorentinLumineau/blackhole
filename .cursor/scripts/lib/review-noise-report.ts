@@ -56,10 +56,11 @@ export const buildNoiseReport = (rows: unknown[], opts: { now: number; sinceMs: 
   const cutoff = opts.now - opts.sinceMs;
   const groups = new Map<string, NoiseRow[]>();
   for (const raw of rows) {
+    if (raw === null || typeof raw !== 'object') continue;
     const row = raw as NoiseRow;
     if (typeof row.vcode !== 'string' || typeof row.created_at !== 'string') continue;
     const created = Date.parse(row.created_at);
-    if (Number.isNaN(created) || created < cutoff) continue;
+    if (Number.isNaN(created) || created < cutoff || created > opts.now) continue;
     groups.set(row.vcode, [...(groups.get(row.vcode) ?? []), row]);
   }
   const TRIAGED: readonly string[] = [...FIXED_STATUSES, ...OUTCOME_STATUSES];
