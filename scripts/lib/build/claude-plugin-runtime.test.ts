@@ -283,5 +283,55 @@ for (const [shell, available] of [['sh', true], ['dash', hasDash]] as const) {
       expect(r.envFile).toBeNull();
     });
   });
+  test('refreshes an existing peer-campaign record pid at SessionStart without creating records for unknown sessions (#3377)', () => {
+    withTempDir('hook-resume-pid', (dir) => {
+      const repo = path.join(dir, 'repo');
+      fs.mkdirSync(repo);
+      const runGit = (args: string[]) => spawnSync('git', ['-C', repo, ...args], { encoding: 'utf-8' });
+      expect(runGit(['init', '-q', '-b', 'main']).status).toBe(0);
+      expect(runGit(['-c', 'user.email=t@example.com', '-c', 'user.name=t', 'commit', '-q', '--allow-empty', '-m', 'init']).status).toBe(0);
+      const campaigns = path.join(repo, '.git', 'blackhole', 'campaigns');
+      fs.mkdirSync(campaigns, { recursive: true });
+      const sid = 'resume-hook-1111-4000-8000-000000000001';
+      const dead = spawnSync(process.execPath, ['-e', '']).pid!;
+      const initial = {
+        version: 1,
+        session: sid,
+        worktree: fs.realpathSync(repo),
+        host: require('os').hostname(),
+        host_session: null,
+        host_pid: dead,
+        role: 'solo',
+        manager_session: null,
+        turn: 5,
+        started_at: '2026-12-25T12:00:00.000Z',
+        heartbeat_at: '2026-12-25T12:54:00.000Z',
+        claims: [3377],
+      };
+      const recordPath = path.join(campaigns, `${sid}.json`);
+      fs.writeFileSync(recordPath, JSON.stringify(initial));
+
+      // Runs even when BLACKHOLE_PLUGIN_ROOT is already pinned, reading session_id from stdin JSON.
+      const res = spawnSync(shell, ['-c', SESSION_START_EXPORT_COMMAND], {
+        cwd: repo,
+        input: JSON.stringify({ session_id: sid, cwd: repo, source: 'resume' }),
+        env: { PATH: process.env.PATH ?? '', BLACKHOLE_PLUGIN_ROOT: root, CLAUDE_PID: String(process.pid) },
+        encoding: 'utf-8',
+      });
+      expect(res.status).toBe(0);
+      expect(res.stderr).toBe('');
+      expect(JSON.parse(fs.readFileSync(recordPath, 'utf-8'))).toEqual({ ...initial, host_pid: process.pid });
+
+      // An unknown session id does not create a record.
+      const resUnknown = spawnSync(shell, ['-c', SESSION_START_EXPORT_COMMAND], {
+        cwd: repo,
+        input: JSON.stringify({ session_id: 'no-record-session', cwd: repo, source: 'startup' }),
+        env: { PATH: process.env.PATH ?? '', BLACKHOLE_PLUGIN_ROOT: root, CLAUDE_PID: String(process.pid) },
+        encoding: 'utf-8',
+      });
+      expect(resUnknown.status).toBe(0);
+      expect(fs.readdirSync(campaigns)).toEqual([`${sid}.json`]);
+    });
+  });
   });
 }

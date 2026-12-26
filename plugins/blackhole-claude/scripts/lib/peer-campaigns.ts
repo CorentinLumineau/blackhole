@@ -190,32 +190,97 @@ export type SuccessorView = {
 };
 
 /**
+ * Whether `r`'s recorded host process is proven gone on `host`: its pid no longer exists and no
+ * live process on this host is running `r.session` (a resumed session keeps its session id under a
+ * new pid until its record is refreshed). A record without a pid or from another host is never
+ * proven gone.
+ */
+const isRecordHostGone = (
+  r: Pick<PeerRecord, 'host' | 'host_pid'> & { session?: string },
+  host: string,
+  pidAlive: (pid: number) => boolean,
+  sessionAlive: (session: string) => boolean,
+): boolean => r.host === host && r.host_pid !== null && !pidAlive(r.host_pid) && !(r.session !== undefined && sessionAlive(r.session));
+
+const PS_LINE = /^\s*(\d+)\s+(\S+)\s+(.*)$/;
+const RESUME_FLAG_ID = /(?:^|\s)(?:--resume|--session-id)(?:=|\s+)(['"]?)([A-Za-z0-9_-]{1,64})\1(?=\s|$)/g;
+const CLAUDE_SHORT_RESUME_ID = /(?:^|\s)-r(?:=|\s+)(['"]?)([A-Za-z0-9_-]{1,64})\1(?=\s|$)/g;
+
+const isClaudeProcess = (args: string): boolean => {
+  const tokens = args.trim().split(/\s+/);
+  const base = (tok: string | undefined): string => (tok ? tok.replace(/^.*\//, '').replace(/\.exe$/i, '') : '');
+  const first = base(tokens[0]);
+  if (first === 'claude') return true;
+  return (first === 'node' || first === 'bun' || first === 'env') && base(tokens[1]) === 'claude';
+};
+
+/**
+ * Session ids currently running in live (non-zombie) processes on this host, parsed from
+ * `ps -eo pid=,stat=,args=`. Matches `--resume <id>` and `--session-id <id>` on any process, and
+ * `-r <id>` on a `claude` process (never `grep -r` or `rm -r`). Skips `excludePid` so the caller
+ * never matches itself.
+ */
+export function liveResumedSessionsFromPs(psOutput: string, excludePid?: number): Set<string> {
+  const live = new Set<string>();
+  for (const line of psOutput.split('\n')) {
+    const m = PS_LINE.exec(line);
+    if (!m) continue;
+    const pid = Number(m[1]);
+    const stat = m[2]!;
+    const args = m[3]!;
+    if (pid === excludePid || stat.startsWith('Z')) continue;
+    for (const hit of args.matchAll(RESUME_FLAG_ID)) {
+      if (isSessionId(hit[2])) live.add(hit[2]);
+    }
+    if (isClaudeProcess(args)) {
+      for (const hit of args.matchAll(CLAUDE_SHORT_RESUME_ID)) {
+        if (isSessionId(hit[2])) live.add(hit[2]);
+      }
+    }
+  }
+  return live;
+}
+
+/**
  * The records in this worktree on this host that are this campaign's own earlier sessions (a
  * resume in a new session, `/clear`, `--fork-session` after the old one exited, a lost token),
  * not a peer. With a recorded host pid: superseded when it is this same host process or that
- * process is gone, so a live host-scoped session is always a peer. Without one: for a token id,
+ * process is gone and the session id is not running under another process, so a live host-scoped
+ * session (including one resumed under a new pid) is always a peer. Without one: for a token id,
  * always (the campaign before its token was lost); for a host-scoped id, only when it is the
  * campaign dir's `lastSession` and did not heartbeat after this session's first heartbeat, so a
  * live token-mode session's record stays a peer (and a dead one lapses with its lease).
  */
-export function supersededSessions(records: PeerRecord[], me: SuccessorView, pidAlive: (pid: number) => boolean): string[] {
+export function supersededSessions(
+  records: PeerRecord[],
+  me: SuccessorView,
+  pidAlive: (pid: number) => boolean,
+  sessionAlive: (session: string) => boolean = () => false,
+): string[] {
   return records
     .filter((r) => r.session !== me.session && r.worktree === me.worktree && r.host === me.host)
     .filter((r) =>
       r.host_pid !== null
-        ? r.host_pid === me.pid || !pidAlive(r.host_pid)
+        ? r.host_pid === me.pid || (!pidAlive(r.host_pid) && !sessionAlive(r.session))
         : !me.hostScoped || (r.session === me.lastSession && (me.startedAtMs === null || Date.parse(r.heartbeat_at) <= me.startedAtMs)),
     )
     .map((r) => r.session);
 }
 
 /**
- * The records on this host whose recorded host process no longer exists, in any worktree: their session is over, so the
- * lease does not hold a peer for it. A record without a pid, from another host or from `selfSession` is never listed
- * (fail closed: it keeps today's lease behaviour).
+ * The records on this host whose recorded host process no longer exists and whose session id is
+ * not running under another process, in any worktree: their session is over, so the lease does not
+ * hold a peer for it. A record without a pid, from another host or from `selfSession` is never
+ * listed (fail closed: it keeps today's lease behaviour).
  */
-export function goneSessions(records: PeerRecord[], host: string, selfSession: string, pidAlive: (pid: number) => boolean): string[] {
-  return records.filter((r) => r.session !== selfSession && r.host === host && r.host_pid !== null && !pidAlive(r.host_pid)).map((r) => r.session);
+export function goneSessions(
+  records: PeerRecord[],
+  host: string,
+  selfSession: string,
+  pidAlive: (pid: number) => boolean,
+  sessionAlive: (session: string) => boolean = () => false,
+): string[] {
+  return records.filter((r) => r.session !== selfSession && isRecordHostGone(r, host, pidAlive, sessionAlive)).map((r) => r.session);
 }
 
 /** A heartbeat dated more than one lease ahead is not trusted (capped at now + lease). */
@@ -227,14 +292,20 @@ export function livePeers(records: PeerRecord[], self: SelfIdentity, nowMs: numb
 }
 
 /**
- * Whether every one of `records` that was running at `at` is proven gone: its host process no longer exists. False when none
- * was running then, or one has no process id to check, since neither proves anything. A replaced session of a live process
- * (`/clear`) is not gone: its background workers go on.
+ * Whether every one of `records` that was running at `at` is proven gone: its host process no longer exists and its
+ * session id is not running under another process. False when none was running then, or one has no process id to
+ * check, since neither proves anything. A replaced session of a live process (`/clear`) or a session resumed under
+ * another pid is not gone.
  */
-export function ownerGoneAt(records: Pick<PeerRecord, 'started_at' | 'heartbeat_at' | 'host' | 'host_pid'>[], host: string, pidAlive: (pid: number) => boolean): (at: number) => boolean {
+export function ownerGoneAt(
+  records: (Pick<PeerRecord, 'started_at' | 'heartbeat_at' | 'host' | 'host_pid'> & { session?: string })[],
+  host: string,
+  pidAlive: (pid: number) => boolean,
+  sessionAlive: (session: string) => boolean = () => false,
+): (at: number) => boolean {
   return (at) => {
     const running = records.filter((r) => Date.parse(r.started_at) <= at && at - Date.parse(r.heartbeat_at) <= PEER_LEASE_MS);
-    return running.length > 0 && running.every((r) => r.host === host && r.host_pid !== null && !pidAlive(r.host_pid));
+    return running.length > 0 && running.every((r) => isRecordHostGone(r, host, pidAlive, sessionAlive));
   };
 }
 

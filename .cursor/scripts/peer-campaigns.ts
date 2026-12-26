@@ -17,6 +17,7 @@ import {
   detectPeers,
   goneSessions,
   livePeers,
+  liveResumedSessionsFromPs,
   sessionClaims,
   withForgeLeg,
   type ForgePeer,
@@ -41,6 +42,7 @@ import {
 //   detect [--issue <N> | --issues <a,b,c>]       print {verdict, reach, unreadable, peers[]} as JSON; read-only. --issue(s) add
 //                                                 the forge leg for those issues, at most MAX_FORGE_ISSUES (reach "clone+forge",
 //                                                 forge_peers[], forge_checked[], forge_failed[])
+//   refresh [--session <id>] [--pid <n>] [--hook] update an existing record's host_pid on resume; no-op when absent
 //   release                                       remove this session's record
 //
 // All take --campaign-dir (default ./.blackhole). Records live in
@@ -57,7 +59,7 @@ import {
 // or role and prints its usual line, detect on `config.json` prints no verdict); 2 on a usage error.
 
 const USAGE =
-  'Usage: bun run scripts/peer-campaigns.ts <heartbeat --turn <n> [--host-session <id>] | detect [--issue <n> | --issues <a,b,c>] | release> [--campaign-dir <dir>]';
+  'Usage: bun run scripts/peer-campaigns.ts <heartbeat --turn <n> [--host-session <id>] | detect [--issue <n> | --issues <a,b,c>] | refresh [--session <id>] [--pid <n>] [--hook] | release> [--campaign-dir <dir>]';
 /** The registry dir, relative to the git common dir. */
 export const REGISTRY_DIR = path.join('blackhole', 'campaigns');
 /** The env var carrying the host's own session id (Claude Code), used as this session's id when valid. */
@@ -81,7 +83,32 @@ export type RegistryDeps = {
   hostPid: () => number | null;
   /** True while a process with this id exists on this host. */
   pidAlive: (pid: number) => boolean;
+  /** True while a live process on this host is running this session id (e.g. a resumed session whose record still holds its old pid). */
+  sessionAlive?: (session: string) => boolean;
 };
+
+function scanLiveResumedSessions(): Set<string> {
+  if (process.platform === 'win32') return new Set();
+  const r = spawnSync('ps', ['-eo', 'pid=,stat=,args='], { encoding: 'utf-8', timeout: 2000 });
+  if (r.status !== 0 || !r.stdout) return new Set();
+  return liveResumedSessionsFromPs(r.stdout, process.pid);
+}
+
+function defaultSessionAlive(session: string): boolean {
+  return scanLiveResumedSessions().has(session);
+}
+
+/** Memoizes the default process scan per registry pass; never spawns `ps` unless a dead pid is actually checked. */
+function sessionAliveFor(deps: RegistryDeps): (session: string) => boolean {
+  const fn = deps.sessionAlive;
+  if (!fn) return () => false;
+  if (fn !== defaultSessionAlive) return fn;
+  let cached: Set<string> | null = null;
+  return (session) => {
+    cached ??= scanLiveResumedSessions();
+    return cached.has(session);
+  };
+}
 
 /** The real git, hostname, clock and UUID source; tests pass their own `RegistryDeps`. */
 export const realDeps: RegistryDeps = {
@@ -106,6 +133,7 @@ export const realDeps: RegistryDeps = {
       return (error as NodeJS.ErrnoException).code === 'EPERM';
     }
   },
+  sessionAlive: defaultSessionAlive,
 };
 
 type Clone = { worktree: string; registry: string };
@@ -179,7 +207,15 @@ export function sessionIdentity(
 }
 
 /** Earlier sessions of this campaign in this worktree (`supersededSessions`). */
-function predecessors(campaignDir: string, clone: Clone, session: string, hostScoped: boolean, records: PeerRecord[], deps: RegistryDeps): string[] {
+function predecessors(
+  campaignDir: string,
+  clone: Clone,
+  session: string,
+  hostScoped: boolean,
+  records: PeerRecord[],
+  deps: RegistryDeps,
+  sessionAlive: (session: string) => boolean,
+): string[] {
   const own = records.find((r) => r.session === session);
   return supersededSessions(
     records,
@@ -193,6 +229,7 @@ function predecessors(campaignDir: string, clone: Clone, session: string, hostSc
       startedAtMs: own ? Date.parse(own.started_at) : null,
     },
     deps.pidAlive,
+    sessionAlive,
   );
 }
 
@@ -252,14 +289,15 @@ function selfIdentity(campaignDir: string, clone: Clone, entries: RegistryEntry[
   const session = id.session ?? '';
   const records = recordsOf(entries);
   const own = records.find((r) => r.session === session);
+  const sessionAlive = sessionAliveFor(deps);
   return {
     session,
     worktree: clone.worktree,
     host: deps.hostname(),
     host_session: own?.host_session ?? null,
     manager_session: readCoordination(campaignDir).manager_session,
-    superseded: predecessors(campaignDir, clone, session, id.hostScoped, records, deps),
-    gone: goneSessions(records, deps.hostname(), session, deps.pidAlive),
+    superseded: predecessors(campaignDir, clone, session, id.hostScoped, records, deps, sessionAlive),
+    gone: goneSessions(records, deps.hostname(), session, deps.pidAlive, sessionAlive),
   };
 }
 
@@ -278,7 +316,7 @@ export const sameCampaignDir = (peer: { campaign_dir?: string }, dir: string): b
 export function ownerGoneForCampaign(campaignDir: string, deps: RegistryDeps = realDeps): (at: number) => boolean {
   const clone = resolveClone(campaignDir, deps);
   const records = clone ? recordsOf(readRegistry(clone.registry, deps.nowMs()).entries).filter((r) => sameCampaignDir(r, campaignDir)) : [];
-  return ownerGoneAt(records, deps.hostname(), deps.pidAlive);
+  return ownerGoneAt(records, deps.hostname(), deps.pidAlive, sessionAliveFor(deps));
 }
 
 /**
@@ -327,6 +365,35 @@ export function refreshHeartbeatForCampaign(campaignDir: string, deps: RegistryD
     const own = records.find((r) => r.session === session);
     if (!own) return false;
     warnUnreadable(heartbeat(campaignDir, clone, own.turn, null, deps));
+    return true;
+  });
+}
+
+/**
+ * Updates an existing registry record's `host_pid` in place when a session is resumed under a new
+ * process id, preserving `turn`, `started_at`, `heartbeat_at`, `claims`, `role`, `manager_session`,
+ * `host_session`, `worktree` and `campaign_dir`. Never creates a record or mints a token, never
+ * modifies another host's record, and is a no-op when no record exists or `host_pid` already
+ * matches. Returns true only when the record was rewritten with the new pid.
+ */
+export function refreshSessionPidForCampaign(
+  campaignDir: string,
+  deps: RegistryDeps = realDeps,
+  opts: { session?: string | null; pid?: number | null } = {},
+): boolean {
+  return bestEffort(() => {
+    const clone = resolveClone(campaignDir, deps);
+    if (!clone) return false;
+    const session = opts.session !== undefined ? opts.session : sessionIdentity(campaignDir, deps).session;
+    if (!session || !isSessionId(session)) return false;
+    const pid = opts.pid !== undefined ? opts.pid : deps.hostPid();
+    if (!isPid(pid)) return false;
+    const file = path.join(clone.registry, `${session}.json`);
+    if (!fs.existsSync(file)) return false;
+    const existing = parseRecord(fs.readFileSync(file, 'utf-8'));
+    if (!existing || existing.session !== session || existing.host !== deps.hostname()) return false;
+    if (existing.host_pid === pid) return false;
+    writeJsonAtomic(file, { ...existing, host_pid: pid });
     return true;
   });
 }
@@ -404,14 +471,15 @@ function heartbeat(campaignDir: string, clone: Clone, turn: number, hostSession:
   }
   fs.mkdirSync(clone.registry, { recursive: true });
   const records = recordsOf(readRegistry(clone.registry, deps.nowMs()).entries);
+  const sessionAlive = sessionAliveFor(deps);
   const self: SelfIdentity = {
     session,
     worktree: clone.worktree,
     host,
     host_session: null,
     manager_session: null,
-    superseded: predecessors(campaignDir, clone, session, id.hostScoped, records, deps),
-    gone: goneSessions(records, host, session, deps.pidAlive),
+    superseded: predecessors(campaignDir, clone, session, id.hostScoped, records, deps, sessionAlive),
+    gone: goneSessions(records, host, session, deps.pidAlive, sessionAlive),
   };
   const own = records.find((r) => r.session === session);
   const nowMs = deps.nowMs();
@@ -471,12 +539,58 @@ function release(campaignDir: string, clone: Clone, deps: RegistryDeps): string 
 
 const optional = (flags: Flags, key: string): string | null => (typeof flags[key] === 'string' ? (flags[key] as string) : null);
 
+function readHookStdin(): string {
+  if (process.stdin.isTTY) return '';
+  try {
+    return fs.readFileSync(0, 'utf-8');
+  } catch {
+    return '';
+  }
+}
+
+function parseHookPayload(raw: string): { session: string | null; cwd: string | null } {
+  if (!raw.trim()) return { session: null, cwd: null };
+  try {
+    const parsed = JSON.parse(raw) as { session_id?: unknown; cwd?: unknown };
+    const session = isSessionId(parsed?.session_id) ? parsed.session_id : null;
+    const cwd = typeof parsed?.cwd === 'string' && parsed.cwd.trim() ? parsed.cwd : null;
+    return { session, cwd };
+  } catch {
+    return { session: null, cwd: null };
+  }
+}
+
 /** Runs one subcommand; returns the exit code and the text for stdout or stderr. */
-export function run(argv: string[], deps: RegistryDeps = realDeps): { code: number; out?: string; err?: string } {
+export function run(argv: string[], deps: RegistryDeps = realDeps, hookStdin?: string): { code: number; out?: string; err?: string } {
   const [sub, ...rest] = argv;
   const flags = parseFlags(rest);
-  const known = sub === 'heartbeat' ? ['campaign-dir', 'turn', 'host-session'] : sub === 'detect' ? ['campaign-dir', 'issue', 'issues'] : ['campaign-dir'];
-  if (!['heartbeat', 'detect', 'release'].includes(sub ?? '') || unknownFlagKeys(flags, known).length) return { code: 2, err: USAGE };
+  const known =
+    sub === 'heartbeat'
+      ? ['campaign-dir', 'turn', 'host-session']
+      : sub === 'detect'
+        ? ['campaign-dir', 'issue', 'issues']
+        : sub === 'refresh'
+          ? ['campaign-dir', 'session', 'pid', 'hook']
+          : ['campaign-dir'];
+  if (!['heartbeat', 'detect', 'refresh', 'release'].includes(sub ?? '') || unknownFlagKeys(flags, known).length) return { code: 2, err: USAGE };
+  if (sub === 'refresh') {
+    const isHook = flags.hook === true;
+    const hook = isHook ? parseHookPayload(hookStdin ?? readHookStdin()) : { session: null, cwd: null };
+    const sessionFlag = optional(flags, 'session');
+    if (sessionFlag !== null && !isSessionId(sessionFlag)) return isHook ? { code: 0 } : { code: 2, err: `--session must be a valid session id.\n${USAGE}` };
+    const pidFlag = optional(flags, 'pid');
+    const parsedPid = pidFlag === null ? null : Number(pidFlag.trim());
+    if (pidFlag !== null && (!pidFlag.trim() || !isPid(parsedPid))) return isHook ? { code: 0 } : { code: 2, err: `--pid must be a positive whole number.\n${USAGE}` };
+    const campaignDir = path.resolve(optional(flags, 'campaign-dir') ?? (hook.cwd ? path.join(hook.cwd, '.blackhole') : '.blackhole'));
+    if (!isHook && !resolveClone(campaignDir, deps)) return { code: 1, err: `peer-campaigns: cannot resolve the git common dir for ${campaignDir}` };
+    const session = sessionFlag ?? hook.session ?? undefined;
+    const pid = parsedPid !== null ? parsedPid : undefined;
+    const updated = refreshSessionPidForCampaign(campaignDir, deps, { ...(session !== undefined ? { session } : {}), ...(pid !== undefined ? { pid } : {}) });
+    if (isHook) return { code: 0 };
+    const resolvedSession = session ?? sessionIdentity(campaignDir, deps).session;
+    const resolvedPid = pid ?? deps.hostPid();
+    return { code: 0, out: updated ? `Refresh: session ${resolvedSession} pid updated to ${resolvedPid}.` : 'Refresh: no record updated.' };
+  }
   const turnFlag = optional(flags, 'turn');
   const turn = turnFlag === null || !turnFlag.trim() ? Number.NaN : Number(turnFlag);
   const hostSession = optional(flags, 'host-session');
