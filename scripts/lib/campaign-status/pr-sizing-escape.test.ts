@@ -121,4 +121,50 @@ describe('computePrSizingEscapeRate', () => {
       entriesSpy.mockRestore();
     }
   });
+
+  test('ignores BLOCK findings with unparseable created_at linked by pr_ref (#3510)', () => {
+    const queue = { issues: { '1': { status: 'merged', pr: 50 } } };
+    const ledger = {
+      findings: [
+        { severity: 'BLOCK', pr_ref: 50, created_at: 'not-a-date' },
+      ],
+    };
+    const rate = computePrSizingEscapeRate(queue, ledger, [pr(50, [1])], started);
+    expect(rate.singleton).toEqual({ merged_prs: 1, post_merge_regressions: 0, escape_rate: 0 });
+  });
+
+  test('ignores BLOCK findings with unparseable created_at linked by issue_ref while still counting valid post-merge findings (#3510)', () => {
+    const queue = {
+      issues: {
+        '1': { status: 'merged', pr: 50 },
+        '2': { status: 'merged', pr: 51 },
+      },
+    };
+    const mergedPrs = [pr(50, [1]), pr(51, [2])];
+
+    // Only unparseable issue_ref finding -> 0 regressions
+    const onlyInvalid = computePrSizingEscapeRate(
+      queue,
+      { findings: [{ severity: 'BLOCK', issue_ref: 1, created_at: 'invalid-timestamp' }] },
+      [pr(50, [1])],
+      started,
+    );
+    expect(onlyInvalid.singleton).toEqual({ merged_prs: 1, post_merge_regressions: 0, escape_rate: 0 });
+
+    // Mix of unparseable issue_ref/pr_ref findings and one valid post-merge finding on the same PR/issue -> 1 regression
+    const mixed = computePrSizingEscapeRate(
+      queue,
+      {
+        findings: [
+          { severity: 'BLOCK', issue_ref: 1, created_at: 'not-a-date' },
+          { severity: 'HIGH', pr_ref: 50, created_at: 'garbage' },
+          { severity: 'BLOCK', issue_ref: 1, created_at: '2026-02-10T00:00:00.000Z' },
+          { severity: 'CRITICAL', issue_ref: 2, created_at: 'not-a-date' },
+        ],
+      },
+      mergedPrs,
+      started,
+    );
+    expect(mixed.singleton).toEqual({ merged_prs: 2, post_merge_regressions: 1, escape_rate: 0.5 });
+  });
 });

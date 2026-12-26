@@ -48,7 +48,9 @@ function indexBlockFindings(findings: LedgerFinding[]): FindingsIndex {
     const hasPr = f.pr_ref != null;
     const hasIssue = f.issue_ref != null;
     if (!hasPr && !hasIssue) continue;
-    const item: IndexedFinding = { idx, createdMs: Date.parse(f.created_at) };
+    const createdMs = Date.parse(f.created_at);
+    if (Number.isNaN(createdMs)) continue;
+    const item: IndexedFinding = { idx, createdMs };
     if (hasPr) {
       const list = byPr.get(f.pr_ref as number);
       if (list) list.push(item);
