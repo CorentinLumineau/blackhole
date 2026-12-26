@@ -8,7 +8,8 @@ import {
   shouldFetchJobsForRun,
 } from './lib/cancel-stale-queued-runs.ts';
 import { runGhApi } from './lib/forge-adapter/cli.ts';
-import { readOriginUrl, repoPathFromOrigin } from './lib/forge-detection.ts';
+import { repoSlugFromOrigin } from './lib/forge-adapter/github-rest.ts';
+import { readOriginUrl } from './lib/forge-detection.ts';
 
 // Usage: bun run scripts/cancel-stale-queued-runs.ts [--repo owner/name] [--min-age-hours 24]
 //   [--max-pages 5] (--dry-run | --apply)
@@ -42,10 +43,7 @@ const maxPages =
   flags['max-pages'] === undefined ? 5 : typeof flags['max-pages'] === 'string' ? Number(flags['max-pages']) : NaN;
 if (!Number.isInteger(maxPages) || maxPages < 1) fail('--max-pages needs a positive integer');
 
-const repoRoot = `${import.meta.dir}/..`;
-const origin = readOriginUrl(repoRoot);
-const repoFromOrigin = repoPathFromOrigin(origin)?.path ?? null;
-const repo = typeof flags.repo === 'string' ? flags.repo : repoFromOrigin;
+const repo = typeof flags.repo === 'string' ? flags.repo : repoSlugFromOrigin(readOriginUrl(process.cwd()));
 if (!repo) fail('could not resolve repo; pass --repo owner/name');
 
 type WorkflowRunRow = { id: number; status: string; created_at: string; name?: string; head_branch?: string | null };
