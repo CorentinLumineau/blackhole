@@ -19,10 +19,9 @@ describe('ci-verdict CLI', () => {
   test('exits 2 on missing --checks or malformed --required', () => {
     expect(spawnSync('bun', ['run', script], { encoding: 'utf-8' }).status).toBe(2);
     expect(spawnSync('bun', ['run', script, '--checks', 'x.json', '--required'], { encoding: 'utf-8' }).status).toBe(2);
-    expect(spawnSync('bun', ['run', script, '--checks', 'x.json', '--required', '   '], { encoding: 'utf-8' }).status).toBe(2);
   });
 
-  test('#3490 exits 2 on bare or empty --config, --checks, or --runs instead of failing open', () => {
+  test('#3490 exits 2 on bare or empty --config, --checks, --runs, or --required instead of failing open', () => {
     withFiles((dir) => {
       const greenFile = path.join(dir, 'green.json');
       const runsFile = path.join(dir, 'runs.json');
@@ -32,7 +31,7 @@ describe('ci-verdict CLI', () => {
         const res = spawnSync('bun', ['run', script, ...args], { cwd: dir, encoding: 'utf-8' });
         expect(res.status).toBe(2);
         expect(res.stdout).toBe('');
-        expect(res.stderr).toContain('Usage:');
+        expect(res.stderr).toMatch(/^Usage:/);
       };
 
       expectUsageError(['--checks', greenFile, '--config', '--runs', runsFile]);
@@ -44,6 +43,7 @@ describe('ci-verdict CLI', () => {
       expectUsageError(['--checks', greenFile, '--runs', '']);
       expectUsageError(['--checks', greenFile, '--runs', '   ']);
       expectUsageError(['--checks', greenFile, '--runs']);
+      expectUsageError(['--checks', greenFile, '--required', '   ']);
     });
   });
 
