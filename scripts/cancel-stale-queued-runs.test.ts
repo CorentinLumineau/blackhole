@@ -93,4 +93,22 @@ describe('cancel-stale-queued-runs CLI', () => {
       fs.rmSync(dir, { recursive: true, force: true });
     }
   });
+
+  test('without --repo, refuses an origin that is not on GitHub', () => {
+    const dir = makeTempDir('cancel-stale-host');
+    try {
+      expect(spawnSync('git', ['init', '-q', dir]).status).toBe(0);
+      expect(spawnSync('git', ['-C', dir, 'remote', 'add', 'origin', 'https://gitlab.com/acme/other.git']).status).toBe(0);
+      const binDir = makeFakeGh(dir, `echo '{"workflow_runs":[]}'`);
+      const r = spawnSync('bun', ['run', script, '--dry-run'], {
+        cwd: dir,
+        encoding: 'utf-8',
+        env: { ...process.env, PATH: `${binDir}${path.delimiter}${process.env.PATH ?? ''}` },
+      });
+      expect(r.status).toBe(2);
+      expect(r.stderr).toContain('could not resolve repo');
+    } finally {
+      fs.rmSync(dir, { recursive: true, force: true });
+    }
+  });
 });
