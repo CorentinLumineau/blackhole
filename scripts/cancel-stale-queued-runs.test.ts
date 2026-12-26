@@ -69,4 +69,28 @@ describe('cancel-stale-queued-runs CLI', () => {
       fs.rmSync(dir, { recursive: true, force: true });
     }
   });
+
+  test('without --repo, resolves the origin of the working directory, not of the plugin checkout', () => {
+    const dir = makeTempDir('cancel-stale-cwd');
+    try {
+      expect(spawnSync('git', ['init', '-q', dir]).status).toBe(0);
+      expect(spawnSync('git', ['-C', dir, 'remote', 'add', 'origin', 'https://github.com/acme/other.git']).status).toBe(0);
+      const binDir = makeFakeGh(
+        dir,
+        `case "$*" in
+          *"repos/acme/other/actions/runs?status=queued"*) echo '{"workflow_runs":[]}' ;;
+          *) echo "unexpected: $*" >&2; exit 97 ;;
+        esac`,
+      );
+      const r = spawnSync('bun', ['run', script, '--dry-run'], {
+        cwd: dir,
+        encoding: 'utf-8',
+        env: { ...process.env, PATH: `${binDir}${path.delimiter}${process.env.PATH ?? ''}` },
+      });
+      expect(r.stderr).toContain('repo=acme/other');
+      expect(r.status).toBe(0);
+    } finally {
+      fs.rmSync(dir, { recursive: true, force: true });
+    }
+  });
 });

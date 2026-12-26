@@ -42,8 +42,7 @@ const maxPages =
   flags['max-pages'] === undefined ? 5 : typeof flags['max-pages'] === 'string' ? Number(flags['max-pages']) : NaN;
 if (!Number.isInteger(maxPages) || maxPages < 1) fail('--max-pages needs a positive integer');
 
-const repoRoot = `${import.meta.dir}/..`;
-const origin = readOriginUrl(repoRoot);
+const origin = readOriginUrl(process.cwd());
 const repoFromOrigin = repoPathFromOrigin(origin)?.path ?? null;
 const repo = typeof flags.repo === 'string' ? flags.repo : repoFromOrigin;
 if (!repo) fail('could not resolve repo; pass --repo owner/name');
