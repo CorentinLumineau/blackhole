@@ -265,6 +265,42 @@ describe('companion-file-sync journeys summary repair (issue #728, retargeted is
     }
   });
 
+  test('#3566 replaces an existing empty summary: placeholder in place and is idempotent', () => {
+    for (const placeholder of ['summary:\n', 'summary:   \n', 'summary:\nsummary:\n']) {
+      const repo = makeFixtureRepo();
+      try {
+        writeJourneysDoc(repo, placeholder);
+        expect(needsJourneysSummaryRepair(repo)).toBe(true);
+        const first = repairJourneysSummary(repo);
+        expect(first?.vcode).toBe('V-ADA-09');
+        expect(needsJourneysSummaryRepair(repo)).toBe(false);
+        expect(repairJourneysSummary(repo)).toBeNull();
+        const content = fs.readFileSync(path.join(repo, journeysRelPath), 'utf-8');
+        expect(content.match(/^\s*summary\s*:/gm)).toHaveLength(1);
+        expect(content).toContain(
+          'summary: "User-journey inventory the ux-coherence hunt kind audits core-job coverage against"',
+        );
+      } finally {
+        fs.rmSync(repo, { recursive: true, force: true });
+      }
+    }
+  });
+
+  test('#3566 adds frontmatter cleanly without a stray blank line when journeys.md has no frontmatter', () => {
+    const repo = makeFixtureRepo();
+    try {
+      fs.mkdirSync(path.join(repo, 'documentation', 'reference'), { recursive: true });
+      fs.writeFileSync(path.join(repo, journeysRelPath), '# User Journeys\n', 'utf-8');
+      expect(repairJourneysSummary(repo)?.vcode).toBe('V-ADA-09');
+      expect(needsJourneysSummaryRepair(repo)).toBe(false);
+      expect(fs.readFileSync(path.join(repo, journeysRelPath), 'utf-8')).toBe(
+        '---\nsummary: "User-journey inventory the ux-coherence hunt kind audits core-job coverage against"\n---\n# User Journeys\n',
+      );
+    } finally {
+      fs.rmSync(repo, { recursive: true, force: true });
+    }
+  });
+
   test('no-op when documentation/reference/journeys.md is absent', () => {
     const repo = makeFixtureRepo();
     try {
