@@ -245,6 +245,19 @@ describe('decide mode', () => {
     expect(await prompts('dispatch', {})).toEqual(['implement #5', 'review #5']);
   });
 
+  test('every role that reads the issue is given the one command that judges its text', async () => {
+    const command = 'bun run --cwd /p scripts/issue-text.ts --campaign-dir /r/.blackhole --issue <N>';
+    const calls = [
+      ...(await run({ mode: 'decide', ...BASE, issues: [{ issue: 5 }, { issue: 6, route: {} }, { issue: 7, route: { needs_research: true } }] }, { agent: () => PLANNED })).calls,
+      ...(await run({ mode: 'dispatch', ...BASE, issues: [{ issue: 5, route: {} }] }, { agent: answer({ exit: 0 }) })).calls,
+    ];
+    for (const name of ['router', 'planner', 'investigator', 'implementer', 'reviewer']) {
+      const prompts = byRole(calls, name).map((c) => String(c.prompt));
+      expect(prompts.length).toBeGreaterThan(0);
+      for (const prompt of prompts) expect(prompt).toContain(command);
+    }
+  });
+
   test('an issue outside any milestone gets no milestone wording', async () => {
     const { calls } = await run({ mode: 'decide', ...BASE, issues: [{ issue: 5, route: {} }] }, { agent: answer(null) });
     expect(String(calls[0].prompt)).not.toContain('milestone');
@@ -1181,7 +1194,7 @@ describe('decide plan critic', () => {
   test('the critic prompt holds the issue, the plan path and the repo, and nothing from the planner, the route or the brief', async () => {
     const { calls } = await decide({}, { brief: 'BRIEF-GOALS' });
     const { prompt } = calls[2];
-    for (const part of ['#5', '/r/.blackhole/plans/issue-5.md', '/p/skills/blackhole/references/worker-schemas.md', 'git -C /r show', 'plan_base_commit', 'Write no file', 'spawn nothing']) expect(prompt).toContain(part);
+    for (const part of ['#5', '/r/.blackhole/plans/issue-5.md', '/p/skills/blackhole/references/worker-schemas.md', 'git -C /r show', 'plan_base_commit', 'as `not_read`', 'Write no file', 'spawn nothing']) expect(prompt).toContain(part);
     for (const leak of ['PLANNER-REASONING', 'ROUTE-RATIONALE', 'BRIEF-GOALS', 'plan_mode', 'queue.json']) expect(prompt).not.toContain(leak);
   });
 
@@ -1207,7 +1220,7 @@ describe('decide plan critic', () => {
     expect(outcome.outcome).toBe('implement');
   });
 
-  test.each([[null], [{}], [new Error('boom')]])('a critic answering %p is recorded as not run and does not block', async (answer) => {
+  test.each([[null], [{}], [{ findings: [], not_read: 'issue #5 waits' }], [{ findings: [GAP], not_read: 'issue #6 waits' }], [new Error('boom')]])('a critic answering %p is recorded as not run and does not block', async (answer) => {
     const { outcome, labels } = await decide({ critics: [answer] });
     expect(labels).toHaveLength(3);
     expect(outcome.outcome).toBe('implement');

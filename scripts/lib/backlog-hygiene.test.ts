@@ -33,6 +33,7 @@ const makeIssue = (number: number, extra: Partial<ForgeIssue> = {}): ForgeIssue 
   milestone: null,
   state: 'OPEN',
   updatedAt: STALE_TIME,
+  authorAssociation: 'OWNER',
   ...extra,
 });
 
@@ -301,6 +302,29 @@ describe('gateCloseProposal and closeCandidates', () => {
       gateCloseProposal(dup(9), { issue, duplicateTarget: makeIssue(9, { state: 'CLOSED' }), queue: null }).admitted,
     ).toBe(false);
     expect(gateCloseProposal(dup(999), { issue, duplicateTarget: null, queue: null }).admitted).toBe(false);
+  });
+
+  test('an issue that waits for the owner to accept it is neither closed nor the duplicate another one is closed for', () => {
+    const issue = makeIssue(10);
+    const dup: CloseProposal = { number: 10, verdict: 'duplicate', evidence: { duplicate_of: 9, note: 'same work' }, refutations: validDone().refutations };
+    const gate = (held: string) => gateCloseProposal(dup, { issue, duplicateTarget: makeIssue(9), queue: { issues: { [held]: { status: 'blocked', awaiting_acceptance: true } } } });
+    expect(gate('8').admitted).toBe(true);
+    expect(gate('9')).toEqual({ admitted: false, reason: 'duplicate target #9 waits for the owner to accept it' });
+    expect(gate('10')).toEqual({ admitted: false, reason: 'issue #10 waits for the owner to accept it' });
+  });
+
+  test.each([
+    ['an outside author and no queue entry', { authorAssociation: 'NONE', author: { login: 'someone' } }, undefined, false],
+    ['no author data and no queue entry', { authorAssociation: undefined }, undefined, false],
+    ['a listed bot and no queue entry', { authorAssociation: 'NONE', author: { login: 'helper[bot]' } }, undefined, true],
+    ['an entry whose accepted text was edited since', { authorAssociation: 'NONE' }, { status: 'ready', accepted_text: 'other' }, false],
+  ])('an issue with %s is a candidate or a duplicate target only when its text may be read', (_name, extra, entry, free) => {
+    const trusted = new Set(['helper[bot]']);
+    const queue: QueueJson = { issues: entry ? { '9': entry } : {} };
+    const row = makeIssue(9, extra);
+    expect(closeCandidates({ issues: [row], prs: [], queue, trusted }).map((c) => c.number)).toEqual(free ? [9] : []);
+    const dup: CloseProposal = { number: 10, verdict: 'duplicate', evidence: { duplicate_of: 9, note: 'same work' }, refutations: validDone().refutations };
+    expect(gateCloseProposal(dup, { issue: makeIssue(10), duplicateTarget: row, queue, trusted }).admitted).toBe(free);
   });
 
   test('rejects tracking issues (open - [ ] #N children, tracking/epic label) and Dependency Dashboard even with perfect evidence', () => {

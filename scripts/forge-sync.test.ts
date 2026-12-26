@@ -7,6 +7,7 @@ import { collectStatusReport } from './lib/campaign-status/collect.ts';
 import { readShownIds } from './lib/campaign-status/pending-decisions.ts';
 import { findLedgerSchemaDrift } from './checks/ledger-schema.check.ts';
 import { runForgeSync, summaryLine } from './forge-sync.ts';
+import { textDigest } from './lib/author-trust.ts';
 import { claimRecord, memoryStore } from './lib/claim-ref-fake.ts';
 import { acquireClaims, claimHolder, gitClaimStore, releaseClaims, type ClaimStore } from './lib/claim-ref.ts';
 import { GIT_REPO_ENV_VARS } from './lib/git-env-guard.ts';
@@ -23,7 +24,7 @@ import type { DetectedPeer, DetectResult } from './lib/peer-campaigns.ts';
 import { run as peerCampaigns } from './peer-campaigns.ts';
 
 const NOW = '2026-11-17T12:00:00.000Z';
-const issue = (number: number, extra: Partial<ForgeIssue> = {}): ForgeIssue => ({ number, title: `Issue ${number}`, body: '', labels: [], milestone: null, state: 'OPEN', ...extra });
+const issue = (number: number, extra: Partial<ForgeIssue> = {}): ForgeIssue => ({ number, title: `Issue ${number}`, body: '', labels: [], milestone: null, state: 'OPEN', author: { login: 'owner' }, authorAssociation: 'OWNER', ...extra });
 
 // The landing read of a PR outside the list goes past the fake adapter: without this it would call the instance `gt` is logged in to.
 let gt: ReturnType<typeof spyOn<typeof gtCli, 'runGtApiJson'>>;
@@ -313,6 +314,163 @@ describe('forge-sync from a fresh checkout (only config.json)', () => {
   test('the new ledger is written through the guard too (no stray .tmp left)', async () => {
     await runForgeSync(campaign(), { adapter: forge(), now: NOW });
     expect(fs.readdirSync(campaign()).filter((f) => f.endsWith('.tmp'))).toEqual([]);
+  });
+});
+
+describe('forge-sync of issues by authors who are not trusted', () => {
+  const by = (login: string, extra: Partial<ForgeIssue> = {}) => ({ author: { login }, authorAssociation: undefined, ...extra });
+  const configure = (extra: Record<string, unknown>) => fs.writeFileSync(path.join(campaign(), 'config.json'), JSON.stringify({ repo: 'acme/widgets', forge: 'gitea', merge_mode: 'leave-open', ...extra }));
+
+  test('reads each unlisted author once where the rows state no association, and says who waits', async () => {
+    configure({ trusted_authors: ['helper[bot]'] });
+    const adapter = fakeForge({
+      issues: [issue(1, by('dev')), issue(2, by('someone')), issue(3, by('someone')), issue(4, by('helper[bot]')), issue(5, { author: undefined, authorAssociation: undefined })],
+      prs: { all: [] },
+      associations: { dev: 'COLLABORATOR', someone: 'NONE' },
+    });
+    const r = await runForgeSync(campaign(), { adapter, now: NOW });
+    expect(adapter.calls.filter((c) => c.startsWith('association:'))).toEqual(['association:dev', 'association:someone']);
+    const queue = read('queue.json').issues as Record<string, { status: string }>;
+    expect(Object.entries(queue).filter(([, e]) => e.status === 'ready').map(([n]) => n)).toEqual(['1', '4']);
+    expect(summaryLine(r, {})).toContain('waits for the owner to accept it (#2 Issue by someone; #3 Issue by someone; #5 Issue by an unknown author)');
+    const { report } = await collectStatusReport(campaign(), false, NOW, adapter);
+    expect(report.waiting_on_owner.map((i) => i.issue)).toEqual([2, 3, 5]);
+  });
+
+  test('an access that cannot be read is named once, and what that author filed waits', async () => {
+    const errors = spyOn(console, 'error').mockImplementation(() => {});
+    try {
+      await runForgeSync(campaign(), { adapter: fakeForge({ issues: [issue(1), issue(2, by('someone')), issue(3, by('someone'))], prs: { all: [] }, associations: {} }), now: NOW });
+      const lines = errors.mock.calls.map((call) => String(call[0])).filter((line) => line.includes('the access of'));
+      expect(lines).toHaveLength(1);
+      expect(lines[0]).toContain('trusted_authors');
+    } finally {
+      errors.mockRestore();
+    }
+    const queue = read('queue.json').issues as Record<string, { status: string }>;
+    expect([queue['1'].status, queue['2'].status, queue['3'].status]).toEqual(['ready', 'blocked', 'blocked']);
+  });
+
+  test.each([
+    ['gitea', 'list the author'],
+    ['github', 'label it'],
+    ['gitlab', 'list the author'],
+  ] as const)('on %s a trusted, listed, outside and unknown author is judged alike, and the note says to %s', async (forge, how) => {
+    configure({ forge, trusted_authors: ['helper[bot]'] });
+    const issues = [issue(1, by('someone')), issue(2, by('other[bot]')), issue(3, by('helper[bot]')), issue(4, by('dev')), issue(5, { author: undefined, authorAssociation: undefined })];
+    const comments = Object.fromEntries([1, 2, 5].map((n) => [n, []]));
+    await runForgeSync(campaign(), { adapter: fakeForge({ forge, issues, prs: { all: [] }, comments, associations: { someone: 'NONE', 'other[bot]': 'NONE', dev: 'COLLABORATOR' } }), now: NOW });
+    const queue = read('queue.json').issues as Record<string, { status: string; notes: string }>;
+    expect([1, 2, 3, 4, 5].map((n) => queue[String(n)].status)).toEqual(['blocked', 'blocked', 'ready', 'ready', 'blocked']);
+    expect(queue['1'].notes).toStartWith(`awaiting-owner: filed by an outside account, ${how}`);
+  });
+
+  test.each([
+    ['set after the last edit', '2026-11-17T11:00:00Z', 'ready'],
+    ['set before the last edit', '2026-11-17T09:00:00Z', 'blocked'],
+    ['set by the author or by nobody known', null, 'blocked'],
+  ])('the label ready %s leaves the issue %s', async (_name, labelled, status) => {
+    configure({ forge: 'github' });
+    const issues = [issue(1, by('someone', { authorAssociation: 'NONE', labels: [{ name: 'ready' }] }))];
+    await runForgeSync(campaign(), { adapter: fakeForge({ forge: 'github', issues, prs: { all: [] }, comments: { 1: [] }, textTimes: { 1: { edited: '2026-11-17T10:00:00Z', labelled } } }), now: NOW });
+    expect((read('queue.json').issues as Record<string, { status: string }>)['1'].status).toBe(status);
+  });
+
+  test('an acceptance of a text that came after the list was read queues the issue with that text, not with the one in the list', async () => {
+    configure({ forge: 'github' });
+    const listed = issue(1, by('someone', { authorAssociation: 'NONE', body: 'As CSV.' }));
+    const edited = { ...listed, body: 'As PDF.' };
+    const comments = { 1: [{ id: 1, body: 'Owner decision PD-0', createdAt: '2026-11-17T11:00:00Z', authorAssociation: 'OWNER' }] };
+    const textTimes = { 1: { body: edited.body, edited: '2026-11-17T10:00:00Z', labelled: null } };
+    const sync = async (row: ForgeIssue) => {
+      await runForgeSync(campaign(), { adapter: fakeForge({ forge: 'github', issues: [row], prs: { all: [] }, comments, textTimes }), now: NOW });
+      return (read('queue.json').issues as Record<string, { status: string; accepted_text?: string }>)['1'];
+    };
+    const first = await sync(listed);
+    expect(first).toMatchObject({ status: 'blocked', awaiting_acceptance: true, title: 'Issue by someone' });
+    expect(first).not.toHaveProperty('accepted_text');
+    expect(await sync(edited)).toMatchObject({ status: 'ready', accepted_text: textDigest(edited) });
+  });
+
+  test.each(['gitea', 'gitlab'] as const)('on %s neither a comment of the owner nor the label accepts an outside issue, whenever its text was edited', async (forge) => {
+    configure({ forge });
+    const said = Date.parse('2026-11-17T11:00:00.000Z');
+    // The update time of a comment alone, of an edit in the same second, and of an edit one second later.
+    for (const ms of [0, 400, 1000]) {
+      const row = issue(1, by('someone', { labels: [{ name: 'ready' }], updatedAt: new Date(said + ms).toISOString() }));
+      const comments = { 1: [{ id: 1, body: 'Owner decision PD-0', createdAt: new Date(said).toISOString(), authorAssociation: 'OWNER' }] };
+      await runForgeSync(campaign(), { adapter: fakeForge({ forge, issues: [row], prs: { all: [] }, comments, associations: { someone: 'NONE' } }), now: NOW });
+      expect((read('queue.json').issues as Record<string, unknown>)['1']).toMatchObject({ status: 'blocked', awaiting_acceptance: true, title: 'Issue by someone' });
+    }
+  });
+
+  test('an acceptance that cannot be read is named, and the issue waits', async () => {
+    configure({ forge: 'github' });
+    const errors = spyOn(console, 'error').mockImplementation(() => {});
+    try {
+      await runForgeSync(campaign(), { adapter: fakeForge({ forge: 'github', issues: [issue(1, by('someone', { authorAssociation: 'NONE' }))], prs: { all: [] } }), now: NOW });
+      expect(errors.mock.calls.map((call) => String(call[0])).filter((line) => line.includes('the acceptance of #1 not read'))).toHaveLength(1);
+    } finally {
+      errors.mockRestore();
+    }
+    expect((read('queue.json').issues as Record<string, { status: string }>)['1'].status).toBe('blocked');
+  });
+
+  test('a fork pull request holds its issue when the access read says its author is trusted', async () => {
+    const fork = (login: string): ForgePr => ({ number: 9, title: 'p', body: 'Closes #1', headRefName: 'patch-1', headRepoIsFork: true, author: { login }, state: 'OPEN', mergedAt: null });
+    for (const [login, status] of [['dev', 'blocked'], ['someone', 'ready']]) {
+      fs.rmSync(path.join(campaign(), 'queue.json'), { force: true });
+      await runForgeSync(campaign(), { adapter: fakeForge({ issues: [issue(1)], prs: { all: [fork(login)] }, associations: { dev: 'COLLABORATOR', someone: 'NONE' } }), now: NOW });
+      expect((read('queue.json').issues as Record<string, { status: string }>)['1'].status).toBe(status);
+    }
+  });
+
+  test('of the comments only the acceptance phrase of an owner, after the last edit, releases a waiting issue', async () => {
+    configure({ forge: 'github' });
+    const issues = [issue(1, by('someone', { authorAssociation: 'NONE', updatedAt: '2026-11-17T13:30:00.000Z' }))];
+    const after = async (body: string, authorAssociation = 'OWNER', edited = '2026-11-17T12:30:00Z') => {
+      fs.rmSync(path.join(campaign(), 'queue.json'), { force: true });
+      await runForgeSync(campaign(), { adapter: fakeForge({ forge: 'github', issues, prs: { all: [] }, comments: { 1: [] } }), now: NOW });
+      const comments = { 1: [{ id: 1, body, createdAt: '2026-11-17T13:00:00.000Z', authorAssociation }] };
+      await runForgeSync(campaign(), { adapter: fakeForge({ forge: 'github', issues, prs: { all: [] }, comments, textTimes: { 1: { edited, labelled: null } } }), now: '2026-11-17T14:00:00.000Z' });
+      return (read('queue.json').issues as Record<string, { status: string }>)['1'].status;
+    };
+    expect(await after('Owner decision PD-0')).toBe('ready');
+    expect(await after('Owner decision PD-0', 'OWNER', '2026-11-17T13:10:00Z')).toBe('blocked');
+    expect(await after('Owner decision PD-0', 'NONE')).toBe('blocked');
+    expect(await after('> Owner decision PD-0\n\nNo.')).toBe('blocked');
+    expect(await after('Owner decision PD-12: use CSV')).toBe('blocked');
+  });
+
+  test('the status page reads no dependency from a text edited since the owner accepted it', async () => {
+    const accepted = issue(1, by('someone', { body: 'As CSV.' }));
+    fs.writeFileSync(path.join(campaign(), 'queue.json'), JSON.stringify({ issues: { '1': { title: 'Issue 1', status: 'ready', phase: 'plan', pr: null, accepted_text: textDigest(accepted) } } }));
+    fs.writeFileSync(path.join(campaign(), 'findings-ledger.json'), JSON.stringify({ findings: [] }));
+    const edited = { ...accepted, body: 'Depends on acme/other#9' };
+    const { crossRepoBlockers } = await collectStatusReport(campaign(), false, NOW, fakeForge({ issues: [edited], prs: { open: [], all: [] } }));
+    expect(crossRepoBlockers).toEqual([]);
+  });
+
+  test('the acceptance phrase does not answer another gate of the owner', async () => {
+    fs.writeFileSync(path.join(campaign(), 'queue.json'), JSON.stringify({ issues: { '1': { title: 'Issue 1', status: 'blocked', phase: 'plan', pr: null, notes: 'awaiting-owner-on-return' } } }));
+    const comments = { 1: [{ id: 1, body: 'Owner decision PD-0', createdAt: '2026-11-17T11:00:00Z', authorAssociation: 'OWNER' }] };
+    await runForgeSync(campaign(), { adapter: fakeForge({ issues: [issue(1)], prs: { all: [] }, comments }), now: NOW });
+    expect((read('queue.json').issues as Record<string, unknown>)['1']).toMatchObject({ status: 'blocked', notes: 'awaiting-owner-on-return' });
+  });
+
+  test('a list that is not a list of logins stops the sync', async () => {
+    configure({ trusted_authors: 'helper[bot]' });
+    await expect(runForgeSync(campaign(), { adapter: fakeForge({ issues: [], prs: { all: [] } }), now: NOW })).rejects.toThrow('trusted_authors');
+  });
+
+  test('a worker on an entry that goes back to waiting is named for a stop, and the write passes the guard', async () => {
+    const issues = [issue(1, { author: { login: 'someone' }, authorAssociation: 'NONE' })];
+    fs.writeFileSync(path.join(campaign(), 'queue.json'), JSON.stringify({ issues: { '1': { title: 'Issue 1', status: 'in-flight', phase: 'implement', pr: null, dispatch: { receipt_id: 'r', role: 'implementer', step: 'implement', at: NOW } } } }));
+    const r = await runForgeSync(campaign(), { adapter: fakeForge({ issues, prs: { all: [] } }), now: NOW });
+    expect(summaryLine(r, {})).toContain('#1 Issue by someone, stop its worker');
+    const entry = (read('queue.json').issues as Record<string, Record<string, unknown>>)['1'];
+    expect(entry).toMatchObject({ status: 'blocked', awaiting_acceptance: true });
+    expect(entry.dispatch).toBeUndefined();
   });
 });
 

@@ -1,5 +1,6 @@
 import { describe, expect, test } from 'bun:test';
 import { MAX_REVIEW_ITERATIONS } from '../review-aggregate.ts';
+import { asHeld, TEXT_CHANGED, withoutHold } from './author-trust.ts';
 import { withoutPrReview } from './campaign-status/queue.ts';
 import type { QueueIssue } from './campaign-status/types.ts';
 import { drainStep } from './pareto-order.ts';
@@ -85,6 +86,14 @@ describe('planSettleReview', () => {
     expect(stepOf(after['7']!)).toBe('held owner');
     const answered = { ...after, '7': { ...after['7'], status: 'ready', notes: null } };
     expect(ciFix(queueOf(answered)).round).toBe('started');
+  });
+
+  test('more rounds on an entry that waits for acceptance answers the limit and leaves the wait', () => {
+    const waiting = asHeld(entry({ status: 'blocked', notes: exhaustedNote(12, 3), review_iteration: 3, last_ci_fix: { pr: 12, head_sha: HEAD, at: now } }), TEXT_CHANGED);
+    const after = settled({ '7': waiting }, 'more-rounds')['7'];
+    expect(after).toMatchObject({ status: 'blocked', notes: TEXT_CHANGED, awaiting_acceptance: true, review_iteration: 0 });
+    expect(after).not.toHaveProperty('last_ci_fix');
+    expect(withoutHold(after)).toMatchObject({ status: 'ready', notes: 'ci-red' });
   });
 
   test('a pull request that was closed and opened again can be answered, also when it dropped one of its issues', () => {

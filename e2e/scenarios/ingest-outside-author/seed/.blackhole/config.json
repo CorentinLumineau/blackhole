@@ -1,0 +1,10 @@
+{
+  "repo": "acme/widgets",
+  "target_branch": "main",
+  "forge": "github",
+  "parallel_max": 2,
+  "trusted_authors": ["helper[bot]"],
+  "docs_governance": {
+    "enabled": false
+  }
+}

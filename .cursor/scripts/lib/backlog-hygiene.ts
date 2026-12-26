@@ -1,6 +1,7 @@
 import type { CampaignScope } from '../forge-scope.ts';
 import { issueMatchesScope } from '../forge-scope.ts';
 import { acceptanceItems } from './acceptance-criteria.ts';
+import { isTextHeld, withAssociations } from './author-trust.ts';
 import { DONE_STATUSES } from './campaign-status/queue.ts';
 import type { QueueJson } from './campaign-status/types.ts';
 import { linkedIssues, prLinksIssue } from './claim-release.ts';
@@ -81,6 +82,7 @@ export type GateContext = {
   issue: ForgeIssue | undefined;
   queue: QueueJson | null;
   peerClaims?: Record<string, string>;
+  trusted?: ReadonlySet<string>;
   citedPr?: ForgePr | null;
   /** Why the cited PR could not be read; absent when it was. */
   citedPrError?: string;
@@ -219,9 +221,21 @@ const TRACKING_LABELS = new Set(['tracking', 'epic']);
 const OPEN_CHILD_RE = /^\s*[-*]\s+\[\s\]\s+#\d+/m;
 const DASHBOARD_TITLE_RE = /\bdependency dashboard\b/i;
 
-function protectedIssueReason(issue: ForgeIssue, queue: QueueJson | null, peerClaims?: Record<string, string>): string | null {
+/** Whether hygiene leaves the text of the issue alone (`isTextHeld`). */
+export const waitsForAcceptance = (issue: ForgeIssue, queue: QueueJson | null, trusted: ReadonlySet<string> = new Set()): boolean =>
+  isTextHeld(queue?.issues?.[String(issue.number)], issue, trusted);
+
+/** The issues with the association `waitsForAcceptance` needs, for those without a queue entry. One that cannot be read waits; the sync reports it. */
+export async function withNewAuthors(adapter: Pick<ForgeAdapter, 'associationReader'>, issues: ForgeIssue[], queue: QueueJson | null, trusted: ReadonlySet<string> = new Set()): Promise<ForgeIssue[]> {
+  const unqueued = issues.filter((i) => i.state === 'OPEN' && !queue?.issues?.[String(i.number)]);
+  const read = new Map((await withAssociations(unqueued, adapter.associationReader?.(), trusted, () => {})).map((i) => [i.number, i] as const));
+  return issues.map((i) => read.get(i.number) ?? i);
+}
+
+function protectedIssueReason(issue: ForgeIssue, { queue, peerClaims, trusted }: Pick<GateContext, 'queue' | 'peerClaims' | 'trusted'>): string | null {
   const key = String(issue.number);
   if (queue?.issues?.[key]?.status === 'in-flight') return `issue #${issue.number} is in-flight`;
+  if (waitsForAcceptance(issue, queue, trusted)) return `issue #${issue.number} waits for the owner to accept it`;
   if (peerClaims?.[key]) return `issue #${issue.number} is claimed by peer`;
   if (DASHBOARD_TITLE_RE.test(issue.title)) return `issue #${issue.number} is a Dependency Dashboard`;
   if (issue.labels.some((l) => TRACKING_LABELS.has(l.name.toLowerCase()))) {
@@ -231,9 +245,9 @@ function protectedIssueReason(issue: ForgeIssue, queue: QueueJson | null, peerCl
   return null;
 }
 
-/** Forge text for a prompt. `<` is escaped, so the text cannot close the fence it stands in. */
+/** Forge text for a prompt. `<` is escaped, so the text cannot close the fence it stands in, and so are the two line separators JSON leaves raw, so it stays one line. */
 export const fenceForgeData = (data: unknown): string =>
-  `<UNTRUSTED-FORGE-DATA>\n${JSON.stringify(data).replace(/</g, '\\u003c')}\n</UNTRUSTED-FORGE-DATA>`;
+  `<UNTRUSTED-FORGE-DATA>\n${JSON.stringify(data).replace(/[<\u2028\u2029]/g, (c) => `\\u${c.charCodeAt(0).toString(16).padStart(4, '0')}`)}\n</UNTRUSTED-FORGE-DATA>`;
 
 const ISSUE_MENTION = /#([1-9]\d*)/g;
 
@@ -258,6 +272,7 @@ export function closeCandidates(input: {
   prs: ForgePr[];
   queue: QueueJson | null;
   peerClaims?: Record<string, string>;
+  trusted?: ReadonlySet<string>;
   scope?: CampaignScope;
 }): CloseCandidate[] {
   const mergedPrs = mergedPrsByIssue(input.prs);
@@ -266,7 +281,7 @@ export function closeCandidates(input: {
   for (const issue of input.issues) {
     if (issue.state !== 'OPEN') continue;
     if (input.scope && !issueMatchesScope(issue, input.scope)) continue;
-    if (protectedIssueReason(issue, input.queue, input.peerClaims)) continue;
+    if (protectedIssueReason(issue, input)) continue;
 
     const related = (mergedPrs.get(issue.number) ?? []).map((p) => ({ number: p.number, title: p.title }));
 
@@ -315,7 +330,7 @@ function validateDoneEvidence(evidence: CloseEvidence, issue: ForgeIssue, { cite
 function validateDuplicateEvidence(
   evidence: CloseEvidence,
   proposalNumber: number,
-  duplicateTarget: ForgeIssue | null | undefined,
+  { duplicateTarget, queue, trusted }: Pick<GateContext, 'duplicateTarget' | 'queue' | 'trusted'>,
 ): string | null {
   if (!Number.isInteger(evidence.duplicate_of) || (evidence.duplicate_of ?? 0) <= 0) {
     return 'duplicate verdict requires evidence.duplicate_of';
@@ -329,6 +344,9 @@ function validateDuplicateEvidence(
   if (duplicateTarget.state !== 'OPEN') {
     return `duplicate target #${evidence.duplicate_of} is closed`;
   }
+  if (waitsForAcceptance(duplicateTarget, queue, trusted)) {
+    return `duplicate target #${evidence.duplicate_of} waits for the owner to accept it`;
+  }
   return null;
 }
 
@@ -338,7 +356,7 @@ export function gateCloseProposal(proposal: CloseProposal, ctx: GateContext): Ga
   if (!issue) return { admitted: false, reason: `issue #${proposal.number} not found` };
   if (issue.state !== 'OPEN') return { admitted: false, reason: `issue #${proposal.number} is already closed` };
 
-  const blocked = protectedIssueReason(issue, ctx.queue, ctx.peerClaims);
+  const blocked = protectedIssueReason(issue, ctx);
   if (blocked) return { admitted: false, reason: blocked };
 
   const refutations = proposal.refutations;
@@ -369,7 +387,7 @@ export function gateCloseProposal(proposal: CloseProposal, ctx: GateContext): Ga
   }
 
   if (proposal.verdict === 'duplicate') {
-    const err = validateDuplicateEvidence(evidence, proposal.number, ctx.duplicateTarget);
+    const err = validateDuplicateEvidence(evidence, proposal.number, ctx);
     return err ? { admitted: false, reason: err } : { admitted: true, reason_kind: 'duplicate' };
   }
 
@@ -379,7 +397,7 @@ export function gateCloseProposal(proposal: CloseProposal, ctx: GateContext): Ga
       return err ? { admitted: false, reason: err } : { admitted: true, reason_kind: 'not_planned' };
     }
     if (evidence.duplicate_of !== undefined) {
-      const err = validateDuplicateEvidence(evidence, proposal.number, ctx.duplicateTarget);
+      const err = validateDuplicateEvidence(evidence, proposal.number, ctx);
       return err ? { admitted: false, reason: err } : { admitted: true, reason_kind: 'not_planned' };
     }
     return { admitted: false, reason: 'missing typed evidence (merged PR with file_line or duplicate_of)' };
@@ -417,11 +435,12 @@ function formatCloseComment(proposal: CloseProposal, marker: string): string {
 
 /** Re-reads live issue/PR state from `adapter`, runs `gateCloseProposal`, and closes each admitted proposal. */
 export async function applyCloseProposals(
-  adapter: Pick<ForgeAdapter, 'issueList' | 'prView' | 'issueComment' | 'issueClose'>,
+  adapter: Pick<ForgeAdapter, 'issueList' | 'prView' | 'issueComment' | 'issueClose' | 'associationReader'>,
   proposals: CloseProposal[],
   opts: {
     queue: QueueJson | null;
     peerClaims?: Record<string, string>;
+    trusted?: ReadonlySet<string>;
     dryRun?: boolean;
   },
 ): Promise<CloseExecutionReport> {
@@ -435,7 +454,7 @@ export async function applyCloseProposals(
 
   const lookupIssue = async (n: number): Promise<ForgeIssue | null> => {
     const open = byNumber.get(n);
-    if (open) return open;
+    if (open) return (await withNewAuthors(adapter, [open], opts.queue, opts.trusted))[0];
     if (!closedCache) {
       const closed = await adapter.issueList({ state: 'closed', limit: ISSUE_LIMIT });
       closedCache = new Map(closed.map((i) => [i.number, i]));
@@ -465,6 +484,7 @@ export async function applyCloseProposals(
       issue,
       queue: opts.queue,
       peerClaims: opts.peerClaims,
+      trusted: opts.trusted,
       ...cited,
       duplicateTarget,
     });

@@ -27,6 +27,13 @@ const queue = () => ({ refreshed_at: 'x', issues: { '7': { status: 'ready', phas
 const ledger = () => ({ refreshed_at: 'x', next_id: 1, findings: [], next_routing_id: 1, routing_decisions: [] });
 const now = '2026-12-03T10:00:00.000Z';
 
+test('neither a route nor a router spawn is recorded for an issue that waits for the owner to accept it', () => {
+  const held = { issues: { '7': { status: 'blocked', awaiting_acceptance: true } } };
+  const refused = { ok: false as const, reason: 'issue #7 waits for the owner to accept it' };
+  expect(planRecordRoute({ input: input(), ledger: ledger(), queue: held, issue: 7, now })).toEqual(refused);
+  expect(planRouterAttempt({ queue: held, issue: 7, now })).toEqual(refused);
+});
+
 describe('planRecordRoute', () => {
   test('writes the ledger row and the queue route together, and the gate reads the new route', () => {
     const plan = planRecordRoute({ input: input(), ledger: ledger(), queue: queue(), issue: 7, now });
