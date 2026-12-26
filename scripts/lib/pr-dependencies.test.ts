@@ -2,7 +2,7 @@ import { describe, expect, test } from 'bun:test';
 import { DEFAULT_GH_CONCURRENCY, getGhConcurrencyLimit } from './forge-adapter/cli.ts';
 import { unmetDependencies } from './campaign-status/queue.ts';
 import type { DependencyRef } from './forge-adapter/types.ts';
-import { PRE_PR_READ_BUDGET, planPrDependencies, syncPrDependencies, type PlanInput, type PrDepsIssue } from './pr-dependencies.ts';
+import { PRE_PR_READ_BUDGET, forgeDeclaredCrossRepo, planPrDependencies, syncPrDependencies, type PlanInput, type PrDepsIssue } from './pr-dependencies.ts';
 
 const REPO = 'acme/app';
 const ref = (number: number, kind: 'pr' | 'issue' = 'issue', repo = REPO): DependencyRef => ({ repo, number, kind });
@@ -596,5 +596,129 @@ describe('syncPrDependencies bounded concurrency and fail-fast', () => {
     expect(r.sub_issue_rows).toHaveLength(12);
     expect(peak).toBe(DEFAULT_GH_CONCURRENCY);
     expect(elapsed).toBeLessThan(600);
+  });
+});
+
+describe('cross-repo queue keys are skipped', () => {
+  test('planPrDependencies ignores cross-repo keys in byPr and the planning loop', () => {
+    const input = base(
+      {
+        'blackhole#1162': open(101, { depends_on: [2] }),
+        'blackhole#1163': { status: 'ready', depends_on: [1] },
+        '4': open(104),
+      },
+      {
+        reads: {
+          'blackhole#1162': onMain,
+          'blackhole#1163': { blockedBy: [] },
+          '4': { blockedBy: [], baseRefName: 'blackhole/issue-1' },
+        },
+      },
+    );
+    const plans = planPrDependencies(input);
+    expect(plans.map((p) => p.issue)).toEqual([4]);
+    expect(plans.every((p) => !Number.isNaN(p.issue))).toBe(true);
+    // byPr must still map PR 101 to issue 1 (not NaN from blackhole#1162).
+    expect(plans[0]).toMatchObject({ issue: 4, stackedOn: 1, dependsOn: [1] });
+  });
+
+  test('forgeDeclaredCrossRepo ignores cross-repo queue keys instead of inserting NaN', () => {
+    const declared = forgeDeclaredCrossRepo({
+      'blackhole#1162': open(101, { forge_deps: { synced: ['other/lib#185'], body_cross: [] } }),
+      '4': open(104, { forge_deps: { synced: ['#1', 'other/cli#7'], body_cross: [] } }),
+    });
+    expect([...declared]).toEqual([[4, [{ repo: 'other/cli', number: 7 }]]]);
+    expect(declared.has(Number.NaN)).toBe(false);
+  });
+
+  test('syncPrDependencies skips cross-repo pre-PR and open-PR entries on GitHub without NaN calls or TypeError', async () => {
+    const readTargets: Array<{ issue: number; pr: number | null }> = [];
+    const adapter = {
+      forge: 'github',
+      repo: REPO,
+      prList: async () => [
+        { number: 101, headRefName: 'blackhole/issue-1', baseRefName: 'main', state: 'OPEN' },
+      ],
+      issueList: async () => [],
+      getDependencies: async (target: { issue: number; pr: number | null }) => {
+        readTargets.push(target);
+        return { native: true, blockedBy: [] };
+      },
+      setDependencies: async (_t: unknown, refs: DependencyRef[]) => ({ native: true, blockedBy: refs }),
+      getSubIssues: async () => ({ supported: true, children: [] }),
+    } as never;
+
+    const crossPrePr: PrDepsIssue = { status: 'ready', depends_on: [1] };
+    const crossOpenPr: PrDepsIssue = open(101, { depends_on: [1] });
+    const queue = {
+      issues: {
+        '1': open(101),
+        '2': { status: 'ready', depends_on: [1] },
+        'blackhole#1162': crossPrePr,
+        'blackhole#1163': crossOpenPr,
+      },
+    };
+
+    const result = await syncPrDependencies(adapter, queue, { apply: true, repo: REPO, queuePath: 'q.json', now: 'T1' });
+    expect(result.errors).toEqual([]);
+    expect(readTargets.every((t) => !Number.isNaN(t.issue))).toBe(true);
+    expect(readTargets).toEqual([
+      { issue: 1, pr: 101 },
+      { issue: 2, pr: null },
+    ]);
+    expect(result.rows.map((r) => r.issue)).toEqual([1, 2]);
+    expect(Object.keys(result.queue!.issues!)).not.toContain('NaN');
+    expect(result.queue!.issues!['blackhole#1162']).toEqual(crossPrePr);
+    expect(result.queue!.issues!['blackhole#1163']).toEqual(crossOpenPr);
+  });
+
+  test('syncPrDependencies skips cross-repo pre-PR entries on non-native forges without throwing TypeError', async () => {
+    const adapter = {
+      forge: 'gitea',
+      repo: REPO,
+      prList: async () => [],
+      issueList: async () => [],
+      getDependencies: async () => ({ native: false, blockedBy: [] }),
+      setDependencies: async (_t: unknown, refs: DependencyRef[]) => ({ native: false, blockedBy: refs }),
+      getSubIssues: async () => ({ supported: false, children: [] }),
+    } as never;
+
+    const queue = {
+      issues: {
+        '1': { status: 'ready' },
+        'blackhole#1162': { status: 'ready', depends_on: [1] },
+      },
+    };
+
+    const result = await syncPrDependencies(adapter, queue, { apply: true, repo: REPO, queuePath: 'q.json', now: 'T1' });
+    expect(result.errors).toEqual([]);
+    expect(result.rows).toEqual([]);
+    expect(Object.keys(result.queue!.issues!)).not.toContain('NaN');
+  });
+
+  test('syncPrDependencies skips cross-repo pre-PR entries on GitLab without throwing TypeError', async () => {
+    const adapter = {
+      forge: 'gitlab',
+      repo: REPO,
+      prList: async () => [],
+      issueList: async () => [],
+      getDependencies: async () => ({ native: true, blockedBy: [] }),
+      setDependencies: async (_t: unknown, refs: DependencyRef[]) => ({ native: true, blockedBy: refs }),
+      getSubIssues: async () => ({ supported: false, children: [] }),
+    } as never;
+
+    const queue = {
+      issues: {
+        '1': { status: 'ready' },
+        '2': { status: 'ready', depends_on: [1] },
+        'blackhole#1162': { status: 'ready', depends_on: [1] },
+      },
+    };
+
+    const result = await syncPrDependencies(adapter, queue, { apply: false, repo: REPO, queuePath: 'q.json', now: 'T1' });
+    expect(result.errors).toEqual([]);
+    expect(result.skipped).toEqual([
+      { kind: 'pre-pr-dependency', issue: 2, reason: 'unsupported: gitlab has no pre-PR native edge' },
+    ]);
   });
 });

@@ -2,6 +2,7 @@ import { parseCrossRepoDepsFromBody, type CrossRepoDep } from '../forge-deps.ts'
 import { scriptCommand } from './script-command.ts';
 import { mapWithConcurrency } from './bounded-concurrency.ts';
 import { parseCampaignWorkerBranch } from './campaign-branch.ts';
+import { isSameRepoKey } from './campaign-status/queue.ts';
 import { DEFAULT_GH_CONCURRENCY, getGhConcurrencyLimit } from './forge-adapter/cli.ts';
 import { dedupeRefs, refKey } from './forge-adapter/dependencies.ts';
 import type { DependencyRef, ForgeAdapter, ForgeType } from './forge-adapter/types.ts';
@@ -93,7 +94,7 @@ const merge3 = (queue: Set<string>, forge: Set<string>, last: Set<string> | null
 export function planPrDependencies(input: PlanInput): PrDepsPlan[] {
   const { repo, forge, issues } = input;
   const sharedNumbers = forge !== 'gitlab';
-  const byPr = new Map(Object.entries(issues).filter(([, v]) => v.pr != null).map(([k, v]) => [v.pr as number, Number(k)]));
+  const byPr = new Map(Object.entries(issues).filter(([k, v]) => isSameRepoKey(k) && v.pr != null).map(([k, v]) => [v.pr as number, Number(k)]));
   const nonForkPrByNumber = new Map<number, OpenPrHead>();
   const nonForkPrsByHead = new Map<string, OpenPrHead[]>();
   for (const p of input.openPrs) {
@@ -165,7 +166,7 @@ export function planPrDependencies(input: PlanInput): PrDepsPlan[] {
   };
 
   const plans: PrDepsPlan[] = [];
-  for (const [key, me] of Object.entries(issues).sort(([a], [b]) => Number(a) - Number(b))) {
+  for (const [key, me] of Object.entries(issues).filter(([k]) => isSameRepoKey(k)).sort(([a], [b]) => Number(a) - Number(b))) {
     const read = input.reads[key];
     if (!read) continue;
     const n = Number(key);
@@ -263,6 +264,7 @@ const CROSS_KEY = /^([^#!\s]+\/[^#!\s]+)[#!](\d+)$/;
 export function forgeDeclaredCrossRepo(issues: Record<string, PrDepsIssue>): Map<number, CrossRepoDep[]> {
   const out = new Map<number, CrossRepoDep[]>();
   for (const [key, issue] of Object.entries(issues)) {
+    if (!isSameRepoKey(key)) continue;
     const deps = (issue.forge_deps?.synced ?? []).flatMap((k) => {
       const m = k.match(CROSS_KEY);
       return m ? [{ repo: m[1]!, number: Number(m[2]) }] : [];
@@ -310,7 +312,7 @@ const isForbidden = (error: unknown): boolean => /\bHTTP\s*403\b/.test(message(e
 /** Live pre-PR issues with a queue edge or a recorded forge view, in read order: oldest `read_at` first (never read first), then number, so none is starved. */
 const prePrCandidates = (issues: Record<string, PrDepsIssue>): number[] =>
   Object.entries(issues)
-    .filter(([, v]) => isPrePr(v) && ((v.depends_on?.length ?? 0) > 0 || (v.forge_deps?.synced.length ?? 0) > 0))
+    .filter(([k, v]) => isSameRepoKey(k) && isPrePr(v) && ((v.depends_on?.length ?? 0) > 0 || (v.forge_deps?.synced.length ?? 0) > 0))
     .map(([k, v]) => ({ n: Number(k), at: v.forge_deps?.read_at ?? '' }))
     .sort((a, b) => (a.at < b.at ? -1 : a.at > b.at ? 1 : a.n - b.n))
     .map((c) => c.n);
@@ -348,6 +350,7 @@ export async function syncPrDependencies(
   const native: Record<string, boolean> = {};
   const openPrTargets: Array<{ key: string; issue: number; pr: (typeof openPrs)[number] }> = [];
   for (const [key, issue] of Object.entries(issues)) {
+    if (!isSameRepoKey(key)) continue;
     const pr = issue.pr != null ? openPrByNumber.get(issue.pr) : undefined;
     if (!isOpenPr(issue) || !pr) continue;
     openPrTargets.push({ key, issue: Number(key), pr });
