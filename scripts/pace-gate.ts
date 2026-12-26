@@ -26,10 +26,10 @@ import { usageHistoryPathFor } from './lib/usage-history.ts';
 // The compartment baseline sits beside the config on cursor/antigravity, beside the cache otherwise.
 // Prints the verdict JSON on stdout; exit 0 on any verdict, 2 on bad usage or a malformed config.
 const usage = `usage: pace-gate.ts [--usage-file <path>] [--cache <path>] [--host ${HOST_CHOICES_PIPE}] [--config <path>] [--now <epoch s>] [--catchup]`;
-const fail = (message: string): never => {
+function fail(message: string): never {
   console.error(`pace-gate: ${message}\n${usage}`);
   process.exit(2);
-};
+}
 
 const KNOWN_FLAGS = ['usage-file', 'cache', 'host', 'config', 'now', 'catchup'] as const;
 const PATH_FLAGS = ['usage-file', 'cache', 'config'] as const;
