@@ -25,6 +25,32 @@ describe('launchPeerIssues', () => {
   test('no queue, no issues', () => {
     expect(launchPeerIssues(undefined)).toEqual([]);
   });
+
+  test('skips cross-repo keys for both dispatched and ready entries so NaN is never emitted', () => {
+    const crossDispatched: QueueJson = {
+      issues: {
+        'other-repo#1168': { status: 'in-flight', dispatch: { receipt_id: 'r', role: 'implementer', step: 'implement', at: 't' } },
+      },
+    };
+    const crossReady: QueueJson = {
+      issues: {
+        'other-repo#1169': { status: 'ready', pareto: { gain: 8, effort: 2, priority: 72 } },
+      },
+    };
+    const mixed: QueueJson = {
+      issues: {
+        'other-repo#1168': { status: 'in-flight', dispatch: { receipt_id: 'r', role: 'implementer', step: 'implement', at: 't' } },
+        'other-repo#1169': { status: 'ready', pareto: { gain: 9, effort: 1, priority: 90 } },
+        'org/other#1170': { status: 'in-flight', pr: 42 },
+        '3': { status: 'in-flight', phase: 'implement', dispatch: { receipt_id: 'r2', role: 'implementer', step: 'implement', at: 't' } },
+        '7': { status: 'ready', pareto: { gain: 8, effort: 2, priority: 72 } },
+      },
+    };
+
+    expect(launchPeerIssues(crossDispatched)).toEqual([]);
+    expect(launchPeerIssues(crossReady)).toEqual([]);
+    expect(launchPeerIssues(mixed)).toEqual([3, 7]);
+  });
 });
 
 describe('readLaunchPeers (the call site behind the launch gate and dashboard Peers row)', () => {
@@ -78,5 +104,29 @@ describe('readLaunchPeers (the call site behind the launch gate and dashboard Pe
     expect((await readLaunchPeers(dir, queue, {}, { deps, skipForge: true, adapter: f.adapter, git: noRefs }))?.result).toMatchObject({ verdict: 'solo', reach: 'clone' });
     expect((await readLaunchPeers(dir, undefined, {}, { deps, adapter: f.adapter, git: noRefs }))?.result.reach).toBe('clone');
     expect(f.calls).toEqual([]);
+  });
+
+  test('cross-repo entries never pass NaN to the forge adapter', async () => {
+    const crossOnly: QueueJson = {
+      issues: {
+        'other-repo#1168': { status: 'in-flight', dispatch: { receipt_id: 'r', role: 'implementer', step: 'implement', at: 't' } },
+        'other-repo#1169': { status: 'ready' },
+      },
+    };
+    const f1 = stub(() => new Error('should not be called'));
+    const onlyCross = await readLaunchPeers(dir, crossOnly, {}, { deps, adapter: f1.adapter, git: noRefs });
+    expect(f1.calls).toEqual([]);
+    expect(onlyCross?.result).toMatchObject({ verdict: 'solo', reach: 'clone' });
+
+    const mixed: QueueJson = {
+      issues: {
+        ...crossOnly.issues,
+        '3': { status: 'in-flight', dispatch: { receipt_id: 'r2', role: 'implementer', step: 'implement', at: 't' } },
+      },
+    };
+    const f2 = stub(() => ({ verdict: 'CLEAR' }));
+    const withLocal = await readLaunchPeers(dir, mixed, {}, { deps, adapter: f2.adapter, git: noRefs });
+    expect(f2.calls).toEqual([3]);
+    expect(withLocal?.result).toMatchObject({ verdict: 'solo', reach: 'clone+forge', forge_checked: [3], forge_failed: [] });
   });
 });
