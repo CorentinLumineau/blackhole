@@ -113,7 +113,7 @@ const main = () => {
   if (campaignDirFlag !== undefined && (typeof campaignDirFlag !== 'string' || !campaignDirFlag.trim())) {
     fail('invalid --campaign-dir (non-empty path required)');
   }
-  const campaignDir = path.resolve(campaignDirFlag ?? '.blackhole');
+  const campaignDir = path.resolve(typeof campaignDirFlag === 'string' ? campaignDirFlag : '.blackhole');
   const repoRoot = path.dirname(campaignDir);
   const config = readConfig(path.join(campaignDir, 'config.json'));
   // The flag wins over config.json's `state_store`; with neither, routeRunContext derives the store.
