@@ -8,10 +8,11 @@ import { readJsonFile } from './fs.ts';
  * Throws on a config that cannot be read so callers never silently fall back to the folder name.
  */
 export function campaignRepo(campaignDir: string): string {
-  const configPath = path.join(campaignDir, 'config.json');
+  const resolved = path.resolve(campaignDir);
+  const configPath = path.join(resolved, 'config.json');
   if (fs.existsSync(configPath)) {
     const repo = (readJsonFile(configPath, configPath) as { repo?: unknown }).repo;
     if (typeof repo === 'string' && repo !== '') return repo;
   }
-  return path.basename(path.dirname(campaignDir));
+  return path.basename(path.dirname(resolved));
 }
