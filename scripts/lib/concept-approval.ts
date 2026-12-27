@@ -76,9 +76,9 @@ export const latestAnswers = <T extends AnswerRow>(rows: T[], id: string, item: 
   const own = rows.filter((row) => row.id === id);
   const asked = (row: T): AskedRow => ({ ...row, question: questionOf(row) });
   const isTwinRefusal = (row: T): boolean => !approves(row) && shareItem(row.refs, [item]) && own.some((o) => isTwinAsk(asked(o), asked(row)));
-  const of = [...own, ...rows.filter(isTwinRefusal)];
-  const date = of.reduce((max, row) => (String(row.date) > max ? String(row.date) : max), '');
-  const today = of.filter((row) => String(row.date) === date);
+  const of = [...own, ...rows.filter(isTwinRefusal)].filter((row): row is T & { date: string } => typeof row.date === 'string' && DATE_RE.test(row.date));
+  const date = of.reduce((max, row) => (row.date > max ? row.date : max), '');
+  const today = of.filter((row) => row.date === date);
   return { latest: today.at(-1), refusal: today.find((row) => !approves(row)) };
 };
 
