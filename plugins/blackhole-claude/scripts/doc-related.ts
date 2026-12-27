@@ -10,10 +10,10 @@ const USAGE =
 
 const KNOWN_FLAGS = ['issue', 'repo-root', 'campaign-dir', 'limit', 'title'];
 
-const fail = (message: string): never => {
+function fail(message: string): never {
   console.error(`doc-related: ${message}\n${USAGE}`);
   process.exit(2);
-};
+}
 
 const optionalNonEmptyString = (flags: Flags, name: string): string | undefined => {
   const value = flags[name];
