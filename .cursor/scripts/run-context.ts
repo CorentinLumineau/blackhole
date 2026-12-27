@@ -107,15 +107,17 @@ const main = () => {
   const stateStoreFlag = flags['state-store'];
   if (stateStoreFlag !== undefined && !isStateStore(stateStoreFlag)) fail('invalid --state-store (local|branch)');
 
-  // Campaign state belongs to the project the command runs in (working directory).
+  // Campaign state belongs to `--campaign-dir` (defaulting to `.blackhole` in the working directory),
+  // so forge, worktree, and git-exclude probes inspect that campaign's repository root rather than `process.cwd()`.
   const campaignDir = path.resolve(typeof flags['campaign-dir'] === 'string' ? flags['campaign-dir'] : '.blackhole');
+  const repoRoot = path.dirname(campaignDir);
   const config = readConfig(path.join(campaignDir, 'config.json'));
   // The flag wins over config.json's `state_store`; with neither, routeRunContext derives the store.
   const configStateStore = config.config.state_store;
   if (configStateStore !== undefined && !isStateStore(configStateStore)) fail('invalid config.json state_store (local|branch)');
   const stateStore = (stateStoreFlag ?? configStateStore) as StateStore | undefined;
   const resolvedForge = resolveForgeForRepo(
-    process.cwd(),
+    repoRoot,
     typeof config.config.forge === 'string' ? config.config.forge : undefined,
   );
   // The gh/rest channels reach GitHub only: on a Gitea or GitLab repo `gh auth status` still
@@ -128,8 +130,8 @@ const main = () => {
     forge: resolvedForge.ok ? resolvedForge.forge : null,
     forgeChannel: ghAuthenticated ? 'gh' : restToken ? 'rest' : null,
   });
-  const linkedWorktree = detectLinkedWorktree(process.cwd());
-  const worktreeAdd = detectWorktreeAdd(process.cwd());
+  const linkedWorktree = detectLinkedWorktree(repoRoot);
+  const worktreeAdd = detectWorktreeAdd(repoRoot);
   const context = detectRunContext(githubForge ? process.env : { ...process.env, GH_TOKEN: undefined, GITHUB_TOKEN: undefined }, { ghAuthenticated, stackApi: stackApi.status, linkedWorktree, worktreeAdd }, tools, {
     host,
     surface,
@@ -170,7 +172,7 @@ const main = () => {
       companions: { mercure },
     };
     writeJsonAtomic(path.join(campaignDir, 'run-context.json'), record, { ensureDir: true });
-    const excluded = path.basename(campaignDir) === '.blackhole' ? ensureStateIgnored(path.dirname(campaignDir)) : null;
+    const excluded = path.basename(campaignDir) === '.blackhole' ? ensureStateIgnored(repoRoot) : null;
     if (excluded) console.log(`Ignoring .blackhole/* in ${excluded} (local to this clone, not committed)`);
     writePluginUpdateSignalAtomic(campaignDir, buildPluginUpdateSignal(releaseUpdateCheck.running, lsRemoteTagsOutput));
   }
