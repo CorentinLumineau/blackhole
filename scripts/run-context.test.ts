@@ -86,6 +86,9 @@ describe.skipIf(GH_CMD_STUB_UNRESOLVED)('run-context CLI', () => {
     withTempDir('run-context-cli', (dir) => {
       expect(run(['--tools', 'agent,teleport', '--no-write'], dir).status).toBe(2);
       expect(run(['--tools', 'agent', '--host', 'vim', '--no-write'], dir).status).toBe(2);
+      expect(run(['--tools', 'agent', '--campaign-dir', '--no-write'], dir).status).toBe(2);
+      expect(run(['--tools', 'agent', '--campaign-dir', '', '--no-write'], dir).status).toBe(2);
+      expect(run(['--tools', 'agent', '--campaign-dir', '   ', '--no-write'], dir).status).toBe(2);
     });
   });
 });

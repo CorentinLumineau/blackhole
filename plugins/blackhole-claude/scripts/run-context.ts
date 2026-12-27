@@ -109,7 +109,11 @@ const main = () => {
 
   // Campaign state belongs to `--campaign-dir` (defaulting to `.blackhole` in the working directory),
   // so forge, worktree, and git-exclude probes inspect that campaign's repository root rather than `process.cwd()`.
-  const campaignDir = path.resolve(typeof flags['campaign-dir'] === 'string' ? flags['campaign-dir'] : '.blackhole');
+  const campaignDirFlag = flags['campaign-dir'];
+  if (campaignDirFlag !== undefined && (typeof campaignDirFlag !== 'string' || !campaignDirFlag.trim())) {
+    fail('invalid --campaign-dir (non-empty path required)');
+  }
+  const campaignDir = path.resolve(campaignDirFlag ?? '.blackhole');
   const repoRoot = path.dirname(campaignDir);
   const config = readConfig(path.join(campaignDir, 'config.json'));
   // The flag wins over config.json's `state_store`; with neither, routeRunContext derives the store.
