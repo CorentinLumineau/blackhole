@@ -115,4 +115,23 @@ describe('improvement-loop-verify CLI', () => {
       expect(verify(repo, '--base', 'HEAD', '--head', 'HEAD', '--bogus', 'x').code).toBe(2);
       expect(verify(repo, '--base', 'nope', '--head', 'HEAD')).toMatchObject({ code: 2, result: null });
     }));
+
+  test('rejects valueless or empty --repo-root without falling back to process.cwd()', () =>
+    withTempGitRepo('improvement-loop-verify-', async (repo) => {
+      write(repo, 'a', 'a');
+      commit(repo, 'only');
+      const runRaw = (...args: string[]) => {
+        const r = spawnSync('bun', ['run', SCRIPT, ...args], { cwd: repo, encoding: 'utf8' });
+        return { code: r.status, err: r.stderr, result: r.stdout ? JSON.parse(r.stdout) : null };
+      };
+      expect(runRaw('--base', 'HEAD', '--head', 'HEAD')).toMatchObject({ code: 0, result: { ok: true, rows: [] } });
+      for (const argv of [
+        ['--repo-root', '--base', 'HEAD', '--head', 'HEAD'],
+        ['--base', 'HEAD', '--head', 'HEAD', '--repo-root'],
+        ['--repo-root', '', '--base', 'HEAD', '--head', 'HEAD'],
+        ['--repo-root', '   ', '--base', 'HEAD', '--head', 'HEAD'],
+      ]) {
+        expect(runRaw(...argv)).toMatchObject({ code: 2, result: null, err: expect.stringContaining('--repo-root') });
+      }
+    }));
 });
