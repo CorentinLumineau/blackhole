@@ -489,6 +489,7 @@ export class GitLabForgeAdapter implements ForgeAdapter {
       body: n.body ?? '',
       createdAt: n.created_at ?? null,
       authorAssociation: n.system || n.author?.id == null ? null : associationOf(n.author.id),
+      ...(n.author?.username ? { authorLogin: n.author.username } : {}),
     }));
   }
 

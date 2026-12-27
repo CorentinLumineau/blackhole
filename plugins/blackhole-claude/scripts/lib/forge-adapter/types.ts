@@ -31,6 +31,8 @@ export interface IssueComment {
   createdAt: string | null;
   /** The forge's author-association word (GitHub: OWNER, MEMBER, COLLABORATOR, CONTRIBUTOR, NONE, ...); null when the forge did not say. */
   authorAssociation: string | null;
+  /** The author's login as the forge spells it (`name[bot]` for a GitHub App); absent when the forge did not say. */
+  authorLogin?: string;
 }
 
 export interface ForgePr {

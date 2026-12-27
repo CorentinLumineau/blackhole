@@ -809,10 +809,10 @@ describe('GiteaForgeAdapter claim and release', () => {
     test('lists oldest first with id, body and createdAt, mapping each author permission to an association', async () => {
       mock$(serve);
       expect(await adapter.issueComments(78)).toEqual([
-        { id: 1, body: 'Owner decision PD-5: go', createdAt: '2026-11-11T00:00:00Z', authorAssociation: 'NONE' },
-        { id: 2, body: 'Owner decision PD-5: go', createdAt: '2026-11-12T00:00:00Z', authorAssociation: 'OWNER' },
-        { id: 3, body: '', createdAt: '2026-11-13T00:00:00Z', authorAssociation: 'COLLABORATOR' },
-        { id: 4, body: 'text', createdAt: '2026-11-14T00:00:00Z', authorAssociation: 'OWNER' },
+        { id: 1, body: 'Owner decision PD-5: go', createdAt: '2026-11-11T00:00:00Z', authorAssociation: 'NONE', authorLogin: 'guest' },
+        { id: 2, body: 'Owner decision PD-5: go', createdAt: '2026-11-12T00:00:00Z', authorAssociation: 'OWNER', authorLogin: 'boss' },
+        { id: 3, body: '', createdAt: '2026-11-13T00:00:00Z', authorAssociation: 'COLLABORATOR', authorLogin: 'dev' },
+        { id: 4, body: 'text', createdAt: '2026-11-14T00:00:00Z', authorAssociation: 'OWNER', authorLogin: 'boss' },
       ]);
       expect(apiCalls[0]).toEqual({ method: 'GET', endpoint: 'repos/owner/repo/issues/78/comments?page=1&limit=50', body: undefined });
     });
@@ -907,9 +907,9 @@ describe('GiteaForgeAdapter claim and release', () => {
       });
       try {
         expect(await adapter.issueComments(78)).toEqual([
-          { id: 1, body: 'first', createdAt: '2026-11-11T00:00:00Z', authorAssociation: 'NONE' },
-          { id: 2, body: 'second', createdAt: '2026-11-12T00:00:00Z', authorAssociation: 'COLLABORATOR' },
-          { id: 3, body: 'third', createdAt: '2026-11-13T00:00:00Z', authorAssociation: 'OWNER' },
+          { id: 1, body: 'first', createdAt: '2026-11-11T00:00:00Z', authorAssociation: 'NONE', authorLogin: 'guest' },
+          { id: 2, body: 'second', createdAt: '2026-11-12T00:00:00Z', authorAssociation: 'COLLABORATOR', authorLogin: 'dev' },
+          { id: 3, body: 'third', createdAt: '2026-11-13T00:00:00Z', authorAssociation: 'OWNER', authorLogin: 'boss' },
         ]);
         expect(spy.mock.calls.filter((c) => String(c[1]).includes('/comments'))).toEqual([
           ['GET', 'repos/owner/repo/issues/78/comments?page=1&limit=50'],

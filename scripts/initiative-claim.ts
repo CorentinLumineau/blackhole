@@ -8,7 +8,7 @@ import { claimAdapter, loadClaimConfig, resolveCampaignDir, runClaimCli, UsageEr
 import type { ForgeAdapter } from './lib/forge-adapter/types.ts';
 import { readJsonFile } from './lib/fs.ts';
 import { gitFailureText, gitSpawnGuard } from './lib/git-network.ts';
-import { otherMarkerHolder, SESSION_ID, sessionFromEnv } from './lib/claim-marker.ts';
+import { otherMarkerHolder, readTrustedAuthors, SESSION_ID, sessionFromEnv } from './lib/claim-marker.ts';
 import { renderBrief } from './lib/initiative-brief.ts';
 import { claimHold, readInitiativePlan } from './lib/initiative-plan.ts';
 import { applyClaim, claimMilestone, resolveInitiativeLane, reusableArtifacts } from './lib/initiative-claim.ts';
@@ -25,7 +25,8 @@ import { installStateFile } from './lib/state-write-guard.ts';
 // `in-progress:<lane>` label from the entries nobody works on, clears their claim fields and sets the milestone `pending` (`releaseMilestone`);
 // an issue with a worker or an open pull request is listed under `kept` and holds the milestone.
 // Both read the per-session claim markers (`lib/claim-marker.ts`) as `--session`, else the harness session id from the env:
-// a claim drops an issue another session holds (`claimed-elsewhere`), a release keeps its label and lists it under `label_kept`.
+// a claim drops an issue another session holds (`claimed-elsewhere`), a release keeps its label and lists it under `label_kept`,
+// and neither touches its claim ref.
 // `--brief --initiative <id>` only prints `{initiative, brief}` (`null` without one):
 // it reads the queue alone, so a later round can have the text without a second claim.
 // A milestone taken from a plan file is claimed only while that file still leaves it to this campaign.
@@ -73,8 +74,9 @@ export async function runInitiativeClaim(argv: string[], deps: Deps = {}): Promi
   const me = claimHolder(campaignDir, claimLane);
   const store = deps.store ?? (deps.adapter ? null : gitClaimStore(path.dirname(campaignDir)));
   const session = typeof flags.session === 'string' ? flags.session : sessionFromEnv(deps.env ?? process.env);
+  const trusted = readTrustedAuthors(config);
   const heldByMarker = async (n: number): Promise<boolean> =>
-    adapter.issueComments !== undefined && otherMarkerHolder(await adapter.issueComments(n), claimLane, session, Date.now()) !== null;
+    adapter.issueComments !== undefined && otherMarkerHolder(await adapter.issueComments(n), claimLane, session, Date.now(), trusted) !== null;
   const install = (sections: Pick<QueueJson, 'issues' | 'initiatives'>, at: string): string | null => {
     const written = installStateFile({ livePath: queuePath, archiveDir: path.join(campaignDir, 'archive'), content: `${JSON.stringify({ ...queue, refreshed_at: at, ...sections }, null, 2)}\n`, entityKey: 'issues' });
     return written.ok ? null : written.reason;
@@ -86,7 +88,7 @@ export async function runInitiativeClaim(argv: string[], deps: Deps = {}): Promi
     for (const n of released) if (await heldByMarker(n)) labelKept.push(n);
     const unlabelled = released.filter((n) => !labelKept.includes(n));
     for (const n of unlabelled) await adapter.release(n, claimLane);
-    if (store) releaseClaims(store, released, me, Date.now());
+    if (store) releaseClaims(store, unlabelled, me, Date.now());
     const refused = install(sections, new Date().toISOString());
     if (refused) throw new Error(`queue write refused: ${refused}; released ${JSON.stringify(unlabelled)}`);
     return { initiative, milestone, released: unlabelled, ...(labelKept.length ? { label_kept: labelKept } : {}), ...(kept.length ? { kept } : {}) };

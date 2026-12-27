@@ -494,7 +494,7 @@ On release, park (`blocked-*`) and campaign end, also run `bun run scripts/phase
 An initiative milestone is claimed once, at its plan start (`phase-plan.md` § Initiative milestone claim), through
 `bun run scripts/initiative-claim.ts --initiative <id> --milestone <M> --campaign-dir .blackhole [--lane <name>]`, which
 wins the claim refs of every issue nobody else holds in one write and labels them `in-progress:<lane>` under the host lane (`--lane`, `catchup.lane`, or `claude` by default); it
-replaces the per-issue claim of § Lane claim and release for those issues. Claim and release honour a host repository's per-session claim marker (`scripts/lib/claim-marker.ts`; `--session <id>`, else the session id in the env): an issue another session holds is dropped as `claimed-elsewhere`, or keeps its label and is listed under `label_kept`. Dispatch the plan, implement and review steps
+replaces the per-issue claim of § Lane claim and release for those issues. Claim and release honour a host repository's per-session claim marker (`scripts/lib/claim-marker.ts`; `--session <id>`, else the session id in the env): an issue another session holds is dropped as `claimed-elsewhere`, or keeps its label and is listed under `label_kept`. Markers count from the owner, members, collaborators and the logins in `trusted_authors` (list a GitHub App as `name[bot]`). Dispatch the plan, implement and review steps
 only for issues the output lists as `claimed`. Release with
 `bun run scripts/initiative-claim.ts --initiative <id> --milestone <M> --release --campaign-dir .blackhole [--lane <name>]`
 when the milestone's PR merges or the milestone is abandoned. It also sets the milestone back to `pending` (or to its end

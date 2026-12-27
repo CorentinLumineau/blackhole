@@ -312,12 +312,12 @@ describe('GitHubForgeAdapter (REST)', () => {
   });
 
   describe('issue comments', () => {
-    const comment = (id: number, body: string | null, extra: Record<string, unknown> = {}) => ({ id, body, created_at: `2026-11-1${id}T00:00:00Z`, author_association: id === 2 ? 'OWNER' : 'NONE', ...extra });
+    const comment = (id: number, body: string | null, extra: Record<string, unknown> = {}) => ({ id, body, created_at: `2026-11-1${id}T00:00:00Z`, author_association: id === 2 ? 'OWNER' : 'NONE', ...(id === 1 ? { user: { login: 'host-app[bot]' } } : {}), ...extra });
 
     test('issueComments lists the comments of one issue, oldest first, with their ids, bodies and times', async () => {
       mockApi(() => ({ stdout: [comment(1, 'first'), comment(2, 'Owner decision PD-5: go'), comment(3, null)] }));
       expect(await adapter.issueComments(78)).toEqual([
-        { id: 1, body: 'first', createdAt: '2026-11-11T00:00:00Z', authorAssociation: 'NONE' },
+        { id: 1, body: 'first', createdAt: '2026-11-11T00:00:00Z', authorAssociation: 'NONE', authorLogin: 'host-app[bot]' },
         { id: 2, body: 'Owner decision PD-5: go', createdAt: '2026-11-12T00:00:00Z', authorAssociation: 'OWNER' },
         { id: 3, body: '', createdAt: '2026-11-13T00:00:00Z', authorAssociation: 'NONE' },
       ]);

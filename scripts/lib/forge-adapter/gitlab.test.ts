@@ -819,11 +819,11 @@ describe('GitLabForgeAdapter claim and release', () => {
     test('lists oldest first with id, body and createdAt, mapping each access level to an association', async () => {
       mockGlab(serve);
       expect(await adapter.issueComments(7)).toEqual([
-        { id: 1, body: 'Owner decision PD-5: go', createdAt: '2026-11-11T00:00:00Z', authorAssociation: 'NONE' },
-        { id: 2, body: 'Owner decision PD-5: go', createdAt: '2026-11-12T00:00:00Z', authorAssociation: 'OWNER' },
-        { id: 3, body: '', createdAt: '2026-11-13T00:00:00Z', authorAssociation: 'COLLABORATOR' },
-        { id: 4, body: 'text', createdAt: '2026-11-14T00:00:00Z', authorAssociation: 'OWNER' },
-        { id: 5, body: 'joined', createdAt: '2026-11-15T00:00:00Z', authorAssociation: null },
+        { id: 1, body: 'Owner decision PD-5: go', createdAt: '2026-11-11T00:00:00Z', authorAssociation: 'NONE', authorLogin: 'u3' },
+        { id: 2, body: 'Owner decision PD-5: go', createdAt: '2026-11-12T00:00:00Z', authorAssociation: 'OWNER', authorLogin: 'u1' },
+        { id: 3, body: '', createdAt: '2026-11-13T00:00:00Z', authorAssociation: 'COLLABORATOR', authorLogin: 'u2' },
+        { id: 4, body: 'text', createdAt: '2026-11-14T00:00:00Z', authorAssociation: 'OWNER', authorLogin: 'u1' },
+        { id: 5, body: 'joined', createdAt: '2026-11-15T00:00:00Z', authorAssociation: null, authorLogin: 'u1' },
         { id: 6, body: 'text', createdAt: '2026-11-16T00:00:00Z', authorAssociation: null },
       ]);
       expect(textCalls[0][1]).toBe(`${issueEndpoint}/notes?per_page=100&page=1&sort=asc&order_by=created_at`);

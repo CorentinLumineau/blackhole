@@ -62,7 +62,7 @@ export async function claimMilestone(deps: ClaimDeps, args: ClaimArgs): Promise<
   const heads = (await deps.remoteBranches()).filter((b) => !b.startsWith(`initiative/${initiative}-`));
   const marked = new Set<number>();
   for (const n of open) if (await deps.heldByMarker?.(n)) marked.add(n);
-  const refs = deps.refs?.acquire(open);
+  const refs = deps.refs?.acquire(open.filter((n) => !marked.has(n)));
   if (refs?.refused) out.warning = `the forge took no claim ref (${refs.refused}); only the labels protect these issues`;
   const claimOne = async (n: number): Promise<MilestoneDropReason | null> => {
     if (marked.has(n) || refs?.lost.some((l) => l.issue === n)) return 'claimed-elsewhere';

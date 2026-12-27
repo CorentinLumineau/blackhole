@@ -5,6 +5,8 @@ import * as os from 'os';
 import * as path from 'path';
 import { runInitiativeClaim } from './initiative-claim.ts';
 import { UsageError } from './lib/claim-cli.ts';
+import { claimRecord, memoryStore } from './lib/claim-ref-fake.ts';
+import { claimHolder } from './lib/claim-ref.ts';
 import { claimIssue, releaseIssue, type ClaimOps, type ClaimSnapshot } from './lib/forge-adapter/claim.ts';
 import type { ClaimLease, ForgeAdapter } from './lib/forge-adapter/types.ts';
 
@@ -205,11 +207,12 @@ describe('runInitiativeClaim', () => {
 });
 
 describe('per-session claim markers', () => {
-  const marker = (session: string, ageS = 60, o: { lane?: string; id?: number; association?: string | null } = {}) => ({
+  const marker = (session: string, ageS = 60, o: { lane?: string; id?: number; association?: string | null; login?: string } = {}) => ({
     id: o.id ?? 1,
     body: `<!-- claim: lane=${o.lane ?? 'claude'} session=${session} actor=a host=pc -->\nClaimed.`,
     createdAt: new Date(Date.now() - ageS * 1000).toISOString(),
     authorAssociation: o.association === undefined ? 'OWNER' : o.association,
+    ...(o.login ? { authorLogin: o.login } : {}),
   });
   const withComments = (comments: Record<number, ReturnType<typeof marker>[]>) => {
     const f = fakeAdapter();
@@ -282,6 +285,49 @@ describe('per-session claim markers', () => {
     expect(claim).toMatchObject({ claimed: [1, 2], dropped: [] });
     expect(await run(f, args('--release'))).toEqual({ initiative: 'x', milestone: 'M1', released: [1, 2] });
     expect(releasedIssues(f.calls)).toEqual([1, 2]);
+  });
+
+  const bot = () => marker('other', 60, { association: 'NONE', login: 'Host-App[bot]' });
+  const trusting = { trusted_authors: ['host-app[bot]'] };
+
+  test('a marker of an account listed in trusted_authors holds, whatever its association', async () => {
+    write({}, {}, trusting);
+    expect(await run(withComments({ 1: [bot()] }), args())).toMatchObject({ claimed: [2], dropped: [{ issue: 1, reason: 'claimed-elsewhere' }] });
+    write({ issues: { 1: { status: 'ready', initiative: 'x', milestone_id: 'M1' }, 2: { status: 'ready', initiative: 'x', milestone_id: 'M1' } } }, { status: 'in-flight' }, trusting);
+    expect(await run(withComments({ 1: [bot()] }), args('--release'))).toMatchObject({ released: [2], label_kept: [1] });
+  });
+
+  test('a bot that trusted_authors does not list is an outside account', async () => {
+    write({}, {}, { trusted_authors: ['another[bot]'] });
+    expect(await run(withComments({ 1: [bot()] }), args())).toMatchObject({ claimed: [1, 2] });
+  });
+
+  test('a malformed trusted_authors labels nothing', async () => {
+    write({}, {}, { trusted_authors: 'host-app[bot]' });
+    const f = withComments({});
+    await expect(run(f, args())).rejects.toThrow('trusted_authors');
+    expect(f.calls).toEqual([]);
+  });
+
+  test('a claim never takes the ref of an issue a marker holds', async () => {
+    write();
+    const { store, refs } = memoryStore();
+    const written: number[] = [];
+    const spy = { read: store.read, write: (...a: Parameters<typeof store.write>) => (written.push(...a[0].map((w) => w.issue)), store.write(...a)) };
+    const f = withComments({ 1: [marker('other')] });
+    await runInitiativeClaim(args(), { adapter: f.adapter, remoteBranches: noHeads, env: {}, store: spy });
+    expect(written).toEqual([2]);
+    expect([...refs.keys()]).toEqual([2]);
+  });
+
+  test('--release leaves the ref of an issue a marker holds', async () => {
+    claimedQueue();
+    const { store, refs } = memoryStore();
+    // A peer on the same campaign folder has this holder.
+    const me = claimHolder(dir, 'claude');
+    for (const n of [1, 2]) store.write([{ issue: n, parent: null, record: claimRecord(me, Date.now()) }], { atomic: true });
+    await runInitiativeClaim(args('--release'), { adapter: withComments({ 1: [marker('other')] }).adapter, env: {}, store });
+    expect([1, 2].map((n) => refs.get(n)?.record.state)).toEqual(['held', 'free']);
   });
 
   test('unreadable comments label and release nothing', async () => {

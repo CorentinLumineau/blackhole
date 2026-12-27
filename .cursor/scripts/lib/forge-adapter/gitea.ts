@@ -581,6 +581,7 @@ export class GiteaForgeAdapter implements ForgeAdapter {
       body: c.body ?? '',
       createdAt: c.created_at ?? null,
       authorAssociation: c.user?.login ? associationOf(c.user.login) : null,
+      ...(c.user?.login ? { authorLogin: c.user.login } : {}),
     }));
   }
 
