@@ -193,6 +193,10 @@ describe('parseCliArgs', () => {
     expect(parseCliArgs(['--apply', '--campaign-dir'], '/repo')).toEqual({ error: '--campaign-dir needs a value' });
   });
 
+  test('an empty --campaign-dir is a usage error, not the current directory', () => {
+    for (const dir of ['', '  ']) expect(parseCliArgs(['--campaign-dir', dir, '--apply'], '/repo')).toEqual({ error: '--campaign-dir needs a value' });
+  });
+
   test('an unknown flag, or a value after --apply, is a usage error', () => {
     expect(parseCliArgs(['--force'], '/repo')).toEqual({ error: 'Unknown flag(s): force' });
     expect(parseCliArgs(['--apply', 'yes'], '/repo')).toEqual({ error: '--apply takes no value' });

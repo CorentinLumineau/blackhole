@@ -134,7 +134,7 @@ export function parseCliArgs(argv: string[], cwd: string = process.cwd()): { cam
   const unknown = unknownFlagKeys(flags, ['campaign-dir', 'apply']);
   if (unknown.length) return { error: `Unknown flag(s): ${unknown.join(', ')}` };
   const dir = flags['campaign-dir'];
-  if (dir === true) return { error: '--campaign-dir needs a value' };
+  if (dir !== undefined && (typeof dir !== 'string' || !dir.trim())) return { error: '--campaign-dir needs a value' };
   try {
     return { campaignDir: path.resolve(cwd, dir ?? '.blackhole'), apply: booleanFlag(flags, 'apply') };
   } catch (error) {
