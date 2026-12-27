@@ -13,7 +13,6 @@ export const UNPARSEABLE_USAGE_SCRIPTS: ReadonlyMap<string, string> = new Map([
   ['doctor', 'argv handled ad hoc, no usage string'],
   ['release-trailers', 'argv handled ad hoc, no usage string'],
   ['doc-health-signal', 'argv handled ad hoc, no usage string'],
-  ['plugin-update-signal', 'argv handled ad hoc, no usage string'],
   ['compute-body-hash', 'argv handled ad hoc, no usage string'],
 ]);
 
