@@ -13,6 +13,7 @@ export type GuardResult = { exit: 0 | 1 | 3; message: string };
 
 const ACTIONS: NativeAction[] = ['merge', 'retarget', 'parent', 'fold'];
 const KNOWN_KEYS = ['action', 'pr', 'repo-slug', 'repo-root'];
+const REPO_SLUG_RE = /^[^/\s]+\/[^/\s]+$/;
 
 /** Decide a guard `action` for PR `pr` from the open-PR `snapshot`: exit 3 when it cannot decide (unreadable snapshot or PR absent), 1 when a native-stack rule refuses, else 0. */
 export const evaluateGuard = (action: NativeAction, pr: number, snapshot: OpenPrSnapshot): GuardResult => {
@@ -40,9 +41,18 @@ const main = async (argv: string[]): Promise<number> => {
   const action = flags.action as NativeAction;
   const pr = typeof flags.pr === 'string' ? Number(flags.pr) : NaN;
   if (!ACTIONS.includes(action) || !Number.isInteger(pr) || pr < 1) usage();
-  if (typeof flags['repo-slug'] !== 'string' || typeof flags['repo-root'] !== 'string') usage();
+  const repoSlug = flags['repo-slug'];
+  const rawRepoRoot = flags['repo-root'];
+  if (
+    typeof repoSlug !== 'string' ||
+    !REPO_SLUG_RE.test(repoSlug) ||
+    typeof rawRepoRoot !== 'string' ||
+    !path.isAbsolute(rawRepoRoot)
+  ) {
+    return usage();
+  }
 
-  const repoRoot = path.resolve(flags['repo-root'] as string);
+  const repoRoot = path.resolve(rawRepoRoot);
   const campaignDir = path.join(repoRoot, '.blackhole');
   // Without a recorded `available` stack API no PR is treated as a stack member: behaviour before native stacks.
   const stackApi = readRecordedStackApi(campaignDir);
@@ -50,7 +60,7 @@ const main = async (argv: string[]): Promise<number> => {
     console.log(`native-stack: stack API ${stackApi}; ${action} of PR #${pr} allowed`);
     return 0;
   }
-  const adapter = createForgeAdapter({ repo: flags['repo-slug'] as string, forge: 'github' });
+  const adapter = createForgeAdapter({ repo: repoSlug, forge: 'github' });
   const snapshot = await buildOpenPrSnapshot(adapterSnapshotIo(adapter, repoRoot, path.join(campaignDir, 'pr-files-cache.json'), stackApi));
   const result = evaluateGuard(action, pr, snapshot);
   (result.exit === 1 || result.exit === 3 ? console.error : console.log)(result.message);
