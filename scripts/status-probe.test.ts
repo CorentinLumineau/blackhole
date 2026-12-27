@@ -150,4 +150,20 @@ describe('status-probe.ts record CLI', () => {
     expect(run(dir).exitCode).toBe(2);
     expect(read(dir)).toEqual(ARTIFACT);
   });
+
+  for (const [args, badFlag] of [
+    [['--ok', '--fail', '404 not found'], '--fail'],
+    [['--ok', 'false', '--fail'], '--ok'],
+    [['--ok', 'true'], '--ok'],
+    [['--fail', '500'], '--fail'],
+  ] as const) {
+    test(`rejects valued boolean switch (${args.join(' ')}) with exit 2 and leaves status-artifact.json untouched (#3760)`, () => {
+      const body = JSON.stringify(ARTIFACT);
+      const dir = campaign(body);
+      const proc = run(dir, ...args);
+      expect(proc.exitCode).toBe(2);
+      expect(proc.stderr.toString()).toContain(`${badFlag} takes no value`);
+      expect(fs.readFileSync(path.join(dir, 'status-artifact.json'), 'utf-8')).toBe(body);
+    });
+  }
 });

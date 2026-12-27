@@ -1,6 +1,6 @@
 import * as fs from 'fs';
 import * as path from 'path';
-import { parseFlags, unknownFlagKeys } from './lib/argv-flags.ts';
+import { booleanFlag, parseFlags, unknownFlagKeys } from './lib/argv-flags.ts';
 import { readJsonFile, writeJsonAtomic } from './lib/fs.ts';
 import { isProbeFresh, type ProbeRecord, type StatusArtifact } from './lib/campaign-status/status-page-row.ts';
 
@@ -47,7 +47,9 @@ const main = (): void => {
   const flags = parseFlags(rest);
   const unknown = unknownFlagKeys(flags, ['ok', 'fail', 'reason', 'url', 'campaign-dir', 'now']);
   if (unknown.length) fail(`unknown flag(s): ${unknown.map((k) => `--${k}`).join(', ')}`);
-  if ((flags.ok === true) === (flags.fail === true)) fail('pass exactly one of --ok or --fail');
+  const ok = booleanFlag(flags, 'ok', fail);
+  const isFail = booleanFlag(flags, 'fail', fail);
+  if (ok === isFail) fail('pass exactly one of --ok or --fail');
   for (const key of ['reason', 'url', 'campaign-dir', 'now']) {
     if (flags[key] === true) fail(`--${key} needs a value`);
   }
@@ -68,7 +70,7 @@ const main = (): void => {
   if (typeof url !== 'string' || !url) fail(`${file} has no url and no --url was given`);
 
   const reason = typeof flags.reason === 'string' ? flags.reason : undefined;
-  const { changed, next } = recordProbe(stored, { ok: flags.ok === true, url: url as string, reason }, nowIso);
+  const { changed, next } = recordProbe(stored, { ok, url: url as string, reason }, nowIso);
   if (!changed) {
     console.log(`status-probe: last_probe unchanged (${stored.last_probe?.at})`);
     return;
