@@ -91,18 +91,20 @@ if (import.meta.main) {
   if (unknown.length) fail(`unknown flag --${unknown[0]}. ${USAGE}`);
   const apply = booleanFlag(flags, 'apply', (message) => fail(`${message}. ${USAGE}`));
   try {
+    if ('campaign-dir' in flags && (typeof flags['campaign-dir'] !== 'string' || !flags['campaign-dir'].trim())) fail(`--campaign-dir needs a value. ${USAGE}`);
+    if ('initiative' in flags && (typeof flags.initiative !== 'string' || !flags.initiative.trim())) fail(`--initiative needs a value. ${USAGE}`);
     const resume = flags.resume === true;
     const given = (...names: string[]): boolean => names.some((n) => flags[n] !== undefined);
     if (apply !== (flags.activate === true) || (!apply && given('apply', 'activate', 'topic', 'drain', 'perpetual')) || (!apply && !resume && given('brief', 'stop-rules', 'resume')) || (apply && given('resume'))) {
       fail(`--apply and --activate go together, --perpetual, --topic and --drain need them, --brief and --stop-rules need them or --resume, and --resume stands without them. ${USAGE}`);
     }
     const dir = typeof flags['campaign-dir'] === 'string' ? flags['campaign-dir'] : path.join(process.cwd(), '.blackhole');
+    const selected = typeof flags.initiative === 'string' ? flags.initiative : null;
+    if ((apply || resume) && selected === null) fail(`${apply ? '--apply --activate' : '--resume'} needs --initiative <id>. ${USAGE}`);
     const queuePath = path.join(dir, 'queue.json');
     const raw = readJsonFile(queuePath, queuePath) as QueueJson;
     // The design reads the drain-order view; the apply writes onto the raw file, so derived hold notes are never persisted.
     const queue = withAnsweredHolds({ ...raw, issues: withoutEndedDrainClaims(raw) }, readDecisions(dir, true), campaignLoops(dir, raw));
-    const selected = typeof flags.initiative === 'string' ? flags.initiative : null;
-    if ((apply || resume) && selected === null) fail(`${apply ? '--apply --activate' : '--resume'} needs --initiative <id>. ${USAGE}`);
     if (apply && flags.topic !== undefined && (typeof flags.topic !== 'string' || !flags.topic.trim())) fail(`--topic needs a value. ${USAGE}`);
     if (flags.perpetual !== undefined && flags.perpetual !== true) fail(`--perpetual takes no value. ${USAGE}`);
     const { settings: files, drains } = filesFrom(flags);
