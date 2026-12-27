@@ -2042,3 +2042,150 @@ describe('#2959 severity is normalised before blockers are counted', () => {
     expect(asPrior('major', { status: 'intentional' })).toMatchObject({ status: 'approved', lgtm: true });
   });
 });
+
+describe('review-aggregate CLI flag validation (#3775)', () => {
+  let tmpDir: string;
+  let reviewerFile: string;
+
+  beforeEach(() => {
+    tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'review-aggregate-flags-'));
+    reviewerFile = path.join(tmpDir, 'reviewer.json');
+    fs.writeFileSync(reviewerFile, JSON.stringify({ status: 'complete', findings: [baseFinding()] }), 'utf-8');
+  });
+
+  afterEach(() => {
+    fs.rmSync(tmpDir, { recursive: true, force: true });
+  });
+
+  const baseArgs = () => [
+    '--reviewer-file',
+    reviewerFile,
+    '--issue-ref',
+    '46',
+    '--audit-context-file',
+    docsOnlyContextFile,
+    '--reviewer-agent',
+    'blackhole:reviewer',
+  ];
+
+  test.each([
+    ['unknown bare flag', ['--unknown-flag'], '--unknown-flag'],
+    ['unknown valued flag', ['--bogus', 'value'], '--bogus'],
+  ])('rejects %s with exit 2', async (_label, extra, expectedMessage) => {
+    const r = await runReviewAggregateCli([...baseArgs(), '--direct-review', ...extra], { strict: true, withAgent: false });
+    expect(r.exitCode).toBe(2);
+    expect(r.stdout).toBe('');
+    expect(r.stderr).toContain(expectedMessage);
+  });
+
+  test.each([
+    ['valueless --prior-file before another flag', ['--prior-file', '--base-ref', 'main'], '--prior-file'],
+    ['valueless --verification-file at end of argv', ['--verification-file'], '--verification-file'],
+    ['valueless --base-ref before another flag', ['--base-ref', '--head', 'HEAD'], '--base-ref'],
+    ['valueless --repo-dir at end of argv', ['--repo-dir'], '--repo-dir'],
+    ['valueless --head at end of argv', ['--head'], '--head'],
+    ['valueless --pr-body-file at end of argv', ['--pr-body-file'], '--pr-body-file'],
+    ['valueless --group-members at end of argv', ['--group-members'], '--group-members'],
+    ['valueless --plan-file at end of argv', ['--plan-file'], '--plan-file'],
+    ['blank --prior-file', ['--prior-file', ''], '--prior-file'],
+    ['whitespace --prior-file', ['--prior-file', '   '], '--prior-file'],
+    ['whitespace --base-ref', ['--base-ref', '   '], '--base-ref'],
+  ])('rejects %s with exit 2', async (_label, extra, expectedMessage) => {
+    const r = await runReviewAggregateCli([...baseArgs(), '--direct-review', ...extra], { strict: true, withAgent: false });
+    expect(r.exitCode).toBe(2);
+    expect(r.stdout).toBe('');
+    expect(r.stderr).toContain(expectedMessage);
+  });
+
+  test.each([
+    ['valueless --reviewer-file', ['--reviewer-file', '--issue-ref', '46'], '--reviewer-file'],
+    ['blank --reviewer-file', ['--reviewer-file', '   ', '--issue-ref', '46'], '--reviewer-file'],
+    ['valueless --audit-context-file', ['--reviewer-file', 'x.json', '--issue-ref', '46', '--audit-context-file'], '--audit-context-file'],
+    ['blank --reviewer-agent', ['--reviewer-file', 'x.json', '--issue-ref', '46', '--reviewer-agent', '   '], '--reviewer-agent'],
+  ])('rejects %s with exit 2', async (_label, args, expectedMessage) => {
+    const r = await runReviewAggregateCli(args, { strict: true, withAgent: false });
+    expect(r.exitCode).toBe(2);
+    expect(r.stdout).toBe('');
+    expect(r.stderr).toContain(expectedMessage);
+  });
+
+  test.each([
+    ['empty --issue-ref', ['--issue-ref', ''], '--issue-ref'],
+    ['whitespace --issue-ref', ['--issue-ref', '   '], '--issue-ref'],
+    ['zero --issue-ref', ['--issue-ref', '0'], '--issue-ref'],
+    ['negative --issue-ref', ['--issue-ref', '-1'], '--issue-ref'],
+    ['decimal --issue-ref', ['--issue-ref', '1.5'], '--issue-ref'],
+    ['leading-zero --issue-ref', ['--issue-ref', '01'], '--issue-ref'],
+    ['unsafe integer --issue-ref', ['--issue-ref', '99999999999999999999'], '--issue-ref'],
+    ['valueless --issue-ref', ['--issue-ref'], '--issue-ref'],
+  ])('rejects %s with exit 2', async (_label, issueArg, expectedMessage) => {
+    const r = await runReviewAggregateCli(
+      [
+        '--reviewer-file',
+        reviewerFile,
+        ...issueArg,
+        '--audit-context-file',
+        docsOnlyContextFile,
+        '--reviewer-agent',
+        'blackhole:reviewer',
+        '--direct-review',
+      ],
+      { strict: true, withAgent: false },
+    );
+    expect(r.exitCode).toBe(2);
+    expect(r.stdout).toBe('');
+    expect(r.stderr).toContain(expectedMessage);
+  });
+
+  test.each([
+    ['empty --pr-ref', ['--pr-ref', ''], '--pr-ref'],
+    ['whitespace --pr-ref', ['--pr-ref', '   '], '--pr-ref'],
+    ['zero --pr-ref', ['--pr-ref', '0'], '--pr-ref'],
+    ['negative --pr-ref', ['--pr-ref', '-3'], '--pr-ref'],
+    ['decimal --pr-ref', ['--pr-ref', '2.5'], '--pr-ref'],
+    ['valueless --pr-ref', ['--pr-ref'], '--pr-ref'],
+    ['empty --review-iteration', ['--review-iteration', ''], '--review-iteration'],
+    ['whitespace --review-iteration', ['--review-iteration', '   '], '--review-iteration'],
+    ['negative --review-iteration', ['--review-iteration', '-1'], '--review-iteration'],
+    ['decimal --review-iteration', ['--review-iteration', '1.5'], '--review-iteration'],
+    ['non-numeric --review-iteration', ['--review-iteration', 'abc'], '--review-iteration'],
+    ['valueless --review-iteration', ['--review-iteration'], '--review-iteration'],
+  ])('rejects %s with exit 2', async (_label, extra, expectedMessage) => {
+    const r = await runReviewAggregateCli([...baseArgs(), '--direct-review', ...extra], { strict: true, withAgent: false });
+    expect(r.exitCode).toBe(2);
+    expect(r.stdout).toBe('');
+    expect(r.stderr).toContain(expectedMessage);
+  });
+
+  test.each(['true', 'false', '1', ''])('rejects valued --direct-review %p with exit 2', async (val) => {
+    const r = await runReviewAggregateCli([...baseArgs(), '--direct-review', val], { strict: true, withAgent: false });
+    expect(r.exitCode).toBe(2);
+    expect(r.stdout).toBe('');
+    expect(r.stderr).toContain('--direct-review takes no value');
+  });
+
+  test('accepts trimmed positive --issue-ref/--pr-ref and trimmed non-negative --review-iteration', async () => {
+    const r = await runReviewAggregateCli(
+      [
+        '--reviewer-file',
+        reviewerFile,
+        '--issue-ref',
+        ' 46 ',
+        '--pr-ref',
+        ' 99 ',
+        '--review-iteration',
+        ' 0 ',
+        '--audit-context-file',
+        docsOnlyContextFile,
+        '--reviewer-agent',
+        'blackhole:reviewer',
+        '--direct-review',
+      ],
+      { strict: true, withAgent: false },
+    );
+    expect(r.exitCode).toBe(0);
+    const out = JSON.parse(r.stdout);
+    expect(out.findings[0].issue_ref).toBe(46);
+    expect(out.findings[0].pr_ref).toBe(99);
+  });
+});
