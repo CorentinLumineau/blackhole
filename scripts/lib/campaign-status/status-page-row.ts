@@ -9,7 +9,20 @@ export const PROBE_FRESH_MINUTES = 10;
 
 /** `status-artifact.json`'s `last_probe`. */
 export type ProbeRecord = { at: string; ok: boolean; url: string; reason?: string };
-export type StatusArtifact = { url?: string; kind?: string; template_version?: number; last_probe?: ProbeRecord };
+export type StatusArtifact = { url?: string; kind?: string; template_version?: number; last_probe?: ProbeRecord | null };
+
+/** Truncate an ISO timestamp to whole seconds (ms): the summary's clock is whole seconds, a recorded probe carries milliseconds. */
+export const wholeSecondMs = (iso: string): number => Math.floor(Date.parse(iso) / 1000) * 1000;
+
+/** Whole-second age of a probe in minutes (`NaN` when the probe is absent or either timestamp is invalid). */
+export const probeAgeMinutes = (probe: ProbeRecord | null | undefined, nowIso: string): number =>
+  probe != null && typeof probe.at === 'string' ? (wholeSecondMs(nowIso) - wholeSecondMs(probe.at)) / 60_000 : NaN;
+
+/** Whether `probe` counts as fresh at `nowIso` (`0 <= age < PROBE_FRESH_MINUTES`, whole-second truncated). */
+export const isProbeFresh = (probe: ProbeRecord | null | undefined, nowIso: string): boolean => {
+  const ageMin = probeAgeMinutes(probe, nowIso);
+  return ageMin >= 0 && ageMin < PROBE_FRESH_MINUTES;
+};
 
 export type StatusPageInput = {
   /** `status_page.enabled` (default true). */
@@ -53,10 +66,7 @@ export function statusPageRow(p: StatusPageInput): LaunchRow {
   const { url, template_version: stored, last_probe: probe } = p.artifact;
   const staleTemplate = p.templateVersion !== null && typeof stored === 'number' && stored < p.templateVersion;
   const template = typeof stored === 'number' ? `template v${stored}${staleTemplate ? `, refresh template to v${p.templateVersion}` : ''}` : 'template unknown';
-  // Whole seconds on both sides: the summary's clock is whole seconds, a recorded probe carries milliseconds.
-  const wholeSecondMs = (iso: string) => Math.floor(Date.parse(iso) / 1000) * 1000;
-  const ageMin = probe ? (wholeSecondMs(p.nowIso) - wholeSecondMs(probe.at)) / 60_000 : NaN;
-  const current = probe !== undefined && probe.url === url && ageMin >= 0 && ageMin < PROBE_FRESH_MINUTES;
+  const current = probe != null && probe.url === url && isProbeFresh(probe, p.nowIso);
   const extra = staleTemplate ? [REFRESH] : [];
   if (current && !probe.ok) {
     return {
@@ -67,6 +77,7 @@ export function statusPageRow(p: StatusPageInput): LaunchRow {
     };
   }
   if (current) {
+    const ageMin = probeAgeMinutes(probe, p.nowIso);
     return {
       ...base,
       value: `${url} · reachable (probed ${Math.floor(ageMin)} min ago) · ${template}`,

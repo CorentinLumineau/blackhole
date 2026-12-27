@@ -2,7 +2,7 @@ import * as fs from 'fs';
 import * as path from 'path';
 import { parseFlags, unknownFlagKeys } from './lib/argv-flags.ts';
 import { readJsonFile, writeJsonAtomic } from './lib/fs.ts';
-import { PROBE_FRESH_MINUTES, type ProbeRecord, type StatusArtifact } from './lib/campaign-status/status-page-row.ts';
+import { isProbeFresh, type ProbeRecord, type StatusArtifact } from './lib/campaign-status/status-page-row.ts';
 
 // Usage: bun run scripts/status-probe.ts record --ok|--fail [--reason <text>] [--url <url>]
 //        [--campaign-dir <dir>] [--now <ISO8601>]
@@ -26,9 +26,12 @@ export function recordProbe(
   nowIso: string,
 ): { changed: boolean; next: StoredArtifact } {
   const prior = artifact.last_probe;
-  const age = prior ? Date.parse(nowIso) - Date.parse(prior.at) : NaN;
-  const same = prior !== undefined && prior.ok === probe.ok && prior.url === probe.url && (prior.reason ?? null) === (probe.reason ?? null);
-  if (same && age >= 0 && age < PROBE_FRESH_MINUTES * 60_000) return { changed: false, next: artifact };
+  const same =
+    prior != null &&
+    prior.ok === probe.ok &&
+    prior.url === probe.url &&
+    (prior.reason ?? null) === (probe.reason ?? null);
+  if (same && isProbeFresh(prior, nowIso)) return { changed: false, next: artifact };
   const last_probe: ProbeRecord = { at: nowIso, ok: probe.ok, url: probe.url, ...(probe.reason ? { reason: probe.reason } : {}) };
   return { changed: true, next: { ...artifact, last_probe } };
 }
