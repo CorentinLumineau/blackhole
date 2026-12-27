@@ -31,6 +31,35 @@ describe('campaignRepo', () => {
     });
   });
 
+  test('resolves relative campaignDir before taking parent folder name when config.json is absent or omits repo', () => {
+    withTempDir('bh-campaign-repo-rel-', (root) => {
+      const campaignDir = path.join(root, '.blackhole');
+      fs.mkdirSync(campaignDir, { recursive: true });
+      const subCampaignDir = path.join(root, 'subdir', '.blackhole');
+      fs.mkdirSync(subCampaignDir, { recursive: true });
+
+      const expected = path.basename(root);
+      const origCwd = process.cwd();
+      try {
+        process.chdir(root);
+        expect(campaignRepo('.blackhole')).toBe(expected);
+        expect(campaignRepo('./.blackhole')).toBe(expected);
+
+        fs.writeFileSync(path.join(campaignDir, 'config.json'), JSON.stringify({}));
+        expect(campaignRepo('.blackhole')).toBe(expected);
+        expect(campaignRepo('./.blackhole')).toBe(expected);
+
+        fs.writeFileSync(path.join(campaignDir, 'config.json'), JSON.stringify({ repo: '' }));
+        expect(campaignRepo('.blackhole')).toBe(expected);
+        expect(campaignRepo('./.blackhole')).toBe(expected);
+
+        expect(campaignRepo('subdir/.blackhole')).toBe('subdir');
+      } finally {
+        process.chdir(origCwd);
+      }
+    });
+  });
+
   test('throws on unreadable or malformed config.json rather than falling back silently', () => {
     withTempDir('bh-campaign-repo-bad-', (root) => {
       const campaignDir = path.join(root, '.blackhole');
