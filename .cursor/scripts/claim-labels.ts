@@ -22,10 +22,9 @@ export async function runClaimLabels(argv: string[], opts: { adapter?: ForgeAdap
   const flags = parseFlags(argv);
   const unknown = unknownFlagKeys(flags, ['issue', 'campaign-dir']);
   if (unknown.length) throw new UsageError(`unknown flag(s): ${unknown.map((k) => `--${k}`).join(', ')}`);
-  if (flags['campaign-dir'] === true) throw new UsageError('--campaign-dir needs a value');
+  const campaignDir = resolveCampaignDir(flags['campaign-dir']);
   const issue = typeof flags.issue === 'string' && /^[1-9]\d*$/.test(flags.issue) ? Number(flags.issue) : 0;
   if (!issue) throw new UsageError('--issue needs a positive issue number');
-  const campaignDir = resolveCampaignDir(flags['campaign-dir']);
   const { config, configPath } = loadClaimConfig(campaignDir);
   const labels = claimLabelsOrCampaign(config);
   if (labels.length === 0) {
