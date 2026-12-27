@@ -328,6 +328,12 @@ describe('scripts/backlog-hygiene.ts', () => {
       expect(r.stderr.toString()).toContain('Usage:');
       expect(r.stdout.toString()).toBe('');
     }
+    for (const args of [['unknown'], []]) {
+      const r = runCli(...args);
+      expect(r.exitCode).toBe(2);
+      expect(r.stderr.toString().startsWith('Usage: ')).toBe(true);
+      expect(r.stdout.toString()).toBe('');
+    }
   });
 
   test.skipIf(GH_CMD_STUB_UNRESOLVED)('CLI rejects blank or valueless --proposals-file with exit 2 before any forge call', () => {
@@ -390,8 +396,8 @@ describe('scripts/backlog-hygiene.ts', () => {
       expect(() => parseHygieneCli(argv)).toThrow('--campaign-dir needs a value');
     }
     expect(() => parseHygieneCli(['close'])).toThrow('close requires --proposals-file <json>');
-    expect(() => parseHygieneCli([])).toThrow('Missing command');
-    expect(() => parseHygieneCli(['nope'])).toThrow('Unknown command: nope');
+    expect(() => parseHygieneCli([])).toThrow(UsageError);
+    expect(() => parseHygieneCli(['nope'])).toThrow(UsageError);
   });
 
   test.skipIf(GH_CMD_STUB_UNRESOLVED)('CLI dry-run prints the report line on the last stdout line', () => {

@@ -35,7 +35,7 @@ import { prHolds } from './lib/pr-drain.ts';
 import { isSupersededAndQuiet, liveEntriesOf, supersededBy, type PrView } from './lib/pr-state.ts';
 import { peerClaims, type DetectResult } from './lib/peer-campaigns.ts';
 import { detectForCampaign } from './peer-campaigns.ts';
-import { resolveCampaignDir, runClaimCli, UsageError } from './lib/claim-cli.ts';
+import { resolveCampaignDir, UsageError } from './lib/claim-cli.ts';
 
 // Backlog hygiene at bootstrap (`forge-sync.md` § Backlog hygiene, ADR-067):
 //   run     release stale own-lane claims, add missing kind/* and app:* labels, repair state labels (plus optional --proposals-file)
@@ -455,7 +455,7 @@ export function parseHygieneCli(argv: string[]): {
   const unknown = unknownFlagKeys(flags, ['campaign-dir', 'dry-run', 'proposals-file', 'lane']);
   if (unknown.length) throw new UsageError(`Unknown flag(s): ${unknown.join(', ')}`);
   if (command !== 'run' && command !== 'detect' && command !== 'close') {
-    throw new UsageError(command ? `Unknown command: ${command}` : 'Missing command');
+    throw new UsageError('');
   }
   const dryRun = booleanFlag(flags, 'dry-run', (message) => {
     throw new UsageError(message);
@@ -479,8 +479,8 @@ export function parseHygieneCli(argv: string[]): {
   };
 }
 
-const main = (): Promise<void> =>
-  runClaimCli('backlog-hygiene', USAGE, async () => {
+async function main(): Promise<void> {
+  try {
     const { command, campaignDir, opts } = parseHygieneCli(process.argv.slice(2));
     if (command === 'detect') {
       console.log(JSON.stringify(await runDetect(campaignDir, opts), null, 2));
@@ -492,6 +492,15 @@ const main = (): Promise<void> =>
         : await runHygiene(campaignDir, opts);
     for (const line of result.actions) console.log(line);
     console.log(result.reportLine);
-  });
+  } catch (error) {
+    const message = error instanceof Error ? error.message : String(error);
+    if (error instanceof UsageError) {
+      console.error(message ? `${message}\n${USAGE}` : USAGE);
+      process.exit(2);
+    }
+    console.error(`backlog-hygiene: ${message}`);
+    process.exit(1);
+  }
+}
 
 if (import.meta.main) await main();
