@@ -4,8 +4,8 @@ import * as path from 'path';
 import { withTempDir } from './lib/test-fixtures.ts';
 
 const SCRIPT = path.resolve(import.meta.dir, 'initiative-design.ts');
-const run = (args: string[], env: Record<string, string> = {}) => {
-  const r = Bun.spawnSync(['bun', 'run', SCRIPT, ...args], { cwd: import.meta.dir, env: { ...process.env, ...env } });
+const run = (args: string[], env: Record<string, string> = {}, cwd = import.meta.dir) => {
+  const r = Bun.spawnSync(['bun', 'run', SCRIPT, ...args], { cwd, env: { ...process.env, ...env } });
   return { code: r.exitCode, out: r.stdout.toString(), err: r.stderr.toString() };
 };
 const ready = (over: Record<string, unknown> = {}) => ({ status: 'ready', ac_count: 2, size: 'xs', ...over });
@@ -102,6 +102,57 @@ describe('initiative-design CLI', () => {
   test('an unknown flag and a missing queue exit 2', () => {
     expect(run(['--bogus']).code).toBe(2);
     withTempDir('initiative-design-cli-', (dir) => expect(run(['--campaign-dir', dir]).code).toBe(2));
+  });
+
+  test('valueless or blank --campaign-dir exits 2 without reading or mutating cwd/.blackhole/queue.json (#3755)', () => {
+    withTempDir('initiative-design-cli-', (cwd) => {
+      const dotBlackhole = path.join(cwd, '.blackhole');
+      fs.mkdirSync(dotBlackhole);
+      const dotQueue = path.join(dotBlackhole, 'queue.json');
+      const rootQueue = path.join(cwd, 'queue.json');
+      const content = JSON.stringify({ issues: { '1': ready({ epic_parent: 5 }), '2': ready({ epic_parent: 5 }) } });
+      fs.writeFileSync(dotQueue, content);
+      fs.writeFileSync(rootQueue, content);
+      const beforeDot = fs.readFileSync(dotQueue);
+      const beforeRoot = fs.readFileSync(rootQueue);
+
+      for (const args of [
+        ['--campaign-dir', '--apply', '--activate', '--initiative', 'a'],
+        ['--campaign-dir'],
+        ['--campaign-dir', ''],
+        ['--campaign-dir', '   '],
+        ['--campaign-dir', '', '--apply', '--activate', '--initiative', 'a'],
+        ['--campaign-dir', '   ', '--apply', '--activate', '--initiative', 'a'],
+      ]) {
+        const r = run(args, {}, cwd);
+        expect(r.code).toBe(2);
+        expect(r.out).toBe('');
+        expect(r.err).toContain('--campaign-dir');
+      }
+      expect(fs.readFileSync(dotQueue).equals(beforeDot)).toBe(true);
+      expect(fs.readFileSync(rootQueue).equals(beforeRoot)).toBe(true);
+    });
+  });
+
+  test('valueless or blank --initiative exits 2 without widening scope or writing (#3755)', () => {
+    withQueue({ '1': ready({ epic_parent: 5 }), '2': ready({ epic_parent: 5 }) }, (dir, file) => {
+      const before = fs.readFileSync(file);
+      for (const args of [
+        ['--campaign-dir', dir, '--initiative'],
+        ['--campaign-dir', dir, '--initiative', '--apply'],
+        ['--campaign-dir', dir, '--initiative', '--apply', '--activate'],
+        ['--campaign-dir', dir, '--initiative', ''],
+        ['--campaign-dir', dir, '--initiative', '   '],
+        ['--campaign-dir', dir, '--apply', '--activate', '--initiative', ''],
+        ['--campaign-dir', dir, '--apply', '--activate', '--initiative', '   '],
+      ]) {
+        const r = run(args);
+        expect(r.code).toBe(2);
+        expect(r.out).toBe('');
+        expect(r.err).toContain('--initiative');
+      }
+      expect(fs.readFileSync(file).equals(before)).toBe(true);
+    });
   });
 });
 
