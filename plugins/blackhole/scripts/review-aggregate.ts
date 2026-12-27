@@ -266,8 +266,23 @@ function reopenNotFixed(rows: Finding[], recheck: RecheckEntry[]): { prior: Find
 /** A legacy spelling reads as its tier, so the blocker count below sees it. */
 const withTier = (finding: Finding): Finding => ({ ...finding, severity: normalizeSeverity(finding.severity) });
 
+function mergeConfidence(a: unknown, b: unknown): number | undefined {
+  const ca = clampConfidence(a);
+  const cb = clampConfidence(b);
+  if (ca === undefined || cb === undefined) return undefined;
+  return Math.max(ca, cb);
+}
+
+function mergeOrigin(primary: Finding['origin'], secondary: Finding['origin']): Finding['origin'] {
+  if (primary !== undefined && primary !== 'pre-existing') return primary;
+  if (secondary !== undefined && secondary !== 'pre-existing') return secondary;
+  if (primary === undefined || secondary === undefined) return undefined;
+  return 'pre-existing';
+}
+
 // Same root cause in one file is one finding (review-core.md § Review convergence rule 3):
-// distinct occurrences are folded into the first finding's `locations[]`.
+// distinct occurrences are folded into `locations[]` while keeping the highest severity's
+// metadata, highest confidence (undefined = 100), and non-pre-existing origin.
 function mergeSameRootCause(findings: Finding[]): Finding[] {
   const byKey = new Map<string, Finding>();
   for (const f of findings) {
@@ -277,15 +292,23 @@ function mergeSameRootCause(findings: Finding[]): Finding[] {
       byKey.set(key, f);
       continue;
     }
-    const locations = existing.locations ?? [{ file: existing.file, line: existing.line }];
-    if (!locations.some((l) => l.file === f.file && l.line === f.line)) {
-      locations.push({ file: f.file, line: f.line });
+    const locations = [...(existing.locations ?? [{ file: existing.file, line: existing.line }])];
+    for (const loc of f.locations ?? [{ file: f.file, line: f.line }]) {
+      if (!locations.some((l) => l.file === loc.file && l.line === loc.line)) {
+        locations.push({ file: loc.file, line: loc.line });
+      }
     }
-    byKey.set(key, {
-      ...existing,
-      locations,
-      severity: severityRank(f.severity) > severityRank(existing.severity) ? f.severity : existing.severity,
-    });
+    const promoteIncoming = severityRank(f.severity) > severityRank(existing.severity);
+    const base = promoteIncoming ? f : existing;
+    const other = promoteIncoming ? existing : f;
+    const confidence = mergeConfidence(existing.confidence, f.confidence);
+    const origin = mergeOrigin(base.origin, other.origin);
+    const merged: Finding = { ...base, locations };
+    if (confidence === undefined) delete merged.confidence;
+    else merged.confidence = confidence;
+    if (origin === undefined) delete merged.origin;
+    else merged.origin = origin;
+    byKey.set(key, merged);
   }
   return [...byKey.values()];
 }
