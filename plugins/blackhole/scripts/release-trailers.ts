@@ -12,7 +12,24 @@ export function main(argv: string[]): void {
   const flags = parseFlags(argv);
   const unknown = unknownFlagKeys(flags, ['repo-root']);
   if (unknown.length > 0) throw new Error(`Unknown argument: --${unknown[0]}`);
-  const repoRoot = path.resolve(typeof flags['repo-root'] === 'string' ? flags['repo-root'] : process.cwd());
+  const rawRepoRoot = flags['repo-root'];
+  if (rawRepoRoot === true || (typeof rawRepoRoot === 'string' && rawRepoRoot.trim() === '')) {
+    throw new Error('--repo-root requires a non-empty value');
+  }
+  for (let i = 0; i < argv.length; i += 1) {
+    const arg = argv[i]!;
+    if (arg === '--' || !arg.startsWith('--')) {
+      throw new Error(`Unknown argument: ${arg}`);
+    }
+    if (arg === '--repo-root') {
+      const next = argv[i + 1];
+      if (next === undefined || next.startsWith('--') || next.trim() === '') {
+        throw new Error('--repo-root requires a non-empty value');
+      }
+      i += 1;
+    }
+  }
+  const repoRoot = path.resolve(rawRepoRoot ?? process.cwd());
   const configPath = path.join(repoRoot, '.blackhole', 'config.json');
   const contract = readReleaseContract(fs.existsSync(configPath) ? readJsonFile(configPath, configPath) : {});
   const result = readReleaseDiscovery(repoRoot, contract.versionBump.model);
