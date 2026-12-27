@@ -3,7 +3,7 @@ import * as path from 'path';
 import { root } from './checks/check-utils.ts';
 import { readJsonFile } from './lib/fs.ts';
 import { repoSlugFromOrigin } from './lib/forge-adapter/github-rest.ts';
-import { readOriginUrl } from './lib/forge-detection.ts';
+import { detectForgeFromOrigin, readOriginUrl } from './lib/forge-detection.ts';
 import { booleanFlag, parseFlags, unknownFlagKeys } from './lib/argv-flags.ts';
 import {
   classifyDeferredFinding,
@@ -118,15 +118,33 @@ const REPO_SLUG_RE = /^[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+$/;
 export const resolveOnlineRepo = (ledgerPath: string): string | null => {
   const campaignDir = path.dirname(path.resolve(ledgerPath));
   const configPath = path.join(campaignDir, 'config.json');
+  const origin = readOriginUrl(campaignDir);
   if (fs.existsSync(configPath)) {
-    const config = readJsonFile(configPath, configPath) as { repo?: unknown; forge?: unknown };
-    if (typeof config.forge === 'string' && config.forge.trim() !== '' && config.forge.trim() !== 'github') return null;
-    if (typeof config.repo === 'string' && config.repo.trim() !== '') {
-      const trimmed = config.repo.trim();
-      return REPO_SLUG_RE.test(trimmed) ? trimmed : null;
+    let raw: unknown;
+    try {
+      raw = readJsonFile(configPath, configPath);
+    } catch (error) {
+      console.error(`triage-deferred-findings: unreadable ${configPath}: ${error instanceof Error ? error.message : String(error)}`);
+      return null;
+    }
+    if (typeof raw !== 'object' || raw === null || Array.isArray(raw)) return null;
+    const { forge, repo } = raw as { repo?: unknown; forge?: unknown };
+    if (forge !== undefined && forge !== null) {
+      if (typeof forge !== 'string') return null;
+      const trimmedForge = forge.trim();
+      if (trimmedForge !== '' && trimmedForge !== 'github') return null;
+    }
+    if (origin) {
+      const detected = detectForgeFromOrigin(origin);
+      if (detected !== null && detected !== 'github') return null;
+    }
+    if (repo !== undefined && repo !== null) {
+      if (typeof repo !== 'string') return null;
+      const trimmedRepo = repo.trim();
+      if (trimmedRepo !== '') return REPO_SLUG_RE.test(trimmedRepo) ? trimmedRepo : null;
     }
   }
-  return repoSlugFromOrigin(readOriginUrl(campaignDir));
+  return repoSlugFromOrigin(origin);
 };
 
 const runOnlineTriage = (findings: LedgerFinding[], queueIssues: QueueIssues, ledgerPath: string, now: string): TriagePassOutcome | null => {

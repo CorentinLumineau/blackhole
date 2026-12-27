@@ -817,10 +817,40 @@ describe('resolveOnlineRepo (issue #3746)', () => {
     expect(resolveOnlineRepo(ledgerPath)).toBe('acme/consumer');
   });
 
-  test('fails closed on non-github forge or malformed config.repo', () => {
-    fs.writeFileSync(path.join(campaignDir, 'config.json'), JSON.stringify({ repo: 'acme/consumer', forge: 'gitea' }));
+  test('fails closed without falling back to git origin on malformed or non-github config.json', () => {
+    spawnSync('git', ['init', dir], { stdio: 'ignore' });
+    spawnSync('git', ['-C', dir, 'remote', 'add', 'origin', 'https://github.com/fallback-org/fallback-repo.git'], { stdio: 'ignore' });
+    const configPath = path.join(campaignDir, 'config.json');
+    const error = spyOn(console, 'error').mockImplementation(() => {});
+    try {
+      for (const bad of [
+        '{broken json',
+        'null',
+        '[]',
+        JSON.stringify({ repo: 'acme/consumer', forge: 'gitea' }),
+        JSON.stringify({ forge: 'gitea' }),
+        JSON.stringify({ repo: 'acme/consumer', forge: 123 }),
+        JSON.stringify({ repo: 'acme/consumer', forge: true }),
+        JSON.stringify({ repo: 123, forge: 'github' }),
+        JSON.stringify({ repo: {}, forge: 'github' }),
+        JSON.stringify({ repo: 'not-a-slug', forge: 'github' }),
+      ]) {
+        fs.writeFileSync(configPath, bad);
+        expect(resolveOnlineRepo(ledgerPath)).toBeNull();
+      }
+      expect(error).toHaveBeenCalledTimes(1);
+    } finally {
+      error.mockRestore();
+    }
+  });
+
+  test('fails closed on non-github git origin when forge is omitted or repo is omitted', () => {
+    spawnSync('git', ['init', dir], { stdio: 'ignore' });
+    spawnSync('git', ['-C', dir, 'remote', 'add', 'origin', 'https://gitlab.com/consumer-org/consumer-app.git'], { stdio: 'ignore' });
+    const configPath = path.join(campaignDir, 'config.json');
+    fs.writeFileSync(configPath, JSON.stringify({ repo: 'consumer-org/consumer-app' }));
     expect(resolveOnlineRepo(ledgerPath)).toBeNull();
-    fs.writeFileSync(path.join(campaignDir, 'config.json'), JSON.stringify({ repo: 'not-a-slug', forge: 'github' }));
+    fs.writeFileSync(configPath, JSON.stringify({ forge: 'github' }));
     expect(resolveOnlineRepo(ledgerPath)).toBeNull();
   });
 
@@ -830,14 +860,24 @@ describe('resolveOnlineRepo (issue #3746)', () => {
     expect(resolveOnlineRepo(ledgerPath)).toBe('consumer-org/consumer-app');
   });
 
-  test('returns null and aborts online CLI when --ledger is in a non-git dir without config.json, even from a GitHub cwd', () => {
+  test('returns null and aborts online CLI without touching cwd origin when --ledger is in a non-git dir', () => {
     expect(resolveOnlineRepo(ledgerPath)).toBeNull();
-    const res = spawnSync(
-      'bun',
-      ['run', 'scripts/triage-deferred-findings.ts', '--dry-run', '--ledger', ledgerPath, '--queue', queuePath],
-      { encoding: 'utf-8' },
-    );
-    expect(res.status).toBe(1);
-    expect(res.stderr).toContain('Aborted: reading issue #545');
+    const cwdDir = makeTempDir('triage-wrong-cwd');
+    try {
+      spawnSync('git', ['init', cwdDir], { stdio: 'ignore' });
+      spawnSync('git', ['-C', cwdDir, 'remote', 'add', 'origin', 'https://github.com/wrong-org/wrong-repo.git'], { stdio: 'ignore' });
+      const scriptPath = path.resolve(import.meta.dir, 'triage-deferred-findings.ts');
+      const res = spawnSync(
+        'bun',
+        ['run', scriptPath, '--dry-run', '--ledger', ledgerPath, '--queue', queuePath],
+        { cwd: cwdDir, encoding: 'utf-8' },
+      );
+      expect(res.status).toBe(1);
+      expect(res.stderr).toContain('Aborted: reading issue #545');
+      expect(res.stderr).not.toContain('not read:');
+      expect(res.stderr).not.toContain('wrong-org/wrong-repo');
+    } finally {
+      fs.rmSync(cwdDir, { recursive: true, force: true });
+    }
   });
 });
