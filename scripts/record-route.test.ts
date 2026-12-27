@@ -130,4 +130,126 @@ describe('record-route CLI', () => {
     const r = await run(script, ['--campaign-dir', dir, ...extra]);
     expect(r.code).toBe(2);
   });
+
+  test('attempt mode counts spawns, parks at limit, and refuses once a route is recorded', async () => {
+    const first = await run(script, ['attempt', '--campaign-dir', dir, '--issue', '7']);
+    expect(first.code).toBe(0);
+    expect(JSON.parse(first.stdout)).toEqual({ recorded: true, issue: 7, router_attempts: 1 });
+    expect(JSON.parse(read('queue.json')).issues['7'].router_attempts).toBe(1);
+
+    const second = await run(script, ['attempt', '--campaign-dir', dir, '--issue', '7']);
+    expect(second.code).toBe(0);
+    expect(JSON.parse(second.stdout)).toEqual({ recorded: true, issue: 7, router_attempts: 2 });
+    expect(JSON.parse(read('queue.json')).issues['7'].notes).toBe('awaiting-user: router never recorded a route');
+
+    const recorded = await record(good());
+    expect(recorded.code).toBe(0);
+
+    const after = await run(script, ['attempt', '--campaign-dir', dir, '--issue', '7']);
+    expect(after.code).toBe(1);
+    expect(after.stderr).toContain('already has a recorded route');
+  });
+
+  test('misspelled subcommand, stray positionals, --, and attempt --route-file exit 2 without touching state files', async () => {
+    const file = good();
+    const q = read('queue.json');
+    const l = read('findings-ledger.json');
+
+    const cases: Array<[string, string[]]> = [
+      ['misspelled subcommand atempt', ['atempt', '--campaign-dir', dir, '--issue', '7', '--route-file', file]],
+      ['stray positional before flags', ['extra', '--campaign-dir', dir, '--issue', '7', '--route-file', file]],
+      ['stray positional between flags', ['--campaign-dir', dir, 'extra', '--issue', '7', '--route-file', file]],
+      ['stray positional after flags', ['--campaign-dir', dir, '--issue', '7', '--route-file', file, 'extra']],
+      ['single-dash stray flag', ['--campaign-dir', dir, '--issue', '7', '--route-file', file, '-f']],
+      ['end-of-options marker', ['--campaign-dir', dir, '--issue', '7', '--route-file', file, '--']],
+      ['end-of-options with trailing token', ['--campaign-dir', dir, '--issue', '7', '--route-file', file, '--', 'extra']],
+      ['duplicate attempt positional', ['attempt', 'attempt', '--campaign-dir', dir, '--issue', '7']],
+      ['attempt with stray positional', ['attempt', '--campaign-dir', dir, '--issue', '7', 'extra']],
+      ['attempt with --', ['attempt', '--campaign-dir', dir, '--issue', '7', '--']],
+      ['attempt with --route-file', ['attempt', '--campaign-dir', dir, '--issue', '7', '--route-file', file]],
+      ['attempt with valueless --route-file', ['attempt', '--campaign-dir', dir, '--issue', '7', '--route-file']],
+      ['prototype flag --__proto__', ['--campaign-dir', dir, '--issue', '7', '--route-file', file, '--__proto__', '1']],
+    ];
+
+    for (const [label, args] of cases) {
+      const r = await run(script, args);
+      expect(r.code, label).toBe(2);
+      expect(r.stderr, label).toContain('record-route:');
+      expect(r.stderr, label).toContain('usage:');
+      expect(read('queue.json'), label).toBe(q);
+      expect(read('findings-ledger.json'), label).toBe(l);
+    }
+  });
+
+  test('empty, whitespace, valueless, or shadowed flags exit 2 before reading files', async () => {
+    const file = good();
+    fs.writeFileSync(path.join(dir, 'queue.json'), '{not valid json');
+
+    const cases: Array<[string, string[]]> = [
+      ['empty --route-file', ['--campaign-dir', dir, '--issue', '7', '--route-file', '']],
+      ['whitespace --route-file', ['--campaign-dir', dir, '--issue', '7', '--route-file', '   ']],
+      ['valueless --route-file at end', ['--campaign-dir', dir, '--issue', '7', '--route-file']],
+      ['valueless --route-file before another flag', ['--route-file', '--campaign-dir', dir, '--issue', '7']],
+      ['shadowed empty --route-file', ['--route-file', '', '--campaign-dir', dir, '--issue', '7', '--route-file', file]],
+      ['empty --campaign-dir', ['--campaign-dir', '', '--issue', '7', '--route-file', file]],
+      ['whitespace --campaign-dir', ['--campaign-dir', '   ', '--issue', '7', '--route-file', file]],
+      ['relative --campaign-dir', ['--campaign-dir', 'rel/.blackhole', '--issue', '7', '--route-file', file]],
+      ['valueless --campaign-dir', ['--campaign-dir', '--issue', '7', '--route-file', file]],
+      ['empty --issue', ['--campaign-dir', dir, '--issue', '', '--route-file', file]],
+      ['whitespace --issue', ['--campaign-dir', dir, '--issue', '   ', '--route-file', file]],
+      ['valueless --issue', ['--campaign-dir', dir, '--issue', '--route-file', file]],
+      ['overflow --issue', ['--campaign-dir', dir, '--issue', '999999999999999999999999', '--route-file', file]],
+      ['attempt empty --campaign-dir', ['attempt', '--campaign-dir', '   ', '--issue', '7']],
+      ['attempt valueless --issue', ['attempt', '--campaign-dir', dir, '--issue']],
+    ];
+
+    for (const [label, args] of cases) {
+      const r = await run(script, args);
+      expect(r.code, label).toBe(2);
+      expect(r.stderr, label).toContain('record-route:');
+      expect(r.stderr, label).toContain('usage:');
+    }
+  });
+});
+
+describe('record-route module import safety and parseCliArgs', () => {
+  test('importing scripts/record-route.ts does not exit and exports main and parseCliArgs', async () => {
+    const mod = await import('./record-route.ts');
+    expect(typeof mod.main).toBe('function');
+    expect(typeof mod.parseCliArgs).toBe('function');
+  });
+
+  test('parseCliArgs parses valid record and attempt invocations', async () => {
+    const { parseCliArgs } = await import('./record-route.ts');
+    expect(parseCliArgs(['--campaign-dir', '/abs/.blackhole', '--issue', '7', '--route-file', 'route.json'])).toEqual({
+      mode: 'record',
+      campaignDir: '/abs/.blackhole',
+      issue: 7,
+      routeFile: 'route.json',
+    });
+    expect(parseCliArgs(['attempt', '--campaign-dir', '/abs/.blackhole', '--issue', '7'])).toEqual({
+      mode: 'attempt',
+      campaignDir: '/abs/.blackhole',
+      issue: 7,
+    });
+  });
+
+  test('parseCliArgs rejects bad invocations via onUsage without exiting', async () => {
+    const { parseCliArgs } = await import('./record-route.ts');
+    const onUsage = (message: string): never => {
+      throw new Error(message);
+    };
+    expect(() => parseCliArgs(['atempt', '--campaign-dir', '/abs/.blackhole', '--issue', '7', '--route-file', 'r.json'], onUsage)).toThrow(
+      'unexpected argument: atempt',
+    );
+    expect(() => parseCliArgs(['--campaign-dir', '/abs/.blackhole', '--issue', '7', '--route-file', ''], onUsage)).toThrow(
+      '--route-file needs a non-empty value',
+    );
+    expect(() => parseCliArgs(['--campaign-dir', '/abs/.blackhole', '--issue', '7', '--route-file', '   '], onUsage)).toThrow(
+      '--route-file needs a non-empty value',
+    );
+    expect(() => parseCliArgs(['attempt', '--campaign-dir', '/abs/.blackhole', '--issue', '7', '--route-file', 'r.json'], onUsage)).toThrow(
+      'unknown flag(s): --route-file',
+    );
+  });
 });
