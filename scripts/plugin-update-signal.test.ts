@@ -6,8 +6,11 @@ import { makeTempDir } from './lib/fs.ts';
 import {
   buildPluginUpdateSignal,
   readPluginUpdateDetail,
+  resolveCampaignDir,
   resolvePluginRepoRoot,
+  resolveRemoteOverride,
   runPluginUpdateSignal,
+  UsageError,
 } from './plugin-update-signal.ts';
 
 const script = path.join(import.meta.dir, 'plugin-update-signal.ts');
@@ -40,5 +43,50 @@ describe('plugin-update-signal', () => {
     const r = spawnSync('bun', ['run', script, '--plugin-root', '/no/such/path'], { encoding: 'utf-8' });
     expect(r.status).toBe(1);
     expect(r.stderr).toContain('not an existing directory');
+  });
+
+  test('resolveCampaignDir, resolvePluginRepoRoot, and resolveRemoteOverride reject valueless and empty/whitespace values', () => {
+    for (const argv of [['--campaign-dir'], ['--campaign-dir', ''], ['--campaign-dir', '   '], ['--campaign-dir', '--remote', 'x']]) {
+      expect(() => resolveCampaignDir(argv)).toThrow(UsageError);
+      expect(() => resolveCampaignDir(argv)).toThrow('--campaign-dir requires a directory path');
+    }
+    for (const argv of [['--plugin-root'], ['--plugin-root', ''], ['--plugin-root', '   ']]) {
+      expect(() => resolvePluginRepoRoot(argv, '/tmp')).toThrow(UsageError);
+      expect(() => resolvePluginRepoRoot(argv, '/tmp')).toThrow('--plugin-root requires a directory path');
+    }
+    for (const argv of [['--remote'], ['--remote', ''], ['--remote', '   ']]) {
+      expect(() => resolveRemoteOverride(argv, {})).toThrow(UsageError);
+      expect(() => resolveRemoteOverride(argv, {})).toThrow('--remote requires a git remote URL or path');
+    }
+  });
+
+  test('CLI rejects unknown flags, unexpected args, and valueless/empty flags with exit 2 without writing plugin-update.json', () => {
+    const cwd = makeTempDir('plugin-update-cli-invalid');
+    try {
+      const cases: Array<{ args: string[]; expectedError: RegExp }> = [
+        { args: ['--campaign-dir'], expectedError: /--campaign-dir requires a directory path/ },
+        { args: ['--campaign-dir', ''], expectedError: /--campaign-dir requires a directory path/ },
+        { args: ['--campaign-dir', '   '], expectedError: /--campaign-dir requires a directory path/ },
+        { args: ['--campaign-dir', '--plugin-root', cwd], expectedError: /--campaign-dir requires a directory path/ },
+        { args: ['--campaign_dir', path.join(cwd, 'bh')], expectedError: /unknown flag\(s\): --campaign_dir/ },
+        { args: ['--plugin-root'], expectedError: /--plugin-root requires a directory path/ },
+        { args: ['--plugin-root', ''], expectedError: /--plugin-root requires a directory path/ },
+        { args: ['--plugin-root', '   '], expectedError: /--plugin-root requires a directory path/ },
+        { args: ['--remote'], expectedError: /--remote requires a git remote URL or path/ },
+        { args: ['--remote', ''], expectedError: /--remote requires a git remote URL or path/ },
+        { args: ['--remote', '   '], expectedError: /--remote requires a git remote URL or path/ },
+        { args: ['unexpected-positional'], expectedError: /unexpected argument: unexpected-positional/ },
+      ];
+      for (const { args, expectedError } of cases) {
+        const res = spawnSync('bun', ['run', script, ...args], { cwd, encoding: 'utf-8' });
+        expect(res.status).toBe(2);
+        expect(res.stderr).toMatch(expectedError);
+        expect(res.stderr).toContain('Usage: bun run scripts/plugin-update-signal.ts');
+      }
+      expect(fs.existsSync(path.join(cwd, 'plugin-update.json'))).toBe(false);
+      expect(fs.existsSync(path.join(cwd, '.blackhole', 'plugin-update.json'))).toBe(false);
+    } finally {
+      fs.rmSync(cwd, { recursive: true, force: true });
+    }
   });
 });
