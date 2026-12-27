@@ -3,7 +3,7 @@ import * as path from 'path';
 import { root } from './checks/check-utils.ts';
 import { readJsonFile } from './lib/fs.ts';
 import { repoSlugFromOrigin } from './lib/forge-adapter/github-rest.ts';
-import { readOriginUrl } from './lib/forge-detection.ts';
+import { detectForgeFromOrigin, readOriginUrl } from './lib/forge-detection.ts';
 import { booleanFlag, parseFlags, unknownFlagKeys } from './lib/argv-flags.ts';
 import {
   classifyDeferredFinding,
@@ -107,8 +107,48 @@ const runOfflineTriage = (findings: LedgerFinding[], queueIssues: QueueIssues, n
   return { findings: res.findings, changed: res.summary.changed };
 };
 
-const runOnlineTriage = (findings: LedgerFinding[], queueIssues: QueueIssues, now: string): TriagePassOutcome | null => {
-  const repo = repoSlugFromOrigin(readOriginUrl(process.cwd()));
+const REPO_SLUG_RE = /^[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+$/;
+
+/**
+ * Resolves the GitHub `owner/name` slug for online triage from the campaign holding `--ledger`,
+ * never from `process.cwd()` — playbooks invoke this script with `--cwd "$BLACKHOLE_PLUGIN_ROOT"`.
+ * Prefers `config.json` beside the ledger (failing closed on non-GitHub forges or malformed `repo`),
+ * then falls back to the git `origin` remote of the ledger's directory.
+ */
+export const resolveOnlineRepo = (ledgerPath: string): string | null => {
+  const campaignDir = path.dirname(path.resolve(ledgerPath));
+  const configPath = path.join(campaignDir, 'config.json');
+  const origin = readOriginUrl(campaignDir);
+  if (fs.existsSync(configPath)) {
+    let raw: unknown;
+    try {
+      raw = readJsonFile(configPath, configPath);
+    } catch (error) {
+      console.error(`triage-deferred-findings: unreadable ${configPath}: ${error instanceof Error ? error.message : String(error)}`);
+      return null;
+    }
+    if (typeof raw !== 'object' || raw === null || Array.isArray(raw)) return null;
+    const { forge, repo } = raw as { repo?: unknown; forge?: unknown };
+    if (forge !== undefined && forge !== null) {
+      if (typeof forge !== 'string') return null;
+      const trimmedForge = forge.trim();
+      if (trimmedForge !== '' && trimmedForge !== 'github') return null;
+    }
+    if (origin) {
+      const detected = detectForgeFromOrigin(origin);
+      if (detected !== null && detected !== 'github') return null;
+    }
+    if (repo !== undefined && repo !== null) {
+      if (typeof repo !== 'string') return null;
+      const trimmedRepo = repo.trim();
+      if (trimmedRepo !== '') return REPO_SLUG_RE.test(trimmedRepo) ? trimmedRepo : null;
+    }
+  }
+  return repoSlugFromOrigin(origin);
+};
+
+const runOnlineTriage = (findings: LedgerFinding[], queueIssues: QueueIssues, ledgerPath: string, now: string): TriagePassOutcome | null => {
+  const repo = resolveOnlineRepo(ledgerPath);
   const deferredPass = triageFindings(findings, queueIssues, (n) => fetchUntrackedIssue(n, repo), now);
   const { summary } = deferredPass;
 
@@ -165,7 +205,7 @@ function main(): number {
   const now = new Date().toISOString();
   const outcome = offline
     ? runOfflineTriage(loaded.findings, loaded.queueIssues, now)
-    : runOnlineTriage(loaded.findings, loaded.queueIssues, now);
+    : runOnlineTriage(loaded.findings, loaded.queueIssues, ledgerPath, now);
   if (!outcome) return 1;
 
   if (dryRun) {
