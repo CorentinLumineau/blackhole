@@ -450,13 +450,15 @@ export function aggregateReview(input: {
 
   const reported = input.reviewer.findings.map(({ status: _status, recheck: _recheck, ...f }) => withTier(f));
   const recheck = input.reviewer.recheck ?? [];
+  const ledgerRows = (input.priorFindings ?? []).map((f) => withTier(f.status === undefined ? f : { ...f, status: normalizeStatus(f.status) }));
+  // A prior row with no status is open; it is written out only where a settled row could absorb it. `reopening.live` holds
+  // the rows themselves, so a row must not be copied after `reopenNotFixed`.
+  const settledKeys = new Set(ledgerRows.filter(isSettled).map(dedupKey));
   const reopening = reopenNotFixed(
-    (input.priorFindings ?? []).map((f) => withTier(f.status === undefined ? f : { ...f, status: normalizeStatus(f.status) })),
+    ledgerRows.map((f) => (f.status === undefined && settledKeys.has(dedupKey(f)) ? { ...f, status: 'open' } : f)),
     recheck,
   );
-  // A prior row with no status is open; it is written out only where a settled row could absorb it.
-  const settledKeys = new Set(reopening.prior.filter(isSettled).map(dedupKey));
-  const prior = reopening.prior.map((f) => (f.status === undefined && settledKeys.has(dedupKey(f)) ? { ...f, status: 'open' } : f));
+  const { prior } = reopening;
   // Only a live row must name a tier: a closed one may keep its own words.
   const untiered = [...reported, ...prior.filter((f) => !isSettled(f))].filter((f) => !isKnownSeverity(f.severity));
   if (untiered.length > 0) {

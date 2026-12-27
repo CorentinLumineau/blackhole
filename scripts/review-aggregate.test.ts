@@ -781,6 +781,11 @@ describe('#2959 a row this round re-checked as not fixed is live', () => {
   test('#2959 a row with no status is not absorbed by a deferred row at its place', () => {
     expect(aggregate([row({ status: 'deferred' }), row({ id: 'F-00011' })], [])).toMatchObject({ blockers_count: 1, lgtm: false });
   });
+
+  test('not_fixed wins over fixed for a row with no status that shares its place with a deferred row', () => {
+    const recheck = (['fixed', 'not_fixed'] as const).map((verdict) => ({ finding_id: 'F-00011', verdict }));
+    expect(aggregate([row({ status: 'deferred' }), row({ id: 'F-00011' })], recheck)).toMatchObject({ blockers_count: 1, lgtm: false });
+  });
 });
 
 describe('independent verification downgrades (V-SEC-07, issue #439)', () => {
