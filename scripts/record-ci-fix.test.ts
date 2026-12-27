@@ -93,5 +93,67 @@ describe('record-ci-fix CLI round limit and switches', () => {
   test('--environment-rerun-used given a value is a usage error', async () => {
     const r = await record(diagFile({ ...genuine, classification: 'environment' }), ['--environment-rerun-used', 'true']);
     expect(r.code).toBe(2);
+    expect(r.stderr).toContain('--environment-rerun-used takes no value');
+  });
+
+  test('--environment-rerun-used with a value exits 2 before reading a missing --diagnosis-file or corrupt state', async () => {
+    fs.writeFileSync(path.join(dir, 'queue.json'), '{not-json');
+    const missing = path.join(dir, 'does-not-exist.json');
+    const r = await record(missing, ['--environment-rerun-used', 'true']);
+    expect(r.code).toBe(2);
+    expect(r.stderr).toContain('--environment-rerun-used takes no value');
+  });
+
+  test('empty or whitespace --diagnosis-file exits 2 before file I/O', async () => {
+    const empty = await record('');
+    expect(empty.code).toBe(2);
+    expect(empty.stderr).toContain('--diagnosis-file');
+
+    const blank = await record('   ');
+    expect(blank.code).toBe(2);
+    expect(blank.stderr).toContain('--diagnosis-file');
+  });
+
+  test('valueless, empty, or whitespace value flags exit 2', async () => {
+    const file = diagFile(genuine);
+    const cases: string[][] = [
+      ['--campaign-dir', '--issue', '7', '--pr', '12', '--head', HEAD, '--diagnosis-file', file],
+      ['--campaign-dir', '', '--issue', '7', '--pr', '12', '--head', HEAD, '--diagnosis-file', file],
+      ['--campaign-dir', '   ', '--issue', '7', '--pr', '12', '--head', HEAD, '--diagnosis-file', file],
+      ['--campaign-dir', dir, '--issue', '--pr', '12', '--head', HEAD, '--diagnosis-file', file],
+      ['--campaign-dir', dir, '--issue', '   ', '--pr', '12', '--head', HEAD, '--diagnosis-file', file],
+      ['--campaign-dir', dir, '--issue', '7', '--pr', '--head', HEAD, '--diagnosis-file', file],
+      ['--campaign-dir', dir, '--issue', '7', '--pr', '', '--head', HEAD, '--diagnosis-file', file],
+      ['--campaign-dir', dir, '--issue', '7', '--pr', '12', '--head', '--diagnosis-file', file],
+      ['--campaign-dir', dir, '--issue', '7', '--pr', '12', '--head', '   ', '--diagnosis-file', file],
+      ['--campaign-dir', dir, '--issue', '7', '--pr', '12', '--head', HEAD, '--diagnosis-file'],
+      ['--campaign-dir', dir, '--issue', '7', '--pr', '12', '--head', HEAD, '--diagnosis-file', '--environment-rerun-used'],
+    ];
+    for (const args of cases) {
+      const r = await run(args);
+      expect(r.code).toBe(2);
+    }
+  });
+
+  test('stray positionals, --, and shadowed invalid flags exit 2', async () => {
+    const file = diagFile(genuine);
+    const base = ['--campaign-dir', dir, '--issue', '7', '--pr', '12', '--head', HEAD, '--diagnosis-file', file];
+    const cases: string[][] = [
+      [...base, 'extra'],
+      ['extra', ...base],
+      [...base, '--'],
+      [...base, '--', 'extra'],
+      [...base, '--environment-rerun-used', 'true', '--environment-rerun-used'],
+      ['--diagnosis-file', '', ...base],
+    ];
+    for (const args of cases) {
+      const r = await run(args);
+      expect(r.code).toBe(2);
+    }
+  });
+
+  test('importing scripts/record-ci-fix.ts does not execute the CLI', async () => {
+    const mod = await import('./record-ci-fix.ts');
+    expect(typeof mod.main).toBe('function');
   });
 });
