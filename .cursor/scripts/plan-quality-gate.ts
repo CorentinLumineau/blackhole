@@ -1,7 +1,7 @@
 #!/usr/bin/env bun
 import * as fs from 'fs';
 import * as path from 'path';
-import { parseFlags } from './lib/argv-flags.ts';
+import { booleanFlag, parseFlags, unknownFlagKeys } from './lib/argv-flags.ts';
 import { readJsonFile } from './lib/fs.ts';
 import { extractSection, parseMemberCriteria } from './lib/member-criteria.ts';
 import {
@@ -74,7 +74,10 @@ function leadEntry(planFile: string, repoRoot: string): { initiative?: string } 
   return queue.issues?.[n];
 }
 
-function usage(): never {
+const KNOWN_FLAGS = ['plan-file', 'repo-root', 'budget'];
+
+function usage(message?: string): never {
+  if (message) console.error(`plan-quality-gate: ${message}`);
   console.error(
     'Usage: bun run --cwd <abs repo-root> scripts/plan-quality-gate.ts --plan-file <path> --repo-root <abs repo-root> [--budget]'
   );
@@ -83,20 +86,24 @@ function usage(): never {
 
 function parseCliArgs(argv: string[]): { planFile: string | null; repoRoot: string | null; budget: boolean } {
   const flags = parseFlags(argv);
+  const unknown = unknownFlagKeys(flags, KNOWN_FLAGS);
+  if (unknown.length > 0) usage(`unknown flag(s): ${unknown.map((k) => `--${k}`).join(', ')}`);
+  const planFile = typeof flags['plan-file'] === 'string' && flags['plan-file'].trim() !== '' ? flags['plan-file'] : null;
+  const repoRoot = typeof flags['repo-root'] === 'string' && flags['repo-root'].trim() !== '' ? flags['repo-root'] : null;
   return {
-    planFile: typeof flags['plan-file'] === 'string' ? flags['plan-file'] : null,
-    repoRoot: typeof flags['repo-root'] === 'string' ? flags['repo-root'] : null,
-    budget: flags.budget === true,
+    planFile,
+    repoRoot,
+    budget: booleanFlag(flags, 'budget', usage),
   };
 }
 
 if (import.meta.main) {
   const { planFile, repoRoot, budget } = parseCliArgs(process.argv.slice(2));
-  if (!planFile) usage();
+  if (!planFile) usage('--plan-file requires a non-empty value');
   // Required and absolute — same convention as check-review-artifact.ts's ABSOLUTE_PATH_KEYS
   // (issue #806 AC4). A silent default to blackhole's own checkout is exactly the false-pass
   // bug this flag exists to close (issue #891), so there is no fallback here.
-  if (!repoRoot || !path.isAbsolute(repoRoot)) usage();
+  if (!repoRoot || !path.isAbsolute(repoRoot)) usage('--repo-root requires an absolute path');
 
   const content = fs.readFileSync(planFile, 'utf-8');
   const exists = (p: string) => fs.existsSync(path.join(repoRoot, p));

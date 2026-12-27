@@ -92,6 +92,54 @@ describe('plan-quality-gate CLI — argv parsing', () => {
     expect(code).toBe(2);
     expect(stderr).toContain('Usage:');
   });
+
+  test('unknown flag (e.g. --budgt typo) exits 2 with flag name and usage on stderr', async () => {
+    const proc = run(['--plan-file', '/dev/null', '--repo-root', '/tmp', '--budgt']);
+    const [code, stdout, stderr] = await Promise.all([
+      proc.exited,
+      new Response(proc.stdout).text(),
+      new Response(proc.stderr).text(),
+    ]);
+    expect(code).toBe(2);
+    expect(stdout).toBe('');
+    expect(stderr).toContain('--budgt');
+    expect(stderr).toContain('Usage:');
+  });
+
+  test('--budget passed a value (e.g. --budget true) exits 2 with usage on stderr', async () => {
+    const proc = run(['--plan-file', '/dev/null', '--repo-root', '/tmp', '--budget', 'true']);
+    const [code, stdout, stderr] = await Promise.all([
+      proc.exited,
+      new Response(proc.stdout).text(),
+      new Response(proc.stderr).text(),
+    ]);
+    expect(code).toBe(2);
+    expect(stdout).toBe('');
+    expect(stderr).toContain('--budget takes no value');
+    expect(stderr).toContain('Usage:');
+  });
+
+  test('--budget=true exits 2 as an unknown flag with usage on stderr', async () => {
+    const proc = run(['--plan-file', '/dev/null', '--repo-root', '/tmp', '--budget=true']);
+    const [code, stderr] = await Promise.all([proc.exited, new Response(proc.stderr).text()]);
+    expect(code).toBe(2);
+    expect(stderr).toContain('--budget=true');
+    expect(stderr).toContain('Usage:');
+  });
+
+  test.each([
+    ['valueless --plan-file', ['--plan-file', '--repo-root', '/tmp']],
+    ['empty --plan-file', ['--plan-file', '', '--repo-root', '/tmp']],
+    ['whitespace --plan-file', ['--plan-file', '   ', '--repo-root', '/tmp']],
+    ['valueless --repo-root', ['--plan-file', '/dev/null', '--repo-root']],
+    ['empty --repo-root', ['--plan-file', '/dev/null', '--repo-root', '']],
+    ['whitespace --repo-root', ['--plan-file', '/dev/null', '--repo-root', '   ']],
+  ])('%s exits 2 with usage on stderr', async (_label, args) => {
+    const proc = run(args);
+    const [code, stderr] = await Promise.all([proc.exited, new Response(proc.stderr).text()]);
+    expect(code).toBe(2);
+    expect(stderr).toContain('Usage:');
+  });
 });
 
 describe('plan-quality-gate CLI — end to end', () => {
