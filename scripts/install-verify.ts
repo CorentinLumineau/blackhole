@@ -137,11 +137,21 @@ export function checkUnharnessedRow(homeDir: string): InstallCheck {
 export function checkBrokenSymlinksRow(scanDirs: string[]): InstallCheck {
   const ownBroken: string[] = [];
   const otherBroken: string[] = [];
+  const unreadableDirs: string[] = [];
 
   for (const dir of scanDirs) {
     if (!fs.existsSync(dir)) continue;
 
-    for (const entry of fs.readdirSync(dir)) {
+    let entries: string[];
+    try {
+      entries = fs.readdirSync(dir);
+    } catch (err) {
+      if ((err as NodeJS.ErrnoException).code === 'ENOENT') continue;
+      unreadableDirs.push(`${dir} (${err instanceof Error ? err.message : 'unreadable directory'})`);
+      continue;
+    }
+
+    for (const entry of entries) {
       const entryPath = path.join(dir, entry);
       let stat: fs.Stats;
       try {
@@ -151,7 +161,14 @@ export function checkBrokenSymlinksRow(scanDirs: string[]): InstallCheck {
       }
       if (!stat.isSymbolicLink()) continue;
 
-      const resolved = resolveSymlinkTarget(entryPath);
+      let resolved: string;
+      try {
+        resolved = resolveSymlinkTarget(entryPath);
+      } catch (err) {
+        if ((err as NodeJS.ErrnoException).code === 'ENOENT') continue;
+        unreadableDirs.push(`${entryPath} (${err instanceof Error ? err.message : 'unreadable symlink'})`);
+        continue;
+      }
       if (fs.existsSync(resolved)) continue;
 
       if (OWN_SYMLINK_NAME_PATTERN.test(entry)) {
@@ -163,17 +180,26 @@ export function checkBrokenSymlinksRow(scanDirs: string[]): InstallCheck {
   }
 
   if (ownBroken.length > 0) {
+    const details = [`broken blackhole symlink(s): ${ownBroken.join(', ')}`];
+    if (unreadableDirs.length > 0) details.push(`could not scan: ${unreadableDirs.join(', ')}`);
     return {
       platform: 'Broken symlinks',
       status: 'FAIL',
-      detail: `broken blackhole symlink(s): ${ownBroken.join(', ')}`,
+      detail: details.join('; '),
     };
   }
-  if (otherBroken.length > 0) {
+  if (otherBroken.length > 0 || unreadableDirs.length > 0) {
+    const details: string[] = [];
+    if (otherBroken.length > 0) {
+      details.push(`unrelated broken symlink(s) nearby: ${otherBroken.join(', ')}`);
+    }
+    if (unreadableDirs.length > 0) {
+      details.push(`could not scan: ${unreadableDirs.join(', ')}`);
+    }
     return {
       platform: 'Broken symlinks',
       status: 'PARTIAL',
-      detail: `unrelated broken symlink(s) nearby: ${otherBroken.join(', ')}`,
+      detail: details.join('; '),
     };
   }
   return { platform: 'Broken symlinks', status: 'PASS' };
