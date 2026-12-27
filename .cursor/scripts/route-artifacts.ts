@@ -12,12 +12,12 @@ import { evaluateCampaignDispatch, looksLikeUnifiedDiff, notLandedReason, uncarr
 // `--campaign-dir` is the absolute `.blackhole` directory and must hold `config.json`: a relative,
 // absent or config-less directory is a usage error, never a skip. Exit 0 pass or skipped, 1 gap, 2 usage.
 // A consumer-repo caller pins Bun's `--cwd` to the plugin root, as for carry-staged-artifacts.ts.
-const usage = (): never => {
+function usage(): never {
   console.error(
     'Usage: bun run --cwd <plugin root> scripts/route-artifacts.ts --issue <N> --campaign-dir <abs .blackhole> --phase dispatch|pr [--diff-file <path: one changed path per line, as `gh pr diff <P> --name-only` prints>] [--base-ref <ref the PR targets, default origin/<target_branch>>]',
   );
   return process.exit(2);
-};
+}
 
 const flags = parseFlags(process.argv.slice(2));
 if (unknownFlagKeys(flags, ['issue', 'campaign-dir', 'phase', 'diff-file', 'base-ref']).length > 0) usage();
