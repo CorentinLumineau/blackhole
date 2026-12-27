@@ -11,14 +11,14 @@ export const PROBE_FRESH_MINUTES = 10;
 export type ProbeRecord = { at: string; ok: boolean; url: string; reason?: string };
 export type StatusArtifact = { url?: string; kind?: string; template_version?: number; last_probe?: ProbeRecord | null };
 
-/** Truncate an ISO timestamp to whole seconds (ms): the summary's clock is whole seconds, a recorded probe carries milliseconds. */
+/** Floor an ISO timestamp to whole seconds (ms): the summary's clock is whole seconds, a recorded probe carries milliseconds. */
 export const wholeSecondMs = (iso: string): number => Math.floor(Date.parse(iso) / 1000) * 1000;
 
 /** Whole-second age of a probe in minutes (`NaN` when the probe is absent or either timestamp is invalid). */
 export const probeAgeMinutes = (probe: ProbeRecord | null | undefined, nowIso: string): number =>
   probe != null && typeof probe.at === 'string' ? (wholeSecondMs(nowIso) - wholeSecondMs(probe.at)) / 60_000 : NaN;
 
-/** Whether `probe` counts as fresh at `nowIso` (`0 <= age < PROBE_FRESH_MINUTES`, whole-second truncated). */
+/** Whether `probe` counts as fresh at `nowIso` (`0 <= age < PROBE_FRESH_MINUTES`, whole-second floored). */
 export const isProbeFresh = (probe: ProbeRecord | null | undefined, nowIso: string): boolean => {
   const ageMin = probeAgeMinutes(probe, nowIso);
   return ageMin >= 0 && ageMin < PROBE_FRESH_MINUTES;
