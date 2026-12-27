@@ -1318,6 +1318,52 @@ describe('review convergence', () => {
     expect('confidence' in out.findings[0]).toBe(false);
   });
 
+  test('#3736 earlier WARN with undefined confidence + later BLOCK with confidence 60 keeps BLOCK and full confidence', () => {
+    const out = run([
+      baseFinding({ id: 'V1', vcode: 'V-SEC-01', severity: 'WARN', line: 10, summary: 'sql injection' }),
+      baseFinding({ id: 'V2', vcode: 'V-SEC-01', severity: 'BLOCK', line: 50, summary: 'sql injection', confidence: 60 }),
+    ]);
+    expect(out).toMatchObject({ status: 'changes_requested', blockers_count: 1, lgtm: false });
+    expect(out.findings[0]).toMatchObject({ id: 'V2', severity: 'BLOCK' });
+    expect(out.findings[0].confidence).toBeUndefined();
+    expect('confidence' in out.findings[0]).toBe(false);
+    expect(out.findings[0].summary).not.toContain('low-confidence');
+  });
+
+  test('#3736 earlier WARN with confidence 95 + later BLOCK with confidence 30 keeps BLOCK and confidence 95', () => {
+    const out = run([
+      baseFinding({ id: 'V1', vcode: 'V-SEC-01', severity: 'WARN', line: 10, summary: 'sql injection', confidence: 95 }),
+      baseFinding({ id: 'V2', vcode: 'V-SEC-01', severity: 'BLOCK', line: 50, summary: 'sql injection', confidence: 30 }),
+    ]);
+    expect(out).toMatchObject({ status: 'changes_requested', blockers_count: 1, lgtm: false });
+    expect(out.findings[0]).toMatchObject({ id: 'V2', severity: 'BLOCK', confidence: 95 });
+    expect(out.findings[0].summary).not.toContain('low-confidence');
+  });
+
+  test('#3736 confidence edge cases clamp out-of-range values and treat NaN as full confidence', () => {
+    const withNaN = run([
+      baseFinding({ id: 'V1', vcode: 'V-SEC-01', severity: 'WARN', line: 10, summary: 'sql injection', confidence: Number.NaN }),
+      baseFinding({ id: 'V2', vcode: 'V-SEC-01', severity: 'BLOCK', line: 50, summary: 'sql injection', confidence: 60 }),
+    ]);
+    expect(withNaN).toMatchObject({ status: 'changes_requested', blockers_count: 1, lgtm: false });
+    expect(withNaN.findings[0]).toMatchObject({ id: 'V2', severity: 'BLOCK' });
+    expect(withNaN.findings[0].confidence).toBeUndefined();
+    expect('confidence' in withNaN.findings[0]).toBe(false);
+
+    const clampedHigh = run([
+      baseFinding({ id: 'V1', vcode: 'V-SEC-01', severity: 'WARN', line: 10, summary: 'sql injection', confidence: 150 }),
+      baseFinding({ id: 'V2', vcode: 'V-SEC-01', severity: 'BLOCK', line: 50, summary: 'sql injection', confidence: 60 }),
+    ]);
+    expect(clampedHigh).toMatchObject({ status: 'changes_requested', blockers_count: 1, lgtm: false });
+    expect(clampedHigh.findings[0]).toMatchObject({ id: 'V2', severity: 'BLOCK', confidence: 100 });
+
+    const clampedLow = run([
+      baseFinding({ id: 'V1', vcode: 'V-SEC-01', severity: 'WARN', line: 10, summary: 'sql injection', confidence: -10 }),
+      baseFinding({ id: 'V2', vcode: 'V-SEC-01', severity: 'BLOCK', line: 50, summary: 'sql injection', confidence: -20 }),
+    ]);
+    expect(clampedLow).toMatchObject({ status: 'approved', blockers_count: 0, lgtm: true, findings: [] });
+  });
+
   test('#3736 promoting a later BLOCK preserves its citation fields and id for verification', () => {
     const out = run(
       [
@@ -1398,6 +1444,37 @@ describe('review convergence', () => {
     expect(out.findings[0].locations).toEqual([
       { file: 'src/a.ts', line: 10 },
       { file: 'src/a.ts', line: 50 },
+    ]);
+  });
+
+  test('#3736 merging an incoming finding with multi-entry locations preserves all unique locations and skips duplicates', () => {
+    const existingLocations = [
+      { file: 'src/a.ts', line: 10 },
+      { file: 'src/a.ts', line: 20 },
+    ];
+    const incomingLocations = [
+      { file: 'src/a.ts', line: 20 },
+      { file: 'src/a.ts', line: 50 },
+      { file: 'src/a.ts', line: 60 },
+    ];
+    const out = run([
+      baseFinding({ id: 'V1', severity: 'WARN', line: 10, summary: 'dup cause', locations: existingLocations }),
+      baseFinding({ id: 'V2', severity: 'BLOCK', line: 50, summary: 'dup cause', locations: incomingLocations }),
+    ]);
+    expect(existingLocations).toEqual([
+      { file: 'src/a.ts', line: 10 },
+      { file: 'src/a.ts', line: 20 },
+    ]);
+    expect(incomingLocations).toEqual([
+      { file: 'src/a.ts', line: 20 },
+      { file: 'src/a.ts', line: 50 },
+      { file: 'src/a.ts', line: 60 },
+    ]);
+    expect(out.findings[0].locations).toEqual([
+      { file: 'src/a.ts', line: 10 },
+      { file: 'src/a.ts', line: 20 },
+      { file: 'src/a.ts', line: 50 },
+      { file: 'src/a.ts', line: 60 },
     ]);
   });
 
