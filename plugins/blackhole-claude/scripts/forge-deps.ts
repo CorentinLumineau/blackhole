@@ -1,3 +1,4 @@
+import { parseFlags, unknownFlagKeys } from './lib/argv-flags.ts';
 import {
   DEP_LINE_RE,
   FORGE_DEP_LINE_RE,
@@ -164,29 +165,75 @@ function readStdin(): Promise<string> {
   });
 }
 
-function parseDepsArg(raw: string): number[] {
-  if (!raw) return [];
-  return raw
-    .split(',')
-    .map((s) => s.trim())
-    .filter(Boolean)
-    .map(Number)
-    .filter((n) => !Number.isNaN(n));
+const USAGE = 'Usage: bun scripts/forge-deps.ts merge-body --deps 11,12 < body.md';
+const POSITIVE_ISSUE_RE = /^[1-9]\d*$/;
+
+export function parseDepsArg(raw: string): number[] {
+  if (raw === '') return [];
+  const deps: number[] = [];
+  for (const part of raw.split(',')) {
+    const token = part.trim();
+    if (!POSITIVE_ISSUE_RE.test(token)) {
+      throw new Error(`forge-deps: invalid issue number in --deps: ${JSON.stringify(part)}`);
+    }
+    const n = Number(token);
+    if (!Number.isSafeInteger(n)) {
+      throw new Error(`forge-deps: issue number out of safe integer range in --deps: ${token}`);
+    }
+    deps.push(n);
+  }
+  return deps;
+}
+
+export function parseMergeBodyArgs(argv: string[]): number[] {
+  const flags = parseFlags(argv);
+  const unknown = unknownFlagKeys(flags, ['deps']);
+  if (unknown.length > 0) {
+    throw new Error(`forge-deps: unknown flag(s): ${unknown.map((k) => `--${k}`).join(', ')}`);
+  }
+
+  let depsCount = 0;
+  for (let i = 0; i < argv.length; i++) {
+    const arg = argv[i];
+    if (arg === '--') {
+      throw new Error('forge-deps: unexpected argument: --');
+    }
+    if (arg === '--deps') {
+      depsCount++;
+      if (depsCount > 1) {
+        throw new Error('forge-deps: duplicate flag: --deps');
+      }
+      const next = argv[i + 1];
+      if (next !== undefined && !next.startsWith('--')) {
+        i++;
+      }
+      continue;
+    }
+    throw new Error(`forge-deps: unexpected positional argument: ${arg}`);
+  }
+
+  if (flags.deps === undefined) {
+    throw new Error('forge-deps: missing required flag --deps');
+  }
+  if (typeof flags.deps !== 'string') {
+    throw new Error('forge-deps: --deps requires a value');
+  }
+
+  return parseDepsArg(flags.deps);
 }
 
 if (import.meta.main) {
   const cmd = process.argv[2];
 
   if (cmd === 'merge-body') {
-    let depsArg = '';
-    for (let i = 3; i < process.argv.length; i++) {
-      if (process.argv[i] === '--deps' && process.argv[i + 1]) {
-        depsArg = process.argv[i + 1];
-        break;
-      }
+    let deps: number[];
+    try {
+      deps = parseMergeBodyArgs(process.argv.slice(3));
+    } catch (error) {
+      console.error(`${(error as Error).message}\n${USAGE}`);
+      process.exit(2);
     }
 
-    const deps = parseDepsArg(depsArg);
     const body = await readStdin();
     const merged = mergeDependsIntoBody(body, deps);
     process.stdout.write(merged);
@@ -194,7 +241,7 @@ if (import.meta.main) {
       process.stdout.write('\n');
     }
   } else {
-    console.error('Usage: bun scripts/forge-deps.ts merge-body --deps 11,12 < body.md');
+    console.error(USAGE);
     process.exit(1);
   }
 }
