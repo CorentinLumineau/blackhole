@@ -204,6 +204,104 @@ describe('runInitiativeClaim', () => {
   });
 });
 
+describe('per-session claim markers', () => {
+  const marker = (session: string, ageS = 60, o: { lane?: string; id?: number; association?: string | null } = {}) => ({
+    id: o.id ?? 1,
+    body: `<!-- claim: lane=${o.lane ?? 'claude'} session=${session} actor=a host=pc -->\nClaimed.`,
+    createdAt: new Date(Date.now() - ageS * 1000).toISOString(),
+    authorAssociation: o.association === undefined ? 'OWNER' : o.association,
+  });
+  const withComments = (comments: Record<number, ReturnType<typeof marker>[]>) => {
+    const f = fakeAdapter();
+    f.adapter.issueComments = async (n: number) => comments[n] ?? [];
+    return f;
+  };
+  const claimedQueue = () => write({ issues: { 1: { status: 'ready', initiative: 'x', milestone_id: 'M1' }, 2: { status: 'ready', initiative: 'x', milestone_id: 'M1' } } }, { status: 'in-flight' });
+  const run = (f: { adapter: ForgeAdapter }, argv: string[], env: Record<string, string> = { CLAUDE_CODE_SESSION_ID: 'me-1' }) =>
+    runInitiativeClaim(argv, { adapter: f.adapter, remoteBranches: noHeads, env });
+  const claimedIssues = (calls: unknown[][]) => calls.filter((c) => c[0] === 'claim').map((c) => c[1]);
+  const releasedIssues = (calls: unknown[][]) => calls.filter((c) => c[0] === 'release').map((c) => c[1]);
+
+  test('a claim drops an issue another live session holds, without labelling it', async () => {
+    write();
+    const f = withComments({ 1: [marker('other')] });
+    expect(await run(f, args())).toMatchObject({ claimed: [2], dropped: [{ issue: 1, reason: 'claimed-elsewhere' }] });
+    expect(claimedIssues(f.calls)).toEqual([2]);
+  });
+
+  test.each([
+    ['its own marker', [marker('me-1')]],
+    ['its own older marker beside a younger one', [marker('me-1', 120), marker('other', 60, { id: 2 })]],
+    ['an expired marker', [marker('other', 3 * 3600 + 1801)]],
+    ['another lane\'s marker', [marker('other', 60, { lane: 'cursor' })]],
+    ['a marker from an outside account', [marker('other', 60, { association: 'NONE' })]],
+    ['a comment without a marker', [{ ...marker('other'), body: 'claim: session=other' }]],
+  ])('a claim keeps an issue carrying %s', async (_name, comments) => {
+    write();
+    const f = withComments({ 1: comments });
+    expect(await run(f, args())).toMatchObject({ claimed: [1, 2], dropped: [] });
+  });
+
+  test('the oldest live marker wins, and a same-second tie goes to the lower comment id', async () => {
+    write();
+    const at = marker('x').createdAt;
+    const f = withComments({ 1: [marker('other', 120), marker('me-1', 60, { id: 2 })], 2: [{ ...marker('me-1', 0, { id: 9 }), createdAt: at }, { ...marker('other', 0, { id: 3 }), createdAt: at }] });
+    expect(await run(f, args())).toMatchObject({ claimed: [] });
+  });
+
+  test.each([
+    ['--session', ['--session', 'mcp:flag'], { CLAUDE_CODE_SESSION_ID: 'x' }, 'mcp:flag'],
+    ['T3CODE_THREAD_ID before the Claude id', [], { T3CODE_THREAD_ID: 'mcp:t3', CLAUDE_CODE_SESSION_ID: 'x' }, 'mcp:t3'],
+  ])('the session comes from %s', async (_name, extra, env, session) => {
+    write();
+    const f = withComments({ 1: [marker(session)] });
+    expect(await run(f, args(...extra), env as Record<string, string>)).toMatchObject({ claimed: [1, 2] });
+  });
+
+  test('without a session id every live marker is another session\'s', async () => {
+    write();
+    expect(await run(withComments({ 1: [marker('other')] }), args(), {})).toMatchObject({ claimed: [2] });
+    claimedQueue();
+    const f = withComments({ 1: [marker('other')] });
+    await run(f, args('--release'), {});
+    expect(releasedIssues(f.calls)).toEqual([2]);
+  });
+
+  test('--release leaves the label of an issue another live session holds', async () => {
+    claimedQueue();
+    const f = withComments({ 1: [marker('other')], 2: [marker('me-1')] });
+    expect(await run(f, args('--release'))).toEqual({ initiative: 'x', milestone: 'M1', released: [2], label_kept: [1] });
+    expect(releasedIssues(f.calls)).toEqual([2]);
+    expect(JSON.parse(fs.readFileSync(queuePath(), 'utf8')).issues['1'].initiative).toBeUndefined();
+  });
+
+  test('with no marker at all, claim and release are unchanged', async () => {
+    write();
+    const f = withComments({});
+    const claim = await run(f, args());
+    expect(claim).toMatchObject({ claimed: [1, 2], dropped: [] });
+    expect(await run(f, args('--release'))).toEqual({ initiative: 'x', milestone: 'M1', released: [1, 2] });
+    expect(releasedIssues(f.calls)).toEqual([1, 2]);
+  });
+
+  test('unreadable comments label and release nothing', async () => {
+    write();
+    const f = fakeAdapter();
+    f.adapter.issueComments = async () => {
+      throw new Error('comments failed');
+    };
+    await expect(run(f, args())).rejects.toThrow('comments failed');
+    claimedQueue();
+    await expect(run(f, args('--release'))).rejects.toThrow('comments failed');
+    expect(f.calls).toEqual([]);
+  });
+
+  test.each([[['--session']], [['--session', 'two words']]])('usage error for %j', async (extra) => {
+    write();
+    await expect(run(fakeAdapter(), args(...extra))).rejects.toBeInstanceOf(UsageError);
+  });
+});
+
 describe('agent_claim.py enforce --apply integration', () => {
   const memoryForge = (initial: Record<number, string[]> = {}) => {
     const store: Record<number, { state: 'OPEN' | 'CLOSED'; labels: string[]; assignees: string[] }> = {};
