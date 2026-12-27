@@ -31,10 +31,8 @@ export async function runReleaseClaims(argv: string[], opts: { adapter?: ForgeAd
   const flags = parseFlags(argv);
   const unknown = unknownFlagKeys(flags, ['campaign-dir', 'issues']);
   if (unknown.length) throw new UsageError(`unknown flag(s): ${unknown.map((k) => `--${k}`).join(', ')}`);
-  const dirFlag = flags['campaign-dir'];
-  if (dirFlag !== undefined && (typeof dirFlag !== 'string' || !dirFlag.trim())) throw new UsageError('--campaign-dir needs a value');
+  const campaignDir = resolveCampaignDir(flags['campaign-dir']);
   const named = parseIssues(flags.issues);
-  const campaignDir = resolveCampaignDir(dirFlag);
   const { config, configPath, labels } = loadClaimConfig(campaignDir);
   if (labels.length === 0) return { released: [], kept: [], failed: [] };
 
