@@ -1,6 +1,6 @@
 import * as fs from 'fs';
 import * as path from 'path';
-import { parseFlags } from './lib/argv-flags.ts';
+import { booleanFlag, parseFlags, unknownFlagKeys } from './lib/argv-flags.ts';
 import { adapterForCampaign } from './lib/forge-adapter/for-campaign.ts';
 import type { ForgeAdapter } from './lib/forge-adapter/types.ts';
 import { readJsonFile } from './lib/fs.ts';
@@ -12,6 +12,8 @@ import { buildComparison, pilotFactsFromForge, renderComparison, scopePrs, type 
 // --initiative <slug> treats merged PRs from heads `[<lane>/]<slug>-m<N>` (or queue entries with that initiative) as the pilot and compares them with singletons merged in the same window; --since/--until bound mergedAt, and the window defaults to the pilot's first..last merge. The forge adapter cannot filter by date, so the window is applied client-side over the newest --read-cap PRs (default 300), before any per-PR read; a full listing that does not reach the window start exits 1.
 // Without --prs the merged PRs are read through the forge adapter of `<campaign-dir>/config.json`; lines and files come from each PR's view (n/a where the backend reports none) and CI reds from its checks.
 const usage = 'usage: pilot-comparison.ts [--prs <file>] [--campaign-dir <dir>] [--queue <path>] [--ledger <path>] [--initiative <slug>] [--since <ISO>] [--until <ISO>] [--read-cap <n>] [--json]';
+const VALUE_FLAGS = ['prs', 'queue', 'ledger', 'campaign-dir', 'initiative', 'since', 'until', 'read-cap'] as const;
+const KNOWN_FLAGS = [...VALUE_FLAGS, 'json'] as const;
 
 export type ForgeModeOptions = { adapter?: ForgeAdapter; queue?: string; ledger?: string; json?: boolean; scope?: PilotScope; readCap?: number };
 
@@ -54,11 +56,16 @@ async function main(): Promise<void> {
     console.error(`pilot-comparison: ${message}${code === 2 ? `\n${usage}` : ''}`);
     return process.exit(code);
   };
-  for (const key of ['prs', 'queue', 'ledger', 'campaign-dir', 'initiative', 'since', 'until', 'read-cap']) if (flags[key] === true) fail(`--${key} requires a value`, 2);
+  const unknown = unknownFlagKeys(flags, [...KNOWN_FLAGS]);
+  if (unknown.length > 0) fail(`unknown flag(s): ${unknown.map((k) => `--${k}`).join(', ')}`, 2);
+  for (const key of VALUE_FLAGS) {
+    const value = flags[key];
+    if (value !== undefined && (typeof value !== 'string' || !value.trim())) fail(`--${key} requires a value`, 2);
+  }
   const campaignDir = typeof flags['campaign-dir'] === 'string' ? flags['campaign-dir'] : '.blackhole';
   const queue = typeof flags.queue === 'string' ? flags.queue : path.join(campaignDir, 'queue.json');
   const ledger = typeof flags.ledger === 'string' ? flags.ledger : path.join(campaignDir, 'findings-ledger.json');
-  const json = flags.json === true;
+  const json = booleanFlag(flags, 'json', (message) => fail(message, 2));
   for (const key of ['since', 'until']) if (typeof flags[key] === 'string' && Number.isNaN(Date.parse(flags[key]))) fail(`--${key} is not an ISO date: ${flags[key]}`, 2);
   const readCap = typeof flags['read-cap'] === 'string' ? Number(flags['read-cap']) : undefined;
   if (readCap !== undefined && !(Number.isInteger(readCap) && readCap > 0)) fail(`--read-cap must be a positive integer: ${flags['read-cap']}`, 2);
