@@ -3,7 +3,7 @@ import { randomUUID } from 'crypto';
 import * as fs from 'fs';
 import * as os from 'os';
 import * as path from 'path';
-import { parseFlags, unknownFlagKeys, type Flags } from './lib/argv-flags.ts';
+import { booleanFlag, parseFlags, unknownFlagKeys, type Flags } from './lib/argv-flags.ts';
 import { writeJsonAtomic } from './lib/campaign-status/record.ts';
 import type { QueueJson } from './lib/campaign-status/types.ts';
 import type { GitRunner } from './claim.ts';
@@ -544,7 +544,21 @@ function release(campaignDir: string, clone: Clone, deps: RegistryDeps): string 
   return `Release: session ${session} removed from the registry.`;
 }
 
-const optional = (flags: Flags, key: string): string | null => (typeof flags[key] === 'string' ? (flags[key] as string) : null);
+type OptionalFlagResult = { ok: true; value: string | null } | { ok: false; err: string };
+
+const optionalValue = (flags: Flags, key: string): OptionalFlagResult => {
+  const raw = flags[key];
+  if (raw === undefined) return { ok: true, value: null };
+  if (typeof raw !== 'string') return { ok: false, err: `--${key} requires a value.` };
+  return { ok: true, value: raw };
+};
+
+const optionalNonEmpty = (flags: Flags, key: string): OptionalFlagResult => {
+  const res = optionalValue(flags, key);
+  if (!res.ok) return res;
+  if (res.value !== null && !res.value.trim()) return { ok: false, err: `--${key} must not be empty.` };
+  return res;
+};
 
 function readHookStdin(): string {
   if (process.stdin.isTTY) return '';
@@ -581,41 +595,54 @@ export function run(argv: string[], deps: RegistryDeps = realDeps, hookStdin?: s
           : ['campaign-dir'];
   if (!['heartbeat', 'detect', 'refresh', 'release'].includes(sub ?? '') || unknownFlagKeys(flags, known).length) return { code: 2, err: USAGE };
   if (sub === 'refresh') {
-    const isHook = flags.hook === true;
+    let isHook: boolean;
+    try {
+      isHook = booleanFlag(flags, 'hook');
+    } catch (error) {
+      return { code: 2, err: `${(error as Error).message}.\n${USAGE}` };
+    }
+    const failUsage = (message: string): { code: number; err?: string } => (isHook ? { code: 0 } : { code: 2, err: `${message}\n${USAGE}` });
+    const sessionFlag = optionalValue(flags, 'session');
+    if (!sessionFlag.ok) return failUsage(sessionFlag.err);
+    if (sessionFlag.value !== null && !isSessionId(sessionFlag.value)) return failUsage('--session must be a valid session id.');
+    const pidFlag = optionalValue(flags, 'pid');
+    if (!pidFlag.ok) return failUsage(pidFlag.err);
+    const parsedPid = pidFlag.value === null ? null : Number(pidFlag.value.trim());
+    if (pidFlag.value !== null && (!pidFlag.value.trim() || !isPid(parsedPid))) return failUsage('--pid must be a positive whole number.');
+    const campaignDirFlag = optionalNonEmpty(flags, 'campaign-dir');
+    if (!campaignDirFlag.ok) return failUsage(campaignDirFlag.err);
     const hook = isHook ? parseHookPayload(hookStdin ?? readHookStdin()) : { session: null, cwd: null };
-    const sessionFlag = optional(flags, 'session');
-    if (sessionFlag !== null && !isSessionId(sessionFlag)) return isHook ? { code: 0 } : { code: 2, err: `--session must be a valid session id.\n${USAGE}` };
-    const pidFlag = optional(flags, 'pid');
-    const parsedPid = pidFlag === null ? null : Number(pidFlag.trim());
-    if (pidFlag !== null && (!pidFlag.trim() || !isPid(parsedPid))) return isHook ? { code: 0 } : { code: 2, err: `--pid must be a positive whole number.\n${USAGE}` };
-    const campaignDir = path.resolve(optional(flags, 'campaign-dir') ?? (hook.cwd ? path.join(hook.cwd, '.blackhole') : '.blackhole'));
+    const campaignDir = path.resolve(campaignDirFlag.value ?? (hook.cwd ? path.join(hook.cwd, '.blackhole') : '.blackhole'));
     if (isHook) {
       // Never fall back to the shared campaign-dir token file on hook start/resume: only refresh an explicit/host-scoped session.
       const hostSession = deps.hostSessionId();
-      const session = sessionFlag ?? hook.session ?? (isSessionId(hostSession) ? hostSession : null);
+      const session = sessionFlag.value ?? hook.session ?? (isSessionId(hostSession) ? hostSession : null);
       if (!session) return { code: 0 };
       const pid = parsedPid !== null ? parsedPid : undefined;
       refreshSessionPidForCampaign(campaignDir, deps, { session, ...(pid !== undefined ? { pid } : {}) });
       return { code: 0 };
     }
     if (!resolveClone(campaignDir, deps)) return { code: 1, err: `peer-campaigns: cannot resolve the git common dir for ${campaignDir}` };
-    const session = sessionFlag ?? undefined;
+    const session = sessionFlag.value ?? undefined;
     const pid = parsedPid !== null ? parsedPid : undefined;
     const updated = refreshSessionPidForCampaign(campaignDir, deps, { ...(session !== undefined ? { session } : {}), ...(pid !== undefined ? { pid } : {}) });
     const resolvedSession = session ?? sessionIdentity(campaignDir, deps).session;
     const resolvedPid = pid ?? deps.hostPid();
     return { code: 0, out: updated ? `Refresh: session ${resolvedSession} pid updated to ${resolvedPid}.` : 'Refresh: no record updated.' };
   }
-  const turnFlag = optional(flags, 'turn');
-  const turn = turnFlag === null || !turnFlag.trim() ? Number.NaN : Number(turnFlag);
-  const hostSession = optional(flags, 'host-session');
+  const turnFlag = optionalValue(flags, 'turn');
+  if (!turnFlag.ok) return { code: 2, err: `${turnFlag.err}\n${USAGE}` };
+  const turn = turnFlag.value === null || !turnFlag.value.trim() ? Number.NaN : Number(turnFlag.value);
+  const hostSessionFlag = optionalNonEmpty(flags, 'host-session');
+  if (!hostSessionFlag.ok) return { code: 2, err: `${hostSessionFlag.err}\n${USAGE}` };
   if (sub === 'heartbeat' && (!Number.isInteger(turn) || turn < 0)) return { code: 2, err: `--turn must be a whole number.\n${USAGE}` };
-  if (hostSession !== null && !hostSession.trim()) return { code: 2, err: `--host-session must not be empty.\n${USAGE}` };
-  const campaignDir = path.resolve(optional(flags, 'campaign-dir') ?? '.blackhole');
+  const campaignDirFlag = optionalNonEmpty(flags, 'campaign-dir');
+  if (!campaignDirFlag.ok) return { code: 2, err: `${campaignDirFlag.err}\n${USAGE}` };
+  const campaignDir = path.resolve(campaignDirFlag.value ?? '.blackhole');
   const clone = resolveClone(campaignDir, deps);
   if (!clone) return { code: 1, err: `peer-campaigns: cannot resolve the git common dir for ${campaignDir}` };
   const { warning } = sessionIdentity(campaignDir, deps);
-  const result = runIn(sub as string, campaignDir, clone, turn, hostSession, deps);
+  const result = runIn(sub as string, campaignDir, clone, turn, hostSessionFlag.value, deps);
   return warning ? { ...result, err: result.err ? `${warning}\n${result.err}` : warning } : result;
 }
 
@@ -711,7 +738,9 @@ export async function runAsync(
   if (issues === 'invalid') return { code: 2, err: `--issue / --issues must be positive whole numbers, at most ${MAX_FORGE_ISSUES}.\n${USAGE}` };
   const base = run(argv, deps);
   if (issues === null || base.code !== 0 || !base.out) return base;
-  const campaignDir = path.resolve(optional(flags, 'campaign-dir') ?? '.blackhole');
+  const campaignDirFlag = optionalNonEmpty(flags, 'campaign-dir');
+  if (!campaignDirFlag.ok) return { code: 2, err: `${campaignDirFlag.err}\n${USAGE}` };
+  const campaignDir = path.resolve(campaignDirFlag.value ?? '.blackhole');
   const { result, notes } = await withForge(JSON.parse(base.out) as DetectResult, campaignDir, issues, opts);
   const err = [base.err, ...notes].filter(Boolean).join('\n');
   return { code: 0, out: JSON.stringify(result, null, 2), ...(err ? { err } : {}) };

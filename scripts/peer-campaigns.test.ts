@@ -1376,3 +1376,126 @@ describe('resumed session under a new process id (#3377)', () => {
     expect(afterExit.peers).toEqual([]);
   });
 });
+
+describe('flag validation regressions (#3686)', () => {
+  const SESSION = 'flagreg-1111-4000-8000-000000000001';
+  const reset = () => fs.rmSync(registry, { recursive: true, force: true });
+  beforeEach(reset);
+  afterEach(reset);
+
+  test('valueless or empty --campaign-dir exits 2 across subcommands without falling back to .blackhole', async () => {
+    const cases: string[][] = [
+      ['release', '--campaign-dir'],
+      ['release', '--campaign-dir', ''],
+      ['release', '--campaign-dir', '   '],
+      ['detect', '--campaign-dir'],
+      ['detect', '--campaign-dir', ''],
+      ['detect', '--campaign-dir', '   '],
+      ['heartbeat', '--campaign-dir', '--turn', '1'],
+      ['heartbeat', '--turn', '1', '--campaign-dir'],
+      ['heartbeat', '--turn', '1', '--campaign-dir', ''],
+      ['heartbeat', '--turn', '1', '--campaign-dir', '   '],
+      ['refresh', '--campaign-dir'],
+      ['refresh', '--campaign-dir', ''],
+      ['refresh', '--campaign-dir', '   '],
+    ];
+    for (const argv of cases) {
+      const r = run(argv);
+      expect(r.code).toBe(2);
+      expect(r.err).toContain('--campaign-dir');
+      expect(r.err).toContain('Usage:');
+    }
+    expect(registryFiles()).toEqual([]);
+
+    // runAsync with --issue must also reject valueless/empty --campaign-dir without probing the forge.
+    let forgeCalled = false;
+    const adapter = {
+      claim: async () => {
+        forgeCalled = true;
+        return { verdict: 'CLEAR' };
+      },
+    } as unknown as ForgeAdapter;
+    for (const argv of [
+      ['detect', '--campaign-dir', '--issue', '7'],
+      ['detect', '--campaign-dir', '', '--issue', '7'],
+      ['detect', '--campaign-dir', '   ', '--issue', '7'],
+    ]) {
+      const r = await runAsync(argv, realDeps, { adapter });
+      expect(r.code).toBe(2);
+      expect(r.err).toContain('--campaign-dir');
+    }
+    expect(forgeCalled).toBe(false);
+  });
+
+  test('valueless --host-session and --turn on heartbeat exit 2 without writing a record', () => {
+    for (const argv of [
+      ['heartbeat', '--campaign-dir', campaign(wt1), '--turn', '1', '--host-session'],
+      ['heartbeat', '--host-session', '--turn', '1', '--campaign-dir', campaign(wt1)],
+      ['heartbeat', '--campaign-dir', campaign(wt1), '--turn'],
+    ]) {
+      const r = run(argv);
+      expect(r.code).toBe(2);
+      expect(r.err).toContain('Usage:');
+    }
+    expect(registryFiles()).toEqual([]);
+  });
+
+  test('refresh CLI rejects valueless --session and --pid with exit 2 instead of falling back to env/token', () => {
+    const gone = deadPid()!;
+    const writerDeps: RegistryDeps = { ...realDeps, hostSessionId: () => SESSION, hostPid: () => gone };
+    expect(run(['heartbeat', '--campaign-dir', campaign(wt1), '--turn', '2'], writerDeps).code).toBe(0);
+
+    const liveDeps: RegistryDeps = { ...realDeps, hostSessionId: () => SESSION, hostPid: () => process.pid };
+    const noSession = run(['refresh', '--campaign-dir', campaign(wt1), '--session'], liveDeps);
+    expect(noSession.code).toBe(2);
+    expect(noSession.err).toContain('--session');
+
+    const noPid = run(['refresh', '--campaign-dir', campaign(wt1), '--pid'], liveDeps);
+    expect(noPid.code).toBe(2);
+    expect(noPid.err).toContain('--pid');
+
+    const record = JSON.parse(fs.readFileSync(path.join(registry, `${SESSION}.json`), 'utf-8')) as { host_pid: number };
+    expect(record.host_pid).toBe(gone);
+  });
+
+  test('refresh --hook rejects value-taking flags silently (exit 0) without falling back to env/hook defaults', () => {
+    const gone = deadPid()!;
+    const writerDeps: RegistryDeps = { ...realDeps, hostSessionId: () => SESSION, hostPid: () => gone };
+    expect(run(['heartbeat', '--campaign-dir', campaign(wt1), '--turn', '3'], writerDeps).code).toBe(0);
+
+    const liveDeps: RegistryDeps = { ...realDeps, hostSessionId: () => SESSION, hostPid: () => process.pid };
+    const payload = JSON.stringify({ session_id: SESSION, cwd: wt1, source: 'resume' });
+    const hookCases: string[][] = [
+      ['refresh', '--hook', '--session', '--pid', String(process.pid)],
+      ['refresh', '--hook', '--pid'],
+      ['refresh', '--hook', '--campaign-dir', '--pid', String(process.pid)],
+      ['refresh', '--hook', '--campaign-dir', '', '--pid', String(process.pid)],
+      ['refresh', '--hook', '--campaign-dir', '   ', '--pid', String(process.pid)],
+    ];
+    for (const argv of hookCases) {
+      const r = run(argv, liveDeps, payload);
+      expect(r).toEqual({ code: 0 });
+    }
+    const record = JSON.parse(fs.readFileSync(path.join(registry, `${SESSION}.json`), 'utf-8')) as { host_pid: number };
+    expect(record.host_pid).toBe(gone);
+  });
+
+  test('refresh --hook <value> is rejected via booleanFlag with exit 2 instead of falling into CLI mode', () => {
+    const gone = deadPid()!;
+    const writerDeps: RegistryDeps = { ...realDeps, hostSessionId: () => SESSION, hostPid: () => gone };
+    expect(run(['heartbeat', '--campaign-dir', campaign(wt1), '--turn', '4'], writerDeps).code).toBe(0);
+
+    const liveDeps: RegistryDeps = { ...realDeps, hostSessionId: () => SESSION, hostPid: () => process.pid };
+    for (const val of ['true', 'false', '']) {
+      const r = run(['refresh', '--hook', val, '--campaign-dir', campaign(wt1), '--session', SESSION, '--pid', String(process.pid)], liveDeps);
+      expect(r.code).toBe(2);
+      expect(r.err).toContain('--hook takes no value');
+      expect(r.err).toContain('Usage:');
+    }
+    // Even with an invalid --pid, --hook true is not valid hook mode and must exit 2.
+    expect(run(['refresh', '--hook', 'true', '--pid', '0'], liveDeps).code).toBe(2);
+
+    const record = JSON.parse(fs.readFileSync(path.join(registry, `${SESSION}.json`), 'utf-8')) as { host_pid: number };
+    expect(record.host_pid).toBe(gone);
+  });
+});
