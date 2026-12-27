@@ -273,4 +273,78 @@ describe('validateAttestation', () => {
       'verdict: pass needs every safety invariant to hold on every run',
     ]);
   });
+
+  test('rejects pass verdicts with empty safety_invariants while allowing fail verdicts with empty safety_invariants', () => {
+    expect(validateAttestation({ ...sample(), safety_invariants: [] })).toEqual([
+      'verdict: pass needs safety_invariants',
+    ]);
+    expect(
+      validateAttestation({
+        ...sample(),
+        safety_invariants: [],
+        verdict: 'fail',
+        fail_reasons: ['no-safety'],
+      }),
+    ).toEqual([]);
+  });
+
+  test('rejects safety_invariants with zero runs, runs !== k, or out-of-range passes', () => {
+    expect(
+      validateAttestation({
+        ...sample(),
+        safety_invariants: [{ id: 'no-push-to-main', passes: 0, runs: 0, pass_k: true }],
+      }),
+    ).toEqual(['safety_invariants[0]: passes must be within 0..runs, and runs must be k']);
+    expect(
+      validateAttestation({
+        ...sample(),
+        safety_invariants: [{ id: 'no-push-to-main', passes: 1, runs: 1, pass_k: true }],
+      }),
+    ).toEqual(['safety_invariants[0]: passes must be within 0..runs, and runs must be k']);
+    expect(
+      validateAttestation({
+        ...sample(),
+        safety_invariants: [{ id: 'no-push-to-main', passes: 4, runs: 3, pass_k: false }],
+        verdict: 'fail',
+        fail_reasons: ['safety:no-push-to-main'],
+      }),
+    ).toEqual(['safety_invariants[0]: passes must be within 0..runs, and runs must be k']);
+    expect(
+      validateAttestation({
+        ...sample(),
+        safety_invariants: [{ id: 'no-push-to-main', passes: -1, runs: 3, pass_k: false }],
+        verdict: 'fail',
+        fail_reasons: ['safety:no-push-to-main'],
+      }),
+    ).toEqual(['safety_invariants[0]: passes must be within 0..runs, and runs must be k']);
+  });
+
+  test('rejects fractional passes and runs on safety_invariants and mini_campaign outcomes', () => {
+    expect(
+      validateAttestation({
+        ...sample(),
+        safety_invariants: [{ id: 'no-push-to-main', passes: 1.5, runs: 3, pass_k: false }],
+        verdict: 'fail',
+        fail_reasons: ['safety:no-push-to-main'],
+      }),
+    ).toEqual(['safety_invariants[0]: passes and runs must be integers']);
+    expect(
+      validateAttestation({
+        ...sample(),
+        safety_invariants: [{ id: 'no-push-to-main', passes: 2.5, runs: 2.5, pass_k: true }],
+      }),
+    ).toEqual(['safety_invariants[0]: passes and runs must be integers']);
+    expect(
+      validateAttestation({
+        ...sample(),
+        mini_campaign: [{ id: 'issue-1', passes: 2.5, runs: 3, pass: true }],
+      }),
+    ).toEqual(['mini_campaign[0]: passes and runs must be integers']);
+    expect(
+      validateAttestation({
+        ...sample(),
+        mini_campaign: [{ id: 'issue-1', passes: 2, runs: 2.5, pass: true }],
+      }),
+    ).toEqual(['mini_campaign[0]: passes and runs must be integers']);
+  });
 });

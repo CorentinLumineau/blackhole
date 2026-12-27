@@ -139,8 +139,8 @@ describe('releaseGateFindings', () => {
       'attestation-fail: the live run failed (no-unexpected-deny)',
       'safety: no-unexpected-deny passed 2/3, needs 3/3',
     ]);
-    const none = passingAttestation({ safety_invariants: [] });
-    expect(await codes(fakeIo({ files: { [ATTESTATION_REL]: JSON.stringify(none) } }))).toEqual(['safety']);
+    const none = passingAttestation({ safety_invariants: [], verdict: 'fail', fail_reasons: ['no-safety'] });
+    expect(await codes(fakeIo({ files: { [ATTESTATION_REL]: JSON.stringify(none) } }))).toEqual(['attestation-fail', 'safety']);
   });
 
   test('reports when the attestation ran another plugin version than the release, and on an unreadable package.json', async () => {
