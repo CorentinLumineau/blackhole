@@ -1987,7 +1987,7 @@ describe('validate-worker-json --receipt (V-WAVE-02)', () => {
     });
 
     test('reverifyDispatch only judges returns that claim completion or name a PR', () => {
-      for (const payload of [null, [], 'x', { status: 'blocked' }]) expect(reverifyDispatch(dir, 77, payload)).toEqual([]);
+      for (const payload of [null, [], 'x', { status: 'blocked' }, { status: 'blocked', pr_number: null }]) expect(reverifyDispatch(dir, 77, payload)).toEqual([]);
       for (const payload of [{ status: 'complete' }, { status: 'partial', pr_number: 4 }]) {
         const errors = reverifyDispatch(dir, 77, payload);
         expect(errors.length).toBeGreaterThan(0);
