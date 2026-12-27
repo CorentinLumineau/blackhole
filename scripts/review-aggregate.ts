@@ -474,8 +474,11 @@ export function aggregateReview(input: {
 
   const stampedIssueRef = stampIssueRef(reported, input.issueRef);
   const stamped = stampPrRef(stampedIssueRef, input.prRef ?? null);
+  const exclusions = resolveRecheckExclusions(prior, recheck, reopening.live);
+  const { resolvedPrior } = exclusions;
+  const unresolved = [...exclusions.unresolved, ...reopening.unresolved];
   const { kept: fresh, rechecked } = input.convergence
-    ? dropRepeatsOfPrior(stamped, prior)
+    ? dropRepeatsOfPrior(stamped, resolvedPrior)
     : { kept: stamped, rechecked: [] };
   const verifiedDowngrades = applySlopCitationCheck(
     input.verification?.length ? applyVerificationDowngrades(fresh, input.verification) : fresh,
@@ -484,9 +487,6 @@ export function aggregateReview(input: {
   const { findings: verified, unverified } = input.convergence
     ? applyConvergenceSeverity(verifiedDowngrades, input.verification)
     : { findings: verifiedDowngrades, unverified: [] as string[] };
-  const exclusions = resolveRecheckExclusions(prior, recheck, reopening.live);
-  const { resolvedPrior } = exclusions;
-  const unresolved = [...exclusions.unresolved, ...reopening.unresolved];
   const closes = input.members ?? [];
   const memberSet = [...new Set([...closes, ...(input.groupMembers ?? [])])];
   const criteriaGaps = auditMemberCriteria({

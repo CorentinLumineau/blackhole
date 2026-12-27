@@ -1279,6 +1279,96 @@ describe('review convergence', () => {
     },
   );
 
+  test('#3735 a prior open BLOCK marked recheck fixed does not suppress a fresh BLOCK with the same rootCauseKey', () => {
+    const out = aggregateReview({
+      reviewer: {
+        status: 'complete',
+        findings: [
+          baseFinding({
+            id: 'V1',
+            vcode: 'V-SEC-01',
+            severity: 'BLOCK',
+            file: 'src/a.ts',
+            line: 42,
+            summary: 'sql injection',
+          }),
+        ],
+        recheck: [{ finding_id: 'F-00001', verdict: 'fixed', evidence: 'fixed at line 10' }],
+      },
+      issueRef: 100,
+      priorFindings: [
+        baseFinding({
+          id: 'F-00001',
+          vcode: 'V-SEC-01',
+          severity: 'BLOCK',
+          file: 'src/a.ts',
+          line: 10,
+          summary: 'sql injection',
+          status: 'open',
+        }),
+      ],
+      convergence: { reviewIteration: 1 },
+    });
+    expect(out).toMatchObject({
+      status: 'changes_requested',
+      blockers_count: 1,
+      lgtm: false,
+      rechecked: [],
+      unresolved_recheck: [],
+    });
+    expect(out.findings.map((f) => [f.id, f.line, f.severity])).toEqual([['V1', 42, 'BLOCK']]);
+  });
+
+  test.each<[string, Array<{ finding_id: string; verdict: 'fixed' | 'not_fixed'; evidence: string }>]>([
+    ['absent from recheck', []],
+    ['marked not_fixed in recheck', [{ finding_id: 'F-00001', verdict: 'not_fixed', evidence: 'still present' }]],
+    [
+      'marked both fixed and not_fixed in recheck (not_fixed wins)',
+      [
+        { finding_id: 'F-00001', verdict: 'fixed', evidence: 'partial' },
+        { finding_id: 'F-00001', verdict: 'not_fixed', evidence: 'still present' },
+      ],
+    ],
+  ])('#3735 a prior open BLOCK %s still suppresses a fresh duplicate with the same rootCauseKey', (_label, recheck) => {
+    const out = aggregateReview({
+      reviewer: {
+        status: 'complete',
+        findings: [
+          baseFinding({
+            id: 'V1',
+            vcode: 'V-SEC-01',
+            severity: 'BLOCK',
+            file: 'src/a.ts',
+            line: 42,
+            summary: 'sql injection',
+          }),
+        ],
+        recheck,
+      },
+      issueRef: 100,
+      priorFindings: [
+        baseFinding({
+          id: 'F-00001',
+          vcode: 'V-SEC-01',
+          severity: 'BLOCK',
+          file: 'src/a.ts',
+          line: 10,
+          summary: 'sql injection',
+          status: 'open',
+        }),
+      ],
+      convergence: { reviewIteration: 1 },
+    });
+    expect(out).toMatchObject({
+      status: 'changes_requested',
+      blockers_count: 1,
+      lgtm: false,
+      rechecked: [{ ledger_id: 'F-00001', vcode: 'V-SEC-01', file: 'src/a.ts' }],
+      unresolved_recheck: [],
+    });
+    expect(out.findings.map((f) => [f.id, f.line])).toEqual([['F-00001', 10]]);
+  });
+
   test('round 3 with an open verified blocker returns rethink and not lgtm', () => {
     const out = run([block()], {
       verification: confirm('N1'),
