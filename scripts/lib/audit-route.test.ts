@@ -87,6 +87,9 @@ describe('resolveAuditTarget', () => {
 
   it('builds the report directory from the contract pattern', () => {
     expect(reportDir(contract, 'security', 3)).toBe('documentation/audits/security/run-3/');
+    for (const bad of [NaN, 0, -1, 1.5, Infinity, Number.MAX_SAFE_INTEGER + 1]) {
+      expect(() => reportDir(contract, 'security', bad)).toThrow('audit run number must be a positive integer');
+    }
   });
 });
 
@@ -150,6 +153,18 @@ describe('runAudit', () => {
     await expect(runAudit({ issue: issue(), configRepo: 'a/b', envelope: { findings: [{ id: 'x' }] }, run: 1, base: 'main', now: new Date(), reportBody: '' }, ops)).rejects.toThrow('findings envelope rejected');
     expect(Object.keys(calls.writes)).toHaveLength(0);
     expect(calls.prs).toHaveLength(0);
+  });
+
+  it('refuses a non-positive or non-integer run number before any file or forge write (#3641)', async () => {
+    for (const bad of [NaN, 0, -1, 1.5, Infinity]) {
+      const { ops, calls } = stub();
+      await expect(
+        runAudit({ issue: issue(), configRepo: 'acme/blackhole', envelope: { contract_version: contract.contract_version, findings: [finding('A-1')] }, run: bad, base: 'main', now: new Date(), reportBody: '# Report' }, ops),
+      ).rejects.toThrow('audit run number must be a positive integer');
+      expect(Object.keys(calls.writes)).toHaveLength(0);
+      expect(calls.issues).toHaveLength(0);
+      expect(calls.prs).toHaveLength(0);
+    }
   });
 
   it('exposes exactly the declared AuditOps surface, with no merge or ready operation', () => {
