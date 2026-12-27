@@ -35,8 +35,8 @@ export function skippedNotice(skipped: Array<{ kind: string; issue?: number; rea
 
 const KNOWN_FLAGS = ['campaign-dir', 'apply', 'out'];
 
-/** Parses CLI flags; returns an error message on invalid usage (exit 2). */
-export function parseCliArgs(argv: string[]): { dir: string; apply: boolean; out: string | null } | { error: string } {
+/** Parses CLI flags; returns `{ error }` on invalid usage (exit 2), with `null` for bare USAGE. */
+export function parseCliArgs(argv: string[]): { dir: string; apply: boolean; out: string | null } | { error: string | null } {
   const flags = parseFlags(argv);
   const unknown = unknownFlagKeys(flags, KNOWN_FLAGS);
   if (unknown.length > 0) return { error: `Unknown flag(s): ${unknown.map((k) => `--${k}`).join(', ')}` };
@@ -47,8 +47,9 @@ export function parseCliArgs(argv: string[]): { dir: string; apply: boolean; out
     return { error: error instanceof Error ? error.message : String(error) };
   }
   const dirFlag = flags['campaign-dir'];
+  if (dirFlag === undefined) return { error: null };
   if (typeof dirFlag !== 'string' || dirFlag.trim() === '') {
-    return { error: dirFlag === undefined ? 'Missing required flag --campaign-dir' : `Invalid --campaign-dir: ${String(dirFlag)}` };
+    return { error: `Invalid --campaign-dir: ${String(dirFlag)}` };
   }
   const outFlag = flags.out;
   if (outFlag === true || (typeof outFlag === 'string' && outFlag.trim() === '')) {
@@ -57,16 +58,14 @@ export function parseCliArgs(argv: string[]): { dir: string; apply: boolean; out
   if (outFlag !== undefined && !apply) {
     return { error: '--out requires --apply' };
   }
-  if (apply && outFlag === undefined) {
-    return { error: '--apply requires --out' };
-  }
+  if (apply && outFlag === undefined) return { error: null };
   return { dir: dirFlag, apply, out: outFlag ?? null };
 }
 
 async function main(): Promise<number> {
   const parsed = parseCliArgs(process.argv.slice(2));
   if ('error' in parsed) {
-    console.error(`${parsed.error}\n${USAGE}`);
+    console.error(parsed.error ? `${parsed.error}\n${USAGE}` : USAGE);
     return 2;
   }
   const { dir, apply, out } = parsed;

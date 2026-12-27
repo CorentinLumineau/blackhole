@@ -50,43 +50,49 @@ describe('parseCliArgs', () => {
   });
 
   test('accepts --apply paired with a non-empty --out path', () => {
-    expect(parseCliArgs(['--campaign-dir', '.blackhole', '--apply', '--out', '/tmp/q.tmp'])).toEqual({
+    expect(parseCliArgs(['--campaign-dir', '.blackhole', '--apply', '--out', '.blackhole/queue.json.tmp'])).toEqual({
       dir: '.blackhole',
       apply: true,
-      out: '/tmp/q.tmp',
+      out: '.blackhole/queue.json.tmp',
     });
   });
 
   test('rejects unknown flags such as misspelled --aply', () => {
-    expect(parseCliArgs(['--campaign-dir', '.blackhole', '--aply', '--out', '/tmp/q.tmp'])).toEqual({
+    expect(parseCliArgs(['--campaign-dir', '.blackhole', '--aply', '--out', '.blackhole/queue.json.tmp'])).toEqual({
       error: 'Unknown flag(s): --aply',
     });
   });
 
   test('rejects --apply given a value', () => {
-    expect(parseCliArgs(['--campaign-dir', '.blackhole', '--apply', 'true', '--out', '/tmp/q.tmp'])).toEqual({
+    expect(parseCliArgs(['--campaign-dir', '.blackhole', '--apply', 'true', '--out', '.blackhole/queue.json.tmp'])).toEqual({
       error: '--apply takes no value',
     });
   });
 
+  test('rejects missing --campaign-dir with bare usage', () => {
+    expect(parseCliArgs([])).toEqual({ error: null });
+  });
+
   test.each([
-    [[]],
     [['--campaign-dir']],
     [['--campaign-dir', '']],
     [['--campaign-dir', '   ']],
     [['--campaign-dir', '--apply']],
-  ] as [string[]][])('rejects missing, valueless, or empty --campaign-dir %j', (argv) => {
+  ] as [string[]][])('rejects valueless or empty --campaign-dir %j', (argv) => {
     const res = parseCliArgs(argv);
     expect('error' in res).toBe(true);
     if ('error' in res) expect(res.error).toContain('--campaign-dir');
+  });
+
+  test('rejects --apply without --out with bare usage', () => {
+    expect(parseCliArgs(['--campaign-dir', '.blackhole', '--apply'])).toEqual({ error: null });
   });
 
   test.each([
     [['--campaign-dir', '.blackhole', '--out'], '--out'],
     [['--campaign-dir', '.blackhole', '--out', ''], '--out'],
     [['--campaign-dir', '.blackhole', '--out', '   '], '--out'],
-    [['--campaign-dir', '.blackhole', '--out', '/tmp/q.tmp'], '--out requires --apply'],
-    [['--campaign-dir', '.blackhole', '--apply'], '--apply requires --out'],
+    [['--campaign-dir', '.blackhole', '--out', '.blackhole/queue.json.tmp'], '--out requires --apply'],
     [['--campaign-dir', '.blackhole', '--apply', '--out'], '--out'],
     [['--campaign-dir', '.blackhole', '--out', '--apply'], '--out'],
     [['--campaign-dir', '.blackhole', '--apply', '--out', ''], '--out'],
@@ -155,8 +161,14 @@ describe('pr-deps-sync CLI usage validation (#3691)', () => {
     });
   });
 
+  test('missing --campaign-dir exits 2 with bare usage', () => {
+    const r = Bun.spawnSync(['bun', cli], { stderr: 'pipe', stdout: 'pipe' });
+    expect(r.exitCode).toBe(2);
+    expect(r.stdout.toString()).toBe('');
+    expect(r.stderr.toString()).toBe('Usage: bun run scripts/pr-deps-sync.ts --campaign-dir <.blackhole> [--apply --out <queue.json.tmp>]\n');
+  });
+
   test.each([
-    [[], 'Missing required flag --campaign-dir'],
     [['--campaign-dir'], 'Invalid --campaign-dir:'],
     [['--campaign-dir', ''], 'Invalid --campaign-dir:'],
     [['--campaign-dir', '   '], 'Invalid --campaign-dir:'],
@@ -168,8 +180,19 @@ describe('pr-deps-sync CLI usage validation (#3691)', () => {
     expect(r.stderr.toString()).toContain('Usage:');
   });
 
+  test('--apply without --out exits 2 with bare usage', () => {
+    withCampaignFixture((campaignDir) => {
+      const r = Bun.spawnSync(['bun', cli, '--campaign-dir', campaignDir, '--apply'], {
+        stderr: 'pipe',
+        stdout: 'pipe',
+      });
+      expect(r.exitCode).toBe(2);
+      expect(r.stdout.toString()).toBe('');
+      expect(r.stderr.toString()).toBe('Usage: bun run scripts/pr-deps-sync.ts --campaign-dir <.blackhole> [--apply --out <queue.json.tmp>]\n');
+    });
+  });
+
   test.each([
-    [['--apply'], '--apply requires --out'],
     [['--apply', '--out'], 'Invalid --out:'],
     [['--out', '--apply'], 'Invalid --out:'],
     [['--apply', '--out', ''], 'Invalid --out:'],
