@@ -82,6 +82,7 @@ export async function run(argv: string[], deps: CiDrainDeps = liveDeps): Promise
     if (typeof config.repo !== 'string') throw new Error('config has no "repo"');
     const owner = ownerGateConfig(config);
     if (owner && 'invalid' in owner) throw new Error(owner.invalid);
+    resolveCiCapacityConfig(config);
     options = {
       requiredChecks: requiredChecksFromConfig(config),
       ignoredChecks: ignoredChecksFromConfig(config),
