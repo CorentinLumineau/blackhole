@@ -38,9 +38,9 @@ describe('doc-related CLI', () => {
     });
   });
 
-  test('empty corpus exits 0 with an empty result', () => {
+  test('empty corpus exits 0 with an empty result (ad-hoc --title without --issue)', () => {
     withTempDir('doc-related-cli-', (root) => {
-      const r = run(['--issue', '7', '--title', 'anything', '--repo-root', root]);
+      const r = run(['--title', 'anything', '--repo-root', root]);
       expect(r.status).toBe(0);
       expect(JSON.parse(r.stdout).corpus_size).toBe(0);
     });
@@ -77,7 +77,8 @@ describe('doc-related CLI', () => {
   });
 
   test.each([
-    ['omitted --issue', ['--title', 'Add auth flow']],
+    ['omitted --issue without --title (only --repo-root)', ['--repo-root', '.']],
+    ['omitted --issue without --title (only --limit)', ['--limit', '3']],
     ['valueless --issue at end', ['--title', 't', '--issue']],
     ['valueless --issue before another flag', ['--issue', '--title', 't']],
     ['empty --issue', ['--issue', '', '--title', 't']],
@@ -102,7 +103,9 @@ describe('doc-related CLI', () => {
     ['empty --campaign-dir', ['--issue', '7', '--campaign-dir', '', '--title', 't']],
     ['whitespace-only --campaign-dir', ['--issue', '7', '--campaign-dir', '   ', '--title', 't']],
     ['valueless --title', ['--issue', '7', '--title']],
+    ['valueless --title without --issue', ['--title']],
     ['empty --title', ['--issue', '7', '--title', '']],
+    ['empty --title without --issue', ['--title', '']],
     ['whitespace-only --title', ['--issue', '7', '--title', '   ']],
     ['unknown flag --repo_root', ['--issue', '7', '--repo_root', 'other-repo', '--title', 't']],
     ['unknown flag --bogus', ['--issue', '7', '--bogus', '--title', 't']],

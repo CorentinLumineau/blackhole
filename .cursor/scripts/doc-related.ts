@@ -6,7 +6,7 @@ import { issueTitle } from './lib/stage-document.ts';
 // CLI for the advisory documentation lookup: prints one JSON object, never writes a file. Exit 0
 // whenever it can run (an empty corpus is a valid result), exit 2 on bad flags.
 const USAGE =
-  'usage: doc-related.ts --issue <n> [--repo-root <path>] [--campaign-dir <path>] [--limit <n>] [--title <issue title>]\nWithout --title it is read from <campaign-dir>/queue.json (default <repo-root>/.blackhole)';
+  'usage: doc-related.ts [--issue <n>] [--repo-root <path>] [--campaign-dir <path>] [--limit <n>] [--title <issue title>]\nWithout --title, --issue is required and the title is read from <campaign-dir>/queue.json (default <repo-root>/.blackhole)';
 
 const KNOWN_FLAGS = ['issue', 'repo-root', 'campaign-dir', 'limit', 'title'];
 
@@ -35,15 +35,15 @@ const main = (): void => {
   if (unknown.length > 0) fail(`unknown flag(s): ${unknown.map((k) => `--${k}`).join(', ')}`);
 
   const rawIssue = optionalNonEmptyString(flags, 'issue');
-  if (rawIssue === undefined) fail('missing required flag --issue');
-  const issue = parsePositiveInt(rawIssue, 'issue');
+  const givenTitle = optionalNonEmptyString(flags, 'title');
+  if (rawIssue === undefined && givenTitle === undefined) fail('missing required flag --issue');
+  const issue = rawIssue === undefined ? 0 : parsePositiveInt(rawIssue, 'issue');
 
   const rawLimit = optionalNonEmptyString(flags, 'limit');
   const limit = rawLimit === undefined ? DEFAULT_RELATED_LIMIT : parsePositiveInt(rawLimit, 'limit');
 
   const repoRoot = optionalNonEmptyString(flags, 'repo-root') ?? process.cwd();
   const campaignDir = optionalNonEmptyString(flags, 'campaign-dir') ?? path.join(repoRoot, '.blackhole');
-  const givenTitle = optionalNonEmptyString(flags, 'title');
 
   let title: string;
   try {
