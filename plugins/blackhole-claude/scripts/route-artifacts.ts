@@ -21,16 +21,20 @@ const usage = (): never => {
 
 const flags = parseFlags(process.argv.slice(2));
 if (unknownFlagKeys(flags, ['issue', 'campaign-dir', 'phase', 'diff-file', 'base-ref']).length > 0) usage();
-const issue = Number(flags.issue);
+const rawIssue = typeof flags.issue === 'string' ? flags.issue.trim() : '';
+if (!/^[1-9]\d*$/.test(rawIssue)) usage();
+const issue = Number(rawIssue);
+if (!Number.isSafeInteger(issue)) usage();
 const campaignDir = flags['campaign-dir'];
 const phase = flags.phase;
 const diffFile = flags['diff-file'];
-if (!Number.isInteger(issue) || issue <= 0 || typeof campaignDir !== 'string') usage();
-if (phase !== 'dispatch' && phase !== 'pr') usage();
-if (phase === 'pr' && typeof diffFile !== 'string') usage();
 const baseRef = flags['base-ref'];
-if (baseRef !== undefined && (typeof baseRef !== 'string' || !isSafeGitRef(baseRef))) usage();
-if (!path.isAbsolute(campaignDir as string) || !fs.existsSync(path.join(campaignDir as string, 'config.json'))) {
+if (typeof campaignDir !== 'string' || campaignDir.trim() === '') usage();
+if (phase !== 'dispatch' && phase !== 'pr') usage();
+if (diffFile !== undefined && (typeof diffFile !== 'string' || diffFile.trim() === '')) usage();
+if (phase === 'pr' && typeof diffFile !== 'string') usage();
+if (baseRef !== undefined && (typeof baseRef !== 'string' || baseRef.trim() === '' || !isSafeGitRef(baseRef))) usage();
+if (!path.isAbsolute(campaignDir) || !fs.existsSync(path.join(campaignDir, 'config.json'))) {
   console.error(`route-artifacts: --campaign-dir must be an absolute directory containing config.json: ${campaignDir}`);
   process.exit(2);
 }
@@ -38,7 +42,7 @@ if (!path.isAbsolute(campaignDir as string) || !fs.existsSync(path.join(campaign
 try {
   // Route-flag refusals run unconditionally before checking `docs_governance` (ADR-069); only
   // the staged-manifest comparison stays behind it (see `evaluateCampaignDispatch`).
-  const absCampaignDir = campaignDir as string;
+  const absCampaignDir = campaignDir;
   const { route, manifest, docsGovernance, reasons: verdictReasons } = evaluateCampaignDispatch(absCampaignDir, issue);
 
   const reasons = [...verdictReasons];
