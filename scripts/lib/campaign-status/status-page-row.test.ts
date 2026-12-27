@@ -1,6 +1,6 @@
 import { describe, expect, test } from 'bun:test';
 import { STATUS_COMMAND } from './cli.ts';
-import { statusPageRow, PROBE_FRESH_MINUTES, type StatusPageInput } from './status-page-row.ts';
+import { isProbeFresh, probeAgeMinutes, PROBE_FRESH_MINUTES, statusPageRow, type StatusPageInput } from './status-page-row.ts';
 
 const NOW_ISO = '2026-11-13T09:30:00.000Z';
 const URL = 'https://claude.ai/code/artifact/abc';
@@ -14,6 +14,27 @@ const PAGE: StatusPageInput = {
 
 test('a probe counts as fresh under 10 minutes', () => {
   expect(PROBE_FRESH_MINUTES).toBe(10);
+});
+
+describe('isProbeFresh and probeAgeMinutes', () => {
+  test('truncates both timestamps to whole seconds across the 10-minute boundary', () => {
+    // 599,200 ms raw, 10 whole minutes -> stale
+    const staleProbe = { at: '2026-11-17T09:50:00.900Z', ok: true, url: URL };
+    expect(probeAgeMinutes(staleProbe, '2026-11-17T10:00:00.100Z')).toBe(10);
+    expect(isProbeFresh(staleProbe, '2026-11-17T10:00:00.100Z')).toBe(false);
+
+    // 599,800 ms raw, 9m59s whole seconds -> fresh
+    const freshProbe = { at: '2026-11-17T09:50:00.100Z', ok: true, url: URL };
+    expect(probeAgeMinutes(freshProbe, '2026-11-17T09:59:59.900Z')).toBe(599 / 60);
+    expect(isProbeFresh(freshProbe, '2026-11-17T09:59:59.900Z')).toBe(true);
+  });
+
+  test('returns NaN / false for null, undefined, or invalid probe timestamps', () => {
+    expect(probeAgeMinutes(null, NOW_ISO)).toBeNaN();
+    expect(isProbeFresh(null, NOW_ISO)).toBe(false);
+    expect(isProbeFresh(undefined, NOW_ISO)).toBe(false);
+    expect(isProbeFresh({ at: 'invalid', ok: true, url: URL }, NOW_ISO)).toBe(false);
+  });
 });
 
 describe('the Status page row', () => {
@@ -89,8 +110,8 @@ describe('the Status page row', () => {
     expect(row.options?.map((o) => o.label)).toEqual(['Reuse another', 'Publish new']);
   });
 
-  test('not probed: carries probe_needed.url (no probe, an old probe, or a probe of another URL)', () => {
-    for (const last_probe of [undefined, { at: at(11), ok: true, url: URL }, { at: at(1), ok: true, url: 'https://claude.ai/code/artifact/other' }]) {
+  test('not probed: carries probe_needed.url (no probe, null probe, an old probe, or a probe of another URL)', () => {
+    for (const last_probe of [undefined, null, { at: at(11), ok: true, url: URL }, { at: at(1), ok: true, url: 'https://claude.ai/code/artifact/other' }]) {
       const row = statusPageRow(page({ artifact: { url: URL, template_version: 4, last_probe } }));
       expect(row.value).toBe(`${URL} · not probed · template v4`);
       expect(row.probe_needed).toEqual({ url: URL });
