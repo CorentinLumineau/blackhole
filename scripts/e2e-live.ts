@@ -31,6 +31,7 @@ function readFlags(command: string, argv: string[]): Flags {
   const refuse = (what: string): never => {
     throw new Error(`${command}: ${what}\n${USAGE}`);
   };
+  if (argv.includes('--')) refuse('unexpected argument --');
   const unknown = unknownFlagKeys(flags, VALUE_FLAGS[command]!);
   if (unknown.length) refuse(`unknown flag --${unknown.join(', --')}`);
   const bare = Object.keys(flags).find((key) => flags[key] === true);
