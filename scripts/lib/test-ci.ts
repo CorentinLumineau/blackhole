@@ -30,13 +30,23 @@ export {
 export const TEST_TIMEOUT_MS = 60_000;
 export const DEFAULT_WORKERS = 4;
 /**
- * Wall-clock bound on each pass. A pass takes 45-70 s on ubuntu and up to about 3 min on the macOS pool.
- * A pass can stall without any test failing (a test worker that never exits, as bun 1.4.2's spawnSync
- * spin did), which bun's per-test `--timeout` never sees; this bound fails the pass well inside the
- * 25-minute job timeout, with a dump that names the stuck process. It sits at about 3x the slowest
- * observed pass, so a slow runner is not mistaken for a stall.
+ * Wall-clock bound on a sharded parallel pass or the serial pass (10 minutes). A sharded pass
+ * takes 45-70 s on ubuntu; a stall (a test worker that never exits, which bun's per-test
+ * `--timeout` never sees) is killed with exit 124 and a process dump well inside the job timeout.
  */
 export const PASS_TIMEOUT_MS = 600_000;
+
+/**
+ * Wall-clock bound on an unsharded parallel pass (20 minutes). Running the whole parallel suite
+ * in one job (as `verify-macos` does on the shared Mac mini) takes 7-10 min under normal load,
+ * so the 10-minute sharded limit leaves no margin when the machine is busy; 20 minutes gives ~2x
+ * headroom while still killing a genuine stall well below the 25-minute job `timeout-minutes`.
+ */
+export const UNSHARDED_PARALLEL_TIMEOUT_MS = 1_200_000;
+
+/** Chooses the pass timeout: unsharded parallel passes get `UNSHARDED_PARALLEL_TIMEOUT_MS`, sharded parallel and serial passes keep `PASS_TIMEOUT_MS`. */
+export const passTimeoutMs = (pass: 'parallel' | 'serial', shard?: string): number =>
+  pass === 'parallel' && shard === undefined ? UNSHARDED_PARALLEL_TIMEOUT_MS : PASS_TIMEOUT_MS;
 
 /**
  * Test files that mutate the repo checkout tree in-place and must never overlap with parallel
@@ -178,16 +188,17 @@ export const runTestCi = async (argv: string[], deps: RunTestCiDeps = {}): Promi
     return 2;
   }
 
+  const shardArg = typeof shard === 'string' ? shard : undefined;
   if (pass !== 'serial') {
-    const parallelCmd = buildParallelCommand(workers, SERIAL_TEST_FILES, TEST_TIMEOUT_MS, typeof shard === 'string' ? shard : undefined);
+    const parallelCmd = buildParallelCommand(workers, SERIAL_TEST_FILES, TEST_TIMEOUT_MS, shardArg);
     log(`[test-ci] pass 1/2 (parallel=${workers}): ${parallelCmd.join(' ')}`);
-    const parallelCode = await spawn(parallelCmd, PASS_TIMEOUT_MS);
+    const parallelCode = await spawn(parallelCmd, passTimeoutMs('parallel', shardArg));
     if (parallelCode !== 0 || pass === 'parallel') return parallelCode;
   }
 
   const serialCmd = buildSerialCommand();
   log(`[test-ci] pass 2/2 (serial): ${serialCmd.join(' ')}`);
-  return spawn(serialCmd, PASS_TIMEOUT_MS);
+  return spawn(serialCmd, passTimeoutMs('serial'));
 };
 
 if (import.meta.main) {
