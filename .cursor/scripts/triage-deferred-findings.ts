@@ -107,8 +107,30 @@ const runOfflineTriage = (findings: LedgerFinding[], queueIssues: QueueIssues, n
   return { findings: res.findings, changed: res.summary.changed };
 };
 
-const runOnlineTriage = (findings: LedgerFinding[], queueIssues: QueueIssues, now: string): TriagePassOutcome | null => {
-  const repo = repoSlugFromOrigin(readOriginUrl(process.cwd()));
+const REPO_SLUG_RE = /^[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+$/;
+
+/**
+ * Resolves the GitHub `owner/name` slug for online triage from the campaign holding `--ledger`,
+ * never from `process.cwd()` — playbooks invoke this script with `--cwd "$BLACKHOLE_PLUGIN_ROOT"`.
+ * Prefers `config.json` beside the ledger (failing closed on non-GitHub forges or malformed `repo`),
+ * then falls back to the git `origin` remote of the ledger's directory.
+ */
+export const resolveOnlineRepo = (ledgerPath: string): string | null => {
+  const campaignDir = path.dirname(path.resolve(ledgerPath));
+  const configPath = path.join(campaignDir, 'config.json');
+  if (fs.existsSync(configPath)) {
+    const config = readJsonFile(configPath, configPath) as { repo?: unknown; forge?: unknown };
+    if (typeof config.forge === 'string' && config.forge.trim() !== '' && config.forge.trim() !== 'github') return null;
+    if (typeof config.repo === 'string' && config.repo.trim() !== '') {
+      const trimmed = config.repo.trim();
+      return REPO_SLUG_RE.test(trimmed) ? trimmed : null;
+    }
+  }
+  return repoSlugFromOrigin(readOriginUrl(campaignDir));
+};
+
+const runOnlineTriage = (findings: LedgerFinding[], queueIssues: QueueIssues, ledgerPath: string, now: string): TriagePassOutcome | null => {
+  const repo = resolveOnlineRepo(ledgerPath);
   const deferredPass = triageFindings(findings, queueIssues, (n) => fetchUntrackedIssue(n, repo), now);
   const { summary } = deferredPass;
 
@@ -165,7 +187,7 @@ function main(): number {
   const now = new Date().toISOString();
   const outcome = offline
     ? runOfflineTriage(loaded.findings, loaded.queueIssues, now)
-    : runOnlineTriage(loaded.findings, loaded.queueIssues, now);
+    : runOnlineTriage(loaded.findings, loaded.queueIssues, ledgerPath, now);
   if (!outcome) return 1;
 
   if (dryRun) {

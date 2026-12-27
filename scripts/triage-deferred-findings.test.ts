@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, test, spyOn } from 'bun:test';
 import type { ForgeIssue } from './lib/forge-adapter/types.ts';
+import { spawnSync } from 'child_process';
 import * as fs from 'fs';
 import * as path from 'path';
 import { makeTempDir } from './lib/fs.ts';
@@ -14,6 +15,7 @@ import {
   reconcileLedgerFromQueue,
   reconcileOpenFindings,
   resolveClosureInfo,
+  resolveOnlineRepo,
   runPatternMode,
   triageFindings,
   type FetchedIssue,
@@ -787,5 +789,55 @@ describe('fetchUntrackedIssue and --tag-pattern', () => {
       error.mockRestore();
       fs.rmSync(dir, { recursive: true, force: true });
     }
+  });
+});
+
+describe('resolveOnlineRepo (issue #3746)', () => {
+  let dir: string;
+  let campaignDir: string;
+  let ledgerPath: string;
+  let queuePath: string;
+
+  beforeEach(() => {
+    dir = makeTempDir('triage-online-repo');
+    campaignDir = path.join(dir, '.blackhole');
+    fs.mkdirSync(campaignDir, { recursive: true });
+    ledgerPath = path.join(campaignDir, 'findings-ledger.json');
+    queuePath = path.join(campaignDir, 'queue.json');
+    fs.writeFileSync(ledgerPath, JSON.stringify({ findings: [finding({ deferred_to_issue: 545 })] }));
+    fs.writeFileSync(queuePath, JSON.stringify({ issues: {} }));
+  });
+
+  afterEach(() => {
+    fs.rmSync(dir, { recursive: true, force: true });
+  });
+
+  test('prefers config.repo beside --ledger over process.cwd() origin', () => {
+    fs.writeFileSync(path.join(campaignDir, 'config.json'), JSON.stringify({ repo: ' acme/consumer ', forge: 'github' }));
+    expect(resolveOnlineRepo(ledgerPath)).toBe('acme/consumer');
+  });
+
+  test('fails closed on non-github forge or malformed config.repo', () => {
+    fs.writeFileSync(path.join(campaignDir, 'config.json'), JSON.stringify({ repo: 'acme/consumer', forge: 'gitea' }));
+    expect(resolveOnlineRepo(ledgerPath)).toBeNull();
+    fs.writeFileSync(path.join(campaignDir, 'config.json'), JSON.stringify({ repo: 'not-a-slug', forge: 'github' }));
+    expect(resolveOnlineRepo(ledgerPath)).toBeNull();
+  });
+
+  test('falls back to the git origin of the --ledger repo, not process.cwd()', () => {
+    spawnSync('git', ['init', dir], { stdio: 'ignore' });
+    spawnSync('git', ['-C', dir, 'remote', 'add', 'origin', 'https://github.com/consumer-org/consumer-app.git'], { stdio: 'ignore' });
+    expect(resolveOnlineRepo(ledgerPath)).toBe('consumer-org/consumer-app');
+  });
+
+  test('returns null and aborts online CLI when --ledger is in a non-git dir without config.json, even from a GitHub cwd', () => {
+    expect(resolveOnlineRepo(ledgerPath)).toBeNull();
+    const res = spawnSync(
+      'bun',
+      ['run', 'scripts/triage-deferred-findings.ts', '--dry-run', '--ledger', ledgerPath, '--queue', queuePath],
+      { encoding: 'utf-8' },
+    );
+    expect(res.status).toBe(1);
+    expect(res.stderr).toContain('Aborted: reading issue #545');
   });
 });
