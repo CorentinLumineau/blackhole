@@ -27,7 +27,11 @@ const forgeOf = (prs: Record<number, string[] | null> = {}) => {
 };
 
 const commitIn = (dir: string) => (subject: string, ...files: string[]) => {
-  for (const file of files) fs.appendFileSync(path.join(dir, file), `${subject}\n`);
+  for (const file of files) {
+    const full = path.join(dir, file);
+    fs.mkdirSync(path.dirname(full), { recursive: true });
+    fs.appendFileSync(full, `${subject}\n`);
+  }
   runGit(dir, ['add', '-A']);
   runGit(dir, ['commit', '--quiet', '-m', subject]);
 };
@@ -99,6 +103,37 @@ describe('findHotspots', () => {
       const forge = forgeOf();
       expect((await findHotspots(dir, 'HEAD', BAND, NONE, forge)).hotspots).toEqual([{ file: 'a', prs: [12, 13, 14] }, { file: 'b', prs: [12, 13, 14] }]);
       expect(forge.asked).not.toContain(12);
+    }));
+
+  test('detects hotspots across multiple real merge commits with divergent main commits and ignores repo log.diffMerges', () =>
+    inRepo(async (dir, commit) => {
+      const mergePr = (branch: string, mergeSubject: string, branchFiles: string[], mainFile?: string) => {
+        runGit(dir, ['checkout', '--quiet', '-b', branch]);
+        for (const [i, file] of branchFiles.entries()) commit(`${branch} step ${i + 1}`, file);
+        runGit(dir, ['checkout', '--quiet', '-']);
+        if (mainFile) commit(`chore: unrelated main work before ${branch}`, mainFile);
+        runGit(dir, ['merge', '--quiet', '--no-ff', '-m', mergeSubject, branch]);
+      };
+
+      mergePr('pr-42', 'Merge pull request #42 from acme/pr-42', ['src/app.ts', 'src/only-42.ts'], 'src/main-a.ts');
+      mergePr('pr-43', 'Merge pull request #43 from acme/pr-43', ['src/app.ts', 'src/shared.ts'], 'src/main-b.ts');
+      mergePr('pr-44', "Merge pull request 'gitea work' (#44) from acme/pr-44", ['src/app.ts', 'src/shared.ts'], 'src/main-c.ts');
+      commit('feat: squash follow-up (#45)', 'src/shared.ts');
+
+      // Even when the repository sets log.diffMerges=off or combined, `-m` with `-c log.diffMerges=first-parent`
+      // must still diff each merge commit against its first parent only and never attribute unrelated main files.
+      for (const setting of ['off', 'combined', 'dense-combined', 'remerge']) {
+        runGit(dir, ['config', 'log.diffMerges', setting]);
+        const forge = forgeOf();
+        expect(await findHotspots(dir, 'HEAD', { from: 42, to: 45 }, NONE, forge)).toEqual({
+          prs_read: [42, 43, 44, 45],
+          hotspots: [
+            { file: 'src/app.ts', prs: [42, 43, 44] },
+            { file: 'src/shared.ts', prs: [43, 44, 45] },
+          ],
+        });
+        expect(forge.asked).toEqual([]);
+      }
     }));
 
   test('a rename counts for both names, as it does on the forge', () =>
