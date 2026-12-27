@@ -288,24 +288,34 @@ describe('per-session claim markers', () => {
   });
 
   const bot = () => marker('other', 60, { association: 'NONE', login: 'Host-App[bot]' });
-  const trusting = { trusted_authors: ['host-app[bot]'] };
+  const trusting = { trusted_marker_authors: ['host-app[bot]'] };
 
-  test('a marker of an account listed in trusted_authors holds, whatever its association', async () => {
+  test('a marker of an account listed in trusted_marker_authors holds, whatever its association', async () => {
     write({}, {}, trusting);
     expect(await run(withComments({ 1: [bot()] }), args())).toMatchObject({ claimed: [2], dropped: [{ issue: 1, reason: 'claimed-elsewhere' }] });
     write({ issues: { 1: { status: 'ready', initiative: 'x', milestone_id: 'M1' }, 2: { status: 'ready', initiative: 'x', milestone_id: 'M1' } } }, { status: 'in-flight' }, trusting);
     expect(await run(withComments({ 1: [bot()] }), args('--release'))).toMatchObject({ released: [2], label_kept: [1] });
   });
 
-  test('a bot that trusted_authors does not list is an outside account', async () => {
-    write({}, {}, { trusted_authors: ['another[bot]'] });
+  test('a configured login matches whatever its case', async () => {
+    write({}, {}, { trusted_marker_authors: ['Host-App[BOT]'] });
+    expect(await run(withComments({ 1: [bot()] }), args())).toMatchObject({ claimed: [2] });
+  });
+
+  test('a marker whose author association the forge does not say counts', async () => {
+    write();
+    expect(await run(withComments({ 1: [marker('other', 60, { association: null })] }), args())).toMatchObject({ claimed: [2] });
+  });
+
+  test('a bot that trusted_marker_authors does not list is an outside account', async () => {
+    write({}, {}, { trusted_marker_authors: ['another[bot]'] });
     expect(await run(withComments({ 1: [bot()] }), args())).toMatchObject({ claimed: [1, 2] });
   });
 
-  test('a malformed trusted_authors labels nothing', async () => {
-    write({}, {}, { trusted_authors: 'host-app[bot]' });
+  test('a malformed trusted_marker_authors labels nothing', async () => {
+    write({}, {}, { trusted_marker_authors: 'host-app[bot]' });
     const f = withComments({});
-    await expect(run(f, args())).rejects.toThrow('trusted_authors');
+    await expect(run(f, args())).rejects.toThrow('trusted_marker_authors');
     expect(f.calls).toEqual([]);
   });
 

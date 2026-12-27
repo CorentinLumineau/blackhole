@@ -385,8 +385,10 @@ export const listLabelEvents = (repo: string, number: number): LabelEvent[] =>
 
 const COMMENTS_LIMIT = 3000;
 
+/** The fields of a GitHub REST comment row that `toIssueComment` reads. */
 export type GithubCommentRow = { id: number; body?: string | null; created_at?: string | null; author_association?: string | null; user?: { login?: string } | null };
 
+/** A REST comment row as an `IssueComment`; `authorLogin` is left out when the row names no user. */
 export const toIssueComment = (c: GithubCommentRow): IssueComment => ({
   id: c.id,
   body: c.body ?? '',

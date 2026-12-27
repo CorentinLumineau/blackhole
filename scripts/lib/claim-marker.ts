@@ -18,16 +18,17 @@ const MARKER = /<!--\s*claim:\s*lane=(\S+)\s+session=([\w.:-]+)(?:\s+[a-z_]+=[\w
 export const sessionFromEnv = (env: Record<string, string | undefined>): string | null =>
   SESSION_ENV_VARS.map((name) => env[name] ?? '').find((value) => SESSION_ID.test(value)) ?? null;
 
-/** `trusted_authors` of the campaign config, lowercased: exact forge logins whose markers count without write access. */
-export function readTrustedAuthors(config: { trusted_authors?: unknown }): ReadonlySet<string> {
-  const list = config.trusted_authors ?? [];
-  if (!Array.isArray(list) || list.some((a) => typeof a !== 'string' || a.trim() === '')) throw new Error('trusted_authors must be an array of logins');
+/** `trusted_marker_authors` of the campaign config, lowercased: exact forge logins whose markers count without write access. */
+export function readMarkerAuthors(config: { trusted_marker_authors?: unknown }): ReadonlySet<string> {
+  const list = config.trusted_marker_authors ?? [];
+  if (!Array.isArray(list) || list.some((a) => typeof a !== 'string' || a.trim() === '')) throw new Error('trusted_marker_authors must be an array of logins');
   return new Set(list.map((a: string) => a.trim().toLowerCase()));
 }
 
 /**
  * The session other than `session` that holds the issue for `lane`, or null. With no `session` every live marker is another
  * one's. A marker of an account that has no write access and is not in `trusted` is ignored: anyone may comment on a public repository.
+ * A marker whose author association the forge does not say (null) counts.
  */
 export function otherMarkerHolder(comments: IssueComment[], lane: string, session: string | null, now: number, trusted: ReadonlySet<string> = new Set()): string | null {
   const live = comments.flatMap(({ id, body, createdAt, authorAssociation, authorLogin }) => {
