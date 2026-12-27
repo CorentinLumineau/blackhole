@@ -1,9 +1,10 @@
-import { describe, expect, test } from 'bun:test';
+import { describe, expect, spyOn, test } from 'bun:test';
 import { spawnSync } from 'child_process';
 import * as fs from 'fs';
 import * as path from 'path';
 import { IS_WINDOWS, withTempDir } from './lib/test-fixtures.ts';
 import { DEFAULT_GH_BUDGET, GH_BUDGET_CONSUMER_TIMEOUT_ENV, GH_BUDGET_CONSUMER_TIMEOUT_MS, evaluateGhBudget, findConsumerVerdict, parseRateLimit } from './lib/gh-budget.ts';
+import { USAGE, main } from './gh-budget.ts';
 
 const script = path.resolve(import.meta.dir, 'gh-budget.ts');
 const RESET = 1800000000;
@@ -19,7 +20,7 @@ const stubGh = (dir: string, stdout: string, code = 0): string => {
 
 const run = (dir: string, bin: string, args: string[] = [], extraEnv: Record<string, string> = {}) => {
   const bunDir = path.dirname(process.execPath);
-  return spawnSync('bun', ['run', script, '--repo-root', dir, '--config', path.join(dir, 'config.json'), ...args], {
+  return spawnSync('bun', ['run', script, '--repo-root', dir, ...args], {
     encoding: 'utf-8',
     env: { PATH: `${bin}:${bunDir}:/usr/bin:/bin`, ...extraEnv },
   });
@@ -28,7 +29,10 @@ const run = (dir: string, bin: string, args: string[] = [], extraEnv: Record<str
 const verdictFor = (remaining: number, config?: object) => {
   let out: { verdict: string; reset: number | null; pct: number | null } | null = null;
   withTempDir('gh-budget', (dir) => {
-    if (config) fs.writeFileSync(path.join(dir, 'config.json'), JSON.stringify(config));
+    if (config) {
+      fs.mkdirSync(path.join(dir, '.blackhole'), { recursive: true });
+      fs.writeFileSync(path.join(dir, '.blackhole', 'config.json'), JSON.stringify(config));
+    }
     const r = run(dir, stubGh(dir, rateJson(remaining)));
     expect(r.status).toBe(0);
     out = JSON.parse(r.stdout);
@@ -59,6 +63,19 @@ describe.skipIf(IS_WINDOWS)('evaluateGhBudget boundaries', () => {
     expect(verdictFor(2500, { resource_policy: { gh_budget: { back_off_pct: 60, stop_pct: 55 } } }).verdict).toBe('ok');
     expect(verdictFor(499, { resource_policy: { gh_budget: { back_off_pct: 5, stop_pct: 2 } } }).verdict).toBe('stop');
     expect(verdictFor(499, { resource_policy: { gh_budget: { stop_pct: 'x' } } }).verdict).toBe('stop');
+  });
+  test('invoking without --repo-root uses process.cwd()', () => {
+    withTempDir('gh-budget-cwd', (dir) => {
+      const bin = stubGh(dir, rateJson(2500));
+      const bunDir = path.dirname(process.execPath);
+      const r = spawnSync('bun', ['run', script], {
+        cwd: dir,
+        encoding: 'utf-8',
+        env: { PATH: `${bin}:${bunDir}:/usr/bin:/bin` },
+      });
+      expect(r.status).toBe(0);
+      expect(JSON.parse(r.stdout).verdict).toBe('ok');
+    });
   });
 });
 
@@ -183,5 +200,75 @@ describe('findConsumerVerdict and unreadable rate limits', () => {
     expect(parseRateLimit('nope')).toBeNull();
     expect(parseRateLimit(rateJson(0, 0))).toBeNull();
     expect(evaluateGhBudget(null, DEFAULT_GH_BUDGET)).toEqual({ verdict: 'unavailable', remaining: null, limit: null, pct: null, reset: null, source: 'gh', reason: 'rate limit unavailable' });
+  });
+});
+
+describe('import.meta.main guard and CLI flag validation (#3669)', () => {
+  test('importing scripts/gh-budget.ts has no side effects and does not run CLI or subprocesses', () => {
+    withTempDir('gh-budget-import', (dir) => {
+      fs.mkdirSync(path.join(dir, 'scripts'), { recursive: true });
+      const marker = path.join(dir, 'ran');
+      fs.writeFileSync(path.join(dir, 'scripts', 'gh-budget.sh'), `#!/bin/sh\ntouch "${marker}"\necho '{"verdict":"ok"}'\n`, { mode: 0o755 });
+      const r = spawnSync(
+        process.execPath,
+        ['-e', 'const mod = await import(process.env.GH_BUDGET_SCRIPT!); console.log(typeof mod.main);', '--', '--bogus'],
+        {
+          cwd: dir,
+          encoding: 'utf-8',
+          env: { ...process.env, GH_BUDGET_SCRIPT: script },
+        },
+      );
+      expect(r.status).toBe(0);
+      expect(r.stdout.trim()).toBe('function');
+      expect(r.stderr).toBe('');
+      expect(fs.existsSync(marker)).toBe(false);
+    });
+  });
+
+  test.each([
+    ['unknown misspelled flag', ['--repo_root', 'other-repo']],
+    ['unknown bare flag', ['--bogus']],
+    ['retired --config flag', ['--config', 'config.json']],
+    ['valueless --repo-root', ['--repo-root']],
+    ['--repo-root followed by another flag', ['--repo-root', '--bogus']],
+    ['empty --repo-root', ['--repo-root', '']],
+    ['whitespace --repo-root', ['--repo-root', '   ']],
+    ['tab/newline --repo-root', ['--repo-root', '\t\n']],
+    ['unexpected positional arg', ['extra']],
+    ['trailing positional arg after --repo-root', ['--repo-root', 'some-dir', 'extra']],
+    ['short flag', ['-r', 'some-dir']],
+    ['bare end-of-options marker', ['--']],
+    ['args after end-of-options marker', ['--', '--repo-root', 'some-dir']],
+  ])('CLI exits 2 with usage on stderr for %s', (_label, argv) => {
+    withTempDir('gh-budget-bad-flags', (dir) => {
+      fs.mkdirSync(path.join(dir, 'scripts'), { recursive: true });
+      const marker = path.join(dir, 'ran');
+      fs.writeFileSync(path.join(dir, 'scripts', 'gh-budget.sh'), `#!/bin/sh\ntouch "${marker}"\necho '{"verdict":"ok"}'\n`, { mode: 0o755 });
+      const r = spawnSync(process.execPath, ['run', script, '--', ...argv], {
+        cwd: dir,
+        encoding: 'utf-8',
+      });
+      expect(r.status).toBe(2);
+      expect(r.stdout).toBe('');
+      expect(r.stderr).toBe(`${USAGE}\n`);
+      expect(fs.existsSync(marker)).toBe(false);
+    });
+  });
+
+  test('exported main() returns 2 on invalid args without exiting the process', () => {
+    const errSpy = spyOn(console, 'error').mockImplementation(() => {});
+    try {
+      expect(main(['--repo_root', 'other-repo'])).toBe(2);
+      expect(main(['--repo-root'])).toBe(2);
+      expect(main(['--repo-root', ''])).toBe(2);
+      expect(main(['--repo-root', '   '])).toBe(2);
+      expect(main(['extra'])).toBe(2);
+      expect(main(['--'])).toBe(2);
+      expect(main(['--', '--repo-root', 'some-dir'])).toBe(2);
+      expect(errSpy).toHaveBeenCalledTimes(7);
+      expect(errSpy).toHaveBeenLastCalledWith(USAGE);
+    } finally {
+      errSpy.mockRestore();
+    }
   });
 });
