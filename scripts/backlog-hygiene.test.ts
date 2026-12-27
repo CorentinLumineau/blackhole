@@ -585,6 +585,18 @@ describe('hygiene write failures are reported and the pass continues', () => {
     expect(fake.writes.filter((w) => w.op === 'issueClose').map((w) => w.args[0])).toEqual([1]);
   });
 
+  test('an unusable close proposals file stops the run before any write', async () => {
+    const malformed = path.join(dir, 'malformed.json');
+    fs.writeFileSync(malformed, '{not json');
+    const invalid = path.join(dir, 'invalid.json');
+    fs.writeFileSync(invalid, JSON.stringify([{ verdict: 'done' }]));
+    for (const proposalsFile of [path.join(dir, 'missing.json'), malformed, invalid]) {
+      const fake = makeFakeForge({ issues: [makeIssue(1, { labels: [{ name: 'in-progress:claude' }] })] });
+      await expect(runHygiene(dir, { adapter: fake.adapter, now: NOW, peers: soloPeers, proposalsFile })).rejects.toThrow();
+      expect(fake.writes).toEqual([]);
+    }
+  });
+
   test('a superseded PR that cannot be closed and a stale PR that cannot be warned are named', async () => {
     fs.writeFileSync(path.join(dir, 'queue.json'), JSON.stringify({ issues: { '7': { status: 'merged', phase: 'done', pr: 41 } } }));
     const fake = makeFakeForge({

@@ -231,6 +231,7 @@ export async function runClose(
 
 /** Runs stale own-lane claim release, optional close proposals, and category labelling. */
 export async function runHygiene(campaignDir: string, opts: RunOptions = {}): Promise<HygieneRunResult> {
+  const proposals = opts.proposalsFile ? parseCloseProposals(readJsonFile(opts.proposalsFile, opts.proposalsFile)) : null;
   const ctx = loadContext(campaignDir, opts);
   const dryRun = opts.dryRun === true;
   const actions: string[] = [];
@@ -271,8 +272,7 @@ export async function runHygiene(campaignDir: string, opts: RunOptions = {}): Pr
   let closedCount = 0;
   let closeFailedCount = 0;
   const closedNumbers = new Set<number>();
-  if (opts.proposalsFile) {
-    const proposals = parseCloseProposals(readJsonFile(opts.proposalsFile, opts.proposalsFile));
+  if (proposals) {
     const closeReport = await applyCloseProposals(ctx.adapter, proposals, {
       queue: ctx.queue,
       peerClaims: ctx.peers,
