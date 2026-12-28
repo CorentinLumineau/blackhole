@@ -391,14 +391,21 @@ export const listLabelEvents = (repo: string, number: number): LabelEvent[] =>
 
 const COMMENTS_LIMIT = 3000;
 
+/** The fields of a GitHub REST comment row that `toIssueComment` reads. */
+export type GithubCommentRow = { id: number; body?: string | null; created_at?: string | null; author_association?: string | null; user?: { login?: string } | null };
+
+/** A REST comment row as an `IssueComment`; `authorLogin` is left out when the row names no user. */
+export const toIssueComment = (c: GithubCommentRow): IssueComment => ({
+  id: c.id,
+  body: c.body ?? '',
+  createdAt: c.created_at ?? null,
+  authorAssociation: c.author_association ?? null,
+  ...(c.user?.login ? { authorLogin: c.user.login } : {}),
+});
+
 /** Every comment of an issue or pull request, oldest first. Blocking. Throws at the limit: the newest comments would be missing. */
 export const listIssueComments = (repo: string, number: number): IssueComment[] => {
-  const comments = listPaged<{ id: number; body?: string | null; created_at?: string | null; author_association?: string | null }, IssueComment>(
-    `repos/${repo}/issues/${number}/comments`,
-    {},
-    COMMENTS_LIMIT,
-    (c) => ({ id: c.id, body: c.body ?? '', createdAt: c.created_at ?? null, authorAssociation: c.author_association ?? null }),
-  );
+  const comments = listPaged<GithubCommentRow, IssueComment>(`repos/${repo}/issues/${number}/comments`, {}, COMMENTS_LIMIT, toIssueComment);
   if (comments.length >= COMMENTS_LIMIT) throw new Error(`#${number} has ${COMMENTS_LIMIT} comments or more, so the newest are not read`);
   return comments;
 };
