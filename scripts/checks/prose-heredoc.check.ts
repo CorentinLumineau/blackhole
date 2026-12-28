@@ -13,20 +13,28 @@ const FLAGGED_REDIRECT = /(>{1,2}|mv\s+\S+\s+)\s*['"]?[^\s'"]*(documentation\/|\
 
 type Delimiter = { word: string; stripTabs: boolean };
 
+// Whether text after `before` on the same line is in a comment or a quoted string. A command substitution
+// in double quotes (`"$(cat <<EOF`) is code again.
+const isQuotedOrComment = (before: string): boolean => {
+  const open = before.replace(/\\.|'[^']*'|"[^"]*"/g, '_');
+  return /(^|[\s;&|()])#/.test(open) || /'|"(?!.*(\$\(|`))/.test(open);
+};
+
 const heredocDelimiters = (line: string): Delimiter[] =>
   [...line.matchAll(CAT_HEREDOC)].flatMap((opener) => {
-    const inComment = /(^|\s)#/.test(line.slice(0, opener.index));
-    const word = inComment ? null : HEREDOC_WORD.exec(line.slice(opener.index + opener[0].length));
+    if (isQuotedOrComment(line.slice(0, opener.index))) return [];
+    const word = HEREDOC_WORD.exec(line.slice(opener.index + opener[0].length));
     return word ? [{ word: word[2].replace(/['"]|\\(.)/g, '$1'), stripTabs: word[1] === '-' }] : [];
   });
 
-// The index after the heredoc bodies that start at `from`, one per delimiter. A body without its
-// closing delimiter is not skipped: its lines stay checked, so a misread opener cannot hide a write.
+// The index after the heredoc bodies that start at `from`, one per delimiter. An opener can still be
+// misread (a string that spans lines): its closing delimiter is then missing or belongs to a later
+// heredoc. So a body stays checked when it has no closing delimiter, or when it holds a `<<` of its own.
 const afterBodies = (block: string[], from: number, delimiters: Delimiter[]): number => {
   let next = from;
   for (const { word, stripTabs } of delimiters) {
     const end = block.findIndex((l, i) => i >= next && (stripTabs ? l.replace(/^\t+/, '') : l) === word);
-    if (end === -1) return next;
+    if (end === -1 || block.slice(next, end).some((l) => l.includes('<<'))) return next;
     next = end + 1;
   }
   return next;

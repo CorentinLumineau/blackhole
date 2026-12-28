@@ -148,9 +148,30 @@ describe('findHeredocDocWrites', () => {
   test('a misread opener never hides a later write', () => {
     const write = ["cat <<'EOF' > documentation/a.md", 'b', 'EOF'];
     const move = 'mv /tmp/a documentation/a.md';
-    expect(findHeredocDocWrites(fence('# never use cat <<EOF', ...write))).toEqual([3]);
+    for (const text of ['# never use cat <<EOF', 'true;# cat <<EOF', 'echo "never cat <<EOF"', "grep -n 'cat <<EOF' file"]) {
+      expect(findHeredocDocWrites(fence(text, ...write))).toEqual([3]);
+      expect(findHeredocDocWrites(fence(text, move, 'tee /tmp/b <<EOF', 'b', 'EOF'))).toEqual([2]);
+    }
     expect(findHeredocDocWrites(fence('ls # not cat <<EOF', move))).toEqual([2]);
     expect(findHeredocDocWrites(fence("cat <<'EOF' > /tmp/a", 'body without its closing delimiter', move))).toEqual([2]);
+  });
+
+  test('a # inside quotes before the opener does not stop the body from being skipped', () => {
+    expect(findHeredocDocWrites(fence(`echo "a # b" && cat <<'EOF' > /tmp/a`, '> documentation/x', 'EOF'))).toEqual([]);
+  });
+
+  test('a heredoc in a command substitution inside double quotes opens a body', () => {
+    expect(findHeredocDocWrites(fence(`gh pr comment 1 --body "$(cat <<'EOF'`, '> documentation/x', 'EOF', ')"'))).toEqual([]);
+  });
+
+  test('a string that spans lines does not hide a later write', () => {
+    expect(findHeredocDocWrites(fence('echo "', 'cat <<EOF', '"', "cat <<'EOF' > documentation/a.md", 'b', 'EOF'))).toEqual([5]);
+  });
+
+  test('a body with a heredoc of its own stays checked, and a later write is reported at its own line', () => {
+    const outer = ["cat <<'EOF' > /tmp/a", 'cat <<B > /tmp/b', 'B', 'EOF'];
+    expect(findHeredocDocWrites(fence(...outer))).toEqual([]);
+    expect(findHeredocDocWrites(fence(...outer, "cat <<'EOF' > documentation/a.md", 'b', 'EOF'))).toEqual([6]);
   });
 
   test('two heredocs opened on one continued command: both bodies are skipped, the later move is reported', () => {
