@@ -60,6 +60,11 @@ describe('the --cwd clause of a documented script call', () => {
       expect(findMissingCwdPin(call('--cwd /r '), 'f')).toEqual([]);
       expect(findMissingCwdPin(call('--cwd=/r '), 'f')).toEqual([]);
     });
+
+    test.each(['--cwd /r ', '--cwd=/r ', '--cwd "a b" '])('a call without a pin after one with %s', (pin) => {
+      const line = `bun run ${pin}scripts/plan-quality-gate.ts && bun run scripts/plan-quality-gate.ts`;
+      expect(findMissingCwdPin(line, 'f')).toEqual(['f:1']);
+    });
   });
 
   test.each([
