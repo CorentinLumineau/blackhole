@@ -42,6 +42,14 @@ describe('findTestHygieneViolations (V-TESTHYG-01)', () => {
     expect(errors[2]).toContain('/tmp/');
   });
 
+  test('reports the line of each /tmp/ inside a literal, also a multi-line or an escaped one', () => {
+    const lines = (content: string): (string | undefined)[] =>
+      findTestHygieneViolations([{ path: 'a.test.ts', content }], []).map((e) => /a\.test\.ts:(\d+)/.exec(e)?.[1]);
+    expect(lines("const a = 1;\nconst p = '/tmp/x';\n")).toEqual(['2']);
+    expect(lines('const s = `first\n/tmp/a\nthird\n/tmp/b`;\n')).toEqual(['2', '4']);
+    expect(lines("const a = 1;\nconst p = '\\/tmp\\/x';\n")).toEqual(['2']);
+  });
+
   test('does not match /tmp/ in a trailing comment after a string literal (#3852)', () => {
     const files: TestFile[] = [
       { path: 'scripts/comment-tmp.test.ts', content: "const x = 'ok'; // replaced /tmp/old\n" },
