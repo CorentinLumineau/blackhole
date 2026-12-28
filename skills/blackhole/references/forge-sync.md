@@ -510,7 +510,7 @@ after `forge-sync.ts` and before the Pareto re-score (`pareto-score.ts`). Comman
 
 1. **Release stale own-lane claims**: release an open issue's own-lane `in-progress:*` label (`ownLanes`,
    `isClaimStale` over `DEFAULT_CLAIM_LEASE_HOURS`) via `ForgeAdapter.release` + `<!-- blackhole:backlog-release -->`
-   when no open linking PR (`prLinksIssue`) exists and it is neither `in-flight` nor peer-claimed (`NOT-HELD`
+   when no open linking PR (`prLinksIssue`; an outside one does not count, `trusted-authors.md`) exists and it is neither `in-flight` nor peer-claimed (`NOT-HELD`
    posts no comment; unreadable peers abort releases fail-closed with `held: peers unreadable`). Known
    limit: branch activity without an open PR is invisible.
 2. **Close done/duplicate/obsolete issues**: `detect` lists unprotected open candidates (wrapped in
