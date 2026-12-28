@@ -631,6 +631,26 @@ describe('state branch store (ADR-049)', () => {
       expect(resumed.pause_reason).toBeUndefined();
     });
 
+    test('two copies claiming different milestones of one initiative keep both claims and their milestone fields (#3723)', () => {
+      const m1 = (over: object = {}) => ({ id: 'M1', issues: [1], status: 'pending', ...over });
+      const m2 = (over: object = {}) => ({ id: 'M2', issues: [2, 3], status: 'pending', ...over });
+      const ini = (milestones: object[]) => ({ topic: 't', status: 'active', milestones });
+      const base = ini([m1(), m2()]);
+      const claimed1 = ini([m1({ status: 'in-flight', pr: 11 }), m2()]);
+      const claimed2 = ini([m1(), m2({ status: 'in-flight', pr: 22, dropped: [{ issue: 3, reason: 'closed', at: '2026-12-01T00:00:00Z' }] })]);
+      const expected = [m1({ status: 'in-flight', pr: 11 }), m2({ status: 'in-flight', pr: 22, dropped: [{ issue: 3, reason: 'closed', at: '2026-12-01T00:00:00Z' }] })];
+      expect(merge(base, claimed1, claimed2).milestones).toEqual(expected);
+      expect(merge(base, claimed2, claimed1).milestones).toEqual(expected);
+    });
+
+    test('a redesigned milestone plan wins whole over an in-flight claim on the old plan (#3723)', () => {
+      const ini = (milestones: object[]) => ({ topic: 't', status: 'active', milestones });
+      const base = ini([{ id: 'M1', issues: [1], status: 'pending' }, { id: 'M2', issues: [2], status: 'pending' }]);
+      const redesigned = ini([{ id: 'M1', issues: [1], status: 'pending' }, { id: 'M2', issues: [2], status: 'pending' }, { id: 'M3', issues: [3], status: 'pending' }]);
+      const claimed2 = ini([{ id: 'M1', issues: [1], status: 'pending' }, { id: 'M2', issues: [2], status: 'in-flight' }]);
+      expect(merge(base, redesigned, claimed2).milestones).toEqual(redesigned.milestones);
+    });
+
     test('one that only one copy has is kept, unless the other removed it', () => {
       const queue = (initiatives: object) => ({ issues: { '1': { status: 'ready' } }, initiatives });
       const a = plan('active', 'pending');
