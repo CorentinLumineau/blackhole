@@ -2490,4 +2490,24 @@ describe('syncQueue — open_agent_prs (#3403)', () => {
       { number: 200, draft: false },
     ]);
   });
+
+  test('an open list that was not read keeps the earlier entries the window does not show, and drops the ones it shows as landed', () => {
+    const earlier: QueueJson = { issues: {}, open_agent_prs: [{ number: 50, draft: true }, { number: 60 }, { number: 200, draft: true }] };
+    const prs = [
+      pr(60, { headRefName: 'codex/issue-6', state: 'MERGED', mergedAt: NOW }),
+      pr(200, { headRefName: 'blackhole/issue-1', body: 'Closes #1', draft: false }),
+      pr(210, { headRefName: 'claude/issue-2', draft: false }),
+    ];
+    const r = sync({ queue: earlier, issues: [issue(1)], prs, openPrsUnread: true });
+    expect(r.queue.open_agent_prs).toEqual([
+      { number: 50, draft: true },
+      { number: 200, draft: false },
+      { number: 210, draft: false },
+    ]);
+  });
+
+  test('an open list that was not read and has no earlier one is left out, never written cut off', () => {
+    const r = sync({ issues: [issue(1)], prs: [pr(200, { headRefName: 'blackhole/issue-1', body: 'Closes #1', draft: false })], openPrsUnread: true });
+    expect(r.queue).not.toHaveProperty('open_agent_prs');
+  });
 });
