@@ -101,6 +101,14 @@ describe('verifyImprovementLoops', () => {
   });
 
   test('a repo with no loops passes', () => expect(verify({ manifests: [] }).ok).toBe(true));
+
+  test('a missing guard metric manifest on base fails before running any measurement', () => {
+    const io = ioOf({ manifests: [manifestOf({ guard_metrics: ['missing-guard'] })], added: [entryOf()] });
+    const result = verifyImprovementLoops(io, null);
+    expect(result.ok).toBe(false);
+    expect(result.errors).toEqual(['missing-guard: no manifest on base']);
+    expect(io.measured).toEqual([]);
+  });
 });
 
 describe('the PR body table', () => {

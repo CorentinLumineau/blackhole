@@ -3,8 +3,9 @@ import * as fs from 'fs';
 import * as os from 'os';
 import * as path from 'path';
 import * as childProcess from 'child_process';
-import { execSync } from 'child_process';
+import { execFileSync, execSync } from 'child_process';
 import { GIT_NETWORK_TIMEOUT_MS } from './lib/git-network.ts';
+import { withTempDir } from './lib/test-fixtures.ts';
 import {
   findManifestVersionMismatches,
   MANIFEST_PATHS,
@@ -512,12 +513,64 @@ describe('pushRelease', () => {
     });
     expect(calls.filter((cmd) => cmd.startsWith('git push'))).toHaveLength(3);
   });
+
+  /** A clone with the release commit and its tag, whose origin refuses the push or has a newer main. */
+  function realRelease(arrange: (git: (cwd: string, ...args: string[]) => string, dirs: { root: string; origin: string }) => void) {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'release-push-'));
+    tempDirs.push(dir);
+    const [origin, root] = ['origin.git', 'clone'].map((name) => path.join(dir, name)) as [string, string];
+    const git = (cwd: string, ...args: string[]) =>
+      execFileSync('git', ['-c', 'user.name=t', '-c', 'user.email=t@t', '-c', 'commit.gpgsign=false', '-c', 'tag.gpgsign=false', ...args], { cwd, encoding: 'utf-8', stdio: 'pipe' }).trim();
+    git(dir, 'init', '-q', '--bare', '-b', 'main', origin);
+    git(dir, 'clone', '-q', origin, root);
+    git(root, 'checkout', '-q', '-B', 'main');
+    git(root, 'commit', '-q', '--allow-empty', '-m', 'base');
+    git(root, 'push', '-q', 'origin', 'main');
+    arrange(git, { root, origin });
+    git(root, 'commit', '-q', '--allow-empty', '-m', 'release');
+    git(root, 'tag', '-a', TAG, '-m', TAG);
+    const tip = git(origin, 'rev-parse', 'main');
+    const pushes: string[] = [];
+    const execGit = (cmd: string) => {
+      if (cmd.startsWith('git push')) pushes.push(cmd);
+      return execSync(cmd, { cwd: root, encoding: 'utf-8', stdio: 'pipe' });
+    };
+    const push = () => pushRelease(root, TAG, { execGit, sleep: () => undefined });
+    return { push, pushes, untouched: () => git(origin, 'rev-parse', 'main') === tip && git(origin, 'tag', '-l') === '' };
+  }
+
+  test('a push refused because main moved is sent once and leaves the origin as it is', () => {
+    const { push, pushes, untouched } = realRelease((git, { root }) => {
+      git(root, 'commit', '-q', '--allow-empty', '-m', 'a merge during the cut');
+      git(root, 'push', '-q', 'origin', 'main');
+      git(root, 'reset', '-q', '--hard', 'HEAD~1');
+    });
+    expect(push()).toBe(false);
+    expect(pushes).toHaveLength(1);
+    expect(untouched()).toBe(true);
+  });
+
+  test('a push that arrived although git reports a failure is not taken for a superseded cut', () => {
+    const base = defaultExecGit({ localTag: true, remoteTag: true });
+    const execGit = (cmd: string) => {
+      if (cmd.startsWith('git push')) throw new Error('connection lost');
+      return cmd.startsWith('git fetch') ? '' : cmd.startsWith('git rev-list') ? '1' : base(cmd);
+    };
+    expect(() => pushRelease(seedRepo({ pkgVersion: VERSION }), TAG, { execGit, sleep: () => undefined })).toThrow('connection lost');
+  });
+
+  test('a push refused for another reason is still retried and fails', () => {
+    const { push, pushes, untouched } = realRelease((git, { root, origin }) => git(root, 'remote', 'set-url', '--push', 'origin', path.join(origin, 'gone')));
+    expect(push).toThrow('git push --atomic');
+    expect(pushes).toHaveLength(3);
+    expect(untouched()).toBe(true);
+  });
 });
 
 describe("release.ts's build() step (ADR-007 T2/R5′)", () => {
   test('invokes plain `bun run build`, never a --all/--gemini/--no-codex flag', () => {
     const releaseSrc = fs.readFileSync(path.join(import.meta.dirname, 'release.ts'), 'utf-8');
-    expect(releaseSrc).toContain("execSync('bun run build', { cwd: root, stdio: 'inherit' });");
+    expect(releaseSrc).toContain("execSync('bun run build', { cwd: repoRoot, stdio: 'inherit' });");
     expect(releaseSrc).not.toMatch(/bun run build --all/);
     expect(releaseSrc).not.toMatch(/bun run build --gemini/);
     expect(releaseSrc).not.toMatch(/bun run build --no-codex/);
@@ -593,5 +646,34 @@ describe('bumpVersionAndBuild', () => {
     bumpVersionAndBuild(root, VERSION, { build: () => void seenByBuild.push(read().version) });
     expect(seenByBuild).toEqual([VERSION]);
     expect(read()).toEqual({ name: 'blackhole-test', version: VERSION });
+  });
+
+  test('runs fallback bun run build in repoRoot instead of module-level root and respects deps.build override', () => {
+    const moduleRoot = path.resolve(import.meta.dirname, '..');
+    withTempDir('release-bump-build-', (tempRepoRoot) => {
+      const pkgPath = path.join(tempRepoRoot, 'package.json');
+      fs.writeFileSync(pkgPath, JSON.stringify({ name: 'blackhole-test', version: '1.0.0' }, null, 2) + '\n', 'utf-8');
+
+      const calls: Array<{ cmd: string; opts?: Record<string, unknown> }> = [];
+      const execSpy = spyOn(childProcess, 'execSync').mockImplementation(((cmd: string, opts?: Record<string, unknown>) => {
+        calls.push({ cmd, opts });
+        return '';
+      }) as never);
+      try {
+        bumpVersionAndBuild(tempRepoRoot, '1.2.3');
+
+        expect(JSON.parse(fs.readFileSync(pkgPath, 'utf-8'))).toEqual({ name: 'blackhole-test', version: '1.2.3' });
+        expect(calls).toEqual([{ cmd: 'bun run build', opts: { cwd: tempRepoRoot, stdio: 'inherit' } }]);
+        expect(calls[0]!.opts?.cwd).not.toBe(moduleRoot);
+
+        let overrideCalled = 0;
+        bumpVersionAndBuild(tempRepoRoot, '1.2.4', { build: () => void (overrideCalled += 1) });
+        expect(overrideCalled).toBe(1);
+        expect(calls).toHaveLength(1);
+        expect(JSON.parse(fs.readFileSync(pkgPath, 'utf-8'))).toEqual({ name: 'blackhole-test', version: '1.2.4' });
+      } finally {
+        execSpy.mockRestore();
+      }
+    });
   });
 });

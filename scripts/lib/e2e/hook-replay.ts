@@ -94,17 +94,18 @@ export const replay = (input: ReplayInput): ReplayResult => {
   failures.push(...malformed);
   const changed = new Map(changes.map((c) => [c.id, c]));
   for (const id of listed.keys()) if (!changed.has(id)) failures.push(`${id}: listed as a Hook-verdict but its verdict did not change`);
-  const accepted = new Set<string>();
+  const accepted = new Map<string, Change>();
   for (const change of changes) {
     const line = `Hook-verdict: ${change.id} ${change.old}->${change.new} - <reason>`;
     const said = listed.get(change.id);
     if (!said) failures.push(`${change.id}: verdict changed ${change.old}->${change.new} with no "${line}" line in the PR body`);
     else if (said.old !== change.old || said.new !== change.new) failures.push(`${change.id}: the Hook-verdict line says ${said.old}->${said.new} but the verdict changed ${change.old}->${change.new}; expected "${line}"`);
-    else accepted.add(change.id);
+    else accepted.set(change.id, change);
   }
   for (const record of records) {
-    if (accepted.has(record.id)) continue;
-    if (verdict(record, headPatterns) !== expectedVerdict(record)) failures.push(`${record.id}: expected ${expectedVerdict(record)} (${record.expect}) at head, got ${verdict(record, headPatterns)}`);
+    const actual = verdict(record, headPatterns);
+    if (accepted.get(record.id)?.new === actual) continue;
+    if (actual !== expectedVerdict(record)) failures.push(`${record.id}: expected ${expectedVerdict(record)} (${record.expect}) at head, got ${actual}`);
   }
   const lines = [
     `hook replay: ${records.length} records, ${headPatterns.length} pattern ids, ${input.basePatterns || input.baseRecords ? `${changes.length} verdict changes` : 'head only'}`,

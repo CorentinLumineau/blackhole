@@ -31,6 +31,7 @@ function readFlags(command: string, argv: string[]): Flags {
   const refuse = (what: string): never => {
     throw new Error(`${command}: ${what}\n${USAGE}`);
   };
+  if (argv.includes('--')) refuse('unexpected argument --');
   const unknown = unknownFlagKeys(flags, VALUE_FLAGS[command]!);
   if (unknown.length) refuse(`unknown flag --${unknown.join(', --')}`);
   const bare = Object.keys(flags).find((key) => flags[key] === true);
@@ -54,16 +55,18 @@ function ablation(value: string | undefined): Ablation {
   return mode as Ablation;
 }
 
-/** A capture's exit code is the number in the `.exit` file beside its `.jsonl`; a missing or unreadable file is `undefined`. */
-function readExitCode(capture: string): number | undefined {
-  const file = capture.replace(/\.jsonl$/, '.exit');
+/** A capture's exit code is the integer in the `.exit` file beside its `.jsonl`; a missing, empty, or non-integer file is `undefined`. */
+export function readExitCode(capture: string): number | undefined {
+  if (!capture.endsWith('.jsonl')) return undefined;
+  const file = `${capture.slice(0, -'.jsonl'.length)}.exit`;
   if (!fs.existsSync(file)) return undefined;
-  const code = Number(fs.readFileSync(file, 'utf8').trim());
-  return Number.isInteger(code) ? code : undefined;
+  const raw = fs.readFileSync(file, 'utf8').trim();
+  if (raw === '' || !/^-?\d+$/.test(raw)) return undefined;
+  const code = Number(raw);
+  return Number.isSafeInteger(code) ? code : undefined;
 }
 
-function checkCaptures(baseline: string | undefined, plugin: string | undefined, pluginDir: string): SpikeVerdict {
-  if (!baseline || !plugin) throw new Error('--check needs two files: <baseline.jsonl> <plugin.jsonl>');
+function checkCaptures(baseline: string, plugin: string, pluginDir: string): SpikeVerdict {
   const side = (file: string) => ({ stream: fs.readFileSync(file, 'utf8'), exitCode: readExitCode(file) });
   return evaluateSpike({ baseline: side(baseline), plugin: side(plugin), declaredEvents: declaredHookEvents(pluginDir) });
 }
@@ -93,10 +96,28 @@ function main(argv: string[]): number {
     console.error(USAGE);
     return 2;
   }
-  const print = command === 'spike' && rest.includes('--print');
-  if (print) rest.splice(rest.indexOf('--print'), 1);
-  const checkAt = command === 'spike' ? rest.indexOf('--check') : -1;
-  const captures = checkAt >= 0 ? rest.splice(checkAt, 3).slice(1) : null;
+  let print = false;
+  let captures: [string, string] | null = null;
+  if (command === 'spike') {
+    const printAt = rest.indexOf('--print');
+    const checkAt = rest.indexOf('--check');
+    if (printAt >= 0 && checkAt >= 0) {
+      throw new Error(`spike: --print and --check cannot be used together\n${USAGE}`);
+    }
+    if (printAt >= 0) {
+      print = true;
+      rest.splice(printAt, 1);
+    }
+    if (checkAt >= 0) {
+      const baseline = rest[checkAt + 1];
+      const plugin = rest[checkAt + 2];
+      if (!baseline || !plugin || baseline.startsWith('--') || plugin.startsWith('--')) {
+        throw new Error(`spike: --check needs two files: <baseline.jsonl> <plugin.jsonl>\n${USAGE}`);
+      }
+      rest.splice(checkAt, 3);
+      captures = [baseline, plugin];
+    }
+  }
   const flags = readFlags(command, rest);
   const flag = (name: string): string | undefined => flags[name] as string | undefined;
   const pluginDir = flag('plugin-dir') ?? DEFAULT_PLUGIN_DIR;

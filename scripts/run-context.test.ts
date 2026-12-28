@@ -86,6 +86,9 @@ describe.skipIf(GH_CMD_STUB_UNRESOLVED)('run-context CLI', () => {
     withTempDir('run-context-cli', (dir) => {
       expect(run(['--tools', 'agent,teleport', '--no-write'], dir).status).toBe(2);
       expect(run(['--tools', 'agent', '--host', 'vim', '--no-write'], dir).status).toBe(2);
+      expect(run(['--tools', 'agent', '--campaign-dir', '--no-write'], dir).status).toBe(2);
+      expect(run(['--tools', 'agent', '--campaign-dir', '', '--no-write'], dir).status).toBe(2);
+      expect(run(['--tools', 'agent', '--campaign-dir', '   ', '--no-write'], dir).status).toBe(2);
     });
   });
 });
@@ -432,6 +435,68 @@ describe.skipIf(GH_CMD_STUB_UNRESOLVED)('run-context CLI stack_api probe', () =>
       const res = run(['--tools', 'agent', '--no-write'], dir, { CLAUDECODE: '1' });
       expect(res.status).toBe(2);
       expect(res.stderr).toContain('config.json state_store');
+    });
+  });
+
+  test('--campaign-dir probes forge and linked-worktree from the target repo root, not process.cwd() (issue #3747)', () => {
+    withTempDir('run-context-cross-cwd-', (dir) => {
+      fs.rmSync(ghStubLog, { force: true });
+      // Host cwd: a main clone pointing at GitHub.
+      const hostCwd = path.join(dir, 'plugin-root');
+      fs.mkdirSync(hostCwd, { recursive: true });
+      runGit(hostCwd, ['init', '--quiet', '-b', 'main']);
+      runGit(hostCwd, ['remote', 'add', 'origin', 'https://github.com/plugin-owner/plugin-repo.git']);
+      // Target repo: a linked worktree pointing at Gitea (with no explicit `forge` in config.json).
+      const targetRoot = path.join(dir, 'target');
+      const targetWt = makeLinkedWorktree(targetRoot);
+      runGit(targetWt, ['remote', 'add', 'origin', 'https://gitea.example.com/team/app.git']);
+      const campaignDir = path.join(targetWt, '.blackhole');
+      fs.mkdirSync(campaignDir, { recursive: true });
+      fs.writeFileSync(path.join(campaignDir, 'config.json'), JSON.stringify({ repo: 'team/app' }));
+
+      const res = run(['--tools', 'agent,background-agents,ask-user-question', '--campaign-dir', campaignDir], hostCwd, {
+        CLAUDECODE: '1',
+      });
+      expect(res.status).toBe(0);
+      expect(res.stdout).toContain('state branch');
+      expect(res.stdout).toContain('forge none');
+      expect(res.stdout).toContain('forge: gitea repo');
+      expect(ghCalls()).not.toContain('auth status');
+      const record = JSON.parse(fs.readFileSync(path.join(campaignDir, 'run-context.json'), 'utf-8'));
+      expect(record.context.linked_worktree).toEqual({ value: true, source: 'probe' });
+      expect(record.context.worktree_add).toEqual({ value: true, source: 'probe' });
+      expect(record.route.state_store).toBe('branch');
+      expect(record.stack_api).toEqual({
+        status: 'unavailable',
+        reason: 'native stack API is GitHub-only (forge=gitea)',
+      });
+    });
+  });
+
+  test('--campaign-dir probes worktree_add from the target repo root in both directions (issue #3747)', () => {
+    withTempDir('run-context-cross-wtadd-', (dir) => {
+      const nonGitDir = path.join(dir, 'plain');
+      fs.mkdirSync(nonGitDir, { recursive: true });
+      const targetWt = makeLinkedWorktree(path.join(dir, 'repo-bundle'));
+      const mainRepo = path.join(dir, 'repo-bundle', 'main-repo');
+
+      // Non-git cwd -> git target: worktree_add must be true (from target), linked_worktree false.
+      const toGit = run(['--tools', 'agent', '--campaign-dir', path.join(mainRepo, '.blackhole')], nonGitDir, {
+        CLAUDECODE: '1',
+      });
+      expect(toGit.status).toBe(0);
+      const gitRecord = JSON.parse(fs.readFileSync(path.join(mainRepo, '.blackhole', 'run-context.json'), 'utf-8'));
+      expect(gitRecord.context.worktree_add).toEqual({ value: true, source: 'probe' });
+      expect(gitRecord.context.linked_worktree).toEqual({ value: false, source: 'probe' });
+
+      // Linked-worktree cwd -> non-git target: worktree_add and linked_worktree must both be false.
+      const toPlain = run(['--tools', 'agent', '--campaign-dir', path.join(nonGitDir, '.blackhole')], targetWt, {
+        CLAUDECODE: '1',
+      });
+      expect(toPlain.status).toBe(0);
+      const plainRecord = JSON.parse(fs.readFileSync(path.join(nonGitDir, '.blackhole', 'run-context.json'), 'utf-8'));
+      expect(plainRecord.context.worktree_add).toEqual({ value: false, source: 'probe' });
+      expect(plainRecord.context.linked_worktree).toEqual({ value: false, source: 'probe' });
     });
   });
 });

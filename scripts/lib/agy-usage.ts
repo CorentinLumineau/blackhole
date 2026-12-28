@@ -1,5 +1,5 @@
 import { spawnSync } from 'child_process';
-import type { ReportWindow } from './usage-normalize.ts';
+import type { NormalizedUsage, ReportWindow } from './usage-normalize.ts';
 import { UsageFileError, normalizeUsagePayload } from './usage-normalize.ts';
 
 // Parse the official Antigravity CLI usage reading (`agy -p /usage`) into the same
@@ -29,11 +29,16 @@ const EXHAUSTED = /RESOURCE_EXHAUSTED|quota reached|Individual quota reached|rat
 const WEEKLY_HINT = /weekly|seven[_\s-]?day|7\s*day/i;
 const FIVE_HINT = /five[_\s-]?hour|5[_\s-]?hour|(?:^|[^a-z0-9])5h(?:$|[^a-z0-9])/i;
 
+const isPercentString = (value: unknown): boolean =>
+  typeof value === 'string' && value.trim().endsWith('%');
+
 const asNum = (value: unknown): number | null => {
   if (typeof value === 'boolean' || value == null) return null;
   if (typeof value === 'number' && Number.isFinite(value)) return value;
   if (typeof value === 'string') {
-    const n = Number(value.trim().replace(/%$/, ''));
+    const stripped = value.trim().replace(/%$/, '').trim();
+    if (!stripped) return null;
+    const n = Number(stripped);
     return Number.isFinite(n) ? n : null;
   }
   return null;
@@ -41,14 +46,20 @@ const asNum = (value: unknown): number | null => {
 
 const usedPct = (obj: Record<string, unknown>): number | null => {
   for (const key of ['used_pct', 'used_percentage', 'usedPercent', 'percent_used', 'percentage_used', 'percentUsed', 'utilization'] as const) {
-    const n = asNum(obj[key]);
+    const raw = obj[key];
+    const n = asNum(raw);
     if (n == null) continue;
-    if (key === 'utilization' && n >= 0 && n <= 1.5) return Math.round(n * 10000) / 100;
+    if (key === 'utilization' && !isPercentString(raw) && n >= 0 && n <= 1.5) return Math.round(n * 10000) / 100;
     if (n >= 0 && n <= 100) return n;
   }
   for (const key of ['remaining_fraction', 'remainingFraction'] as const) {
-    const n = asNum(obj[key]);
+    const raw = obj[key];
+    const n = asNum(raw);
     if (n == null) continue;
+    if (isPercentString(raw)) {
+      if (n >= 0 && n <= 100) return Math.round((100 - n) * 100) / 100;
+      continue;
+    }
     if (n >= 0 && n <= 1) return Math.round((1 - n) * 10000) / 100;
   }
   for (const key of ['remaining_pct', 'remainingPercent', 'remaining_percentage', 'percent_remaining'] as const) {
@@ -87,7 +98,7 @@ const classify = (name: string, path: string): 'five_hour' | 'seven_day' | null 
 };
 
 type Found = { name: string; path: string; group: string | null; id: string | null; used_pct: number; raw: Record<string, unknown> };
-type WindowMap = Partial<Record<'five_hour' | 'seven_day', ReportWindow>>;
+export type WindowMap = Partial<Record<'five_hour' | 'seven_day', ReportWindow>>;
 type GroupFamily = 'gemini' | '3p';
 
 const normToken = (value: string): string => value.trim().toLowerCase().replace(/\s+/g, ' ');
@@ -196,6 +207,20 @@ const parseResetsIn = (text: string, now: number): { resets_at: number; kind: 'f
   return { resets_at: now + sec, kind };
 };
 
+/** Pure: merge normalized five_hour / seven_day windows from `payload` into `windows`, ignoring UsageFileError. */
+export const mergeNormalizedWindows = (payload: unknown, windows: WindowMap): void => {
+  let normalized: NormalizedUsage;
+  try {
+    normalized = normalizeUsagePayload(payload);
+  } catch (error) {
+    if (!(error instanceof UsageFileError)) throw error;
+    return;
+  }
+  for (const w of normalized.windows) {
+    if (w.name === 'five_hour' || w.name === 'seven_day') windows[w.name] = w;
+  }
+};
+
 /** Pure: turn agy stdout/stderr into five_hour / seven_day windows, optionally scoped to a model group. */
 export const parseAgyUsage = (stdout: string, stderr: string, now: number, options?: ParseAgyUsageOptions): ParsedAgyUsage => {
   const requestedGroup =
@@ -208,17 +233,8 @@ export const parseAgyUsage = (stdout: string, stderr: string, now: number, optio
   const byGroup: Record<string, WindowMap> = {};
   const found: Found[] = [];
   const payload = unwrapPayload(stdout);
+  if (payload != null && !requestedGroup) mergeNormalizedWindows(payload, windows);
   if (payload != null) {
-    if (!requestedGroup) {
-      try {
-        const normalized = normalizeUsagePayload(payload);
-        for (const w of normalized.windows) {
-          if (w.name === 'five_hour' || w.name === 'seven_day') windows[w.name] = w;
-        }
-      } catch (error) {
-        if (!(error instanceof UsageFileError)) throw error;
-      }
-    }
     walk(payload, found);
     for (const item of found) {
       const kind = classify(item.name, item.path);

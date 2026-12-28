@@ -113,7 +113,7 @@ The published JSON Schema is `schemas/queue.json` at the plugin root. A field ad
 | `phase` | `handle` \| `plan` \| `implement` \| `review` \| `done` | Current lifecycle phase. `state-write-guard.ts` refuses any other value |
 | `status` | `blocked` \| `ready` \| `in-flight` \| `merged` \| `closed` | Scheduling state; `state-write-guard.ts` refuses any other value, and the status page lists an active entry with one under **Unknown queue status** rather than dropping it. `merged` alone does not say *which* branch the PR landed on — that is `merged_into` below, and only a row carrying it has a verified base-ref landing |
 | `review_iteration` | number | Review loop counter (default 0); see `review-core.md` |
-| `rounds_to_lgtm` | number | Optional; the final `review_iteration` at merge, written just before the reset (`phase-loop.md` § Ledger cleanup on merge) |
+| `rounds_to_lgtm` | number | Optional; the final `review_iteration` at merge, written by the forge sync together with the reset (`phase-loop.md` § Ledger cleanup on merge) |
 | `reviewed_head_shas` | string[] | Optional; head SHAs a review was run against, recorded at merge |
 | `notes` | string \| null | e.g. `awaiting-user-clarification`, `awaiting-plan-approval`, `awaiting-design-approval`, `awaiting-ruling-recheck`, `awaiting-audit-pr #P` (the audit ran; its draft PR waits for the owner, `audit-route.md`), `awaiting-owner-on-return` (parked for `/blackhole decide`, `decision-parking.md`), `waiting-on-trunk-fix`, `merge-conflict-semantic:<file1>,<file2>`, `overlap with #N`, `linked-pr-landed #P` (the entry's own PR merged while the issue stays open: owner decision parked, never dispatched), `pr-closed-unmerged #P` (informational: the PR was closed unmerged and the entry went back to `ready`), `environmental-blocker:<step>` (a delivery command failed on the environment; the entry stays `ready` for a retry), and four drain tokens the merge gate writes when it refuses (`merge-gate.md` § Refusal note tokens): `ci-red` (a required check failed: `ci-fix`; the CI fix loop writes it too), `restack` (the base moved: `rebase`), `artifact-unpromoted` (the review artifact is missing: `promote-artifact`), `label-missing` (a required PR label is missing: `fix-metadata`), and `recheck-released owner-decision PD-NN` / `recheck-released blocker-landed #N,#M` (informational: forge sync released a blocked entry whose owner decision was answered or whose blockers landed, `forge-sync.md` § 5) |
 | `park_kind` | `needs-owner` \| `awaiting-decision` \| `blocked/<reason>` (reason: lowercase letters, digits and hyphens, at most 40) | Optional. The park label the campaign wants on the entry. `backlog-hygiene.ts run` adds it while the entry is `blocked` and never removes a park label, so one the owner set by hand is never stripped and a stale one is cleared by a person. No park step writes the field yet. Absent or malformed: no park label is planned |
@@ -121,6 +121,9 @@ The published JSON Schema is `schemas/queue.json` at the plugin root. A field ad
 | `ci_watch` | `{pr, head, state, awaiting_since, settled_at, stuck?}` \| absent | Optional; the remote CI of `pr` on the commit `head`, written only by `scripts/ci-drain.ts` under `pipeline.ci_mode: async` (`ci-pipeline.md`). `state` is `awaiting-ci` \| `ready` \| `needs-fix` \| `merged`. `drainStep` reads it while `pr` is still the entry's: `awaiting-ci` holds the merge, `needs-fix` plans a `ci-fix`. `stuck: true` (set by `nextCiWatch` once an `awaiting-ci` head has waited `STUCK_AFTER_MS`, cleared by a new state or head) makes `drainStep` hold the entry as `owner`, so `rest` is no longer `wait-ci` for it (`ci-diagnosis.md` § Stuck head) |
 | `recheck_at` | ISO8601 \| absent | Optional; written by the forge sync on an owner-gated blocked entry whose issue comments it read and found no usable `Owner decision` comment (none, the one that already released it, or one not newer than this mark); a comment must be newer than `recheck_at` to release; a later read happens only after the issue changes |
 | `recheck_decision` | `PD-NN` \| absent | Optional; the pending decision whose comment released the entry, so one comment releases an entry once |
+| `awaiting_acceptance` | `true` \| absent | Written by the forge sync alone while the issue's author is not trusted and the owner has not accepted the issue ([trusted-authors.md](trusted-authors.md)). The entry stays `blocked`, and a finished one keeps the mark; the state write guard refuses it as `ready`, `in-flight` or with a `dispatch` |
+| `held_from` | `{status, notes}` \| absent | The wait or note the entry had when `awaiting_acceptance` was laid over it: `status` is `ready` \| `blocked`, `notes` a string or null. The forge sync gives both back with the acceptance |
+| `accepted_text` | string \| absent | Digest of the title and body the owner accepted; a different text waits again (same section) |
 | `dispatch` | `{receipt_id, role, step, at}` \| absent | Optional live worker stamp, written through the state guard at spawn and cleared at triage. A stamped entry is held `running` and is never dispatched again. The guard accepts a new or changed stamp only when `wave-receipt.json` holds the unit for that `role` and `step` and the stamp carries that receipt's `receipt_id` (V-WAVE-02) |
 | `ac_count` | number \| absent | Optional; the number of acceptance criteria in the issue body (`parseAcCount`, the length of `acceptanceItems` in `scripts/lib/acceptance-criteria.ts`, whose JSDoc holds the counting rules). Refreshed by the forge sync |
 | `depends_on` | number[] | Issue numbers that must be merged/closed first; bidirectional sync with forge issue bodies via [forge-sync.md](forge-sync.md) §6.5 write-back |
@@ -153,7 +156,7 @@ The published JSON Schema is `schemas/queue.json` at the plugin root. A field ad
 | `initiative` | string \| absent | Optional; the `initiatives` key of the initiative that claimed this issue. Set together with `milestone_id`, never alone. Distinct from the forge `milestone` title and from `milestone_plan_id`. The guard refuses an id the `initiatives` section does not hold |
 | `milestone_id` | string \| absent | Optional; the `id` of the milestone of `initiative` that lists this issue in `issues`. Written with `initiative`. The guard refuses an unknown milestone or one that does not list the issue |
 | `last_review` | `{status, head_sha, at}` \| absent | Optional; the campaign's own review verdict for the entry's `pr`, written at review triage by `scripts/record-review.ts` (`phase-review.md`). `status` is `approved` \| `changes_requested` \| `rethink`; `head_sha` is the reviewed head. On a PR that closes several issues it is written on every open entry with that `pr`. The forge sync gives no verdict of its own: it copies the newest one, and the highest `review_iteration`, to an open issue that joined the PR later, keeps it on an open PR, and clears it when the PR closes unmerged, the entry switches to another own PR (both also reset `review_iteration` to 0), or the verdict's `head_sha` no longer matches the PR head (a fix-round, `ci-fix` or `rebase` pushed code, so the new head is reviewed again). An `approved` verdict alone survives a moved head, and only while `notes` carry `artifact-unpromoted` or the entry's `adopted.stage` is `carry` and git shows that nothing but promoted artifacts was pushed since `head_sha` (`promotionGap`), so a `promote-artifact` docs commit does not loop back to review; any other push, or one git cannot read, does. `pr_facts.verdict` stays the `ai-review:*` label only |
-| `adopted` | object \| absent | Optional; marks an open PR of another lane or a bot that the campaign adopted: `{pr, head_ref, at, stage: plan \| carry \| done, plan_attempts?}`. Live only while `adopted.pr` equals the entry's `pr`, so a closed or replaced PR leaves it inert. Written only by `bun run "${BLACKHOLE_PLUGIN_ROOT:-${CLAUDE_PLUGIN_ROOT:?blackhole plugin root unset, see blackhole#1269}}"/scripts/record-adoption.ts <subcommand> --campaign-dir <abs .blackhole> --issue <N>` (`adopt` writes the marker and clears a lane or `open PR:` note; `advance` moves `stage` once the staged manifest and the PR's changed files prove the step; `attempt` counts non-ready adoption plans and parks the entry as `awaiting-plan-approval` on a block or a second failure); none of them writes `status`, `phase` or `dispatch`. `drainStep` maps `stage: plan` to the drain step `plan` (planner), `carry` to `promote-artifact`, and `done` to the normal verdict steps (an own PR with no `route` first drains to `router`, `phase-review.md` § Own-lane PR with no recorded route), ahead of the `another lane:` hold; a live `another session:` note, an owner gate and a trunk fix still hold the entry. #2142 (forge-sync keeps the marker) and #2143 (`assertOwnedBranch` accepts `head_ref`) read it, and neither may add a second marker. |
+| `adopted` | object \| absent | Optional; marks an open PR of another lane or a bot that the campaign adopted: `{pr, head_ref, at, stage: plan \| carry \| done, plan_attempts?}`. Live only while `adopted.pr` equals the entry's `pr`, so a closed or replaced PR leaves it inert. Written only by `bun run "${BLACKHOLE_PLUGIN_ROOT:-${CLAUDE_PLUGIN_ROOT:?blackhole plugin root unset, see blackhole#1269}}"/scripts/record-adoption.ts <subcommand> --campaign-dir <abs .blackhole> --issue <N>` (`adopt` writes the marker and clears a lane or `open PR:` note; `advance` moves `stage` once the staged manifest and the PR's changed files prove the step; `attempt` counts non-ready adoption plans and parks the entry as `awaiting-plan-approval` on a block or a second failure); none of them writes `status`, `phase` or `dispatch`, except that `adopt` drops a note about exhausted CI fix rounds of another PR, and an entry blocked on that alone becomes `ready`. `drainStep` maps `stage: plan` to the drain step `plan` (planner), `carry` to `promote-artifact`, and `done` to the normal verdict steps (an own PR with no `route` first drains to `router`, `phase-review.md` § Own-lane PR with no recorded route), ahead of the `another lane:` hold; a live `another session:` note, an owner gate and a trunk fix still hold the entry. #2142 (forge-sync keeps the marker) and #2143 (`assertOwnedBranch` accepts `head_ref`) read it, and neither may add a second marker. |
 | `milestone_plan_id` | string \| absent | Optional; the id (`<epic>-m<k>`) of the plan whose milestone this issue's PR delivers. Written by the orchestrator from a planner milestone-plan return, only when the effective `pr_sizing.mode` is `milestone` (`epic-orchestration.md` § 7); absent under `issue` |
 
 **Group plan**: the lead issue's plan is the group plan (`group_members` has two or more entries). It carries `## Issues` (one `### #N` block per member, criteria `#N.k`, each mapped to a test) and `## Group Size`, checked by `scripts/group-check.ts --queue <queue.json> --issue <lead>`; `scripts/pr-lint.sh` fails a PR whose body `Closes` set differs from the issues its commits name. A one-issue plan has neither section.
@@ -248,16 +251,15 @@ plus the pre-corruption value of `#868`'s stored `body_hash`.
 
 **Canonical implementation**: `computeBodyHash(title, body)` in `scripts/lib/body-hash.ts`.
 `scripts/compute-body-hash.ts` is its CLI wrapper, for router agents (Bash-only tool access) and for
-`recovery-protocol.md` §8's recompute step. Pipe the issue into it as the forge returns it. Never type
-the title or the body again: an added newline is another hash. On GitHub:
+`recovery-protocol.md` §8's recompute step. Pipe the issue into it as `issue-text.ts` prints it, on every forge. Never type
+the title or the body again: an added newline is another hash.
 
 ```bash
-gh issue view <N> --json title,body | bun run "${BLACKHOLE_PLUGIN_ROOT:-${CLAUDE_PLUGIN_ROOT:?blackhole plugin root unset, see blackhole#1269}}"/scripts/compute-body-hash.ts
+bun run "${BLACKHOLE_PLUGIN_ROOT:-${CLAUDE_PLUGIN_ROOT:?blackhole plugin root unset, see blackhole#1269}}"/scripts/issue-text.ts --campaign-dir <abs .blackhole> --issue <N> --json | bun run "${BLACKHOLE_PLUGIN_ROOT:-${CLAUDE_PLUGIN_ROOT:?blackhole plugin root unset, see blackhole#1269}}"/scripts/compute-body-hash.ts
 ```
 
-The script reads one JSON object with the strings `title` and `body` and ignores every other key. Gitea's
-issue answer has both. GitLab calls the body `description`, so rename it on the way:
-`glab issue view <N> --output json | jq '{title, body: (.description // "")}' | bun run "${BLACKHOLE_PLUGIN_ROOT:-${CLAUDE_PLUGIN_ROOT:?blackhole plugin root unset, see blackhole#1269}}"/scripts/compute-body-hash.ts`.
+The hash script reads one JSON object with the strings `title` and `body` and ignores every other key. An issue whose text
+waits for the owner (`trusted-authors.md`) gives it nothing to read, so it exits 2 and there is no hash.
 
 **Worked example**:
 
@@ -335,7 +337,7 @@ A cross-repo `Depends on owner/repo#N` line does **not** gate this ready set: it
 issue body, never in `depends_on`, and no queue or board code reads it. Only the status page
 reports it, as the blocker of that issue's PR in "Merge next" ([forge-sync.md](forge-sync.md) § 6.7).
 
-Promote `blocked → ready` when dependencies clear, user gates pass and no `waiting-on-trunk-fix` note remains.
+Promote `blocked → ready` when dependencies clear, user gates pass and no `waiting-on-trunk-fix` note remains. Never promote an entry with `awaiting_acceptance`: only the forge sync does.
 
 ### Trunk-red: base-fix first
 
@@ -509,13 +511,14 @@ jq '.refreshed_at = (now | todate)' .blackhole/queue.json \
 
 ## Initialize from forge
 
-On first `sync` with empty queue:
+On first `sync` with empty queue, run the script; it alone creates entries, because it alone judges who filed an
+issue ([trusted-authors.md](trusted-authors.md)):
 
 ```bash
-bun "${BLACKHOLE_PLUGIN_ROOT:-${CLAUDE_PLUGIN_ROOT:?blackhole plugin root unset, see blackhole#1269}}"/scripts/forge-scope.ts list gh issue list --state open --json number,title,labels,milestone --limit 200
+bun run "${BLACKHOLE_PLUGIN_ROOT:-${CLAUDE_PLUGIN_ROOT:?blackhole plugin root unset, see blackhole#1269}}"/scripts/forge-sync.ts
 ```
 
-Create one `issues.<n>` entry per open issue: `phase: handle`, `status: ready`,
-`depends_on` parsed from body "Blocked by #N" / "Depends on #N". A cross-repo
+It creates one `issues.<n>` entry per open issue in scope: `phase: handle`, `status: ready` for a trusted author and `blocked`
+for any other, `depends_on` parsed from a trusted body's "Blocked by #N" / "Depends on #N". A cross-repo
 `Depends on owner/repo#N` line never enters `depends_on` ([forge-sync.md](forge-sync.md) § 6.7).
 <!-- GENERATED by scripts/build.ts from src/references/queue-dag.md — do not hand-edit -->

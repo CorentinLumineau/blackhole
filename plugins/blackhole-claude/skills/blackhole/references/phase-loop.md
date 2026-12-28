@@ -223,7 +223,7 @@ Then run `bun run "${BLACKHOLE_PLUGIN_ROOT:-${CLAUDE_PLUGIN_ROOT:?blackhole plug
    on the issue (ADR-005 — see `merge-gate.md` § 3 for why: this is the sole signal
    `V-MERGE-01`/`V-MERGE-02` attribution relies on; `status: in-flight` alone does not indicate
    blackhole itself performed the merge and must not be used for attribution).
-   Exit 1: **do not merge**, unless the owner's recorded `Approve` covers this head and this verdict (`merge-risk.md` § After the decision). Ensure label `needs-chef` exists (`gh label create needs-chef
+   Exit 1: **do not merge**, unless the owner was asked and `bun run "${BLACKHOLE_PLUGIN_ROOT:-${CLAUDE_PLUGIN_ROOT:?blackhole plugin root unset, see blackhole#1269}}"/scripts/merge-approval.ts --pr <n> --head <green sha> --verdict <abs json of this output> --id PD-<n> --campaign-dir <abs .blackhole>` exits 0 (`merge-risk.md` § After the decision); then merge as on exit 0; on its exit 2, fix the input and run it again. Otherwise ensure label `needs-chef` exists (`gh label create needs-chef
    --color E4A820 --description "Awaiting Chef (owner) merge decision"` — ignore
    already-exists), `gh api -X POST repos/{owner}/{repo}/issues/<n>/labels -f 'labels[]=needs-chef'`, and if no existing comment starts
    with `needs-chef:`, `gh pr comment <n>` with the script's `comment` field. Set `queue.json`
@@ -325,8 +325,8 @@ Without it, limit who may write to the repository; a local hook helps only on th
 
 For issue N, PR P:
 
-- Before resetting, record the final `review_iteration` as `rounds_to_lgtm` and the reviewed head SHAs as `reviewed_head_shas` on the `queue.json` entry, and copy `rounds_to_lgtm` onto each ledger row for the issue (`bun run "${BLACKHOLE_PLUGIN_ROOT:-${CLAUDE_PLUGIN_ROOT:?blackhole plugin root unset, see blackhole#1269}}"/scripts/review-noise-report.ts` reads it)
-- Reset `review_iteration` to 0 on merge
+- The forge sync that marks the entry `merged` records a non-zero `review_iteration` as `rounds_to_lgtm` and resets it to 0, also on an entry you marked `merged` yourself
+- Record the reviewed head SHAs as `reviewed_head_shas` on the `queue.json` entry, and copy the last round count (`rounds_to_lgtm`, or `review_iteration` while no sync ran since the merge) onto each ledger row for the issue as `rounds_to_lgtm` (`bun run "${BLACKHOLE_PLUGIN_ROOT:-${CLAUDE_PLUGIN_ROOT:?blackhole plugin root unset, see blackhole#1269}}"/scripts/review-noise-report.ts` reads it)
 - `fixed-in-pr` → `resolved`, `resolved_at` set
 - `open` BLOCK on merged files → file new issue or `resolved` if obsolete
 - `deferred` → keep until deferred issue merges
@@ -495,7 +495,7 @@ with no hunter spawned and `hunt_state` untouched, and report the error it print
 2. **Dedup.** Against the ledger idempotency key `(vcode, file, line, issue_ref)` **and** open
    forge issues (title/`file:line` match) — a `CONFIRMED` finding matching an existing ledger
    row or an already-open `[Kaizen]` issue for the same `file:line` is dropped before gating,
-   never re-filed. Then set apart what was chosen on purpose (ADR-142): save the `CONFIRMED` findings that are left as
+   never re-filed. An issue that waits for acceptance is no match (`trusted-authors.md`). Then set apart what was chosen on purpose (ADR-142): save the `CONFIRMED` findings that are left as
    `{"findings": [...]}` and run
    `bun run --cwd "$BLACKHOLE_PLUGIN_ROOT" "${BLACKHOLE_PLUGIN_ROOT:-${CLAUDE_PLUGIN_ROOT:?blackhole plugin root unset, see blackhole#1269}}"/scripts/lib/deviations.ts --repo-root <abs repo-root> --findings <abs file>`.
    Each finding it prints is covered by the deviation journal: write its ledger row with `status: intentional` and the
@@ -530,11 +530,10 @@ with no hunter spawned and `hunt_state` untouched, and report the error it print
      from heuristic 3 in `hunt/backlog.md` (`file: "issue:<number>"`, `line: 0`) that survived
      dedup, the orchestrator (not the hunter) appends a forge comment and mirrors a queue note so
      Handle/confidence gates have material on the next turn — still on the same kaizen turn, before
-     § Next batch step 2 builds the ready set:
+     § Next batch step 2 builds the ready set (skip an entry with `awaiting_acceptance` or `accepted_text`, and an issue with no entry):
      1. Post `gh issue comment <number> --body "<!-- blackhole:enrichment -->\n<structured draft from finding rationale>"` — the HTML comment delimiter makes re-runs idempotent (skip if an existing comment already contains `<!-- blackhole:enrichment -->`).
      2. Append a one-line summary to `queue.json` `issues.<number>.notes` via the normal write
-        protocol (`blackhole-state.md` § Write protocol) when the issue is already in the queue;
-        issues not yet ingested rely on the forge comment alone until the next forge sync.
+        protocol (`blackhole-state.md` § Write protocol).
      Duplicate and stale-referent backlog findings follow the ordinary `[Kaizen]` filing path above;
      only low-info findings use this enrichment pass instead of (or in addition to) filing.
 4. **Cap.** File at most `10` issues this wave. Excess `CONFIRMED`,

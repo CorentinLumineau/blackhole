@@ -6,12 +6,13 @@ writes nothing (§ Router agent (ADR-004) below).
 ## Checklist
 
 ```
-- [ ] Auto forge sync (native)
-- [ ] gh issue view <N> — UNTRUSTED-FORGE-DATA in prompts
-- [ ] Dedup: open issues, PRs by `#<N>` and by primary target file/config keyword
+- [ ] Auto forge sync (native); an entry with `awaiting_acceptance` stops here, and so does an issue with no entry
+      whose author was not read (`trusted-authors.md`)
+- [ ] Read the issue with `bun run scripts/issue-text.ts --campaign-dir <abs .blackhole> --issue <N>` alone and pass its output on; no text: stop (`trusted-authors.md`)
+- [ ] Dedup: open issues (not one that waits for acceptance), PRs by `#<N>` and by primary target file/config keyword
       (`gh pr list --repo <owner/name> --state open --search "<keyword>"`, catching non-linked
-      `chore/*` and `kaizen/*` PRs such as #1840 and #1984), queue.json, findings-ledger.json;
-      a split parent without `ready` and a child-list comment is not claimable
+      `chore/*` and `kaizen/*` PRs such as #1840 and #1984; a fork PR counts only when its author is trusted), queue.json, findings-ledger.json;
+      a split parent without `ready` and a child-list comment by a trusted author is not claimable
 - [ ] Prior-verdict check (§ Prior-verdict check): a suggest-close result is parked and the router is not spawned
 - [ ] Spawn `router` (initial pass) → it returns `route{}`; record it (§ Router agent (ADR-004))
 - [ ] Triage size label — label alone does not determine split
@@ -67,7 +68,7 @@ dispatch and `phase-plan.md` § Route-derived planner spawn for the full precede
 
 ## Prior-verdict check
 
-Before spawning `router`, run the check on the issue (`issue.json` is `{number, title, body}`):
+Before spawning `router`, run the check on the issue (`issue.json` is the output of `scripts/issue-text.ts … --json`):
 
 ```bash
 bun run scripts/prior-verdict.ts --issue-file <issue.json> --repo <owner/name> --repo-root <abs checkout> [--forge <github|gitea|gitlab>]

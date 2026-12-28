@@ -2,6 +2,7 @@ import { describe, expect, test } from 'bun:test';
 import { DEFAULT_GH_CONCURRENCY } from './forge-adapter/cli.ts';
 import type { ForgeAdapter } from './forge-adapter/types.ts';
 import {
+  applyAndVerifySubIssueOps,
   parentsToRead,
   planSubIssues,
   syncSubIssues,
@@ -66,12 +67,80 @@ describe('planSubIssues', () => {
     expect(row({ '5': q(9) }, {}, 5)).toMatchObject({ action: 'deferred', ops: [] });
   });
 
+  test('reparent defers when destination queue parent is unread even if forge holds the old parent', () => {
+    const r = planSubIssues(
+      { '5': q(2, { forge_parent: synced(1) }) },
+      { '1': [5] },
+      { '2': '404 Not Found' },
+    ).find((entry) => entry.child === 5);
+    expect(r).toMatchObject({
+      action: 'deferred',
+      ops: [],
+      forge: 1,
+      queue: 2,
+      epicParent: 2,
+      synced: 1,
+      reason: '#2 not read: 404 Not Found',
+    });
+  });
+
+  test('reparent defers when destination queue parent was deferred by the read budget even if forge holds the old parent', () => {
+    const r = planSubIssues(
+      { '5': q(2, { forge_parent: synced(1) }) },
+      { '1': [5] },
+    ).find((entry) => entry.child === 5);
+    expect(r).toMatchObject({
+      action: 'deferred',
+      ops: [],
+      forge: 1,
+      queue: 2,
+      epicParent: 2,
+      synced: 1,
+      reason: 'parent read deferred by the per-sync read budget',
+    });
+  });
+
+  test('moving away from an unread old parent still links the child to its read destination parent', () => {
+    const r = planSubIssues(
+      { '5': q(2, { forge_parent: synced(1) }) },
+      { '2': [] },
+      { '1': '404 Not Found' },
+    ).find((entry) => entry.child === 5);
+    expect(r).toMatchObject({
+      action: 'push',
+      ops: [{ op: 'add', parent: 2, child: 5 }],
+      forge: null,
+      queue: 2,
+      epicParent: 2,
+      synced: 2,
+    });
+  });
+
   test('writes stop at the write budget, the rest are deferred rows', () => {
     const issues: Record<string, SubIssueEntry> = {};
     for (let i = 0; i < SUB_ISSUE_WRITE_BUDGET + 5; i++) issues[String(100 + i)] = q(1);
     const rows = planSubIssues(issues, { '1': [] });
     expect(rows.filter((r) => r.action === 'push')).toHaveLength(SUB_ISSUE_WRITE_BUDGET);
     expect(rows.filter((r) => r.action === 'deferred')).toHaveLength(5);
+  });
+
+  test('skips cross-repo queue keys instead of planning NaN child rows', () => {
+    const rows = planSubIssues(
+      {
+        'blackhole#1162': q(1),
+        'other/repo#9': q(null, { forge_parent: synced(1) }),
+        '5': q(1),
+      },
+      { '1': [] },
+    );
+    expect(rows).toHaveLength(1);
+    expect(rows[0]).toMatchObject({
+      child: 5,
+      action: 'push',
+      ops: [{ op: 'add', parent: 1, child: 5 }],
+      epicParent: 1,
+      synced: 1,
+    });
   });
 });
 
@@ -82,6 +151,111 @@ describe('parentsToRead', () => {
     const { read, deferred } = parentsToRead(issues);
     expect(read).toHaveLength(SUB_ISSUE_PARENT_READ_BUDGET);
     expect(deferred).toEqual([1, 2, 3, 4, 5]);
+  });
+
+  test('ignores cross-repo queue keys when collecting parents to read', () => {
+    const { read, deferred } = parentsToRead({
+      'blackhole#1162': q(99, { forge_parent: { synced: 98, read_at: '2026-01-01' } }),
+      '5': q(1),
+    });
+    expect(read).toEqual([1]);
+    expect(deferred).toEqual([]);
+  });
+});
+
+describe('applyAndVerifySubIssueOps', () => {
+  test('applies mutations in order and reads back each touched parent once', async () => {
+    const children: Record<number, number[]> = { 1: [5], 2: [] };
+    const log: string[] = [];
+    const adapter: Pick<ForgeAdapter, 'getSubIssues' | 'addSubIssue' | 'removeSubIssue'> = {
+      getSubIssues: async (parent) => {
+        log.push(`read ${parent}`);
+        return { supported: true, children: children[parent] ?? [] };
+      },
+      addSubIssue: async (parent, child) => {
+        log.push(`add ${parent} ${child}`);
+        children[parent] = [...(children[parent] ?? []), child];
+      },
+      removeSubIssue: async (parent, child) => {
+        log.push(`remove ${parent} ${child}`);
+        children[parent] = (children[parent] ?? []).filter((x) => x !== child);
+      },
+    };
+
+    await applyAndVerifySubIssueOps(adapter, [
+      { op: 'remove', parent: 1, child: 5 },
+      { op: 'add', parent: 2, child: 5 },
+      { op: 'add', parent: 2, child: 6 },
+    ]);
+
+    expect(log).toEqual(['remove 1 5', 'add 2 5', 'add 2 6', 'read 1', 'read 2']);
+  });
+
+  test('does nothing when ops is empty', async () => {
+    const log: string[] = [];
+    const adapter: Pick<ForgeAdapter, 'getSubIssues' | 'addSubIssue' | 'removeSubIssue'> = {
+      getSubIssues: async (parent) => {
+        log.push(`read ${parent}`);
+        return { supported: true, children: [] };
+      },
+      addSubIssue: async (parent, child) => void log.push(`add ${parent} ${child}`),
+      removeSubIssue: async (parent, child) => void log.push(`remove ${parent} ${child}`),
+    };
+
+    await applyAndVerifySubIssueOps(adapter, []);
+    expect(log).toEqual([]);
+  });
+
+  test('throws when an added child does not read back under its parent', async () => {
+    const adapter: Pick<ForgeAdapter, 'getSubIssues' | 'addSubIssue' | 'removeSubIssue'> = {
+      getSubIssues: async () => ({ supported: true, children: [] }),
+      addSubIssue: async () => {},
+      removeSubIssue: async () => {},
+    };
+
+    await expect(
+      applyAndVerifySubIssueOps(adapter, [{ op: 'add', parent: 1, child: 5 }]),
+    ).rejects.toThrow('#5 did not read back as a sub-issue of #1');
+  });
+
+  test('throws when a removed child still reads back under its parent', async () => {
+    const adapter: Pick<ForgeAdapter, 'getSubIssues' | 'addSubIssue' | 'removeSubIssue'> = {
+      getSubIssues: async () => ({ supported: true, children: [5] }),
+      addSubIssue: async () => {},
+      removeSubIssue: async () => {},
+    };
+
+    await expect(
+      applyAndVerifySubIssueOps(adapter, [{ op: 'remove', parent: 1, child: 5 }]),
+    ).rejects.toThrow('#5 did not read back as removed of #1');
+  });
+
+  test('throws when read-back after a remove op returns unread', async () => {
+    const adapter: Pick<ForgeAdapter, 'getSubIssues' | 'addSubIssue' | 'removeSubIssue'> = {
+      getSubIssues: async () => ({
+        supported: true,
+        children: [],
+        unread: 'deleted, moved, or not readable with this access',
+      }),
+      addSubIssue: async () => {},
+      removeSubIssue: async () => {},
+    };
+
+    await expect(
+      applyAndVerifySubIssueOps(adapter, [{ op: 'remove', parent: 1, child: 5 }]),
+    ).rejects.toThrow('#1 read-back failed: deleted, moved, or not readable with this access');
+  });
+
+  test('throws when read-back returns supported: false', async () => {
+    const adapter: Pick<ForgeAdapter, 'getSubIssues' | 'addSubIssue' | 'removeSubIssue'> = {
+      getSubIssues: async () => ({ supported: false, children: [] }),
+      addSubIssue: async () => {},
+      removeSubIssue: async () => {},
+    };
+
+    await expect(
+      applyAndVerifySubIssueOps(adapter, [{ op: 'remove', parent: 1, child: 5 }]),
+    ).rejects.toThrow('#1 read-back failed: native sub-issues are not supported');
   });
 });
 
@@ -98,6 +272,39 @@ describe('syncSubIssues', () => {
     return { a: a as unknown as ForgeAdapter, log };
   }
 
+  test('ignores cross-repo queue keys without writing next["NaN"] or updating their read_at', async () => {
+    const readParents: number[] = [];
+    const children: Record<number, number[]> = { 1: [] };
+    const log: string[] = [];
+    const a = {
+      forge: 'github',
+      getSubIssues: async (p: number) => {
+        readParents.push(p);
+        return { supported: true, children: children[p] ?? [] };
+      },
+      addSubIssue: async (p: number, c: number) => void (log.push(`add ${p} ${c}`), (children[p] = [...(children[p] ?? []), c])),
+      removeSubIssue: async (p: number, c: number) => void (log.push(`remove ${p} ${c}`), (children[p] = (children[p] ?? []).filter((x) => x !== c))),
+    } as unknown as ForgeAdapter;
+
+    const issues: Record<string, SubIssueEntry> = {
+      'blackhole#1162': q(1, { forge_parent: { synced: 1, read_at: 'old' } }),
+      'blackhole#1163': q(2),
+      '5': q(1),
+    };
+    const next: Record<string, SubIssueEntry> = { ...issues };
+    const r = await syncSubIssues(a, issues, next, 't');
+
+    expect(readParents).toEqual([1, 1]);
+    expect(log).toEqual(['add 1 5']);
+    expect(r.errors).toEqual([]);
+    expect(r.rows).toHaveLength(1);
+    expect(r.rows[0]).toMatchObject({ child: 5, action: 'push', applied: true });
+    expect('NaN' in next).toBe(false);
+    expect(next['blackhole#1162']).toEqual(q(1, { forge_parent: { synced: 1, read_at: 'old' } }));
+    expect(next['blackhole#1163']).toEqual(q(2));
+    expect(next['5']).toMatchObject({ epic_parent: 1, forge_parent: { synced: 1, read_at: 't' } });
+  });
+
   test('a dry run writes nothing', async () => {
     const f = adapter();
     const r = await syncSubIssues(f.a, { '5': q(1) }, null, 't');
@@ -112,6 +319,43 @@ describe('syncSubIssues', () => {
     expect(f.log).toEqual(['add 1 5']);
     expect(r.errors).toEqual([]);
     expect(next['5']).toMatchObject({ epic_parent: 1, forge_parent: { synced: 1, read_at: 't' } });
+  });
+
+  test('read-back failure marks row unapplied, records the error, and leaves next unsynced', async () => {
+    const a = {
+      forge: 'github',
+      getSubIssues: async () => ({ supported: true, children: [] }),
+      addSubIssue: async () => {},
+      removeSubIssue: async () => {},
+    } as unknown as ForgeAdapter;
+    const next: Record<string, SubIssueEntry> = { '5': q(1) };
+    const r = await syncSubIssues(a, { '5': q(1) }, next, 't');
+    expect(r.rows[0]).toMatchObject({ child: 5, action: 'push', applied: false });
+    expect(r.errors).toEqual(['#5: writing sub-issues failed: #5 did not read back as a sub-issue of #1']);
+    expect(next['5']).toEqual(q(1));
+  });
+
+  test('unread read-back after a remove op marks row unapplied and does not clear forge_parent.synced', async () => {
+    let reads = 0;
+    const a = {
+      forge: 'github',
+      getSubIssues: async () => {
+        reads++;
+        return reads === 1
+          ? { supported: true, children: [5] }
+          : { supported: true, children: [], unread: 'deleted, moved, or not readable with this access' };
+      },
+      addSubIssue: async () => {},
+      removeSubIssue: async () => {},
+    } as unknown as ForgeAdapter;
+    const issues: Record<string, SubIssueEntry> = { '5': q(null, { forge_parent: synced(1) }) };
+    const next: Record<string, SubIssueEntry> = { '5': q(null, { forge_parent: synced(1) }) };
+    const r = await syncSubIssues(a, issues, next, 't');
+    expect(r.rows[0]).toMatchObject({ child: 5, action: 'push', applied: false });
+    expect(r.errors).toEqual([
+      '#5: writing sub-issues failed: #1 read-back failed: deleted, moved, or not readable with this access',
+    ]);
+    expect(next['5']?.forge_parent?.synced).toBe(1);
   });
 
   test('children in sync take their turn: two syncs read all of 25 parents, a dry run records no read', async () => {

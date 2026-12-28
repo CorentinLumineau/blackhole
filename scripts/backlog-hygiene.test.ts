@@ -7,7 +7,7 @@ import type { DetectResult } from './lib/peer-campaigns.ts';
 import { ISSUE_LIMIT } from './lib/pareto-score.ts';
 import { staleAgentPrWarnBody } from './lib/open-pr-cap.ts';
 import { GH_CMD_STUB_UNRESOLVED, prependPath, writeBunCliStub } from './lib/test-fixtures.ts';
-import { formatReportLine, runClose, runDetect, runHygiene } from './backlog-hygiene.ts';
+import { formatReportLine, parseHygieneCli, runClose, runDetect, runHygiene, UsageError } from './backlog-hygiene.ts';
 
 const NOW = Date.parse('2026-12-01T12:00:00Z');
 const STALE = '2026-11-29T00:00:00Z';
@@ -20,6 +20,7 @@ const makeIssue = (number: number, extra: Partial<ForgeIssue> = {}): ForgeIssue 
   milestone: null,
   state: 'OPEN',
   updatedAt: STALE,
+  authorAssociation: 'OWNER',
   ...extra,
 });
 
@@ -218,6 +219,34 @@ describe('scripts/backlog-hygiene.ts', () => {
     expect(detected.labels).toEqual([{ number: 1, add: ['kind/feature'], unresolved: ['app'] }]);
   });
 
+  test('an issue that waits for the owner to accept it gets no label from its title', async () => {
+    fs.writeFileSync(path.join(dir, 'queue.json'), JSON.stringify({ issues: { '1': { status: 'blocked', awaiting_acceptance: true } } }));
+    const fake = makeFakeForge({ issues: [makeIssue(1, { title: 'feat: item' })] });
+    expect((await runDetect(dir, { adapter: fake.adapter, now: NOW, peers: soloPeers })).labels).toEqual([]);
+    await runHygiene(dir, { adapter: fake.adapter, now: NOW, peers: soloPeers });
+    expect(fake.writes.filter((w) => w.op === 'labelAdd')).toEqual([]);
+  });
+
+  test('an issue no sync has judged is read for its author first, and only a trusted one is worked on', async () => {
+    const associations: Record<string, string> = { member: 'MEMBER', someone: 'NONE' };
+    const row = (n: number, login: string) => makeIssue(n, { title: 'feat: item', author: { login }, authorAssociation: undefined });
+    const fake = makeFakeForge({ issues: [row(1, 'member'), row(2, 'someone'), row(3, 'unreadable')] });
+    const adapter: ForgeAdapter = {
+      ...fake.adapter,
+      associationReader: () => async ({ login }) => associations[login] ?? Promise.reject(new Error('HTTP 500')),
+    };
+    const opts = { adapter, now: NOW, peers: soloPeers };
+    const detected = await runDetect(dir, opts);
+    expect(detected.candidates.map((c) => c.number)).toEqual([1]);
+    expect(detected.labels.map((l) => l.number)).toEqual([1]);
+    await runHygiene(dir, opts);
+    expect(fake.writes.filter((w) => w.op === 'labelAdd').map((w) => w.args[0])).toEqual([{ type: 'issue', number: 1 }]);
+    const proposals = path.join(dir, 'proposals.json');
+    const refutations = [{ attempt: 'a', result: 'failed' }, { attempt: 'b', result: 'failed' }];
+    fs.writeFileSync(proposals, JSON.stringify([{ number: 2, verdict: 'duplicate', evidence: { duplicate_of: 1, note: 'same' }, refutations }]));
+    expect((await runClose(dir, proposals, opts)).actions).toEqual(['rejected #2: issue #2 waits for the owner to accept it']);
+  });
+
   test.each([
     ['a disabled block', { enabled: false, close_mode: 'off' }],
     ['a wrong-typed block', []],
@@ -299,18 +328,105 @@ describe('scripts/backlog-hygiene.ts', () => {
     expect(result.reportLine).toMatch(/^Backlog hygiene: released 1, closed 0, relabelled 1/);
   });
 
-  test('CLI exits 2 on unknown flags, unknown command, or close missing --proposals-file', () => {
+  test('CLI exits 2 on unknown flags, unknown command, close missing --proposals-file, blank --proposals-file, or blank --campaign-dir', () => {
     const runCli = (...args: string[]) =>
       Bun.spawnSync(['bun', path.join(import.meta.dir, 'backlog-hygiene.ts'), ...args], {
         stderr: 'pipe',
         stdout: 'pipe',
       });
 
-    for (const args of [['run', '--bogus'], ['unknown'], ['close', '--campaign-dir', dir]]) {
+    for (const args of [
+      ['run', '--bogus'],
+      ['unknown'],
+      ['close', '--campaign-dir', dir],
+      ['run', '--campaign-dir', dir, '--proposals-file', ''],
+      ['run', '--campaign-dir', dir, '--proposals-file', '   '],
+      ['run', '--campaign-dir', dir, '--proposals-file'],
+      ['run', '--proposals-file', '--campaign-dir', dir],
+      ['close', '--campaign-dir', dir, '--proposals-file', ''],
+      ['close', '--campaign-dir', dir, '--proposals-file', '   '],
+      ['close', '--campaign-dir', dir, '--proposals-file'],
+      ['run', '--campaign-dir', ''],
+      ['run', '--campaign-dir', '   '],
+      ['run', '--campaign-dir'],
+      ['detect', '--campaign-dir', ''],
+      ['run', '--campaign-dir', dir, '--dry-run', 'true'],
+    ]) {
       const r = runCli(...args);
       expect(r.exitCode).toBe(2);
       expect(r.stderr.toString()).toContain('Usage:');
+      expect(r.stdout.toString()).toBe('');
     }
+    for (const args of [['unknown'], []]) {
+      const r = runCli(...args);
+      expect(r.exitCode).toBe(2);
+      expect(r.stderr.toString().startsWith('Usage: ')).toBe(true);
+      expect(r.stdout.toString()).toBe('');
+    }
+  });
+
+  test.skipIf(GH_CMD_STUB_UNRESOLVED)('CLI rejects blank or valueless --proposals-file with exit 2 before any forge call', () => {
+    const bin = path.join(dir, 'bin');
+    const marker = path.join(dir, 'gh-invoked');
+    writeBunCliStub(
+      bin,
+      'gh',
+      `const fs = require('fs'); fs.writeFileSync(${JSON.stringify(marker)}, 'called'); console.log("[]");`,
+    );
+    for (const args of [
+      ['run', '--campaign-dir', dir, '--proposals-file', ''],
+      ['run', '--campaign-dir', dir, '--proposals-file', '   '],
+      ['run', '--campaign-dir', dir, '--proposals-file'],
+      ['run', '--proposals-file', '--campaign-dir', dir],
+      ['close', '--campaign-dir', dir, '--proposals-file', ''],
+    ]) {
+      const r = Bun.spawnSync(['bun', path.join(import.meta.dir, 'backlog-hygiene.ts'), ...args], {
+        stderr: 'pipe',
+        stdout: 'pipe',
+        env: { ...process.env, PATH: prependPath(bin) },
+      });
+      expect(r.exitCode).toBe(2);
+      expect(r.stderr.toString()).toContain('--proposals-file needs a value');
+      expect(fs.existsSync(marker)).toBe(false);
+    }
+  });
+
+  test('parseHygieneCli validates commands, --campaign-dir, --proposals-file, and --dry-run', () => {
+    expect(parseHygieneCli(['run'])).toEqual({
+      command: 'run',
+      campaignDir: path.resolve(process.cwd(), '.blackhole'),
+      opts: { dryRun: false, lane: undefined, proposalsFile: undefined },
+    });
+    expect(parseHygieneCli(['close', '--campaign-dir', dir, '--proposals-file', 'p.json', '--dry-run'])).toEqual({
+      command: 'close',
+      campaignDir: path.resolve(process.cwd(), dir),
+      opts: { dryRun: true, lane: undefined, proposalsFile: 'p.json' },
+    });
+    for (const argv of [
+      ['run', '--proposals-file', ''],
+      ['run', '--proposals-file', '   '],
+      ['run', '--proposals-file'],
+      ['run', '--proposals-file', '--dry-run'],
+      ['close', '--proposals-file', ''],
+      ['close', '--proposals-file', '   '],
+      ['close', '--proposals-file'],
+      ['detect', '--proposals-file', ''],
+    ]) {
+      expect(() => parseHygieneCli(argv)).toThrow(UsageError);
+      expect(() => parseHygieneCli(argv)).toThrow('--proposals-file needs a value');
+    }
+    for (const argv of [
+      ['run', '--campaign-dir', ''],
+      ['run', '--campaign-dir', '   '],
+      ['run', '--campaign-dir'],
+      ['detect', '--campaign-dir', ''],
+    ]) {
+      expect(() => parseHygieneCli(argv)).toThrow(UsageError);
+      expect(() => parseHygieneCli(argv)).toThrow('--campaign-dir needs a value');
+    }
+    expect(() => parseHygieneCli(['close'])).toThrow('close requires --proposals-file <json>');
+    expect(() => parseHygieneCli([])).toThrow(UsageError);
+    expect(() => parseHygieneCli(['nope'])).toThrow(UsageError);
   });
 
   test.skipIf(GH_CMD_STUB_UNRESOLVED)('CLI dry-run prints the report line on the last stdout line', () => {
@@ -585,6 +701,18 @@ describe('hygiene write failures are reported and the pass continues', () => {
     expect(fake.writes.filter((w) => w.op === 'issueClose').map((w) => w.args[0])).toEqual([1]);
   });
 
+  test('an unusable close proposals file stops the run before any write', async () => {
+    const malformed = path.join(dir, 'malformed.json');
+    fs.writeFileSync(malformed, '{not json');
+    const invalid = path.join(dir, 'invalid.json');
+    fs.writeFileSync(invalid, JSON.stringify([{ verdict: 'done' }]));
+    for (const proposalsFile of [path.join(dir, 'missing.json'), malformed, invalid]) {
+      const fake = makeFakeForge({ issues: [makeIssue(1, { labels: [{ name: 'in-progress:claude' }] })] });
+      await expect(runHygiene(dir, { adapter: fake.adapter, now: NOW, peers: soloPeers, proposalsFile })).rejects.toThrow();
+      expect(fake.writes).toEqual([]);
+    }
+  });
+
   test('a superseded PR that cannot be closed and a stale PR that cannot be warned are named', async () => {
     fs.writeFileSync(path.join(dir, 'queue.json'), JSON.stringify({ issues: { '7': { status: 'merged', phase: 'done', pr: 41 } } }));
     const fake = makeFakeForge({
@@ -603,6 +731,30 @@ describe('hygiene write failures are reported and the pass continues', () => {
     const adapter = { ...fake.adapter, prClose: undefined } as unknown as ForgeAdapter;
     const result = await runHygiene(dir, { adapter, now: NOW, peers: soloPeers });
     expect(result.actions).toContain('failed superseded agent PR #40: forge adapter does not support prClose');
+  });
+
+  test('a blank proposalsFile rejects with UsageError in runHygiene and runClose before any forge read or write', async () => {
+    for (const proposalsFile of ['', '   ']) {
+      let reads = 0;
+      const fake = makeFakeForge({ issues: [makeIssue(1, { labels: [{ name: 'in-progress:claude' }] })] });
+      const adapter: ForgeAdapter = {
+        ...fake.adapter,
+        issueList: async (filter) => {
+          reads += 1;
+          return fake.adapter.issueList(filter);
+        },
+        prList: async (filter) => {
+          reads += 1;
+          return fake.adapter.prList(filter);
+        },
+      };
+      await expect(runHygiene(dir, { adapter, now: NOW, peers: soloPeers, proposalsFile })).rejects.toThrow(UsageError);
+      await expect(runHygiene(dir, { adapter, now: NOW, peers: soloPeers, proposalsFile })).rejects.toThrow('--proposals-file needs a value');
+      await expect(runClose(dir, proposalsFile, { adapter, peers: soloPeers })).rejects.toThrow(UsageError);
+      await expect(runClose(dir, proposalsFile, { adapter, peers: soloPeers })).rejects.toThrow('--proposals-file needs a value');
+      expect(reads).toBe(0);
+      expect(fake.writes).toEqual([]);
+    }
   });
 
   test('a stray phase label that cannot be cleared is named', async () => {

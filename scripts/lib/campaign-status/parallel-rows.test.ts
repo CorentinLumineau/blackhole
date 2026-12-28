@@ -32,4 +32,29 @@ describe('parallel work rows', () => {
     };
     expect(rows(issues, { lane: 'claude' }).Lanes).toBe('this lane: claude · codex@1a2b3c4d holds #2, #3, #4, #5, #6 +1 more · cursor holds #8 · session sess_x holds #7');
   });
+
+  test('ignore cross-repo keys for foreign holds and running worker counts', () => {
+    const issues = {
+      'other-repo#1168': { status: 'blocked', notes: 'another lane: codex@1a2b3c4d' },
+      'other-repo#1169': { status: 'blocked', notes: 'another session: sess_x' },
+      'other-repo#1170': { status: 'in-flight', dispatch },
+    } as Record<string, QueueIssue>;
+    const work = buildParallelWork({ issues }, { ...none, lane: 'claude' });
+    expect(work.running).toBe(0);
+    expect(work.others).toEqual([]);
+    expect(JSON.parse(JSON.stringify(work)).others).toEqual([]);
+    expect(parallelRows(work).Lanes).toBe('this lane: claude · no other lane holds work here');
+    expect(parallelRows(work)['Parallel workers']).toBe('0 running · no wave logged yet');
+
+    const mixed = {
+      ...issues,
+      '42': { status: 'blocked', notes: 'another lane: codex@1a2b3c4d' },
+      '43': { status: 'in-flight', dispatch },
+    } as Record<string, QueueIssue>;
+    const mixedWork = buildParallelWork({ issues: mixed }, { ...none, lane: 'claude' });
+    expect(mixedWork.running).toBe(1);
+    expect(mixedWork.others).toEqual([{ name: 'codex@1a2b3c4d', issues: [42] }]);
+    expect(parallelRows(mixedWork).Lanes).toBe('this lane: claude · codex@1a2b3c4d holds #42');
+    expect(parallelRows(mixedWork)['Parallel workers']).toBe('1 running · no wave logged yet');
+  });
 });

@@ -1,4 +1,5 @@
 import { issueMatchesScope, readScope } from '../forge-scope.ts';
+import { awaitsAcceptance } from './author-trust.ts';
 import { ownerGateLabelOf,waitReason } from './campaign-status/blocked-classes.ts';
 import { DONE_STATUSES } from './campaign-status/queue.ts';
 import type { Initiative, InitiativeMilestone, OwnerDecision, PrDrain, QueueIssue, QueueJson } from './campaign-status/types.ts';
@@ -112,7 +113,9 @@ export function prHolds(
   const isApproved = (i: QueueIssue): boolean => reviewVerdict(i) === 'LGTM' || (typeof i.pr === 'number' && approvedPrs.has(i.pr));
   const scope = readScope(config);
   const inScope = (i: QueueIssue): boolean => issueMatchesScope({ milestone: i.milestone ? { title: i.milestone } : null, labels: (i.labels ?? []).map((name) => ({ name })) }, scope);
-  const isBatchWaiting = config.merge_mode === 'gated-batch' && Object.values(issues).some((i) => !DONE_STATUSES.includes(i.status ?? '') && inScope(i) && !isApproved(i));
+  // The batch is the work the owner wants: an issue nobody accepted is no part of it.
+  const isOutsideBatch = (i: QueueIssue): boolean => awaitsAcceptance(i) && typeof i.pr !== 'number';
+  const isBatchWaiting = config.merge_mode === 'gated-batch' && Object.values(issues).some((i) => !DONE_STATUSES.includes(i.status ?? '') && inScope(i) && !isOutsideBatch(i) && !isApproved(i));
   if (isBatchWaiting) {
     for (const { pr, step } of live) if (step?.kind === 'action' && step.action === 'merge-gate') held.add(pr);
     spread(isOnlyWaiting);

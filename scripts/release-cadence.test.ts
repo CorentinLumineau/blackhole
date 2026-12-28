@@ -1,11 +1,11 @@
 import { afterEach, describe, expect, spyOn, test } from 'bun:test';
 import * as childProcess from 'child_process';
-import { execSync } from 'child_process';
 import * as fs from 'fs';
 import * as path from 'path';
 import { GIT_NETWORK_TIMEOUT_MS } from './lib/git-network.ts';
 import {
   CADENCE_THRESHOLD,
+  CadenceAbortError,
   commitVerified,
   createDefaultReleaseCadenceDeps,
   cutRelease,
@@ -30,7 +30,7 @@ import {
 import { NOTES_FOOTER, headHasSkipRelease, type MergedPr } from './lib/release-cadence.ts';
 
 const REPO = path.join(import.meta.dirname, '..');
-const REPO_HEAD = execSync('git rev-parse HEAD', { cwd: REPO, encoding: 'utf-8' }).trim();
+const FAKE_HEAD = 'a'.repeat(40);
 const WORKFLOW = path.join(REPO, '.github', 'workflows', 'release-cadence.yml');
 const RELEASE_WORKFLOW = path.join(REPO, '.github', 'workflows', 'release.yml');
 const LIB_SRC = path.join(import.meta.dirname, 'lib', 'release-cadence.ts');
@@ -92,6 +92,7 @@ type MockBits = {
   builtVersions?: string[];
   pkgVersion?: string;
   commitVerified?: (sha: string) => boolean;
+  isAncestor?: (ancestor: string, descendant: string) => boolean;
   commits?: PendingCommit[];
   headSha?: string;
   now?: () => Date;
@@ -107,7 +108,7 @@ function mockDeps(bits: MockBits = {}): ReleaseCadenceDeps & { bits: Required<Pi
   const pushed = bits.pushed ?? [];
   const builtVersions = bits.builtVersions ?? [];
   const logs = bits.logs ?? [];
-  const headSha = bits.headSha ?? REPO_HEAD;
+  const headSha = bits.headSha ?? FAKE_HEAD;
   const verifyRuns =
     bits.verify === false
       ? [{ status: 'completed', conclusion: 'failure', headSha: headSha }]
@@ -121,7 +122,6 @@ function mockDeps(bits: MockBits = {}): ReleaseCadenceDeps & { bits: Required<Pi
       if (cmd === 'git rev-parse HEAD') return headSha;
       return '';
     },
-    exec: () => '',
     log: (msg) => {
       logs.push(msg);
     },
@@ -136,6 +136,7 @@ function mockDeps(bits: MockBits = {}): ReleaseCadenceDeps & { bits: Required<Pi
     releaseState: () => 'none',
     reportUnpublished: () => undefined,
     isVerified: (sha) => (bits.commitVerified ? bits.commitVerified(sha) : true),
+    isAncestor: (ancestor, descendant) => (bits.isAncestor ? bits.isAncestor(ancestor, descendant) : ancestor === descendant),
     headSha: () => headSha,
     readPkgVersion: () => bits.pkgVersion ?? '0.30.1',
     writeNotes: (tag, markdown) => {
@@ -152,6 +153,7 @@ function mockDeps(bits: MockBits = {}): ReleaseCadenceDeps & { bits: Required<Pi
     },
     pushRelease: (tag) => {
       pushed.push(tag);
+      return true;
     },
     configureGitIdentity: () => undefined,
     now: bits.now ?? (() => new Date('2026-12-03T18:00:00Z')),
@@ -281,10 +283,7 @@ describe('cutRelease gates', () => {
       prs: nPrs(20),
       localTags: new Set(['v0.31.0']),
     });
-    await withExitMocked(async (exitSpy) => {
-      await expect(cutRelease(cutArgs, deps)).rejects.toBeInstanceOf(ProcessExitError);
-      expect(exitSpy).toHaveBeenCalledWith(1);
-    });
+    await expect(cutRelease(cutArgs, deps)).rejects.toBeInstanceOf(CadenceAbortError);
     expect(deps.bits.tagged).toEqual([]);
     expect(deps.bits.pushed).toEqual([]);
   });
@@ -322,10 +321,7 @@ describe('cutRelease gates', () => {
 
   test('refuses to cut when no v* tag exists (baseline required)', async () => {
     const deps = mockDeps({ prs: nPrs(20), latestTag: null });
-    await withExitMocked(async (exitSpy) => {
-      await expect(cutRelease(cutArgs, deps)).rejects.toBeInstanceOf(ProcessExitError);
-      expect(exitSpy).toHaveBeenCalledWith(1);
-    });
+    await expect(cutRelease(cutArgs, deps)).rejects.toBeInstanceOf(CadenceAbortError);
     expect(deps.bits.tagged).toEqual([]);
     expect(deps.bits.pushed).toEqual([]);
   });
@@ -614,14 +610,33 @@ describe('release-cadence.yml interval trigger (2026-12-03)', () => {
   });
 
   test('a failed cut and a failed publish are both reported on the tracking issue', () => {
-    type Job = { needs?: string[]; if?: string; permissions?: Record<string, string>; steps: { if?: string; with?: { script?: string } }[] };
+    type Step = {
+      name?: string;
+      if?: string;
+      uses?: string;
+      env?: Record<string, string>;
+      with?: { script?: string; 'fetch-depth'?: number; 'persist-credentials'?: boolean };
+    };
+    type Job = { needs?: string[]; if?: string; permissions?: Record<string, string>; steps: Step[] };
     const { jobs } = Bun.YAML.parse(yaml) as { jobs: Record<string, Job> };
     const report = jobs['report-failure'];
     expect(report.needs).toEqual(['cut', 'publish']);
     expect(report.if).toBe("always() && (needs.cut.result == 'failure' || needs.publish.result == 'failure' || needs.publish.result == 'cancelled')");
-    expect(report.steps[0].with?.script).toContain('["failure", "cancelled"].includes(process.env.PUBLISH_RESULT)');
-    expect(report.permissions).toEqual({ issues: 'write' });
-    expect(report.steps[0].with?.script).toContain('const title = "release-cadence cut is failing on main"');
+    expect(report.permissions).toEqual({ contents: 'read', issues: 'write' });
+    const cutCheckout = jobs.cut.steps.find((s) => s.uses?.startsWith('actions/checkout@'));
+    const reportCheckout = report.steps.find((s) => s.uses?.startsWith('actions/checkout@'));
+    expect(reportCheckout?.uses).toBe(cutCheckout?.uses);
+    expect(reportCheckout?.with?.['persist-credentials']).toBe(false);
+    const reportStep = report.steps.find((s) => s.name === 'Report the failing job');
+    expect(reportStep?.env).toEqual({
+      PUBLISH_RESULT: '${{ needs.publish.result }}',
+      TAG: '${{ needs.cut.outputs.tag || needs.cut.outputs.unpublished }}',
+    });
+    expect(reportStep?.with?.script).toContain('require("./scripts/lib/release-cadence-issue.cjs")');
+    expect(reportStep?.with?.script).toContain('reportFailureIssue');
+    const closeStep = jobs.cut.steps.find((s) => s.name === 'Close the failing-cut issue');
+    expect(closeStep?.with?.script).toContain('require("./scripts/lib/release-cadence-issue.cjs")');
+    expect(closeStep?.with?.script).toContain('closeTrackingIssue');
     expect(jobs.cut.steps.some((s) => s.if === 'failure()')).toBe(false);
   });
 
@@ -875,7 +890,7 @@ describe('remoteTagExists fail-closed, remote git guard, and tagReleaseOnceOrFai
     expect(calls[1]!.opts.env?.GIT_TERMINAL_PROMPT).toBe('0');
   });
 
-  test('tagReleaseOnceOrFail logs the caught error message before exiting 1', async () => {
+  test('tagReleaseOnceOrFail logs the caught error message before throwing CadenceAbortError', async () => {
     const errors: string[] = [];
     const headSubject = 'chore(release): prepare v0.31.0 [skip release]';
     const deps = mockDeps({
@@ -892,10 +907,7 @@ describe('remoteTagExists fail-closed, remote git guard, and tagReleaseOnceOrFai
       throw new Error('git ls-remote timed out after 120000ms');
     };
 
-    await withExitMocked(async (exitSpy) => {
-      await expect(cutRelease(cutArgs, deps)).rejects.toBeInstanceOf(ProcessExitError);
-      expect(exitSpy).toHaveBeenCalledWith(1);
-    });
+    await expect(cutRelease(cutArgs, deps)).rejects.toBeInstanceOf(CadenceAbortError);
 
     expect(errors.some((e) => e.includes('Tagging refused for v0.31.0') && e.includes('git ls-remote timed out after 120000ms'))).toBe(true);
   });
@@ -927,6 +939,17 @@ describe('detectCutState exhaustiveness', () => {
   });
 });
 
+const abortsWithOne = async (run: () => unknown): Promise<CadenceAbortError> => {
+  try {
+    await Promise.resolve().then(run);
+  } catch (error) {
+    expect(error).toBeInstanceOf(CadenceAbortError);
+    expect((error as CadenceAbortError).exitCode).toBe(1);
+    return error as CadenceAbortError;
+  }
+  throw new Error('Expected CadenceAbortError to be thrown');
+};
+
 const exitsOne = async (run: () => unknown) => {
   await withExitMocked(async (exitSpy) => {
     await expect(Promise.resolve().then(run)).rejects.toBeInstanceOf(ProcessExitError);
@@ -947,18 +970,12 @@ const prepareCommit = logCommits({ subject: prepareSubject, paths: ['package.jso
 const oldTag = '2020-01-01T00:00:00Z';
 
 describe('CLI argument refusal', () => {
-  test('--help and an unknown flag print usage and exit 1', async () => {
-    const log = spyOn(console, 'log').mockImplementation(() => {});
-    const error = spyOn(console, 'error').mockImplementation(() => {});
-    try {
-      await exitsOne(() => parseCadenceArgs(['--help']));
-      expect(String(log.mock.calls[0][0])).toContain('bun run release-cadence --cut');
-      await exitsOne(() => parseCadenceArgs(['--dry']));
-      expect(error.mock.calls.map((c) => String(c[0]))).toContain('Unknown argument: --dry');
-    } finally {
-      log.mockRestore();
-      error.mockRestore();
-    }
+  test('--help and an unknown flag throw CadenceAbortError carrying usage text', async () => {
+    const helpErr = await abortsWithOne(() => parseCadenceArgs(['--help']));
+    expect(helpErr.usageText).toContain('bun run release-cadence --cut');
+    const badErr = await abortsWithOne(() => parseCadenceArgs(['--dry']));
+    expect(badErr.message).toBe('Unknown argument: --dry');
+    expect(badErr.usageText).toContain('bun run release-cadence --cut');
   });
 });
 
@@ -1016,7 +1033,7 @@ describe('prepareCadenceRelease refusals', () => {
     ['the notes already exist', { notes: new Map([['v0.31.0', 'x']]) }, 'Release notes already exist: .github/releases/v0.31.0.md'],
   ])('refuses when %s', async (_name, bits, message) => {
     const deps = captured({ tagDate: oldTag, ...bits });
-    await exitsOne(() => prepareCadenceRelease(prepareArgs, deps, { skipPolicyCheck: true }));
+    await abortsWithOne(() => prepareCadenceRelease(prepareArgs, deps, { skipPolicyCheck: true }));
     expect(deps.errors.join('\n')).toContain(message);
     expect(deps.bits.builtVersions).toEqual([]);
   });
@@ -1025,7 +1042,7 @@ describe('prepareCadenceRelease refusals', () => {
 describe('cutRelease state handling', () => {
   test('a manifest ahead of the tags with nothing pending refuses', async () => {
     const deps = captured({ prs: [], pkgVersion: '0.31.0' });
-    await exitsOne(() => cutRelease(cutArgs, deps));
+    await abortsWithOne(() => cutRelease(cutArgs, deps));
     expect(deps.errors[0]).toContain('Manifest version disagrees with release tags');
   });
 
@@ -1044,7 +1061,7 @@ describe('cutRelease state handling', () => {
 
   test('a tagged, unfinished prepare commit with a full batch pending refuses to retag', async () => {
     const deps = captured({ headSubject: prepareSubject, localTags: new Set(['v0.31.0']) });
-    await exitsOne(() => cutRelease(cutArgs, deps));
+    await abortsWithOne(() => cutRelease(cutArgs, deps));
     expect(deps.errors).toEqual(['Tag already exists. Refusing to retag.']);
     expect(deps.bits.builtVersions).toEqual([]);
   });
@@ -1067,29 +1084,29 @@ describe('cutRelease state handling', () => {
 
   test('pre-existing notes for the target tag refuse before any commit', async () => {
     const deps = captured({ tagDate: oldTag, notes: new Map([['v0.31.0', 'x']]) });
-    await exitsOne(() => cutRelease(cutArgs, deps));
+    await abortsWithOne(() => cutRelease(cutArgs, deps));
     expect(deps.errors[0]).toContain('Release notes already exist');
     expect(deps.bits.gitCalls!.some((c) => c.startsWith('git commit'))).toBe(false);
   });
 
-  test('a failed release commit exits without tagging', async () => {
+  test('a failed release commit aborts without tagging', async () => {
     const deps = captured({ tagDate: oldTag });
     const { git } = deps;
     deps.git = (cmd) => {
       if (cmd.startsWith('git commit')) throw new Error('hook rejected');
       return git(cmd);
     };
-    await exitsOne(() => cutRelease(cutArgs, deps));
+    await abortsWithOne(() => cutRelease(cutArgs, deps));
     expect(deps.errors).toEqual(['Failed to commit release artifacts: hook rejected']);
     expect(deps.bits.tagged).toEqual([]);
   });
 
-  test('a failed tag creation exits without pushing', async () => {
+  test('a failed tag creation aborts without pushing', async () => {
     const deps = captured({ tagDate: oldTag });
     deps.tagRelease = () => {
       throw new Error('tag exists');
     };
-    await exitsOne(() => cutRelease(cutArgs, deps));
+    await abortsWithOne(() => cutRelease(cutArgs, deps));
     expect(deps.errors[0]).toBe('Failed to create tag v0.31.0: tag exists');
     expect(deps.bits.pushed).toEqual([]);
   });
@@ -1107,9 +1124,34 @@ describe('cutRelease state handling', () => {
     deps.pushRelease = () => {
       throw new Error('rejected');
     };
-    await exitsOne(() => cutRelease(cutArgs, deps));
+    await abortsWithOne(() => cutRelease(cutArgs, deps));
     expect(deps.errors[0]).toBe('git push failed for tag v0.31.0: rejected');
     expect(deps.errors.some((e) => e.startsWith('Deleted local tag v0.31.0'))).toBe(deletedMessage);
+  });
+
+  test.each([
+    ['a new cut', { tagDate: oldTag }],
+    ['a resumed cut', { pkgVersion: '0.31.0', headSubject: prepareSubject, commits: prepareCommit, notes: new Map([['v0.31.0', 'notes']]) }],
+  ])('%s ends without an error and without its local tag when main moved', async (_name, bits) => {
+    const deps = captured(bits);
+    deps.pushRelease = () => false;
+    await cutRelease(cutArgs, deps);
+    expect(deps.bits.tagged).toEqual(['v0.31.0']);
+    expect(deps.bits.gitCalls).toContain('git tag -d v0.31.0');
+    expect(deps.errors).toEqual([]);
+    expect(deps.bits.logs.filter((line) => line.includes('main moved while v0.31.0'))).toEqual([expect.stringMatching(/^::warning title=.*If you forced this cut, start it again/)]);
+    expect(deps.bits.logs.some((line) => line.includes('Release v0.31.0 cut'))).toBe(false);
+  });
+
+  test('a local tag that stays behind when main moved fails the run, since the workflow would publish it', async () => {
+    const deps = captured({ tagDate: oldTag });
+    const { git } = deps;
+    deps.git = (cmd) => {
+      if (cmd.startsWith('git tag -d')) throw new Error('cannot delete');
+      return git(cmd);
+    };
+    deps.pushRelease = () => false;
+    await expect(cutRelease(cutArgs, deps)).rejects.toThrow('cannot delete');
   });
 });
 
@@ -1257,9 +1299,14 @@ describe.skipIf(IS_WINDOWS)('release-cadence CLI', () => {
       const dry = run('--json');
       expect(dry.status).toBe(0);
       expect(JSON.parse(dry.stdout)).toMatchObject({ threshold: CADENCE_THRESHOLD, freshness: { ok: false, reason: 'no completed verify run on main' } });
+      const help = run('--help');
+      expect(help.status).toBe(1);
+      expect(help.stdout).toContain('bun run release-cadence --cut');
+      expect(help.stderr).toBe('');
       const bad = run('--nope');
       expect(bad.status).toBe(1);
       expect(bad.stderr).toContain('Unknown argument: --nope');
+      expect(bad.stdout).toContain('Usage:');
     });
   }, 60_000);
 });

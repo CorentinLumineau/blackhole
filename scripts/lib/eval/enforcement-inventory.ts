@@ -42,21 +42,6 @@ export function extractVcodeInventoryRows(repoRoot: string): Omit<InventoryRow, 
   }
   const content = fs.readFileSync(abs, 'utf-8');
   const parsedRows = parseVcodeTableRows(content);
-  const lines = content.split('\n');
-
-  // Map each parsed row to its rule text and 1-indexed line number
-  const rowMeta = new Map<string, { line: number; rule: string }>();
-  for (let i = 0; i < lines.length; i += 1) {
-    const trimmed = lines[i].trim();
-    if (!trimmed.startsWith('|')) continue;
-    const cells = lines[i].split('|').map((c) => c.trim());
-    if (cells.length < 6) continue;
-    const code = cells[1];
-    if (!code.startsWith('V-')) continue;
-    if (!rowMeta.has(code)) {
-      rowMeta.set(code, { line: i + 1, rule: cells[2] });
-    }
-  }
 
   const seen = new Set<string>();
   return parsedRows.map((r) => {
@@ -67,7 +52,6 @@ export function extractVcodeInventoryRows(repoRoot: string): Omit<InventoryRow, 
     if (r.severity !== 'BLOCK' && r.severity !== 'WARN') {
       throw new FixtureError(`${VCODES_PATH}: ${r.code} has severity "${r.severity}", expected BLOCK or WARN`);
     }
-    const meta = rowMeta.get(r.code) ?? { line: 0, rule: '' };
     const codes = expandVcodeTableKey(r.code);
     const tier: 0 | 1 = isScriptEnforcedSite(r.site) ? 0 : 1;
     return {
@@ -75,8 +59,8 @@ export function extractVcodeInventoryRows(repoRoot: string): Omit<InventoryRow, 
       codes: codes.length > 0 ? codes : [r.code],
       class: 'v-code' as const,
       source: VCODES_PATH,
-      line: meta.line,
-      expected: truncate(cleanText(meta.rule)),
+      line: r.line,
+      expected: truncate(cleanText(r.rule)),
       severity: r.severity,
       site: cleanText(r.site),
       tier,
@@ -166,20 +150,20 @@ export interface InventoryDriftResult {
   changed: string[];
 }
 
-export function checkInventoryDrift(repoRoot: string): InventoryDriftResult {
+export function checkInventoryDrift(repoRoot: string, fresh?: InventoryDocument): InventoryDriftResult {
   const committedPath = path.join(repoRoot, INVENTORY_JSON_PATH);
   if (!fs.existsSync(committedPath)) {
     return { ok: false, missing: true, added: [], removed: [], changed: [] };
   }
   const committed = readJsonFile(committedPath, INVENTORY_JSON_PATH) as InventoryDocument;
-  const fresh = generateInventory(repoRoot);
+  const current = fresh ?? generateInventory(repoRoot);
 
   const oldById = new Map((committed.rows ?? []).map((r) => [r.id, r]));
-  const newById = new Map(fresh.rows.map((r) => [r.id, r]));
+  const newById = new Map(current.rows.map((r) => [r.id, r]));
 
-  const added = fresh.rows.filter((r) => !oldById.has(r.id)).map((r) => r.id);
+  const added = current.rows.filter((r) => !oldById.has(r.id)).map((r) => r.id);
   const removed = (committed.rows ?? []).filter((r) => !newById.has(r.id)).map((r) => r.id);
-  const changed = fresh.rows
+  const changed = current.rows
     .filter((r) => oldById.has(r.id) && JSON.stringify(stripLine(oldById.get(r.id)!)) !== JSON.stringify(stripLine(r)))
     .map((r) => r.id);
 

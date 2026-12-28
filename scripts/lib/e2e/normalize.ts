@@ -19,6 +19,16 @@ export type NormalizeOptions = {
   shas?: Map<string, number>;
 };
 
+/** Canonicalizes a filesystem path by resolving symlinks, falling back to `path.resolve` if it does not exist. */
+export function canonicalPath(targetPath: string): string {
+  const resolved = path.resolve(targetPath);
+  try {
+    return fs.realpathSync(resolved);
+  } catch {
+    return resolved;
+  }
+}
+
 const pathSpellings = (repoPath: string): string[] => {
   const spellings = new Set([repoPath]);
   try {

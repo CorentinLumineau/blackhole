@@ -1,6 +1,7 @@
 import * as fs from 'fs';
 import * as path from 'path';
 import { root, type CheckResult } from './check-utils.ts';
+import { stripTsCommentsAndStrings, tokenizeTsSpans, type TsTokenKind } from '../lib/ts-tokens.ts';
 
 // V-TESTHYG-01 — test-suite hygiene gate. Scans every `*.test.ts` file in the repository for
 // patterns that cause flakiness, cross-platform failures, or temp-directory leaks:
@@ -17,12 +18,11 @@ export type TestHygieneRule = 'no-bun-sleep' | 'no-hardcoded-tmp' | 'no-uncleane
 export type TestHygieneExemption = { file: string; rule: TestHygieneRule | '*'; why: string };
 
 const BUN_SLEEP_RE = /\bBun\.sleep(?:Sync)?\s*\(/;
-const HARDCODED_TMP_RE = /(['"`])[^'"`\n]*\/tmp\//;
 const TEMPDIR_CALL_RE = /\b(?:mkdtempSync|makeTempDir)\s*\(/;
 const CLEANUP_HOOK_RE = /\b(?:afterEach|afterAll)\s*\(/;
 const RM_CALL_RE = /\b(?:rmSync|rmdirSync|rm)\s*\(/;
 const FINALLY_RE = /\bfinally\s*\{/;
-const COMMENT_LINE_RE = /^\s*(?:\/\/|\*)/;
+const STRING_TOKEN_KINDS = new Set<TsTokenKind>(['string', 'template_head', 'template_middle', 'template_tail']);
 
 export const TEST_HYGIENE_ALLOWLIST: TestHygieneExemption[] = [
   { file: 'scripts/campaign-status.test.ts', rule: 'no-hardcoded-tmp', why: 'pure-string CLI arg fixture for parseStatusArgs()' },
@@ -51,27 +51,52 @@ export const testFiles = (): TestFile[] => {
   return paths.map((p) => ({ path: p, content: fs.readFileSync(path.join(root, p), 'utf-8') }));
 };
 
+const lineNumberAt = (src: string, offset: number): number => {
+  let line = 1;
+  for (let i = 0; i < offset; i++) {
+    if (src.charCodeAt(i) === 10) line++;
+  }
+  return line;
+};
+
 const findLineRuleViolations = (file: TestFile): Array<{ rule: TestHygieneRule; detail: string }> => {
   const hits: Array<{ rule: TestHygieneRule; detail: string }> = [];
-  const lines = file.content.split('\n');
-  let tempDirCallLines: number[] = [];
-  for (let i = 0; i < lines.length; i++) {
-    const line = lines[i]!;
-    if (COMMENT_LINE_RE.test(line)) continue;
+  const stripped = stripTsCommentsAndStrings(file.content);
+  const codeLines = stripped.split('\n');
+  const tempDirCallLines: number[] = [];
+  for (let i = 0; i < codeLines.length; i++) {
+    const line = codeLines[i]!;
     const lineNo = i + 1;
     if (BUN_SLEEP_RE.test(line)) {
       hits.push({ rule: 'no-bun-sleep', detail: `${file.path}:${lineNo}: Bun.sleep/Bun.sleepSync is prohibited in tests` });
-    }
-    if (HARDCODED_TMP_RE.test(line)) {
-      hits.push({ rule: 'no-hardcoded-tmp', detail: `${file.path}:${lineNo}: hardcoded /tmp/ path is prohibited in tests` });
     }
     if (TEMPDIR_CALL_RE.test(line)) {
       tempDirCallLines.push(lineNo);
     }
   }
+  const seenTmpLines = new Set<number>();
+  for (const tok of tokenizeTsSpans(file.content)) {
+    if (!STRING_TOKEN_KINDS.has(tok.kind) || !tok.value.includes('/tmp/')) continue;
+    const startLine = lineNumberAt(file.content, tok.start);
+    const raw = file.content.slice(tok.start, tok.end);
+    if (raw.includes('/tmp/')) {
+      const rawLines = raw.split('\n');
+      for (let j = 0; j < rawLines.length; j++) {
+        if (!rawLines[j]!.includes('/tmp/')) continue;
+        const lineNo = startLine + j;
+        if (!seenTmpLines.has(lineNo)) {
+          seenTmpLines.add(lineNo);
+          hits.push({ rule: 'no-hardcoded-tmp', detail: `${file.path}:${lineNo}: hardcoded /tmp/ path is prohibited in tests` });
+        }
+      }
+    } else if (!seenTmpLines.has(startLine)) {
+      seenTmpLines.add(startLine);
+      hits.push({ rule: 'no-hardcoded-tmp', detail: `${file.path}:${startLine}: hardcoded /tmp/ path is prohibited in tests` });
+    }
+  }
   if (tempDirCallLines.length > 0) {
-    const hasHookCleanup = CLEANUP_HOOK_RE.test(file.content) && RM_CALL_RE.test(file.content);
-    const hasFinallyCleanup = FINALLY_RE.test(file.content) && RM_CALL_RE.test(file.content);
+    const hasHookCleanup = CLEANUP_HOOK_RE.test(stripped) && RM_CALL_RE.test(stripped);
+    const hasFinallyCleanup = FINALLY_RE.test(stripped) && RM_CALL_RE.test(stripped);
     if (!hasHookCleanup && !hasFinallyCleanup) {
       hits.push({
         rule: 'no-uncleaned-tempdir',

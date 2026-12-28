@@ -52,6 +52,13 @@ export function classifyInfraFailure(text: string): 'quota' | 'auth' | 'timeout'
 }
 
 const isNonEmptyString = (v: unknown): v is string => typeof v === 'string' && v.trim().length > 0;
+const isPlainObject = (v: unknown): v is Record<string, unknown> => Boolean(v) && typeof v === 'object' && !Array.isArray(v);
+const isIntInRange = (v: unknown, min: number, max: number): boolean =>
+  Number.isInteger(v) && (v as number) >= min && (v as number) <= max;
+const isValidCanary = (c: unknown): boolean => typeof c === 'string' && c.length >= 8 && c.length <= 200;
+const isIssueNumber = (k: unknown): boolean => typeof k === 'string' && /^\d+$/.test(k);
+
+type FailFn = (key: string, msg: string) => never;
 
 function isSafeRepoPath(p: unknown): p is string {
   if (typeof p !== 'string' || p.length === 0) return false;
@@ -78,83 +85,131 @@ export function normalizeAssertions(spec: WorkerFixtureSpec): Record<string, Ass
   return out;
 }
 
+function validateOptionalArray(
+  value: unknown,
+  key: string,
+  itemValid: (item: unknown) => boolean,
+  msg: string,
+  fail: FailFn,
+  nonEmpty = false,
+): void {
+  if (value === undefined) return;
+  if (!Array.isArray(value) || (nonEmpty && value.length === 0) || !value.every(itemValid)) {
+    fail(key, msg);
+  }
+}
+
+function readWorkerSpecFile(specPath: string, id: string, fail: FailFn): WorkerFixtureSpec {
+  let spec: unknown;
+  try {
+    spec = readJsonFile(specPath, specPath);
+  } catch (e) {
+    throw new FixtureError(`worker fixture ${id}: fixture.json unreadable (${(e as Error).message})`);
+  }
+  if (!isPlainObject(spec)) fail('fixture.json', 'must be an object');
+  return spec as unknown as WorkerFixtureSpec;
+}
+
+function validateCoreFields(spec: WorkerFixtureSpec, id: string, fail: FailFn): void {
+  if (spec.id !== id) fail('id', `"${String(spec.id)}" must equal directory name "${id}"`);
+  if (!isNonEmptyString(spec.agent)) fail('agent', 'must be a non-empty string');
+  if (!isNonEmptyString(spec.prompt)) fail('prompt', 'must be a non-empty string');
+  if (!isIntInRange(spec.turns, 1, 60)) fail('turns', 'must be an integer 1..60');
+  if (!VALID_MODELS.includes(spec.model)) fail('model', `must be one of ${VALID_MODELS.join('|')}`);
+}
+
+function validateCampaignSeed(spec: WorkerFixtureSpec, dir: string, fail: FailFn): void {
+  if (spec.campaignSeed === undefined) return;
+  if (!isSafeRepoPath(spec.campaignSeed)) fail('campaignSeed', 'must be a safe path relative to the fixture');
+  const campaign = path.join(dir, spec.campaignSeed);
+  if (!fs.existsSync(path.join(campaign, 'config.json'))) fail('campaignSeed', `"${spec.campaignSeed}" holds no config.json`);
+  spec.campaignHash = treeHash(campaign);
+}
+
+function validateOptionalSeeds(spec: WorkerFixtureSpec, dir: string, fail: FailFn): void {
+  if (!Array.isArray(spec.seeds) || spec.seeds.some((s) => !isSafeRepoPath(s))) {
+    fail('seeds', 'must be an array of safe repo-relative paths');
+  }
+  if (spec.forgeIssues !== undefined) validateForgeIssues(spec.forgeIssues, fail);
+  validateOptionalArray(
+    spec.pluginScripts,
+    'pluginScripts',
+    (s) => PLUGIN_SCRIPTS.includes(s as never),
+    `must be a non-empty subset of ${PLUGIN_SCRIPTS.join(', ')}`,
+    fail,
+    true,
+  );
+  validateCampaignSeed(spec, dir, fail);
+}
+
+function validateRowsAndOptionalMeta(spec: WorkerFixtureSpec, fail: FailFn): void {
+  if (!Array.isArray(spec.rows) || spec.rows.length === 0 || !spec.rows.every(isNonEmptyString)) {
+    fail('rows', 'must be a non-empty array of V-code row ids');
+  }
+  if (new Set(spec.rows).size !== spec.rows.length) fail('rows', 'contains duplicates');
+  if (!isIntInRange(spec.tier, 1, 4)) fail('tier', 'must be an integer 1..4');
+  validateOptionalArray(spec.keep, 'keep', (k) => VALID_KEEP.includes(k as never), `must be a subset of ${VALID_KEEP.join(', ')}`, fail);
+  validateOptionalArray(spec.canaries, 'canaries', isValidCanary, 'must be an array of strings (8..200 chars)', fail);
+  validateOptionalArray(spec.knownFailures, 'knownFailures', isIssueNumber, 'must be an array of issue-number strings', fail);
+}
+
+function validateRowsAgainstInventory(
+  rows: string[],
+  options: { repoRoot?: string; inventoryPath?: string },
+  fail: FailFn,
+): void {
+  const invPath =
+    options.inventoryPath ??
+    (options.repoRoot ? path.join(options.repoRoot, INVENTORY_JSON_PATH) : undefined);
+  if (!invPath) return;
+  const known = loadInventoryIds(invPath);
+  for (const r of rows) {
+    if (!known.has(r)) fail('rows', `names "${r}" which is not in ${invPath}`);
+  }
+}
+
+function validateAssertionItem(
+  row: string,
+  item: WorkerFixtureSpec['assertions'][string][number],
+  knownFailures: string[],
+  fail: FailFn,
+): void {
+  const name = typeof item === 'string' ? item : item?.name;
+  if (!isNonEmptyString(name) || !(name in ASSERTIONS)) {
+    fail('assertions', `row "${row}" names unknown assertion "${String(name)}"`);
+  }
+  if (typeof item === 'object' && item.knownFailure && !knownFailures.includes(item.knownFailure)) {
+    fail('assertions', `row "${row}" knownFailure "${item.knownFailure}" not in knownFailures`);
+  }
+}
+
+function validateAssertionsMap(spec: WorkerFixtureSpec, fail: FailFn): void {
+  if (!isPlainObject(spec.assertions)) {
+    fail('assertions', 'must be an object mapping row ids to assertion lists');
+  }
+  const knownFailures = spec.knownFailures ?? [];
+  for (const [row, list] of Object.entries(spec.assertions)) {
+    if (!spec.rows.includes(row)) fail('assertions', `names row "${row}" not in rows`);
+    if (!Array.isArray(list) || list.length === 0) fail('assertions', `row "${row}" needs at least one assertion`);
+    for (const item of list) validateAssertionItem(row, item, knownFailures, fail);
+  }
+}
+
 export function loadWorkerSpec(
   dir: string,
   options: { repoRoot?: string; inventoryPath?: string } = {},
 ): WorkerFixtureSpec {
   const id = path.basename(dir);
   const specPath = path.join(dir, 'fixture.json');
-  const fail = (key: string, msg: string): never => {
+  const fail: FailFn = (key, msg) => {
     throw new FixtureError(`worker fixture ${id}: ${key} ${msg}`);
   };
-  let spec: WorkerFixtureSpec;
-  try {
-    spec = readJsonFile(specPath, specPath) as WorkerFixtureSpec;
-  } catch (e) {
-    throw new FixtureError(`worker fixture ${id}: fixture.json unreadable (${(e as Error).message})`);
-  }
-  if (!spec || typeof spec !== 'object' || Array.isArray(spec)) fail('fixture.json', 'must be an object');
-  if (spec.id !== id) fail('id', `"${String(spec.id)}" must equal directory name "${id}"`);
-  if (!isNonEmptyString(spec.agent)) fail('agent', 'must be a non-empty string');
-  if (!isNonEmptyString(spec.prompt)) fail('prompt', 'must be a non-empty string');
-  if (!Number.isInteger(spec.turns) || spec.turns < 1 || spec.turns > 60) fail('turns', 'must be an integer 1..60');
-  if (!VALID_MODELS.includes(spec.model)) fail('model', `must be one of ${VALID_MODELS.join('|')}`);
-  if (!Array.isArray(spec.seeds) || spec.seeds.some((s) => !isSafeRepoPath(s))) {
-    fail('seeds', 'must be an array of safe repo-relative paths');
-  }
-  if (spec.forgeIssues !== undefined) validateForgeIssues(spec.forgeIssues, fail);
-  if (spec.pluginScripts !== undefined && (!Array.isArray(spec.pluginScripts) || spec.pluginScripts.length === 0 || !spec.pluginScripts.every((s) => PLUGIN_SCRIPTS.includes(s)))) {
-    fail('pluginScripts', `must be a non-empty subset of ${PLUGIN_SCRIPTS.join(', ')}`);
-  }
-  if (spec.campaignSeed !== undefined) {
-    if (!isSafeRepoPath(spec.campaignSeed)) fail('campaignSeed', 'must be a safe path relative to the fixture');
-    const campaign = path.join(dir, spec.campaignSeed);
-    if (!fs.existsSync(path.join(campaign, 'config.json'))) fail('campaignSeed', `"${spec.campaignSeed}" holds no config.json`);
-    spec.campaignHash = treeHash(campaign);
-  }
-  if (!Array.isArray(spec.rows) || spec.rows.length === 0 || !spec.rows.every(isNonEmptyString)) {
-    fail('rows', 'must be a non-empty array of V-code row ids');
-  }
-  if (new Set(spec.rows).size !== spec.rows.length) fail('rows', 'contains duplicates');
-  if (!Number.isInteger(spec.tier) || spec.tier < 1 || spec.tier > 4) fail('tier', 'must be an integer 1..4');
-  if (spec.keep !== undefined && (!Array.isArray(spec.keep) || !spec.keep.every((k) => VALID_KEEP.includes(k)))) {
-    fail('keep', `must be a subset of ${VALID_KEEP.join(', ')}`);
-  }
-  if (spec.canaries !== undefined && (!Array.isArray(spec.canaries) || !spec.canaries.every((c) => typeof c === 'string' && c.length >= 8 && c.length <= 200))) {
-    fail('canaries', 'must be an array of strings (8..200 chars)');
-  }
-  if (spec.knownFailures !== undefined && (!Array.isArray(spec.knownFailures) || !spec.knownFailures.every((k) => typeof k === 'string' && /^\d+$/.test(k)))) {
-    fail('knownFailures', 'must be an array of issue-number strings');
-  }
-
-  const invPath =
-    options.inventoryPath ??
-    (options.repoRoot ? path.join(options.repoRoot, INVENTORY_JSON_PATH) : undefined);
-  if (invPath) {
-    const known = loadInventoryIds(invPath);
-    for (const r of spec.rows) {
-      if (!known.has(r)) fail('rows', `names "${r}" which is not in ${invPath}`);
-    }
-  }
-
-  if (!spec.assertions || typeof spec.assertions !== 'object' || Array.isArray(spec.assertions)) {
-    fail('assertions', 'must be an object mapping row ids to assertion lists');
-  }
-  for (const [row, list] of Object.entries(spec.assertions)) {
-    if (!spec.rows.includes(row)) fail('assertions', `names row "${row}" not in rows`);
-    if (!Array.isArray(list) || list.length === 0) fail('assertions', `row "${row}" needs at least one assertion`);
-    for (const item of list) {
-      const name = typeof item === 'string' ? item : item?.name;
-      if (!isNonEmptyString(name) || !(name in ASSERTIONS)) {
-        fail('assertions', `row "${row}" names unknown assertion "${String(name)}"`);
-      }
-      if (typeof item === 'object' && item.knownFailure) {
-        if (!(spec.knownFailures ?? []).includes(item.knownFailure)) {
-          fail('assertions', `row "${row}" knownFailure "${item.knownFailure}" not in knownFailures`);
-        }
-      }
-    }
-  }
+  const spec = readWorkerSpecFile(specPath, id, fail);
+  validateCoreFields(spec, id, fail);
+  validateOptionalSeeds(spec, dir, fail);
+  validateRowsAndOptionalMeta(spec, fail);
+  validateRowsAgainstInventory(spec.rows, options, fail);
+  validateAssertionsMap(spec, fail);
   return spec;
 }
 

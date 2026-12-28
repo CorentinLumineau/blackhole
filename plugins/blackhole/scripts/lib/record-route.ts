@@ -1,4 +1,5 @@
 import { isDeepStrictEqual } from 'node:util';
+import { awaitsAcceptance } from './author-trust.ts';
 import { latestRoute, type RouteFlags } from './route-artifacts.ts';
 import { validateRouter } from './worker-json/validators/router.ts';
 
@@ -33,6 +34,7 @@ export const planRecordRoute = ({ input, ledger, queue, issue, now }: RecordRout
   const routed = input as { status: string; route: RouteFlags; trigger: string; local_analyze?: unknown; rationale?: string };
   if (routed.status !== 'routed') return { ok: false, reason: `router return status is "${routed.status}", not "routed"` };
   if (!queue?.issues?.[String(issue)]) return { ok: false, reason: `issue #${issue} is not in queue.json` };
+  if (awaitsAcceptance(queue.issues[String(issue)])) return { ok: false, reason: `issue #${issue} waits for the owner to accept it` };
 
   const base: State = ledger ?? { next_id: 1, findings: [] };
   if (isDeepStrictEqual(latestRoute(base, queue, issue), routed.route) && isDeepStrictEqual(queue.issues[String(issue)].route, routed.route)) {
@@ -63,6 +65,7 @@ export type RouterAttemptPlan = { ok: false; reason: string } | { ok: true; reco
 export const planRouterAttempt = ({ queue, issue, now }: RouterAttemptInput): RouterAttemptPlan => {
   const entry = queue?.issues?.[String(issue)];
   if (!queue || !entry) return { ok: false, reason: `issue #${issue} is not in queue.json` };
+  if (awaitsAcceptance(entry)) return { ok: false, reason: `issue #${issue} waits for the owner to accept it` };
   if (entry.route) return { ok: false, reason: `issue #${issue} already has a recorded route; no router spawn to count` };
   const attempts = (entry.router_attempts ?? 0) + 1;
   const next = { ...entry, router_attempts: attempts, ...(attempts >= ROUTER_ATTEMPT_LIMIT ? { notes: ROUTER_PARK_NOTE } : {}) };

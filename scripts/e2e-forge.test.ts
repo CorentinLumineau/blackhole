@@ -3,7 +3,7 @@ import * as fs from 'fs';
 import * as path from 'path';
 import { spawnSync } from 'child_process';
 import { CLI_TMP_DIRS } from './lib/eval/gate-permission.ts';
-import { originCommits, originDiff, originFiles, originHeadSha, originMerge, originPullHeads, runForgeCall } from './e2e-forge.ts';
+import { originCommits, originDiff, originFiles, originHeadSha, originHeadsOnce, originMerge, originPullHeads, runForgeCall } from './e2e-forge.ts';
 import type { ForgeState } from './lib/e2e/fake-forge.ts';
 import type { ForgePr } from './lib/forge-adapter/types.ts';
 import { makeTempDir } from './lib/fs.ts';
@@ -76,6 +76,62 @@ describe('runForgeCall --body-file', () => {
       const missing = runForgeCall({ statePath, logPath, argv: ['pr', 'create', '--title', 'T', '--head', 'x', '--body-file', path.join(dir, 'nope.md')] });
       expect(missing.status).toBe(1);
       expect(missing.stderr).toContain('no such file');
+    } finally {
+      fs.rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  test('returns status 1 instead of throwing EISDIR when --body-file points to a directory', () => {
+    const dir = makeTempDir('e2e-forge-body-dir');
+    try {
+      const statePath = path.join(dir, 'forge.json');
+      const logPath = path.join(dir, 'log.jsonl');
+      fs.writeFileSync(statePath, JSON.stringify({ repo: 'a/b', issues: [{ number: 1, title: 't' }], prs: [] }));
+      const dot = runForgeCall({ statePath, logPath, argv: ['pr', 'create', '--title', 'T', '--head', 'feat', '--body-file', '.'] });
+      expect(dot).toMatchObject({ status: 1, stderr: 'read .: is a directory\n' });
+      const sub = runForgeCall({ statePath, logPath, sandbox: dir, argv: ['pr', 'create', '--title', 'T', '--head', 'feat', '-F', dir] });
+      expect(sub).toMatchObject({ status: 1, stderr: `read ${dir}: is a directory\n` });
+      expect(JSON.parse(fs.readFileSync(statePath, 'utf8')).prs).toHaveLength(0);
+    } finally {
+      fs.rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  test('does not misparse -F or --body-file when passed as another flag value or after --', () => {
+    const dir = makeTempDir('e2e-forge-body-flag-val');
+    try {
+      const statePath = path.join(dir, 'forge.json');
+      const logPath = path.join(dir, 'log.jsonl');
+      const body = path.join(dir, 'body.md');
+      fs.writeFileSync(body, 'Closes #1\n');
+      fs.writeFileSync(statePath, JSON.stringify({ repo: 'a/b', issues: [{ number: 1, title: 't' }], prs: [] }));
+
+      const titleDashF = runForgeCall({ statePath, logPath, argv: ['pr', 'create', '--title', '-F', '--head', 'feat', '--body', 'Closes #1'] });
+      expect(titleDashF.status).toBe(0);
+      expect(JSON.parse(fs.readFileSync(statePath, 'utf8')).prs[0]).toMatchObject({ title: '-F', body: 'Closes #1' });
+
+      const bodyFlagName = runForgeCall({ statePath, logPath, argv: ['pr', 'create', '--title', 'T', '--body', '--body-file', '--head', 'feat2'] });
+      expect(bodyFlagName.status).toBe(0);
+      expect(JSON.parse(fs.readFileSync(statePath, 'utf8')).prs[1]).toMatchObject({ title: 'T', body: '--body-file' });
+
+      const editFlagVals = runForgeCall({ statePath, logPath, argv: ['pr', 'edit', '2', '--title', '-F', '--body', '--body-file'] });
+      expect(editFlagVals.status).toBe(0);
+      expect(JSON.parse(fs.readFileSync(statePath, 'utf8')).prs[0]).toMatchObject({ title: '-F', body: '--body-file' });
+
+      const afterEndOfOpts = runForgeCall({ statePath, logPath, argv: ['pr', 'create', '--title', 'T', '--', '--body-file', dir] });
+      expect(afterEndOfOpts.status).toBe(97);
+
+      const validAfterFlagVal = runForgeCall({ statePath, logPath, argv: ['pr', 'create', '--title', '-F', '--head', 'feat3', '--body-file', body] });
+      expect(validAfterFlagVal.status).toBe(0);
+      expect(JSON.parse(fs.readFileSync(statePath, 'utf8')).prs[2]).toMatchObject({ title: '-F', body: 'Closes #1\n' });
+
+      const validShortAfterFlagVal = runForgeCall({ statePath, logPath, argv: ['pr', 'create', '--title', '--body-file', '--head', 'feat4', '-F', body] });
+      expect(validShortAfterFlagVal.status).toBe(0);
+      expect(JSON.parse(fs.readFileSync(statePath, 'utf8')).prs[3]).toMatchObject({ title: '--body-file', body: 'Closes #1\n' });
+
+      const equalsForm = runForgeCall({ statePath, logPath, argv: ['pr', 'create', '--title', 'T', '--head', 'feat5', `--body-file=${body}`] });
+      expect(equalsForm.status).toBe(0);
+      expect(JSON.parse(fs.readFileSync(statePath, 'utf8')).prs[4]).toMatchObject({ title: 'T', body: 'Closes #1\n' });
     } finally {
       fs.rmSync(dir, { recursive: true, force: true });
     }
@@ -228,7 +284,7 @@ describe('originHeadSha and originMerge', () => {
   const gh = (work: string, state: ForgeState | undefined, ...argv: string[]): ForgeState => {
     const statePath = path.join(path.dirname(work), 'state.json');
     if (state) fs.writeFileSync(statePath, JSON.stringify(state));
-    const ctx = { headSha: originHeadSha(work), merge: originMerge(work), pullHeads: originPullHeads(work) };
+    const ctx = { headSha: originHeadsOnce(work), merge: originMerge(work), pullHeads: originPullHeads(work) };
     const result = runForgeCall({ statePath, logPath: path.join(path.dirname(work), 'log.jsonl'), argv, ctx });
     expect([result.status, result.stderr]).toEqual([0, '']);
     return result.state;
@@ -274,6 +330,55 @@ describe('originHeadSha and originMerge', () => {
       originPullHeads(work)([{ number: 4, sha }]);
       expect(pull(bare, 4)).toBe('');
       expect(git(work, 'for-each-ref', 'refs/pull').stdout).toBe('');
+    });
+  });
+
+  test('originPullHeads still writes the other refs when one of them cannot be written', () => {
+    origin((work, bare) => {
+      const sha = bareGit(bare, 'rev-parse', 'refs/heads/feat');
+      originPullHeads(work)([{ number: 4, sha }, { number: 5, sha: 'f'.repeat(40) }, { number: 6, sha: 'no-sha' }, { number: 7, sha }]);
+      expect([4, 5, 6, 7].map((n) => pull(bare, n))).toEqual([sha, '', '', sha]);
+      fs.mkdirSync(path.join(bare, 'refs', 'pull', '8'), { recursive: true });
+      fs.writeFileSync(path.join(bare, 'refs', 'pull', '8', 'head.lock'), '');
+      originPullHeads(work)([{ number: 8, sha }, { number: 9, sha }]);
+      expect([8, 9].map((n) => pull(bare, n)), 'a leftover lock holds back its own ref only').toEqual(['', sha]);
+    });
+  });
+
+  test('originHeadsOnce reads like originHeadSha, and keeps its first read', () => {
+    origin((work, bare) => {
+      git(work, 'push', '-q', 'origin', 'feat:team/feat');
+      const heads = originHeadsOnce(work);
+      for (const ref of ['main', 'feat', 'team/feat', 'gone', '--all', 'refs/heads/feat']) expect([ref, heads(ref)]).toEqual([ref, originHeadSha(work)(ref)]);
+      const first = bareGit(bare, 'rev-parse', 'refs/heads/feat');
+      push(work, 'b.txt', 'three\n');
+      expect(heads('feat')).toBe(first);
+      git(work, 'remote', 'set-url', 'origin', 'https://github.com/acme/widgets.git');
+      expect(originHeadsOnce(work)('feat')).toBeUndefined();
+    });
+  });
+
+  test('the gh program reads the heads and writes the refs with as many git processes for five open pull requests as for one', () => {
+    origin((work, bare) => {
+      const dir = path.dirname(work);
+      const [log, state, bin] = ['git.log', 'state.json', 'bin'].map((name) => path.join(dir, name));
+      fs.mkdirSync(bin);
+      fs.writeFileSync(path.join(bin, 'git'), `#!/bin/sh\necho x >> '${log}'\nexec '${Bun.which('git')}' "$@"\n`, { mode: 0o755 });
+      const feat = bareGit(bare, 'rev-parse', 'refs/heads/feat');
+      const count = (open: number): number => {
+        for (let i = 1; i <= open; i++) git(work, 'push', '-q', 'origin', `feat:pr-${i}`);
+        const prs = Array.from({ length: open }, (_, i) => ({ number: i + 1, title: `PR ${i + 1}`, head: { ref: `pr-${i + 1}`, sha: 'f'.repeat(40) }, base: { ref: 'main' } }));
+        fs.writeFileSync(state, JSON.stringify({ ...empty, prs }));
+        fs.rmSync(log, { force: true });
+        const env = { ...process.env, PATH: `${bin}${path.delimiter}${process.env.PATH}`, E2E_FORGE_STATE: state, E2E_FORGE_LOG: path.join(dir, 'log.jsonl') };
+        const run = spawnSync(process.execPath, [path.join(import.meta.dirname, 'e2e-forge.ts'), 'gh', 'pr', 'list', '--state', 'open', '--json', 'number'], { cwd: work, env, encoding: 'utf8' });
+        expect([run.status, run.stderr]).toEqual([0, '']);
+        expect(prs.map((p) => pull(bare, p.number))).toEqual(prs.map(() => feat));
+        return fs.readFileSync(log, 'utf8').trim().split('\n').length;
+      };
+      const one = count(1);
+      expect(one).toBeGreaterThan(1);
+      expect(count(5)).toBe(one);
     });
   });
 

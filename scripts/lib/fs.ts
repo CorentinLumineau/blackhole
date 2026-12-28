@@ -1,3 +1,4 @@
+import * as crypto from 'crypto';
 import * as fs from 'fs';
 import * as os from 'os';
 import * as path from 'path';
@@ -96,10 +97,17 @@ export const readJsonl = <T>(filePath: string, isValid: (v: unknown) => v is T):
 // `records` came from `readJsonl`, so a log that cannot be read is refused here.
 export const writeJsonlCapped = (filePath: string, records: unknown[], maxLines: number): void => {
   readTextIfPresent(filePath);
-  const kept = records.slice(-maxLines);
+  const kept = maxLines <= 0 ? [] : records.slice(-maxLines);
+  const content = kept.length === 0 ? '' : `${kept.map((r) => JSON.stringify(r)).join('\n')}\n`;
   fs.mkdirSync(path.dirname(filePath), { recursive: true });
-  fs.writeFileSync(`${filePath}.tmp`, kept.map((r) => JSON.stringify(r)).join('\n') + '\n');
-  fs.renameSync(`${filePath}.tmp`, filePath);
+  const tmpPath = `${filePath}.${process.pid}.${crypto.randomBytes(4).toString('hex')}.tmp`;
+  try {
+    fs.writeFileSync(tmpPath, content, 'utf-8');
+    fs.renameSync(tmpPath, filePath);
+  } catch (error) {
+    fs.rmSync(tmpPath, { force: true });
+    throw error;
+  }
 };
 
 export type WriteJsonAtomicOptions = {

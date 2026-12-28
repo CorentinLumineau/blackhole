@@ -27,3 +27,7 @@ spike-*.exit
 
 # Per-branch session state
 .claude/progress.md
+
+# Python bytecode
+__pycache__/
+*.py[cod]

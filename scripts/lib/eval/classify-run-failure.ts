@@ -1,17 +1,7 @@
 import { classifyInfraFailure } from './fixture-spec.ts';
+import { parseJsonlObject } from './jsonl.ts';
 
 type InfraKind = 'quota' | 'auth' | 'timeout';
-
-function parseJsonObject(line: string): Record<string, unknown> | null {
-  const t = line.trim();
-  if (!t.startsWith('{')) return null;
-  try {
-    const v: unknown = JSON.parse(t);
-    return v !== null && typeof v === 'object' && !Array.isArray(v) ? (v as Record<string, unknown>) : null;
-  } catch {
-    return null;
-  }
-}
 
 /**
  * Classify an infra failure from a `claude -p --output-format stream-json` run.
@@ -23,7 +13,7 @@ export function classifyRunFailure(stderr: string, stdout: string): InfraKind | 
   const plain: string[] = [stderr];
   let structured: InfraKind | null = null;
   for (const line of stdout.split('\n')) {
-    const obj = parseJsonObject(line);
+    const obj = parseJsonlObject(line);
     if (!obj) {
       plain.push(line);
       continue;

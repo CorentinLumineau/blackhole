@@ -4,8 +4,8 @@ import * as path from 'path';
 import { withTempDir } from './lib/test-fixtures.ts';
 
 const SCRIPT = path.resolve(import.meta.dir, 'initiative-design.ts');
-const run = (args: string[], env: Record<string, string> = {}) => {
-  const r = Bun.spawnSync(['bun', 'run', SCRIPT, ...args], { cwd: import.meta.dir, env: { ...process.env, ...env } });
+const run = (args: string[], env: Record<string, string> = {}, cwd = import.meta.dir) => {
+  const r = Bun.spawnSync(['bun', 'run', SCRIPT, ...args], { cwd, env: { ...process.env, ...env } });
   return { code: r.exitCode, out: r.stdout.toString(), err: r.stderr.toString() };
 };
 const ready = (over: Record<string, unknown> = {}) => ({ status: 'ready', ac_count: 2, size: 'xs', ...over });
@@ -102,6 +102,57 @@ describe('initiative-design CLI', () => {
   test('an unknown flag and a missing queue exit 2', () => {
     expect(run(['--bogus']).code).toBe(2);
     withTempDir('initiative-design-cli-', (dir) => expect(run(['--campaign-dir', dir]).code).toBe(2));
+  });
+
+  test('valueless or blank --campaign-dir exits 2 without reading or mutating cwd/.blackhole/queue.json (#3755)', () => {
+    withTempDir('initiative-design-cli-', (cwd) => {
+      const dotBlackhole = path.join(cwd, '.blackhole');
+      fs.mkdirSync(dotBlackhole);
+      const dotQueue = path.join(dotBlackhole, 'queue.json');
+      const rootQueue = path.join(cwd, 'queue.json');
+      const content = JSON.stringify({ issues: { '1': ready({ epic_parent: 5 }), '2': ready({ epic_parent: 5 }) } });
+      fs.writeFileSync(dotQueue, content);
+      fs.writeFileSync(rootQueue, content);
+      const beforeDot = fs.readFileSync(dotQueue);
+      const beforeRoot = fs.readFileSync(rootQueue);
+
+      for (const args of [
+        ['--campaign-dir', '--apply', '--activate', '--initiative', 'a'],
+        ['--campaign-dir'],
+        ['--campaign-dir', ''],
+        ['--campaign-dir', '   '],
+        ['--campaign-dir', '', '--apply', '--activate', '--initiative', 'a'],
+        ['--campaign-dir', '   ', '--apply', '--activate', '--initiative', 'a'],
+      ]) {
+        const r = run(args, {}, cwd);
+        expect(r.code).toBe(2);
+        expect(r.out).toBe('');
+        expect(r.err).toContain('--campaign-dir');
+      }
+      expect(fs.readFileSync(dotQueue).equals(beforeDot)).toBe(true);
+      expect(fs.readFileSync(rootQueue).equals(beforeRoot)).toBe(true);
+    });
+  });
+
+  test('valueless or blank --initiative exits 2 without widening scope or writing (#3755)', () => {
+    withQueue({ '1': ready({ epic_parent: 5 }), '2': ready({ epic_parent: 5 }) }, (dir, file) => {
+      const before = fs.readFileSync(file);
+      for (const args of [
+        ['--campaign-dir', dir, '--initiative'],
+        ['--campaign-dir', dir, '--initiative', '--apply'],
+        ['--campaign-dir', dir, '--initiative', '--apply', '--activate'],
+        ['--campaign-dir', dir, '--initiative', ''],
+        ['--campaign-dir', dir, '--initiative', '   '],
+        ['--campaign-dir', dir, '--apply', '--activate', '--initiative', ''],
+        ['--campaign-dir', dir, '--apply', '--activate', '--initiative', '   '],
+      ]) {
+        const r = run(args);
+        expect(r.code).toBe(2);
+        expect(r.out).toBe('');
+        expect(r.err).toContain('--initiative');
+      }
+      expect(fs.readFileSync(file).equals(before)).toBe(true);
+    });
   });
 });
 
@@ -546,6 +597,100 @@ describe('initiative-design CLI --apply --activate', () => {
       expect(notPaused.err).toContain('is active, not paused');
       for (const args of [[...target, 'a', '--resume', ...APPLY], [...target, 'nope', '--resume'], ['--campaign-dir', dir, '--resume'], [...target, 'a', '--stop-rules', file], [...target, 'a', '--resume', '--stop-rules', file]]) expect(run(args).code).toBe(2);
       expect(fs.readFileSync(file).equals(before)).toBe(true);
+    });
+  });
+
+  test('--apply --activate refuses an active initiative with an unrecorded live max_consecutive_failures pause and leaves queue.json untouched (#3758)', () => {
+    withTempDir('initiative-design-cli-', (dir) => {
+      const file = path.join(dir, 'queue.json');
+      const { pause_reason: _reason, ...broken } = paused({ status: 'active' });
+      fs.writeFileSync(file, JSON.stringify({ issues: { ...epic(), '3': ready() }, initiatives: { a: broken } }));
+      const before = fs.readFileSync(file);
+      const r = run(['--campaign-dir', dir, ...APPLY, '--initiative', 'a']);
+      expect(r.code).toBe(1);
+      expect(r.err).toContain('is paused');
+      expect(r.err).toContain('max_consecutive_failures 1');
+      expect(r.err).toContain('#9');
+      expect(r.err).toContain('--resume sets it active again');
+      expect(fs.readFileSync(file).equals(before)).toBe(true);
+      expect(snapshots(dir)).toEqual([]);
+    });
+  });
+
+  test('--apply --activate --stop-rules refuses an active initiative with an unrecorded live stop-rule pause (#3758)', () => {
+    withTempDir('initiative-design-cli-', (dir) => {
+      const file = path.join(dir, 'queue.json');
+      const rules = path.join(dir, 'rules.json');
+      const { pause_reason: _reason, ...broken } = paused({ status: 'active' });
+      fs.writeFileSync(file, JSON.stringify({ issues: { ...epic(), '3': ready() }, initiatives: { a: broken } }));
+      fs.writeFileSync(rules, JSON.stringify({ max_consecutive_failures: 5 }));
+      const before = fs.readFileSync(file);
+      const r = run(['--campaign-dir', dir, ...APPLY, '--initiative', 'a', '--stop-rules', rules]);
+      expect(r.code).toBe(1);
+      expect(r.err).toContain('is paused');
+      expect(r.err).toContain('max_consecutive_failures 1');
+      expect(r.err).toContain('--resume sets it active again');
+      expect(fs.readFileSync(file).equals(before)).toBe(true);
+      expect(snapshots(dir)).toEqual([]);
+    });
+  });
+
+  test('--apply --activate refuses an active initiative with an unrecorded live min_kpi_delta pause from a loop ledger (#3758)', () => {
+    withTempDir('initiative-design-cli-', (root) => {
+      const dir = path.join(root, '.blackhole');
+      fs.mkdirSync(path.join(dir, 'loops'), { recursive: true });
+      fs.mkdirSync(path.join(dir, 'metrics'), { recursive: true });
+      const file = path.join(dir, 'queue.json');
+      fs.writeFileSync(
+        file,
+        JSON.stringify({
+          issues: { ...epic(), '3': ready() },
+          initiatives: { a: { topic: 'T', status: 'active', stop_rules: { min_kpi_delta: 2 }, milestones: [{ id: 'M1', issues: [1, 2], status: 'pending' }] } },
+        }),
+      );
+      fs.writeFileSync(
+        path.join(dir, 'loops', 'debt.json'),
+        JSON.stringify({
+          id: 'debt',
+          metric_cmd: 'echo 1',
+          direction: 'lower',
+          min_delta: 1,
+          runs: 1,
+          guard_cmds: [],
+          guard_metrics: [],
+          metric_paths: [],
+          max_budget: { attempts: 3, minutes: 10 },
+          initiative: { id: 'a', milestone: 'M1' },
+          scope_version: 1,
+        }),
+      );
+      fs.writeFileSync(
+        path.join(dir, 'metrics', 'debt.jsonl'),
+        `${JSON.stringify({
+          date: '2026-12-20T00:00:00Z',
+          loop: 'debt',
+          commit: 'bbb',
+          base: 'aaa',
+          before: 10,
+          after: 9,
+          delta: -1,
+          verdict: 'kept',
+          command_hash: 'h',
+          method_version: '1',
+          scope_version: 1,
+          initiative: 'a',
+          milestone: 'M1',
+          pr: null,
+        })}\n`,
+      );
+      const before = fs.readFileSync(file);
+      const r = run(['--campaign-dir', dir, ...APPLY, '--initiative', 'a']);
+      expect(r.code).toBe(1);
+      expect(r.err).toContain('is paused');
+      expect(r.err).toContain('min_kpi_delta 2');
+      expect(r.err).toContain('--resume sets it active again');
+      expect(fs.readFileSync(file).equals(before)).toBe(true);
+      expect(snapshots(dir)).toEqual([]);
     });
   });
 

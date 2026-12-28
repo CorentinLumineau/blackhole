@@ -75,5 +75,36 @@
     ],
     "exit": 0,
     "stdout": "{\"recorded\":true,\"issue\":8,\"round\":\"exhausted\",\"review_iteration\":3}\n"
+  },
+  {
+    "step": 5,
+    "kind": "run",
+    "name": "settle-review",
+    "args": [
+      "--campaign-dir",
+      "<repo>/.blackhole",
+      "--pr",
+      "14",
+      "--answer",
+      "more-rounds"
+    ],
+    "exit": 1,
+    "stdout": "",
+    "stderr": "settle-review: the CI fix rounds of PR #14 are not exhausted\n"
+  },
+  {
+    "step": 6,
+    "kind": "run",
+    "name": "settle-review",
+    "args": [
+      "--campaign-dir",
+      "<repo>/.blackhole",
+      "--pr",
+      "14",
+      "--answer",
+      "accept"
+    ],
+    "exit": 0,
+    "stdout": "{\"settled\":true,\"pr\":14,\"answer\":\"accept\",\"issues\":[9]}\n"
   }
 ]

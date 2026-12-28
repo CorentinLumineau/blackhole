@@ -72,6 +72,24 @@ describe('buildComparison', () => {
     expect(table.pr_sizing_escape).toEqual(computePrSizingEscapeRate(queue, ledger, merged, null));
   });
 
+  test('counts issue_ref post-merge BLOCK regressions when PR body omits Closes #N and links only via queue.issues', () => {
+    const noBodyPrs = [
+      pr({ number: 100, headRefName: 'initiative/burn-m1', body: undefined }),
+      pr({ number: 200, body: 'Refactored without closing keyword' }),
+    ];
+    const blockLedger = {
+      findings: [
+        { severity: 'BLOCK', created_at: '2026-12-02T00:00:00Z', issue_ref: 10 },
+        { severity: 'BLOCK', created_at: '2026-12-02T00:00:00Z', issue_ref: 20 },
+      ],
+    };
+    const result = buildComparison({ prs: noBodyPrs, queue, ledger: blockLedger });
+    expect(result.initiative.post_merge_block).toBe(1);
+    expect(result.singleton.post_merge_block).toBe(1);
+    expect(result.pr_sizing_escape.grouped.post_merge_regressions).toBe(1);
+    expect(result.pr_sizing_escape.singleton.post_merge_regressions).toBe(1);
+  });
+
   test('unread facts are n/a', () => {
     const md = renderComparison(table);
     expect(table.singleton.ci_reds).toBe(0);
@@ -107,9 +125,78 @@ describe('CLI', () => {
     });
   });
 
+  const runAsync = async (args: string[]) => {
+    const proc = Bun.spawn(['bun', join(root, 'scripts/pilot-comparison.ts'), ...args], { cwd: root, stdout: 'pipe', stderr: 'pipe' });
+    const [exitCode, stdout, stderr] = await Promise.all([proc.exited, new Response(proc.stdout).text(), new Response(proc.stderr).text()]);
+    return { exitCode, stdout, stderr };
+  };
+
   test('exit codes', () => {
     expect(run(['--queue']).exitCode).toBe(2);
     expect(run(['--prs', '/nonexistent/prs.json']).exitCode).toBe(1);
+  });
+
+  test('rejects --json with a value via booleanFlag', async () => {
+    await withTempDirAsync('pilot-json-val-', async (dir) => {
+      const files = { prs: join(dir, 'prs.json'), queue: join(dir, 'queue.json'), ledger: join(dir, 'ledger.json') };
+      writeFileSync(files.prs, JSON.stringify(prs));
+      writeFileSync(files.queue, JSON.stringify(queue));
+      writeFileSync(files.ledger, JSON.stringify(ledger));
+      const base = ['--prs', files.prs, '--queue', files.queue, '--ledger', files.ledger];
+      const results = await Promise.all(['true', 'false', ''].map((bad) => runAsync([...base, '--json', bad])));
+      for (const res of results) {
+        expect(res.exitCode).toBe(2);
+        expect(res.stdout).toBe('');
+        expect(res.stderr).toContain('--json takes no value');
+      }
+    });
+  });
+
+  test('rejects unknown flags with exit 2', async () => {
+    await withTempDirAsync('pilot-unknown-', async (dir) => {
+      const files = { prs: join(dir, 'prs.json'), queue: join(dir, 'queue.json'), ledger: join(dir, 'ledger.json') };
+      writeFileSync(files.prs, JSON.stringify(prs));
+      writeFileSync(files.queue, JSON.stringify(queue));
+      writeFileSync(files.ledger, JSON.stringify(ledger));
+      const base = ['--prs', files.prs, '--queue', files.queue, '--ledger', files.ledger];
+      const cases = [['--initative', ['sweep']], ['--read_cap', ['10']], ['--bogus', []]] as const;
+      const results = await Promise.all(cases.map(([flag, extra]) => runAsync([...base, flag, ...extra]).then((res) => ({ flag, res }))));
+      for (const { flag, res } of results) {
+        expect(res.exitCode).toBe(2);
+        expect(res.stdout).toBe('');
+        expect(res.stderr).toContain('unknown flag(s):');
+        expect(res.stderr).toContain(flag);
+      }
+    });
+  });
+
+  test('rejects empty or whitespace-only --initiative and scope/cap values with exit 2', async () => {
+    await withTempDirAsync('pilot-empty-scope-', async (dir) => {
+      const files = { prs: join(dir, 'prs.json'), queue: join(dir, 'queue.json'), ledger: join(dir, 'ledger.json') };
+      writeFileSync(files.prs, JSON.stringify(prs));
+      writeFileSync(files.queue, JSON.stringify(queue));
+      writeFileSync(files.ledger, JSON.stringify(ledger));
+      const base = ['--prs', files.prs, '--queue', files.queue, '--ledger', files.ledger];
+      const flags = ['initiative', 'since', 'until', 'read-cap'] as const;
+      const cases = flags.flatMap((flag) => ['', '   '].map((bad) => ({ flag, args: [...base, `--${flag}`, bad] })));
+      const results = await Promise.all(cases.map(({ flag, args }) => runAsync(args).then((res) => ({ flag, res }))));
+      for (const { flag, res } of results) {
+        expect(res.exitCode).toBe(2);
+        expect(res.stdout).toBe('');
+        expect(res.stderr).toContain(`--${flag} requires a value`);
+      }
+    });
+  });
+
+  test('rejects empty or whitespace-only path flag values with exit 2', async () => {
+    const flags = ['prs', 'queue', 'ledger', 'campaign-dir'] as const;
+    const cases = flags.flatMap((flag) => ['', '   '].map((bad) => ({ flag, args: [`--${flag}`, bad] })));
+    const results = await Promise.all(cases.map(({ flag, args }) => runAsync(args).then((res) => ({ flag, res }))));
+    for (const { flag, res } of results) {
+      expect(res.exitCode).toBe(2);
+      expect(res.stdout).toBe('');
+      expect(res.stderr).toContain(`--${flag} requires a value`);
+    }
   });
 });
 

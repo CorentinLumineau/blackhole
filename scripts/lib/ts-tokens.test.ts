@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'bun:test';
-import { findMatchingClose, scanTopLevelPunct, tokenizeTsSource } from './ts-tokens.ts';
+import { findMatchingClose, scanTopLevelPunct, stripTsCommentsAndStrings, tokenizeTsSource, tokenizeTsSpans } from './ts-tokens.ts';
 
 describe('tokenizeTsSource', () => {
   test('strips line and block comments while keeping surrounding code tokens', () => {
@@ -92,5 +92,61 @@ describe('scanTopLevelPunct', () => {
     expect(scanTopLevelPunct(ltTokens, ltStart, ';', true)).toBe(-1);
     const ltSemi = scanTopLevelPunct(ltTokens, ltStart, ';', false);
     expect(ltTokens[ltSemi]).toEqual({ kind: 'punct', value: ';' });
+  });
+});
+
+describe('stripTsCommentsAndStrings', () => {
+  test('strips line, single-line, multiline, and unterminated block comments while preserving 1-to-1 line count', () => {
+    const src = [
+      'const a = 1; // trailing comment',
+      '/* multiline',
+      '   fs.writeFileSync(tmp, JSON.stringify(x));',
+      '*/',
+      'const b = /* inline */ 2;',
+      'const c = 3; /* unterminated',
+    ].join('\n');
+    const lines = stripTsCommentsAndStrings(src).split('\n');
+    expect(lines).toHaveLength(6);
+    expect(lines[0]).toContain('const a = 1;');
+    expect(lines[0]).not.toContain('trailing');
+    expect(lines[2].trim()).toBe('');
+    expect(lines[4]).toContain('const b =');
+    expect(lines[4]).toContain('2;');
+    expect(lines[4]).not.toContain('inline');
+    expect(lines[5]).toContain('const c = 3;');
+    expect(lines[5]).not.toContain('unterminated');
+  });
+
+  test('strips regex literals containing quotes or // so subsequent code on the same line stays intact', () => {
+    const src = 'const r = /"\\\'\\/\\//g; const x = JSON.stringify(data);';
+    const stripped = stripTsCommentsAndStrings(src);
+    expect(stripped).not.toContain('\\"');
+    expect(stripped).toContain('const x = JSON.stringify(data);');
+  });
+
+  test('preserves ${...} template expressions (including nested braces) across multiline templates', () => {
+    const src = [
+      'const out = `header with "quotes" // not comment',
+      '${(() => ({ v: JSON.stringify(data) }))().v}',
+      'footer`;',
+    ].join('\n');
+    const lines = stripTsCommentsAndStrings(src).split('\n');
+    expect(lines).toHaveLength(3);
+    expect(lines[0]).not.toContain('header');
+    expect(lines[1]).toContain('JSON.stringify(data)');
+    expect(lines[2]).not.toContain('footer');
+  });
+});
+
+describe('tokenizeTsSpans', () => {
+  test('attaches exact half-open source offsets while skipping comments', () => {
+    const src = "const x = /* block */ spawnSync('git', ['push']);";
+    const spans = tokenizeTsSpans(src);
+    const call = spans.find((t) => t.kind === 'ident' && t.value === 'spawnSync');
+    expect(call).toBeDefined();
+    expect(src.slice(call!.start, call!.end)).toBe('spawnSync');
+    const str = spans.find((t) => t.kind === 'string' && t.value === 'push');
+    expect(str).toBeDefined();
+    expect(src.slice(str!.start, str!.end)).toBe("'push'");
   });
 });

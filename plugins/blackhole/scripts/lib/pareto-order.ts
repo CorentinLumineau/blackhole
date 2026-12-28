@@ -1,5 +1,6 @@
+import { awaitsAcceptance } from './author-trust.ts';
 import { BEING_RESOLVED, DEFAULT_OWNER_GATE_LABEL, waitReason } from './campaign-status/blocked-classes.ts';
-import { DONE_STATUSES, openIssuesOfPr, unmetDependencies } from './campaign-status/queue.ts';
+import { DONE_STATUSES, isHandOverNote, isSameRepoKey, openIssuesOfPr, unmetDependencies } from './campaign-status/queue.ts';
 import type { Initiative, QueueIssue } from './campaign-status/types.ts';
 import { mergeNextOrder, trunkFixIssues, trunkFixOf } from './merge-next.ts';
 import type { PaceGateVerdict } from './pace-gate.ts';
@@ -75,6 +76,15 @@ const held = (reason: HeldReason): DrainStep => ({ kind: 'held', reason, weight:
  */
 const isOwnerHeld = (issue: QueueIssue, notes: string): boolean =>
   OWNER_GATE.test(notes) || (issue.status === 'blocked' && waitReason(issue, {}, null).owner);
+
+/**
+ * The note when somebody still has to answer it, or a trunk fix has to land, whatever happens to the CI rounds of the pull request; else null. A merge
+ * conflict is such a question while it blocks the entry. A drain token only names the next step, and a hand-over is written again by the merge protocol.
+ */
+export const standingNoteOf = (issue: QueueIssue): string | null => {
+  const notes = issue.notes ?? '';
+  return !isHandOverNote(notes) && (isOwnerHeld(issue, notes) || TRUNK_GATE.test(notes) || DELIVERED.test(notes) || (issue.status === 'blocked' && /merge-conflict-semantic/.test(notes))) ? notes : null;
+};
 
 /** An `ai-review:*` label verdict wins (ADR-026); the campaign's own `last_review` is the fallback for a repo with no such labels. */
 export const reviewVerdict = (issue: QueueIssue) => issue.pr_facts?.verdict ?? (issue.last_review ? CAMPAIGN_VERDICT[issue.last_review.status] : null);
@@ -186,6 +196,7 @@ export function readyHold(
   ownerGateLabel: string | null = DEFAULT_OWNER_GATE_LABEL,
 ): 'owner' | 'foreign' | 'trunk-fix' | null {
   const notes = issue.notes ?? '';
+  if (awaitsAcceptance(issue)) return 'owner';
   if (FOREIGN_HOLD.test(notes)) return 'foreign';
   if (OWNER_GATE.test(notes) || (issue.kind === 'audit' && AUDIT_DONE.test(notes))) return 'owner';
   if (ownerGateLabel && (issue.labels ?? []).includes(ownerGateLabel)) return 'owner';
@@ -200,6 +211,7 @@ export function heldOf(
 ): Array<{ issue: number; reason: HeldReason }> {
   const out: Array<{ issue: number; reason: HeldReason }> = [];
   for (const [key, issue] of Object.entries(issues)) {
+    if (!isSameRepoKey(key)) continue;
     const step = drainStep(issue);
     const reason = step ? (step.kind === 'held' ? step.reason : null) : issue.status === 'ready' ? readyHold(issue, ownerGateLabel) : null;
     if (reason) out.push({ issue: Number(key), reason });
@@ -238,7 +250,7 @@ export function waveOf(issues: Issues): { waves: Record<number, number>; cycles:
     waves[n] = wave;
     return wave;
   };
-  for (const key of Object.keys(issues).map(Number).sort((a, b) => a - b)) visit(key);
+  for (const key of Object.keys(issues).filter(isSameRepoKey).map(Number).sort((a, b) => a - b)) visit(key);
   return { waves, cycles: [...cycles].sort((a, b) => a - b) };
 }
 
@@ -267,7 +279,7 @@ export function orderIssues(issues: Issues, include: (issue: QueueIssue) => bool
     };
   };
   return Object.entries(issues)
-    .filter(([, i]) => include(i))
+    .filter(([k, i]) => isSameRepoKey(k) && include(i))
     .map(([n]) => Number(n))
     .sort((a, b) => {
       const [x, y] = [rank(a), rank(b)];
@@ -389,7 +401,7 @@ export function planWave(input: WaveInput): WavePlan {
     const ref = (n: number): Ref => ({ id: `${c.repo}#${n}`, repo: c.repo, issue: n });
     const hold = (n: number, reason: string, detail?: string[]) => held.push({ id: ref(n).id, issue: n, reason, ...(detail ? { detail } : {}) });
     for (const h of heldOf(c.issues, c.ownerGateLabel)) hold(h.issue, h.reason);
-    const p0 = Object.keys(c.issues).map(Number).filter((n) => c.issues[String(n)].labels?.includes(OPEN_PR_CAP_EXEMPT_LABEL));
+    const p0 = Object.keys(c.issues).filter(isSameRepoKey).map(Number).filter((n) => c.issues[String(n)].labels?.includes(OPEN_PR_CAP_EXEMPT_LABEL));
     const waiting = waitingOnMilestones(c.issues, c.initiatives ?? {}, [...trunkFixIssues(c.issues), ...p0]);
     for (const n of orderReady(c.issues, c.userQueueOrder, c.ownerGateLabel)) {
       if (skipped.has(ref(n).id)) continue;
@@ -462,7 +474,7 @@ export function planWave(input: WaveInput): WavePlan {
     const probe = {
       done: isDone,
       foreign: (i: QueueIssue) => { const s = drainStep(i); return s ? s.kind === 'held' && s.reason === 'foreign' : i.status === 'ready' && readyHold(i) === 'foreign'; },
-      candidate: isCandidate,
+      candidate: (i: QueueIssue) => isCandidate(i, c.ownerGateLabel),
     };
     for (const m of milestoneUnits(c.issues, c.initiatives, probe)) {
       for (const d of m.drops) milestoneDrops.push({ repo: c.repo, initiative: m.initiative, milestone: m.milestone, ...d });
@@ -484,9 +496,9 @@ export function planWave(input: WaveInput): WavePlan {
   if (input.sizing && resolveEffectiveMode(input.sizing).effective === 'milestone') {
     for (const c of campaigns) {
       const mine = cands.filter((x) => x.unit.repo === c.repo && x.unit.kind !== 'drain' && !x.unit.members && !apart.has(x.unit.id));
-      const keys = new Set(mine.map((x) => `${x.unit.kind}:${x.unit.step}`));
+      const keys = new Set(mine.map(shapeOf));
       for (const key of keys) {
-        const same = mine.filter((x) => `${x.unit.kind}:${x.unit.step}` === key);
+        const same = mine.filter((x) => shapeOf(x) === key);
         for (const g of proposeGroups(c.issues, { ...input.sizing, solo_paths: zonesOf(c).solo_paths }, same.map((x) => x.unit.issue), { defaultTouchPaths: c.defaultTouchPaths })) {
           if (g.members.length >= 2) absorb(c, same.find((x) => x.unit.issue === g.lead)!, g.members);
         }

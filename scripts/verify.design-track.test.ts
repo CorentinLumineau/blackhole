@@ -144,8 +144,8 @@ const realExpandIncludes = content.expandIncludes;
 const readOverrides = new Map<string, string>();
 mock.module('./lib/build/content.ts', () => ({
   ...content,
-  expandIncludes: (text: string, srcPath: string, ...rest: [string[]?, string[]?]) =>
-    readOverrides.get(path.relative(root, srcPath)) ?? realExpandIncludes(text, srcPath, ...rest),
+  expandIncludes: (...args: Parameters<typeof realExpandIncludes>) =>
+    readOverrides.get(path.relative(root, args[1])) ?? realExpandIncludes(...args),
 }));
 
 const PLAN_TEMPLATE = 'src/references/plan-template.md';

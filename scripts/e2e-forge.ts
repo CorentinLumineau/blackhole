@@ -17,20 +17,68 @@ import type { GhCommit, GhFile } from './lib/e2e/fake-forge-json.ts';
 export type ForgeCall = { statePath: string; logPath: string; argv: string[]; stdin?: string; via?: string; tool?: 'gh' | 'gt'; ctx?: ForgeContext; sandbox?: string };
 
 const BODY_FILE_FLAGS = new Set(['--body-file', '-F']);
+const PR_VALUE_FLAGS = new Set([
+  '-R', '--repo',
+  '-t', '--title',
+  '-b', '--body',
+  '-H', '--head',
+  '-B', '--base',
+  '-l', '--label',
+  '-a', '--assignee',
+  '-m', '--milestone',
+  '-p', '--project',
+  '-r', '--reviewer',
+  '-T', '--template',
+  '--recover',
+  '--add-assignee', '--remove-assignee',
+  '--add-label', '--remove-label',
+  '--add-project', '--remove-project',
+  '--add-reviewer', '--remove-reviewer',
+]);
+
+type BodyFileArg = { at: number; span: number; file: string };
+
+/** Locates `--body-file <path>` / `-F <path>` (or `--body-file=<path>` / `-F=<path>`) in flag position for
+ *  `gh pr create|edit`, skipping values of preceding value-taking flags and stopping at `--`. */
+const findBodyFileArg = (argv: string[]): BodyFileArg | undefined => {
+  if (argv[0] !== 'pr' || (argv[1] !== 'create' && argv[1] !== 'edit')) return undefined;
+  for (let i = 2; i < argv.length; i++) {
+    const arg = argv[i];
+    if (arg === '--') break;
+    if (BODY_FILE_FLAGS.has(arg)) {
+      if (i + 1 >= argv.length) return undefined;
+      return { at: i, span: 2, file: argv[i + 1] };
+    }
+    if (arg.startsWith('--body-file=')) return { at: i, span: 1, file: arg.slice('--body-file='.length) };
+    if (arg.startsWith('-F=')) return { at: i, span: 1, file: arg.slice('-F='.length) };
+    if (PR_VALUE_FLAGS.has(arg)) i++;
+  }
+  return undefined;
+};
 
 /** `gh pr create|edit --body-file <path>` (or `-F`, `-` for stdin) becomes `--body <text>`, read here so the fake forge
  *  itself stays a function of its argv; a file gh could not open is gh's exit 1. With a `sandbox` (a recorded run, whose
  *  forge state is committed) only a file of that run is read. */
 const readBodyFile = (argv: string[], stdin: string, sandbox?: string): { argv: string[] } | { error: string } => {
-  const at = argv.findIndex((a) => BODY_FILE_FLAGS.has(a));
-  if (argv[0] !== 'pr' || (argv[1] !== 'create' && argv[1] !== 'edit') || at < 0 || at + 1 >= argv.length) return { argv };
-  const file = argv[at + 1];
+  const found = findBodyFileArg(argv);
+  if (!found) return { argv };
+  const { at, span, file } = found;
+  if (file === '-') return { argv: [...argv.slice(0, at), '--body', stdin, ...argv.slice(at + span)] };
   // The path that is checked is the one that is read: the system follows a link before a later `..`, `path.resolve` does not.
   const target = path.resolve(file);
-  if (file !== '-' && sandbox && !isRunFile(target, sandbox)) return { error: `open ${file}: outside the sandbox of this recorded run\n` };
-  if (file === '' || (file !== '-' && !fs.existsSync(target))) return { error: `open ${file}: no such file or directory\n` };
-  const body = file === '-' ? stdin : fs.readFileSync(target, 'utf8');
-  return { argv: [...argv.slice(0, at), '--body', body, ...argv.slice(at + 2)] };
+  if (sandbox && !isRunFile(target, sandbox)) return { error: `open ${file}: outside the sandbox of this recorded run\n` };
+  if (file === '') return { error: `open ${file}: no such file or directory\n` };
+  try {
+    if (fs.statSync(target).isDirectory()) return { error: `read ${file}: is a directory\n` };
+    const body = fs.readFileSync(target, 'utf8');
+    return { argv: [...argv.slice(0, at), '--body', body, ...argv.slice(at + span)] };
+  } catch (err) {
+    const code = (err as NodeJS.ErrnoException).code;
+    if (code === 'EISDIR') return { error: `read ${file}: is a directory\n` };
+    if (code === 'ENOENT' || code === 'ENOTDIR') return { error: `open ${file}: no such file or directory\n` };
+    if (code === 'EACCES' || code === 'EPERM') return { error: `open ${file}: permission denied\n` };
+    return { error: `open ${file}: ${err instanceof Error ? err.message : String(err)}\n` };
+  }
 };
 
 /** One fake-forge call against the state and log files; shared by the shim and the scenario runner's scripted events. */
@@ -67,8 +115,8 @@ const localOrigin = (cwd?: string): string | undefined => {
   return gitDir && fs.existsSync(gitDir) ? gitDir : undefined;
 };
 
-const originGit = (gitDir: string, args: string[]) =>
-  spawnSync('git', ['--git-dir', gitDir, '-c', 'user.name=e2e-forge', '-c', 'user.email=e2e-forge@example.invalid', '-c', 'commit.gpgsign=false', ...args], { encoding: 'utf8' });
+const originGit = (gitDir: string, args: string[], input?: string) =>
+  spawnSync('git', ['--git-dir', gitDir, '-c', 'user.name=e2e-forge', '-c', 'user.email=e2e-forge@example.invalid', '-c', 'commit.gpgsign=false', ...args], { encoding: 'utf8', input });
 
 const branchSha = (gitDir: string, ref: string): string | undefined => {
   const res = originGit(gitDir, ['rev-parse', '--verify', '--quiet', '--end-of-options', `refs/heads/${ref}^{commit}`]);
@@ -149,12 +197,26 @@ export const originHeadSha =
     return gitDir ? branchSha(gitDir, ref) : undefined;
   };
 
+/** `originHeadSha` for one `gh` call: all branches come from one read at the first lookup, however many PRs are open. A later push or merge is not seen. */
+export const originHeadsOnce = (cwd?: string): ((ref: string) => string | undefined) => {
+  let heads: Map<string, string> | undefined;
+  const read = (): Map<string, string> => {
+    const gitDir = localOrigin(cwd);
+    const listed = gitDir ? originGit(gitDir, ['for-each-ref', '--format=%(objectname) %(refname:lstrip=2)', 'refs/heads']).stdout : '';
+    return new Map(listed.split('\n').filter(Boolean).map((line) => [line.slice(line.indexOf(' ') + 1), line.slice(0, line.indexOf(' '))]));
+  };
+  return (ref) => (heads ??= read()).get(ref);
+};
+
 /** `refs/pull/<number>/head` on a local origin, which the overlap gate fetches; a commit the origin lacks leaves its ref alone. */
 export const originPullHeads =
   (cwd?: string) =>
   (heads: Array<{ number: number; sha: string }>): void => {
     const gitDir = localOrigin(cwd);
     if (!gitDir) return;
+    const updates = heads.map(({ number, sha }) => `update refs/pull/${number}/head ${sha}\n`).join('');
+    if (originGit(gitDir, ['update-ref', '--stdin'], updates).status === 0) return;
+    // The write above is all or nothing: one ref that cannot be written would hold back those of the other PRs.
     for (const { number, sha } of heads) originGit(gitDir, ['update-ref', `refs/pull/${number}/head`, sha]);
   };
 
@@ -217,13 +279,13 @@ async function main(): Promise<void> {
     fs.appendFileSync(logPath, `${JSON.stringify({ op: 'unscripted', argv: [tool, ...argv] })}\n`);
     process.exit(UNSCRIPTED_STATUS);
   }
-  const bodyFromStdin = argv.some((a, i) => BODY_FILE_FLAGS.has(a) && argv[i + 1] === '-');
+  const bodyFromStdin = findBodyFileArg(argv)?.file === '-';
   const stdin = argv.includes('--input') || bodyFromStdin ? fs.readFileSync(0, 'utf8') : '';
   const ctx: ForgeContext =
     tool !== 'gh' ? {} : {
           ...(argv[0] === 'pr' && PR_CONTEXT_VERBS.has(argv[1]) ? { branch: currentBranch(), diff: originDiff() } : {}),
           ...(argv.includes('--jq') || argv.includes('-q') ? { jq: hostJq() } : {}),
-          headSha: originHeadSha(),
+          headSha: originHeadsOnce(),
           pullHeads: originPullHeads(),
           merge: originMerge(),
           files: originFiles(),

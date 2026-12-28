@@ -9,12 +9,14 @@ import type { ConceptApprovalRow } from './concept-rows.ts';
 
 // Mirrors the `route` object SSOT — `queue-dag.md` § `route` object. Field names and enum
 // values are frozen there; this type must not rename or add fields (V-INT-01 / V-DRY-01).
-// omits: needs_brainstorm, needs_analysis, docs_impact, ui, confidence.docs, confidence.brainstorm, confidence.analysis, confidence.ui — not read by campaign-status.ts's current consumers (V-SHAPE-01 declared narrowing).
+// omits: docs_impact, ui, confidence.docs, confidence.brainstorm, confidence.analysis, confidence.ui — not read by campaign-status.ts's current consumers (V-SHAPE-01 declared narrowing).
 export type Route = {
   needs_split?: boolean;
   needs_clarification?: boolean;
   needs_research?: boolean;
   needs_investigation?: boolean;
+  needs_analysis?: boolean;
+  needs_brainstorm?: boolean;
   needs_design?: boolean;
   task_type?: 'feature' | 'bugfix' | 'refactor' | 'docs';
   plan_mode?: 'skip' | 'quick' | 'full';
@@ -56,6 +58,12 @@ export type QueueIssue = {
   /** The number of acceptance criteria in the issue body (`acceptanceItems`), refreshed by the forge sync. */
   ac_count?: number;
   notes?: string | null;
+  /** The issue waits for the owner to accept its author (`author-trust.ts`): written by the forge sync alone, and never on a `ready`, `in-flight` or dispatched entry. */
+  awaiting_acceptance?: true;
+  /** What the entry had when that wait began: another wait, or a note a worker or the owner left (`asHeld`). */
+  held_from?: { status: 'ready' | 'blocked'; notes: string | null };
+  /** `textDigest` of the text the owner accepted; absent for a trusted author. */
+  accepted_text?: string;
   /** The park label the campaign wants on this entry while it is blocked (`needs-owner`, `awaiting-decision`, `blocked/<reason>`). */
   park_kind?: string;
   /** Forge labels mirrored by the forge sync; `in-progress:*` / `agent:*` name the lane that owns the issue. */
@@ -77,6 +85,8 @@ export type QueueIssue = {
   size?: string | null;
   review_iteration?: number;
   rounds_to_lgtm?: number;
+  /** The last red head a CI fix round was recorded for, once per head (`ci-diagnosis.md` § Fix-loop routing). */
+  last_ci_fix?: { pr: number; head_sha: string; at: string };
   reviewed_head_shas?: string[];
   stacked_on?: number | null;
   parent_tip_sha?: string | null;
@@ -256,7 +266,7 @@ export type OwnerDecision = {
   body_hashes?: Record<string, string>;
   /** On a hold: what keeps it apart from another hold of the same words (`stampRuling`). */
   nonce?: string;
-  /** On a release: the holds it saw in force (`holdInForce`). */
+  /** On a release: the holds that stood when it was recorded (`stands`). */
   releases?: string[];
 };
 

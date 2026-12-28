@@ -1,7 +1,8 @@
 import { isDeepStrictEqual } from 'util';
+import { isSameRepoKey } from './campaign-status/queue.ts';
 import type { CiWatch, QueueIssue, QueueJson } from './campaign-status/types.ts';
 import type { ForgeCheck } from './forge-adapter/types.ts';
-import { ciVerdict, gateCheck, PASSING, type CiVerdict } from './merge-gate/ci-verdict.ts';
+import { ciVerdict, gateCheck, PASSING, withoutSupersededRuns, type CiVerdict } from './merge-gate/ci-verdict.ts';
 import { isCiRead } from './pareto-order.ts';
 
 // `pipeline.ci_mode: async` (`ci-pipeline.md`): what a campaign remembers about the remote CI of its open pull
@@ -61,8 +62,12 @@ function withStuck(watch: CiWatch, now: string): CiWatch {
  */
 export function drainVerdict(checks: ForgeCheck[], options: { requiredChecks?: string[]; ignoredChecks?: string[]; gateWorkflows?: string[] }): CiVerdict {
   const isGate = gateCheck(options.gateWorkflows ?? []);
-  const refused = new Set(checks.filter((c) => isGate(c.name) && c.status === 'COMPLETED' && !PASSING.has(c.conclusion ?? '')).map((c) => c.name));
-  return ciVerdict(checks.filter((c) => !refused.has(c.name)), {
+  const isRefusedGate = (c: ForgeCheck): boolean => isGate(c.name) && c.status === 'COMPLETED' && !PASSING.has(c.conclusion ?? '');
+  const current = withoutSupersededRuns(checks);
+  const remaining = current.filter((c) => !isRefusedGate(c));
+  const keptNames = new Set(remaining.map((c) => c.name));
+  const refused = new Set(current.filter((c) => isRefusedGate(c) && !keptNames.has(c.name)).map((c) => c.name));
+  return ciVerdict(remaining, {
     requiredChecks: (options.requiredChecks ?? []).filter((name) => !refused.has(name)),
     ignoredChecks: options.ignoredChecks,
   });
@@ -72,7 +77,7 @@ export function drainVerdict(checks: ForgeCheck[], options: { requiredChecks?: s
 export function watchedPrs(issues: Record<string, QueueIssue>): Map<number, number[]> {
   const out = new Map<number, number[]>();
   for (const [key, issue] of Object.entries(issues)) {
-    if (typeof issue.pr !== 'number' || !isCiRead(issue)) continue;
+    if (!isSameRepoKey(key) || typeof issue.pr !== 'number' || !isCiRead(issue)) continue;
     out.set(issue.pr, [...(out.get(issue.pr) ?? []), Number(key)]);
   }
   return out;
@@ -97,6 +102,7 @@ export function planCiDrain({ queue, reads, waves = [], now }: { queue: QueueJso
     written = true;
   };
   for (const [key, issue] of Object.entries(issues)) {
+    if (!isSameRepoKey(key)) continue;
     if (issue.status === 'merged' && issue.ci_watch && issue.ci_watch.state !== 'merged') put(Number(key), { ...issue.ci_watch, state: 'merged' });
   }
   for (const [pr, members] of watchedPrs(issues)) {

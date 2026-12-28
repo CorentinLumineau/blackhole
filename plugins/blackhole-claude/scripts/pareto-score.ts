@@ -4,7 +4,8 @@ import * as path from 'path';
 import { parseFlags, unknownFlagKeys } from './lib/argv-flags.ts';
 import { adapterForCampaign } from './lib/forge-adapter/for-campaign.ts';
 import type { ForgeAdapter } from './lib/forge-adapter/types.ts';
-import type { QueueJson } from './lib/campaign-status/types.ts';
+import { awaitsAcceptance } from './lib/author-trust.ts';
+import type { QueueIssue, QueueJson } from './lib/campaign-status/types.ts';
 import { PARETO_MAX_AGE_DAYS } from './lib/config-defaults.ts';
 import { readJsonFile } from './lib/fs.ts';
 import { applyScores, DuplicateScoreError, findParetoLineViolations, ISSUE_LIMIT, parseScores, scoreRequests, type ApplyOutcome, type ParetoViolation, type ScoreRequest } from './lib/pareto-score.ts';
@@ -45,9 +46,13 @@ export async function runDetect(campaignDir: string, opts: RunOptions = {}): Pro
 
 /** Open `ready` issues whose `Pareto:` line or bucket label is missing or wrong (V-PARETO-02); empty means the forge agrees with the scale. */
 export async function runVerify(campaignDir: string, opts: { adapter?: ForgeAdapter } = {}): Promise<ParetoViolation[]> {
-  const { adapter } = load(campaignDir, opts.adapter);
-  const ready = (await adapter.issueList({ state: 'open', limit: ISSUE_LIMIT })).filter((i) => i.state === 'OPEN' && i.labels.some((l) => l.name === 'ready'));
-  return findParetoLineViolations(ready.map((i) => ({ number: i.number, body: i.body ?? '', labels: i.labels.map((l) => l.name) })));
+  const { queue, adapter } = load(campaignDir, opts.adapter);
+  const entryOf = (n: number): QueueIssue | undefined => queue.issues?.[String(n)];
+  const ready = (await adapter.issueList({ state: 'open', limit: ISSUE_LIMIT })).filter((i) => i.state === 'OPEN' && i.labels.some((l) => l.name === 'ready') && !awaitsAcceptance(entryOf(i.number)));
+  return findParetoLineViolations(ready.map((i) => {
+    const entry = entryOf(i.number);
+    return { number: i.number, body: i.body ?? '', labels: i.labels.map((l) => l.name), ...(entry?.accepted_text !== undefined && entry.pareto ? { score: entry.pareto } : {}) };
+  }));
 }
 
 export async function runApply(campaignDir: string, scoresFile: string, opts: RunOptions = {}): Promise<ApplyOutcome[]> {
@@ -67,15 +72,22 @@ async function main(): Promise<void> {
   const flags = parseFlags(rest);
   const unknown = unknownFlagKeys(flags, ['campaign-dir', 'scores-file', 'max-age-days']);
   const problems = unknown.length ? [`Unknown flag(s): ${unknown.join(', ')}`] : [];
+  const campaignDirFlag = flags['campaign-dir'];
+  if (campaignDirFlag !== undefined && (typeof campaignDirFlag !== 'string' || campaignDirFlag.trim() === '')) {
+    problems.push(`Invalid --campaign-dir: ${String(campaignDirFlag)}`);
+  }
   const scoresFile = flags['scores-file'];
+  if (scoresFile !== undefined && (typeof scoresFile !== 'string' || scoresFile.trim() === '')) {
+    problems.push(`Invalid --scores-file: ${String(scoresFile)}`);
+  }
   const maxAgeFlag = flags['max-age-days'];
-  const maxAge = typeof maxAgeFlag === 'string' ? Number(maxAgeFlag) : undefined;
+  const maxAge = typeof maxAgeFlag === 'string' && maxAgeFlag.trim() !== '' ? Number(maxAgeFlag) : undefined;
   if (maxAgeFlag !== undefined && !(maxAge !== undefined && Number.isFinite(maxAge) && maxAge >= 0)) problems.push(`Invalid --max-age-days: ${String(maxAgeFlag)}`);
-  if (problems.length || !['detect', 'apply', 'verify'].includes(command ?? '') || (command === 'apply' && typeof scoresFile !== 'string')) {
+  if (problems.length || !['detect', 'apply', 'verify'].includes(command ?? '') || (command === 'apply' && (typeof scoresFile !== 'string' || scoresFile.trim() === ''))) {
     console.error(`${problems.length ? `${problems.join('\n')}\n` : ''}${USAGE}`);
     process.exit(2);
   }
-  const dir = path.resolve(process.cwd(), typeof flags['campaign-dir'] === 'string' ? flags['campaign-dir'] : '.blackhole');
+  const dir = path.resolve(process.cwd(), typeof campaignDirFlag === 'string' ? campaignDirFlag : '.blackhole');
   try {
     if (command === 'verify') {
       const violations = await runVerify(dir);

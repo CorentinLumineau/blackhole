@@ -87,11 +87,22 @@ describe('runClaimLabels', () => {
     expect(report).toEqual({ claimed: [], failed: [{ issue: 10, label: 'in-progress:claude', error: 'forge down for 10' }] });
   });
 
-  test.each([[['--campaign-dir', '.']], [['--issue', 'abc']], [['--issue', '0']], [['--issue', '5', '--nope', 'x']], [['--issue']]])(
+  test.each([
+    [['--campaign-dir', '.']],
+    [['--issue', 'abc']],
+    [['--issue', '0']],
+    [['--issue', '5', '--nope', 'x']],
+    [['--issue']],
+    [['--issue', '10', '--campaign-dir', '']],
+    [['--issue', '10', '--campaign-dir', '   ']],
+    [['--issue', '10', '--campaign-dir']],
+  ])(
     'bad usage %p is a UsageError',
     async (argv) => {
       write({ claim_labels: ['a'] });
-      await expect(runClaimLabels(argv, { adapter: fake().adapter })).rejects.toBeInstanceOf(UsageError);
+      const f = fake();
+      await expect(runClaimLabels(argv, { adapter: f.adapter })).rejects.toBeInstanceOf(UsageError);
+      expect(f.calls).toEqual([]);
     },
   );
 
@@ -164,5 +175,22 @@ describe('applyClaimLabels', () => {
     };
     expect(await applyClaimLabels(adapter, 7, ['a', 'b'])).toEqual({ claimed: [{ issue: 7, label: 'b' }], failed: [{ issue: 7, label: 'a', error: 'nope' }] });
     expect(calls).toEqual(['b']);
+  });
+});
+
+describe('claim-labels CLI', () => {
+  const runCli = (...argv: string[]) =>
+    spawnSync('bun', ['run', path.join(import.meta.dirname, 'claim-labels.ts'), ...argv], { encoding: 'utf8' });
+
+  test.each([
+    [['--issue', '10', '--campaign-dir', '']],
+    [['--issue', '10', '--campaign-dir', '   ']],
+    [['--issue', '10', '--campaign-dir']],
+  ])('rejects empty or valueless --campaign-dir %p with exit 2', (argv) => {
+    const r = runCli(...argv);
+    expect(r.status).toBe(2);
+    expect(r.stderr).toContain('--campaign-dir needs a value');
+    expect(r.stderr).toContain('usage: claim-labels.ts');
+    expect(r.stdout).toBe('');
   });
 });

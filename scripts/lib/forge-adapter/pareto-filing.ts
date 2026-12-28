@@ -12,9 +12,14 @@ export async function rescoreIssue(adapter: ForgeAdapter, issue: Pick<ForgeIssue
   const annotated = scoring.rationale === undefined ? issue.body : upsertRationaleLine(issue.body, scoring.rationale);
   const body = upsertParetoLine(annotated, scoring);
   if (body !== issue.body) await adapter.issueEdit(issue.number, { body });
-  const { add, remove } = reconcileParetoLabels(issue.labels.map((l) => l.name), paretoPriority(scoring.gain, scoring.effort));
+  return (await labelScore(adapter, issue, scoring)) || body !== issue.body;
+}
+
+/** The label half of `rescoreIssue`, alone on an issue whose body is not the campaign's to edit. Returns true when it wrote. */
+export async function labelScore(adapter: ForgeAdapter, issue: Pick<ForgeIssue, 'number' | 'labels'>, { gain, effort }: Scoring): Promise<boolean> {
+  const { add, remove } = reconcileParetoLabels(issue.labels.map((l) => l.name), paretoPriority(gain, effort));
   const entity = { type: 'issue' as const, number: issue.number };
   if (remove.length) await adapter.labelRemove(entity, remove);
   if (add.length) await adapter.labelAdd(entity, add);
-  return body !== issue.body || remove.length > 0 || add.length > 0;
+  return remove.length > 0 || add.length > 0;
 }

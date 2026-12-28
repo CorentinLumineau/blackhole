@@ -1,7 +1,8 @@
-import { afterEach, beforeEach, describe, expect, test } from 'bun:test';
+import { afterEach, beforeEach, describe, expect, spyOn, test } from 'bun:test';
 import * as fs from 'fs';
 import * as path from 'path';
 import { makeTempDir } from './lib/fs.ts';
+import { USAGE, main } from './record-review.ts';
 
 // CLI contract for scripts/record-review.ts against a tmp campaign dir.
 const root = path.resolve(import.meta.dirname);
@@ -116,6 +117,42 @@ describe('record-review CLI', () => {
     expect([read('queue.json'), read('findings-ledger.json')]).toEqual(before);
   });
 
+  test('--comment-file receives the pull request comment of the recorded verdict, and a repeat writes none', async () => {
+    const file = aggFile({ status: 'changes_requested', findings: [finding] });
+    const comment = path.join(dir, 'comment.md');
+    const flags = ['--reviewer-agent', 'blackhole:reviewer', '--comment-file', comment];
+    const first = await record(file, flags);
+    expect(first.code).toBe(0);
+    expect(JSON.parse(first.stdout)).toEqual({ recorded: true, issue: 7, status: 'changes_requested', appended: 1, resolved: 0 });
+    const text = fs.readFileSync(comment, 'utf-8');
+    expect(text.split('\n')[0]).toBe(`<!-- blackhole:review head=${HEAD} status=changes_requested reviewer=blackhole:reviewer -->`);
+    expect(text).toContain('Open findings: 1 WARN.');
+    fs.rmSync(comment);
+    expect(JSON.parse((await record(file, flags)).stdout)).toEqual({ recorded: false, issue: 7 });
+    expect(fs.existsSync(comment)).toBe(false);
+  });
+
+  test('a refused record writes no comment', async () => {
+    const comment = path.join(dir, 'comment.md');
+    expect((await record(aggFile({ status: 'error', findings: [] }), ['--comment-file', comment])).code).toBe(1);
+    expect(fs.existsSync(comment)).toBe(false);
+  });
+
+  test('a comment that cannot be written records nothing, so the verdict can be recorded again', async () => {
+    const before = [read('queue.json'), read('findings-ledger.json')];
+    const file = aggFile({ status: 'approved', findings: [] });
+    const r = await record(file, ['--comment-file', path.join(dir, 'missing', 'comment.md')]);
+    expect(r.code).toBe(1);
+    expect([read('queue.json'), read('findings-ledger.json')]).toEqual(before);
+    expect(JSON.parse((await record(file, ['--comment-file', path.join(dir, 'comment.md')])).stdout)).toMatchObject({ recorded: true });
+  });
+
+  test('--comment-file without a path exits 2 and records nothing', async () => {
+    const before = read('queue.json');
+    expect((await record(aggFile({ status: 'approved', findings: [] }), ['--comment-file'])).code).toBe(2);
+    expect(read('queue.json')).toBe(before);
+  });
+
   test('a second identical record exits 0 with recorded:false and writes nothing', async () => {
     const file = aggFile({ status: 'changes_requested', findings: [finding] });
     await record(file);
@@ -172,5 +209,88 @@ describe('record-review CLI', () => {
   test('exit 2 on an unknown flag', async () => {
     const r = await record(aggFile({}), ['--bogus', '1']);
     expect(r.code).toBe(2);
+  });
+
+  test('valueless, empty, or whitespace --reviewer-file exits 2 and writes nothing (#3703)', async () => {
+    const file = aggFile({ status: 'approved', findings: [] });
+    const before = [read('queue.json'), read('findings-ledger.json')];
+    const cases: string[][] = [
+      ['--reviewer-file'],
+      ['--reviewer-file', '--reviewer-agent', 'blackhole:reviewer'],
+      ['--reviewer-file', ''],
+      ['--reviewer-file', '   '],
+    ];
+    for (const extra of cases) {
+      const r = await record(file, extra);
+      expect(r.code).toBe(2);
+      expect(r.stdout).toBe('');
+      expect(r.stderr).toContain('--reviewer-file');
+      expect(r.stderr).toContain(USAGE);
+      expect([read('queue.json'), read('findings-ledger.json')]).toEqual(before);
+    }
+  });
+
+  test('valueless, empty, or whitespace --reviewer-agent exits 2 without writing reviewer=true (#3703)', async () => {
+    const file = aggFile({ status: 'approved', findings: [] });
+    const comment = path.join(dir, 'comment.md');
+    const before = [read('queue.json'), read('findings-ledger.json')];
+    const cases: string[][] = [
+      ['--reviewer-agent'],
+      ['--reviewer-agent', '--comment-file', comment],
+      ['--reviewer-agent', '', '--comment-file', comment],
+      ['--reviewer-agent', '   ', '--comment-file', comment],
+      ['--reviewer-file', '--reviewer-agent', '--comment-file', comment],
+    ];
+    for (const extra of cases) {
+      const r = await record(file, extra);
+      expect(r.code).toBe(2);
+      expect(r.stdout).toBe('');
+      expect(r.stderr).toContain(USAGE);
+      expect(fs.existsSync(comment)).toBe(false);
+      expect([read('queue.json'), read('findings-ledger.json')]).toEqual(before);
+    }
+  });
+
+  test('valueless, empty, or whitespace --aggregate-file and empty/whitespace --comment-file exit 2 (#3703)', async () => {
+    const file = aggFile({ status: 'approved', findings: [] });
+    const before = [read('queue.json'), read('findings-ledger.json')];
+    const aggCases: string[][] = [
+      ['--campaign-dir', dir, '--issue', '7', '--pr', '12', '--head', HEAD, '--aggregate-file'],
+      ['--campaign-dir', dir, '--issue', '7', '--pr', '12', '--head', HEAD, '--aggregate-file', ''],
+      ['--campaign-dir', dir, '--issue', '7', '--pr', '12', '--head', HEAD, '--aggregate-file', '   '],
+    ];
+    for (const args of aggCases) {
+      const r = await run(args);
+      expect(r.code).toBe(2);
+      expect(r.stderr).toContain('--aggregate-file');
+      expect([read('queue.json'), read('findings-ledger.json')]).toEqual(before);
+    }
+    for (const bad of ['', '   ']) {
+      const r = await record(file, ['--comment-file', bad]);
+      expect(r.code).toBe(2);
+      expect(r.stderr).toContain('--comment-file');
+      expect([read('queue.json'), read('findings-ledger.json')]).toEqual(before);
+    }
+  });
+
+  test('importing scripts/record-review.ts has no side effects and main() returns exit codes directly (#3703)', () => {
+    const imported = Bun.spawnSync(
+      [process.execPath, '-e', `const mod = await import(${JSON.stringify(script)}); console.log(typeof mod.main);`],
+      { stderr: 'pipe', stdout: 'pipe' },
+    );
+    expect(imported.exitCode).toBe(0);
+    expect(imported.stdout.toString().trim()).toBe('function');
+    expect(imported.stderr.toString()).toBe('');
+
+    const file = aggFile({ status: 'approved', findings: [] });
+    const logSpy = spyOn(console, 'log').mockImplementation(() => {});
+    const errSpy = spyOn(console, 'error').mockImplementation(() => {});
+    try {
+      expect(main(['--campaign-dir', dir, '--issue', '7', '--pr', '12', '--head', HEAD, '--aggregate-file', file, '--reviewer-agent'])).toBe(2);
+      expect(main(['--campaign-dir', dir, '--issue', '7', '--pr', '12', '--head', HEAD, '--aggregate-file', file])).toBe(0);
+    } finally {
+      logSpy.mockRestore();
+      errSpy.mockRestore();
+    }
   });
 });

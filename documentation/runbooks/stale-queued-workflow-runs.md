@@ -42,7 +42,7 @@ Flags:
 | Flag | Default | Meaning |
 |------|---------|---------|
 | `--dry-run` / `--apply` | (required, pick one) | Preview vs remediate |
-| `--repo` | `origin` remote | `owner/name` |
+| `--repo` | GitHub `origin` of the current directory | `owner/name` |
 | `--min-age-hours` | `24` | Only inspect jobs when queued run is at least this old |
 | `--max-pages` | `5` | Cap on `actions/runs?status=queued` pages (100 runs each) |
 

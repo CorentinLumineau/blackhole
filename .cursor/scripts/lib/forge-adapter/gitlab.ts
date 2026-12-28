@@ -1,6 +1,6 @@
 import { runGlab, runGlabJson, runGlabText } from './glab-cli.ts';
 import { forgeSpawnFailure } from './spawn.ts';
-import { claimIssue, latestClosingPrActivity, releaseIssue, type ClaimOps } from './claim.ts';
+import { claimIssue, readClosingPrActivity, releaseIssue, type ClaimOps } from './claim.ts';
 import {
   clearPhase as clearTargetPhase,
   setPhase as setTargetPhase,
@@ -23,6 +23,7 @@ import type {
   ForgeAdapter,
   ForgeDependencies,
   SubIssueList,
+  ForgeAuthor,
   ForgeAuthStatus,
   ForgeCheck,
   ForgeIssue,
@@ -48,7 +49,10 @@ type GlabIssueRow = {
   closed_at?: string | null;
   updated_at?: string | null;
   assignees?: Array<{ id?: number; username?: string }> | null;
+  author?: GlabUser | null;
 };
+
+type GlabUser = { id?: number; username?: string };
 
 type GlabMrRow = {
   iid?: number;
@@ -72,10 +76,11 @@ type GlabMrRow = {
   has_conflicts?: boolean;
   merge_status?: string;
   draft?: boolean;
+  author?: GlabUser | null;
 };
 
 /** One row of a merge-request or issue notes listing. */
-type GlabNote = { id: number; body?: string | null; created_at?: string | null; system?: boolean; author?: { id?: number; username?: string } | null };
+type GlabNote = { id: number; body?: string | null; created_at?: string | null; system?: boolean; author?: GlabUser | null };
 
 /** One row of `GET merge_requests/:iid/blocks`: a merge request that blocks this one. */
 type GlabBlockRow = { id: number; blocking_merge_request: { iid: number; references?: { full?: string } } };
@@ -157,6 +162,9 @@ function mrNumber(row: GlabMrRow): number {
   return row.iid ?? row.number ?? 0;
 }
 
+const authorFacts = ({ author }: { author?: GlabUser | null }): Pick<ForgeIssue, 'author'> =>
+  author?.username ? { author: { login: author.username, ...(author.id === undefined ? {} : { id: author.id }) } } : {};
+
 function mapIssue(row: GlabIssueRow): ForgeIssue {
   const state = (row.state ?? 'opened').toUpperCase();
   return {
@@ -169,6 +177,7 @@ function mapIssue(row: GlabIssueRow): ForgeIssue {
     ...(row.assignees ? { assignees: row.assignees.map((a) => a.username ?? '').filter(Boolean) } : {}),
     ...(row.updated_at ? { updatedAt: row.updated_at } : {}),
     ...(row.closed_at ? { closedAt: row.closed_at } : {}),
+    ...authorFacts(row),
   };
 }
 
@@ -193,6 +202,7 @@ function mapMr(row: GlabMrRow): ForgePr {
     ...(row.updated_at ? { updatedAt: row.updated_at } : {}),
     mergeable: row.has_conflicts ? false : undefined,
     draft: row.draft,
+    ...authorFacts(row),
   };
 }
 
@@ -469,9 +479,18 @@ export class GitLabForgeAdapter implements ForgeAdapter {
     return `projects/${encodeURIComponent(this.repo)}/issues/${issue}/notes`;
   }
 
-  private mapGlabNotes(notes: GlabNote[]): IssueComment[] {
+  associationReader(): (author: ForgeAuthor) => Promise<string> {
+    const read = this.accessReader();
+    return async ({ login, id }) => {
+      if (id === undefined) throw new Error(`GitLab gave no user id for ${login}`);
+      return read(id);
+    };
+  }
+
+  /** No GitLab row carries an author-association field, so it comes from the project access level: a 404 means "not a member" (`NONE`), any other failure throws. */
+  private accessReader(): (authorId: number) => string {
     const associations = new Map<number, string>();
-    const associationOf = (authorId: number): string => {
+    return (authorId) => {
       const known = associations.get(authorId);
       if (known) return known;
       let level = 0;
@@ -484,6 +503,10 @@ export class GitLabForgeAdapter implements ForgeAdapter {
       associations.set(authorId, association);
       return association;
     };
+  }
+
+  private mapGlabNotes(notes: GlabNote[]): IssueComment[] {
+    const associationOf = this.accessReader();
     return notes.map((n) => ({
       id: n.id,
       body: n.body ?? '',
@@ -492,11 +515,7 @@ export class GitLabForgeAdapter implements ForgeAdapter {
     }));
   }
 
-  /**
-   * GitLab notes carry no author-association field, so it comes from the author's project access
-   * level (one lookup per distinct author). A system note or an author-less note answers `null`; a
-   * 404 means "not a member" (`NONE`); any other failure throws, so an unread level is never an owner's.
-   */
+  /** One access lookup per distinct author (`accessReader`). A system note or an author-less note answers `null`. */
   async issueComments(issue: number): Promise<IssueComment[]> {
     return this.mapGlabNotes(this.listNotesRaw(issue));
   }
@@ -570,7 +589,7 @@ export class GitLabForgeAdapter implements ForgeAdapter {
         const mapped = mapIssue(glabApiJson<GlabIssueRow>(endpoint(issue)));
         return { state: mapped.state, labels: mapped.labels.map((l) => l.name), assignees: mapped.assignees ?? [], updatedAt: mapped.updatedAt };
       },
-      prActivity: async (issue) => latestClosingPrActivity(await this.prList({ state: 'open', limit: 100 }), issue),
+      prActivity: async (issue, trusted) => readClosingPrActivity(await this.prList({ state: 'open', limit: 100 }), issue, this.associationReader(), trusted),
       ensureLabel: async () => {},
       labelAdd: (issue, label) => this.labelAdd({ type: 'issue', number: issue }, [label]),
       labelRemove: (issue, label) => this.labelRemove({ type: 'issue', number: issue }, [label]),

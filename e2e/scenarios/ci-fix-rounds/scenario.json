@@ -63,19 +63,44 @@
         "--diagnosis-file",
         ".blackhole/diagnosis-genuine.json"
       ]
+    },
+    {
+      "run": "settle-review",
+      "args": [
+        "--campaign-dir",
+        "<repo>/.blackhole",
+        "--pr",
+        "14",
+        "--answer",
+        "more-rounds"
+      ],
+      "expect_exit": 1
+    },
+    {
+      "run": "settle-review",
+      "args": [
+        "--campaign-dir",
+        "<repo>/.blackhole",
+        "--pr",
+        "14",
+        "--answer",
+        "accept"
+      ]
     }
   ],
   "assert": [
     {
       "golden": "trace.json",
       "covers": [
-        "script:record-ci-fix"
+        "script:record-ci-fix",
+        "script:settle-review"
       ]
     },
     {
       "golden": "queue.json",
       "covers": [
-        "script:record-ci-fix"
+        "script:record-ci-fix",
+        "script:settle-review"
       ]
     }
   ]

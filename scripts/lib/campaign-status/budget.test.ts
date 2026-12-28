@@ -195,6 +195,94 @@ describe('readBudgetPanel', () => {
     expect(panel.stale).toBeNull();
   });
 
+  it('keeps the stale weekly reading and target line when observed_at is older than mtime (#3801)', () => {
+    const cache = path.join(dir, 'rate-limits.json');
+    fs.writeFileSync(
+      cache,
+      JSON.stringify({
+        rate_limits: { seven_day: { used_percentage: 21, resets_at: NOW + WEEK / 2 } },
+        source: 'rate_limit_event',
+        observed_at: NOW - 700,
+      }),
+    );
+    fs.utimesSync(cache, NOW, NOW);
+    const panel = readBudgetPanel(
+      { resource_policy: { pace: { cache_path: cache } }, usage_budget: { weekly: { target_at_reset: 45 } } },
+      'claude',
+      NOW,
+    );
+    expect(panel.probed).toBe(false);
+    expect(panel.reason).toBe('rate-limit cache stale (700s > 600s)');
+    expect(panel.stale).toEqual({
+      weekly_pct: 21,
+      read_at: new Date((NOW - 700) * 1000).toISOString(),
+      age_seconds: 700,
+      target_line_pct: 22.5,
+    });
+    expect(lines(panel)[0]).toBe('Usage: weekly 21% at Fri 15 Jan 07:48 UTC, 12m old (stale); target line 22.5% now');
+  });
+
+  it('uses observed_at for ageSeconds so a sole history entry is deduplicated instead of fabricating ACCELERATE (#3801)', () => {
+    const cache = path.join(dir, 'rate-limits.json');
+    const reset = NOW + WEEK / 2;
+    fs.writeFileSync(
+      cache,
+      JSON.stringify({
+        rate_limits: { seven_day: { used_percentage: 36, resets_at: reset } },
+        source: 'rate_limit_event',
+        observed_at: NOW - 300,
+      }),
+    );
+    fs.utimesSync(cache, NOW, NOW);
+    const historyPath = path.join(dir, 'usage-history.jsonl');
+    appendUsageReading(historyPath, { observed_at: NOW - 300, used_percentage: 36, resets_at: reset });
+    const panel = readBudgetPanel(
+      { resource_policy: { pace: { cache_path: cache } }, usage_budget: { weekly: { target_at_reset: 100 } } },
+      'claude',
+      NOW,
+      historyPath,
+    );
+    expect(panel.probed).toBe(true);
+    expect(panel.age_seconds).toBe(300);
+    expect(panel.pace.verdict).toBe('unknown');
+    expect(panel.pace.recent_pct_per_hour).toBeNull();
+    expect(panel.pace.reason).toBe('fewer than 2 weekly readings in this window');
+  });
+
+  it('falls back to file mtime when observed_at is absent for both fresh and stale caches (#3801)', () => {
+    const reset = NOW + WEEK / 2;
+    const freshCache = path.join(dir, 'fresh-no-observed-at.json');
+    fs.writeFileSync(freshCache, JSON.stringify({ rate_limits: { seven_day: { used_percentage: 36, resets_at: reset } } }));
+    fs.utimesSync(freshCache, NOW - 180, NOW - 180);
+    const historyPath = path.join(dir, 'usage-history.jsonl');
+    appendUsageReading(historyPath, { observed_at: NOW - 180, used_percentage: 36, resets_at: reset });
+    const fresh = readBudgetPanel(
+      { resource_policy: { pace: { cache_path: freshCache } }, usage_budget: { weekly: { target_at_reset: 100 } } },
+      'claude',
+      NOW,
+      historyPath,
+    );
+    expect(fresh.probed).toBe(true);
+    expect(fresh.age_seconds).toBe(180);
+    expect(fresh.pace.verdict).toBe('unknown');
+
+    const staleCache = path.join(dir, 'stale-no-observed-at.json');
+    fs.writeFileSync(staleCache, JSON.stringify({ rate_limits: { seven_day: { used_percentage: 21, resets_at: reset } } }));
+    fs.utimesSync(staleCache, NOW - 900, NOW - 900);
+    const stale = readBudgetPanel(
+      { resource_policy: { pace: { cache_path: staleCache } }, usage_budget: { weekly: { target_at_reset: 45 } } },
+      'claude',
+      NOW,
+    );
+    expect(stale.probed).toBe(false);
+    expect(stale.stale).toEqual({
+      weekly_pct: 21,
+      read_at: new Date((NOW - 900) * 1000).toISOString(),
+      age_seconds: 900,
+      target_line_pct: 22.5,
+    });
+  });
+
   it('cursor: not probed, with the reason no usage source is readable there', () => {
     const cache = path.join(dir, 'rate-limits.json');
     fs.writeFileSync(cache, JSON.stringify({ rate_limits: { seven_day: { used_percentage: 21, resets_at: NOW + 50 * HOUR } } }));

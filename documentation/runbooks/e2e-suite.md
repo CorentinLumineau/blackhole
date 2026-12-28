@@ -220,7 +220,8 @@ bun run scripts/e2e-live.ts spike           # or run both runs in temp sandboxes
 
 The spike makes two runs with the same isolation flags. Run A, the baseline, has no `--plugin-dir`. Run B loads the
 built plugin. The printed recipe writes `spike-baseline.jsonl`, `spike-plugin.jsonl` and a `.exit` file beside each (the
-exit code), and ends with `spike --check spike-baseline.jsonl spike-plugin.jsonl`, which judges them. Hook messages
+exit code), and ends with `spike --check spike-baseline.jsonl spike-plugin.jsonl --plugin-dir "$PLUGIN"`, which judges
+them against the hooks of the plugin that ran. Hook messages
 carry `hook_id`, `hook_name`, `hook_event`, `output`, `stdout`, `stderr`, `exit_code` and `outcome`, and none names the
 plugin (SDK types `SDKHookStartedMessage`, `SDKHookProgressMessage`, `SDKHookResponseMessage` in
 `@anthropic-ai/claude-agent-sdk`), so attribution rests on the difference between the runs. The spike passes when:

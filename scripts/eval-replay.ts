@@ -1,5 +1,5 @@
 import * as path from 'path';
-import { parseFlags, unknownFlagKeys } from './lib/argv-flags.ts';
+import { booleanFlag, parseFlags, unknownFlagKeys } from './lib/argv-flags.ts';
 import { DEFAULT_EVALS_REL } from './lib/eval/fixture-lock.ts';
 import { replayAll } from './lib/eval/replay.ts';
 
@@ -13,14 +13,33 @@ export function runCli(argv: string[]): number {
     console.error(`Unknown flag(s): ${unknown.join(', ')}\n${USAGE}`);
     return 2;
   }
-  const repoRoot = typeof flags['repo-root'] === 'string' ? path.resolve(flags['repo-root']) : REPO_ROOT;
+
+  let json: boolean;
+  try {
+    json = booleanFlag(flags, 'json');
+  } catch (e) {
+    console.error(`${e instanceof Error ? e.message : String(e)}\n${USAGE}`);
+    return 2;
+  }
+
+  const rawRepoRoot = flags['repo-root'];
+  if (rawRepoRoot !== undefined && (typeof rawRepoRoot !== 'string' || rawRepoRoot.trim() === '')) {
+    console.error(`--repo-root requires a non-empty value\n${USAGE}`);
+    return 2;
+  }
+
+  const rawEvalsRoot = flags['evals-root'];
+  if (rawEvalsRoot !== undefined && (typeof rawEvalsRoot !== 'string' || rawEvalsRoot.trim() === '')) {
+    console.error(`--evals-root requires a non-empty value\n${USAGE}`);
+    return 2;
+  }
+
+  const repoRoot = rawRepoRoot !== undefined ? path.resolve(rawRepoRoot) : REPO_ROOT;
   const evalsRoot =
-    typeof flags['evals-root'] === 'string'
-      ? path.resolve(flags['evals-root'])
-      : path.join(repoRoot, DEFAULT_EVALS_REL);
+    rawEvalsRoot !== undefined ? path.resolve(rawEvalsRoot) : path.join(repoRoot, DEFAULT_EVALS_REL);
 
   const res = replayAll(evalsRoot, { repoRoot });
-  if (flags.json === true) {
+  if (json) {
     console.log(JSON.stringify(res, null, 2));
     return res.ok ? 0 : 1;
   }

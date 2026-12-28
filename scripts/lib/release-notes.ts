@@ -34,7 +34,9 @@ export type PublicEntry = { pr: MergedPr; area: ReleaseArea; sentence: string };
 const TRAILER_LINE = /^Changelog:[ \t]*(\S.*?)[ \t]*$/im;
 const AREA_LINE = /^Changelog-Area:[ \t]*(\S.*?)[ \t]*$/im;
 // `none`, `internal`, `skip`, `n/a` or `-`, alone or followed by a dash/colon reason.
-const OPT_OUT = /^(?:none|internal|skip|n\/a|-)[ \t]*(?:$|[—–:-][ \t]*.*$)/i;
+// An ASCII `-` after a word token requires leading whitespace so hyphenated words like `Skip-link` stay sentences.
+const OPT_OUT =
+  /^(?:(?:none|internal|skip|n\/a)(?:[ \t]*(?:$|[:—–].*$)|[ \t]+-.*$)|-(?:[ \t]*(?:$|[:—–-].*$)|[ \t]+.*$))/i;
 const TITLE = /^([a-z]+)(?:\(([^)]*)\))?(!)?:[ \t]*(.*)$/i;
 const INTERNAL_TYPES = new Set(['perf', 'refactor', 'docs', 'chore', 'test', 'tests', 'ci', 'build', 'style', 'memory']);
 

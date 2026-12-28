@@ -166,7 +166,6 @@
 </div>
 
 <script>
-  /* bh-loaders:start */
   // A store source on one document answers [{id, rows, n, at}]; rows is JSON array text. A missing document or malformed rows throws, so the dataset reads as failed, never as a true zero.
   const parseRows = ({ answer }) => {
     const d = Array.isArray(answer) ? answer[0] : answer;
@@ -185,9 +184,7 @@
   dash.loader('budget', { description: 'Usage budget rows', fn: parseRows });
   dash.loader('run', { description: 'Run route, decisions mode and coordination role', fn: parseRows });
   dash.loader('pending', { description: 'Owner decisions parked for the next decide round', fn: parseRows });
-  /* bh-loaders:end */
 
-  /* bh-stale:start */
   function bhState(overview, nowMs) {
     const last = overview ? Date.parse(overview.last_activity_at) : NaN;
     const hours = overview ? Number(overview.stale_after_hours) : NaN;
@@ -195,12 +192,14 @@
     const stale = ageMs === null || Number.isNaN(hours) || ageMs > hours * 3600000;
     return { kind: stale ? 'stale' : String(overview && overview.state_kind), stale: stale, ageMs: ageMs };
   }
+
   function bhAgo(ageMs) {
     const min = Math.max(0, Math.round(ageMs / 60000));
     if (min < 60) return min + ' min ago';
     if (min < 48 * 60) return Math.round(min / 60) + ' h ago';
     return Math.round(min / 1440) + ' d ago';
   }
+
   function bhFreshness(overview, nowMs) {
     const s = bhState(overview, nowMs);
     const made = overview ? Date.parse(overview.generated_at) : NaN;
@@ -209,16 +208,22 @@
       refreshed: Number.isNaN(made) ? '—' : bhAgo(Math.max(0, nowMs - made)),
     };
   }
-  /* bh-stale:end */
 
-  /* bh-decisions:start */
+  // A selected stream that a refresh removed would leave every column empty, with no "All streams"
+  // button to clear it once one stream or none is left, so it is dropped.
+  function bhFilter(current, names) {
+    return current && names.indexOf(current) < 0 ? '' : current;
+  }
+
   var BH_DEC_KINDS = ['all', 'owner', 'parked', 'pareto', 'route', 'impl'];
   var BH_DEC_FIRST = 10;
   var BH_DEC_STEP = 20;
+
   // The issue numbers a decisions row names; the dataset joins them with commas.
   function bhIssuesOf(row) {
     return String(row.issues || '').split(',').filter(Boolean).map(Number);
   }
+
   // The rows one view shows: every kind but route for "all", route rows only for "route", then the issue filter.
   // Each hit keeps its dataset index. A kind outside the closed list reads as "all", an issue that is not a positive integer as none.
   function bhDecisionView(rows, opts) {
@@ -233,6 +238,7 @@
     });
     return { items: hits.slice(0, limit), total: hits.length, kind: kind, issue: issue };
   }
+
   // "#decisions?kind=route&issue=12" as a view; anything else is no view (null).
   function bhDecisionHash(hash) {
     var m = /^#decisions\?(.*)$/.exec(String(hash || ''));
@@ -241,13 +247,13 @@
     var issue = /^[1-9][0-9]*$/.test(q.get('issue') || '') ? Number(q.get('issue')) : null;
     return { kind: BH_DEC_KINDS.indexOf(q.get('kind')) < 0 ? 'all' : q.get('kind'), issue: issue };
   }
+
   function bhDecisionHref(kind, issue) {
     var parts = [];
     if (kind !== 'all') parts.push('kind=' + kind);
     if (issue !== null) parts.push('issue=' + issue);
     return '#decisions' + (parts.length ? '?' + parts.join('&') : '');
   }
-  /* bh-decisions:end */
 
   const CARDS_SHOWN = 4;
   const STATES = { running: 'running', waiting_on_you: 'waiting on you', idle: 'idle', done: 'done', stale: 'stale' };
@@ -272,6 +278,7 @@
   const rowsOf = (id) => { const d = dash.data(id); return d.status === 'ok' && Array.isArray(d.data) ? d.data : []; };
   const firstOf = (id) => rowsOf(id)[0] || null;
   const safeUrl = (u) => /^https?:\/\//i.test(String(u || ''));
+
   function mk(tag, cls, text, mark) {
     const el = document.createElement(tag);
     if (cls) el.className = cls;
@@ -279,12 +286,14 @@
     if (mark) { el.dataset.source = mark.source; el.dataset.field = mark.field; el.dataset.row = String(mark.row); }
     return el;
   }
+
   function link(url, text, mark) {
     if (!safeUrl(url)) return mk('span', '', text, mark);
     const a = mk('a', '', text, mark);
     a.href = url; a.target = '_blank'; a.rel = 'noopener';
     return a;
   }
+
   // Fills a list, or shows its empty line (data-empty="<draw name>") when the dataset has no row
   // and its filled line (data-filled="<draw name>") when it has some.
   function fill(el, source, build) {
@@ -315,11 +324,6 @@
     return li;
   }
 
-  /* bh-filter:start */
-  // A selected stream that a refresh removed would leave every column empty, with no "All streams"
-  // button to clear it once one stream or none is left, so it is dropped.
-  function bhFilter(current, names) { return current && names.indexOf(current) < 0 ? '' : current; }
-  /* bh-filter:end */
   function streamNames() { return rowsOf('streams').map((r) => String(r.stream || '')); }
   // The filter, board and streams drawings call this first, so the three agree on the current list.
   function syncFilter() { streamFilter = bhFilter(streamFilter, streamNames()); }
@@ -329,6 +333,7 @@
     streamFilter = streamFilter === name ? '' : name;
     dash.draw('filter'); dash.draw('board'); dash.draw('streams');
   }
+
   function filterButton(label, name) {
     const b = mk('button', '', label);
     b.type = 'button';
@@ -336,6 +341,7 @@
     b.addEventListener('click', () => setFilter(name));
     return b;
   }
+
   dash.draw('ov', (el) => {
     const o = firstOf('overview');
     el.textContent = o && o[el.dataset.field] != null ? String(o[el.dataset.field]) : '—';
@@ -409,7 +415,6 @@
     li.append(mk('span', TONES[r.tone] ? TONES[r.tone] + ' cd-strong' : '', String(r.text || ''), { source: 'blockers', field: 'text', row: i }));
     return li;
   })));
-
 
   dash.draw('filter', (el) => {
     syncFilter();
@@ -501,21 +506,25 @@
       mk('span', 'cd-muted', ' recommended: ' + String(r.recommended || '—') + ' \u00b7 holds ' + waits + (waits === 1 ? ' item' : ' items')));
     return li;
   })));
+
   // The Decisions panel: one view state, redrawn by every control. The hash only mirrors it.
   let decView = { kind: 'all', issue: null, limit: BH_DEC_FIRST };
   const DEC_DRAWS = ['decisions_count', 'decisions_kinds', 'decisions_issue', 'decisions', 'decisions_more'];
   const OUTCOME_TONES = { open: 't-warn', filed: 't-ok', answered: 't-ok' };
+
   function setDecisionView(kind, issue, mirror) {
     decView = { kind: kind, issue: issue, limit: BH_DEC_FIRST };
     DEC_DRAWS.forEach((n) => dash.draw(n));
     if (mirror) { try { history.replaceState(null, '', bhDecisionHref(kind, issue)); } catch (e) { /* a sandboxed frame may refuse; the view is already drawn */ } }
   }
+
   function decisionLink(label, kind, issue) {
     const a = mk('a', '', label);
     a.href = bhDecisionHref(kind, issue);
     a.addEventListener('click', (e) => { e.preventDefault(); setDecisionView(kind, issue, true); });
     return a;
   }
+
   window.addEventListener('hashchange', () => {
     const v = bhDecisionHash(window.location.hash);
     if (v) setDecisionView(v.kind, v.issue, false);

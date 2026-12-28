@@ -1,4 +1,7 @@
 import { describe, expect, test } from 'bun:test';
+import * as fs from 'fs';
+import * as path from 'path';
+import { makeTempDir } from './fs.ts';
 import { evaluatePreMergeStagedGate, sweepStaged, type SweepInput } from './staged-promotion-sweep.ts';
 
 const entry = (target_path: string, staged_path = '.blackhole/staged/7/a.md') => ({
@@ -119,12 +122,64 @@ describe('sweepStaged', () => {
       expect(run('ARCHITECTURE.md', arch(BULLET), BULLET)).toEqual(['carried']);
     });
 
+    test('./ARCHITECTURE.md is normalized and judged as an ARCHITECTURE.md constraint target', () => {
+      const arch = (b: string) => `# Arch\n\n## Active Constraints\n${b}\n`;
+      expect(run('./ARCHITECTURE.md', arch('- Other rule (ADR-001)'), BULLET)).toEqual(['unpromoted_merged']);
+      expect(run('./ARCHITECTURE.md', arch(BULLET), BULLET)).toEqual(['carried']);
+    });
+
+    test('workspace-scoped services/p/ARCHITECTURE.md is judged via constraint bullets with packageRoot or inferred repoRoot', () => {
+      const arch = (b: string) => `# Arch\n\n## Active Constraints\n${b}\n`;
+      const runScoped = (
+        target: string,
+        targetContent: string,
+        status: string,
+        scope: Pick<SweepInput, 'packageRoot' | 'repoRoot'>,
+      ) =>
+        stateOf(
+          base({
+            ...scope,
+            queue: { '7': { status } },
+            targetExists: () => true,
+            readTarget: () => targetContent,
+            readStaged: () => BULLET,
+            manifests: [{ issue: 7, manifest: { entries: [rowEntry(target)] } }],
+          }),
+        );
+
+      expect(runScoped('services/p/ARCHITECTURE.md', arch(BULLET), 'merged', { packageRoot: 'services/p' })).toEqual([
+        'carried',
+      ]);
+      expect(
+        runScoped('services/p/ARCHITECTURE.md', arch('- Other rule (ADR-001)'), 'in-flight', {
+          packageRoot: 'services/p',
+        }),
+      ).toEqual(['pending_open_issue']);
+      expect(
+        runScoped('services/p/ARCHITECTURE.md', arch('- Other rule (ADR-001)'), 'merged', {
+          packageRoot: 'services/p',
+        }),
+      ).toEqual(['unpromoted_merged']);
+
+      const repoRoot = makeTempDir('sweep-arch-pkg');
+      try {
+        fs.mkdirSync(path.join(repoRoot, 'services/p'), { recursive: true });
+        expect(runScoped('services/p/ARCHITECTURE.md', arch(BULLET), 'merged', { repoRoot })).toEqual(['carried']);
+        expect(
+          runScoped('services/p/ARCHITECTURE.md', arch('- Other rule (ADR-001)'), 'in-flight', { repoRoot }),
+        ).toEqual(['pending_open_issue']);
+      } finally {
+        fs.rmSync(repoRoot, { recursive: true, force: true });
+      }
+    });
+
     test('an open issue with the row absent is pending_open_issue', () => {
       expect(run(DEC, `${HEADER}${ROW_A}\n`, ROW_B, 'in-flight')).toEqual(['pending_open_issue']);
     });
 
     test('the retired root documentation/INDEX.md append_row stays carried when the target exists', () => {
       expect(run('documentation/INDEX.md', `${HEADER}${ROW_A}\n`, ROW_B)).toEqual(['carried']);
+      expect(run('./documentation/INDEX.md', `${HEADER}${ROW_A}\n`, ROW_B)).toEqual(['carried']);
     });
 
     test('target present but staged fragment unreadable is staged_path_missing, never carried', () => {

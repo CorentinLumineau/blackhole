@@ -14,17 +14,20 @@ import {
   planCategoryLabels,
   planStateLabels,
   readAppLabelMap,
+  waitsForAcceptance,
+  withNewAuthors,
   type CloseCandidate,
   type CloseExecutionReport,
   type PlannedLabelUpdate,
   type StaleClaimCandidate,
 } from './lib/backlog-hygiene.ts';
+import { readTrustedAuthors } from './lib/author-trust.ts';
 import { MERGED_PR_LIMIT } from './lib/campaign-status/forge.ts';
 import { readClaimLabels } from './lib/claim-release.ts';
 import { STATE_LABEL_WRITE_CAP } from './lib/config-defaults.ts';
 import type { QueueJson } from './lib/campaign-status/types.ts';
 import { adapterForCampaign } from './lib/forge-adapter/for-campaign.ts';
-import type { ForgeAdapter } from './lib/forge-adapter/types.ts';
+import type { ForgeAdapter, ForgeIssue } from './lib/forge-adapter/types.ts';
 import { readJsonFile } from './lib/fs.ts';
 import { LANE_LABEL_PREFIX, readLaneConfig } from './lib/lane.ts';
 import { readDecisions } from './lib/campaign-status/record.ts';
@@ -35,6 +38,7 @@ import { prHolds } from './lib/pr-drain.ts';
 import { isSupersededAndQuiet, liveEntriesOf, supersededBy, type PrView } from './lib/pr-state.ts';
 import { peerClaims, type DetectResult } from './lib/peer-campaigns.ts';
 import { detectForCampaign } from './peer-campaigns.ts';
+import { resolveCampaignDir, UsageError } from './lib/claim-cli.ts';
 
 // Backlog hygiene at bootstrap (`forge-sync.md` § Backlog hygiene, ADR-067):
 //   run     release stale own-lane claims, add missing kind/* and app:* labels, repair state labels (plus optional --proposals-file)
@@ -55,6 +59,7 @@ type HygieneConfigJson = {
   catchup?: unknown;
   issue_labels?: { campaign?: string; apps?: unknown };
   claim_labels?: unknown;
+  trusted_authors?: unknown;
   decisions?: unknown;
 };
 
@@ -67,6 +72,7 @@ type LoadedContext = {
   leaseHours: number;
   peers: Record<string, string>;
   peersUnreadable: boolean;
+  trusted: ReadonlySet<string>;
 };
 
 function loadContext(
@@ -94,6 +100,7 @@ function loadContext(
     leaseHours: laneConfig.leaseHours,
     peers: peerClaims(detected?.peers ?? []),
     peersUnreadable: (detected?.unreadable ?? 0) > 0,
+    trusted: readTrustedAuthors(config),
   };
 }
 
@@ -156,13 +163,16 @@ type RunOptions = {
   proposalsFile?: string;
 };
 
+/** The issues that wait for the owner to accept them: no label follows from their titles. */
+const waitingIssues = (issues: ForgeIssue[], ctx: LoadedContext): number[] => issues.filter((i) => waitsForAcceptance(i, ctx.queue, ctx.trusted)).map((i) => i.number);
+
 /** Inspects stale claims, close candidates, and category labels without writing to the forge. */
 export async function runDetect(campaignDir: string, opts: RunOptions = {}): Promise<DetectOutput> {
   const ctx = loadContext(campaignDir, opts);
   const appMap = readAppLabelMap(ctx.config);
   const scope = readScope(ctx.config);
   const [issues, prs] = await Promise.all([
-    ctx.adapter.issueList({ state: 'open', limit: ISSUE_LIMIT }),
+    ctx.adapter.issueList({ state: 'open', limit: ISSUE_LIMIT }).then((rows) => withNewAuthors(ctx.adapter, rows, ctx.queue, ctx.trusted)),
     ctx.adapter.prList({ state: 'all', limit: MERGED_PR_LIMIT }),
   ]);
 
@@ -182,10 +192,11 @@ export async function runDetect(campaignDir: string, opts: RunOptions = {}): Pro
     prs,
     queue: ctx.queue,
     peerClaims: ctx.peers,
+    trusted: ctx.trusted,
     scope,
   });
 
-  const labels = planCategoryLabels(issues, appMap, scope);
+  const labels = planCategoryLabels(issues, appMap, scope, new Set(waitingIssues(issues, ctx)));
   return { claims: stale.release, candidates, labels };
 }
 
@@ -203,6 +214,7 @@ export async function runClose(
   proposalsFile: string,
   opts: RunOptions = {},
 ): Promise<HygieneRunResult> {
+  if (!proposalsFile.trim()) throw new UsageError('--proposals-file needs a value');
   const proposals = parseCloseProposals(readJsonFile(proposalsFile, proposalsFile));
   const ctx = loadContext(campaignDir, opts);
   const dryRun = opts.dryRun === true;
@@ -211,6 +223,7 @@ export async function runClose(
   const closeReport = await applyCloseProposals(ctx.adapter, proposals, {
     queue: ctx.queue,
     peerClaims: ctx.peers,
+    trusted: ctx.trusted,
     dryRun,
   });
   appendCloseActions(actions, closeReport, dryRun);
@@ -231,6 +244,10 @@ export async function runClose(
 
 /** Runs stale own-lane claim release, optional close proposals, and category labelling. */
 export async function runHygiene(campaignDir: string, opts: RunOptions = {}): Promise<HygieneRunResult> {
+  if (opts.proposalsFile !== undefined && !opts.proposalsFile.trim()) {
+    throw new UsageError('--proposals-file needs a value');
+  }
+  const proposals = opts.proposalsFile ? parseCloseProposals(readJsonFile(opts.proposalsFile, opts.proposalsFile)) : null;
   const ctx = loadContext(campaignDir, opts);
   const dryRun = opts.dryRun === true;
   const actions: string[] = [];
@@ -238,7 +255,7 @@ export async function runHygiene(campaignDir: string, opts: RunOptions = {}): Pr
   const appMap = readAppLabelMap(ctx.config);
   const scope = readScope(ctx.config);
   const [issues, prs, closedIssuesList, closedPrsList, closedByClaimLabel] = await Promise.all([
-    ctx.adapter.issueList({ state: 'open', limit: ISSUE_LIMIT }),
+    ctx.adapter.issueList({ state: 'open', limit: ISSUE_LIMIT }).then((rows) => withNewAuthors(ctx.adapter, rows, ctx.queue, ctx.trusted)),
     ctx.adapter.prList({ state: 'open', limit: MERGED_PR_LIMIT }),
     ctx.adapter.issueList({ state: 'closed', limit: 100 }),
     ctx.adapter.prList({ state: 'closed', limit: 100 }),
@@ -271,11 +288,11 @@ export async function runHygiene(campaignDir: string, opts: RunOptions = {}): Pr
   let closedCount = 0;
   let closeFailedCount = 0;
   const closedNumbers = new Set<number>();
-  if (opts.proposalsFile) {
-    const proposals = parseCloseProposals(readJsonFile(opts.proposalsFile, opts.proposalsFile));
+  if (proposals) {
     const closeReport = await applyCloseProposals(ctx.adapter, proposals, {
       queue: ctx.queue,
       peerClaims: ctx.peers,
+      trusted: ctx.trusted,
       dryRun,
     });
     appendCloseActions(actions, closeReport, dryRun);
@@ -284,7 +301,7 @@ export async function runHygiene(campaignDir: string, opts: RunOptions = {}): Pr
     for (const c of closeReport.closed) closedNumbers.add(c.number);
   }
 
-  const labelPlan = planCategoryLabels(issues, appMap, scope, closedNumbers);
+  const labelPlan = planCategoryLabels(issues, appMap, scope, new Set([...closedNumbers, ...waitingIssues(issues, ctx)]));
   let relabelled = 0;
   let unresolved = 0;
   let labelFailed = 0;
@@ -437,47 +454,63 @@ export async function runHygiene(campaignDir: string, opts: RunOptions = {}): Pr
   };
 }
 
-async function main(): Promise<void> {
-  const [command, ...rest] = process.argv.slice(2);
+export { UsageError };
+
+/** Validates and parses CLI arguments for `backlog-hygiene.ts`; throws `UsageError` on invalid usage. */
+export function parseHygieneCli(argv: string[]): {
+  command: 'run' | 'detect' | 'close';
+  campaignDir: string;
+  opts: RunOptions;
+} {
+  const [command, ...rest] = argv;
   const flags = parseFlags(rest);
   const unknown = unknownFlagKeys(flags, ['campaign-dir', 'dry-run', 'proposals-file', 'lane']);
-  const proposalsFile = flags['proposals-file'];
-
-  if (
-    unknown.length ||
-    !['run', 'detect', 'close'].includes(command ?? '') ||
-    (command === 'close' && typeof proposalsFile !== 'string')
-  ) {
-    const prefix = unknown.length ? `Unknown flag(s): ${unknown.join(', ')}\n` : '';
-    console.error(`${prefix}${USAGE}`);
-    process.exit(2);
+  if (unknown.length) throw new UsageError(`Unknown flag(s): ${unknown.join(', ')}`);
+  if (command !== 'run' && command !== 'detect' && command !== 'close') {
+    throw new UsageError('');
   }
   const dryRun = booleanFlag(flags, 'dry-run', (message) => {
-    console.error(`${message}\n${USAGE}`);
-    return process.exit(2);
+    throw new UsageError(message);
   });
-
-  const dir = path.resolve(
-    process.cwd(),
-    typeof flags['campaign-dir'] === 'string' ? flags['campaign-dir'] : '.blackhole',
-  );
-  const opts: RunOptions = {
-    dryRun,
-    lane: typeof flags.lane === 'string' ? flags.lane : undefined,
-    proposalsFile: typeof proposalsFile === 'string' ? proposalsFile : undefined,
+  const campaignDir = resolveCampaignDir(flags['campaign-dir']);
+  const proposalsFlag = flags['proposals-file'];
+  if (proposalsFlag !== undefined && (typeof proposalsFlag !== 'string' || !proposalsFlag.trim())) {
+    throw new UsageError('--proposals-file needs a value');
+  }
+  if (command === 'close' && proposalsFlag === undefined) {
+    throw new UsageError('close requires --proposals-file <json>');
+  }
+  return {
+    command,
+    campaignDir,
+    opts: {
+      dryRun,
+      lane: typeof flags.lane === 'string' ? flags.lane : undefined,
+      proposalsFile: typeof proposalsFlag === 'string' ? proposalsFlag : undefined,
+    },
   };
+}
 
+async function main(): Promise<void> {
   try {
+    const { command, campaignDir, opts } = parseHygieneCli(process.argv.slice(2));
     if (command === 'detect') {
-      console.log(JSON.stringify(await runDetect(dir, opts), null, 2));
+      console.log(JSON.stringify(await runDetect(campaignDir, opts), null, 2));
       return;
     }
     const result =
-      command === 'close' ? await runClose(dir, proposalsFile as string, opts) : await runHygiene(dir, opts);
+      command === 'close'
+        ? await runClose(campaignDir, opts.proposalsFile as string, opts)
+        : await runHygiene(campaignDir, opts);
     for (const line of result.actions) console.log(line);
     console.log(result.reportLine);
   } catch (error) {
-    console.error(`backlog-hygiene: ${error instanceof Error ? error.message : String(error)}`);
+    const message = error instanceof Error ? error.message : String(error);
+    if (error instanceof UsageError) {
+      console.error(message ? `${message}\n${USAGE}` : USAGE);
+      process.exit(2);
+    }
+    console.error(`backlog-hygiene: ${message}`);
     process.exit(1);
   }
 }

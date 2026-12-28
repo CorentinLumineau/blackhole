@@ -3,6 +3,8 @@ import * as fs from 'fs';
 import * as os from 'os';
 import * as path from 'path';
 import { isDeepStrictEqual } from 'util';
+import { asHeld, awaitsAcceptance, INGEST_NOTE, isAcceptanceNote, OUTSIDE_AUTHOR, withoutHold } from './author-trust.ts';
+import type { QueueIssue } from './campaign-status/types.ts';
 import { FORGE_CLI_MAX_BUFFER } from './forge-adapter/spawn.ts';
 import { readJsonFile } from './fs.ts';
 import { terminalOf } from './lifecycle.ts';
@@ -102,12 +104,26 @@ const TAG_FIELDS = ['initiative', 'milestone_id'] as const;
 /** Queue entry fields the write guard accepts only as one record (`groupError`, `initiativeError`). */
 const COUPLED_ENTRY_FIELDS: ReadonlyArray<readonly string[]> = [TAG_FIELDS, GROUP_FIELDS];
 
-/** `mergeRecord3Way` for a queue entry, with each of `COUPLED_ENTRY_FIELDS` merged as one field. */
+/**
+ * `mergeRecord3Way` for a queue entry, with each of `COUPLED_ENTRY_FIELDS` merged as one field. What lies under a wait for
+ * acceptance (`withoutHold`) is merged first; `asHeld` drops `INGEST_NOTE`, so where a side waits it counts as no note, or the
+ * other side's note would be lost to it. The wait is then taken from the side that changed it; with no base to tell (`{}`), the
+ * entry waits, and the next sync judges it again.
+ */
 const mergeQueueEntry = (
-  base: Record<string, unknown>,
-  local: Record<string, unknown>,
-  remote: Record<string, unknown>,
+  baseEntry: Record<string, unknown>,
+  localEntry: Record<string, unknown>,
+  remoteEntry: Record<string, unknown>,
 ): Record<string, unknown> => {
+  const [waitedBefore, localWaits, remoteWaits] = [baseEntry, localEntry, remoteEntry].map((e) => awaitsAcceptance(e as QueueIssue));
+  const [base, local, remote] = [baseEntry, localEntry, remoteEntry].map((e): Record<string, unknown> => {
+    const lifted = withoutHold(e as QueueIssue) as Record<string, unknown>;
+    // The start of a wait took the worker off. That is no step of the work, and as one it would outvote the status the other side wrote with its note.
+    const from = (e as QueueIssue).held_from;
+    const onlyStopped = from === undefined || (from.status === 'ready' && from.notes === (baseEntry.notes ?? null));
+    const under = baseEntry.status === 'in-flight' && awaitsAcceptance(e as QueueIssue) && e.status === 'blocked' && onlyStopped ? { ...lifted, status: 'in-flight' } : lifted;
+    return (localWaits || remoteWaits) && under.notes === INGEST_NOTE ? { ...under, notes: null } : under;
+  });
   const out = mergeRecord3Way(base, local, remote);
   for (const fields of COUPLED_ENTRY_FIELDS) {
     const tupleOf = (side: Record<string, unknown>) => {
@@ -117,7 +133,10 @@ const mergeQueueEntry = (
     for (const f of fields) delete out[f];
     Object.assign(out, mergeRecord3Way(tupleOf(base), tupleOf(local), tupleOf(remote)).tuple);
   }
-  return out;
+  const waits = localWaits === remoteWaits ? localWaits : !waitedBefore;
+  if (!waits) return out;
+  const note = [localEntry.notes, remoteEntry.notes].find((n) => isAcceptanceNote(n as string | null | undefined));
+  return asHeld(out as QueueIssue, (note as string | undefined) ?? OUTSIDE_AUTHOR) as Record<string, unknown>;
 };
 
 const compareIssueKeys = (a: string, b: string): number => {
@@ -197,28 +216,68 @@ export const keepFinished = (merged: unknown, local: unknown, remote: unknown): 
   return { ...rest, status: finished.status, ...(finished.phase === undefined ? {} : { phase: finished.phase }) };
 };
 
+const milestoneMap = (list: unknown): Map<unknown, Record<string, unknown>> | null => {
+  if (!Array.isArray(list)) return null;
+  const map = new Map<unknown, Record<string, unknown>>();
+  for (const m of list) {
+    if (!isPlainObject(m) || m.id === undefined || map.has(m.id)) return null;
+    map.set(m.id, m);
+  }
+  return map;
+};
+
+const sameMilestonePlan = (a: Map<unknown, Record<string, unknown>>, b: Map<unknown, Record<string, unknown>>): boolean =>
+  a.size === b.size && [...a.entries()].every(([id, m]) => b.has(id) && isDeepStrictEqual(m.issues, b.get(id)!.issues));
+
+const keepEndedMilestone = (m: Record<string, unknown>, other: Record<string, unknown> | undefined): Record<string, unknown> =>
+  other && !terminalOf('milestone').includes(String(m.status)) && terminalOf('milestone').includes(String(other.status))
+    ? { ...m, status: other.status }
+    : m;
+
 /** The milestones of `winner`, each one the other copy saw end ended too; a milestone that lists other issues there is another plan. */
 const keepEndedMilestones = (winner: unknown, other: unknown): unknown => {
   if (!Array.isArray(winner) || !Array.isArray(other)) return winner;
   return winner.map((m) => {
-    const twin = isPlainObject(m) && !terminalOf('milestone').includes(String(m.status)) ? other.find((x) => isPlainObject(x) && x.id === m.id && isDeepStrictEqual(x.issues, m.issues)) : undefined;
-    return twin && terminalOf('milestone').includes(String(twin.status)) ? { ...m, status: twin.status } : m;
+    const twin = isPlainObject(m) ? other.find((x) => isPlainObject(x) && x.id === m.id && isDeepStrictEqual(x.issues, m.issues)) : undefined;
+    return isPlainObject(m) ? keepEndedMilestone(m, twin as Record<string, unknown> | undefined) : m;
+  });
+};
+
+/**
+ * Merges `winner` and `other` milestones. When both copies kept the same milestone plan (same ids and `issues`), each
+ * milestone merges three-way by `id` so independent claims and metadata edits survive; otherwise `winner`'s plan holds
+ * whole and only ended milestones from `other` carry over.
+ */
+const mergeMilestones = (base: unknown, winner: unknown, other: unknown): unknown => {
+  const winnerMap = milestoneMap(winner);
+  const otherMap = milestoneMap(other);
+  if (!winnerMap || !otherMap || !sameMilestonePlan(winnerMap, otherMap)) return keepEndedMilestones(winner, other);
+  const baseMap = milestoneMap(base);
+  return (winner as Record<string, unknown>[]).map((wm) => {
+    const om = otherMap.get(wm.id)!;
+    const rawBase = baseMap?.get(wm.id);
+    const bm = rawBase && isDeepStrictEqual(rawBase.issues, wm.issues) ? rawBase : undefined;
+    const merged = isDeepStrictEqual(wm, om) ? wm : bm ? mergeRecord3Way(bm, wm, om) : wm;
+    return keepEndedMilestone(keepEndedMilestone(merged, wm), om);
   });
 };
 
 /**
  * One initiative of both copies. The copy that changed since `base` wins, local when both did, since a plan mixed from two
- * designs is no plan. What ended in either copy stays ended, and a pause only one copy knows holds until its owner resumes it.
+ * designs is no plan; `mergeMilestones` holds the one exception, unless the write guard refuses its result (two edits of
+ * `depends_on` can close a cycle). What ended in either copy stays ended, and a pause only one copy knows holds until its
+ * owner resumes it.
  */
 const mergeInitiative = (b: unknown, l: unknown, r: unknown): unknown => {
   if (!isPlainObject(l) || !isPlainObject(r)) return l ?? r;
   const [winner, other] = isDeepStrictEqual(l, b) ? [r, l] : [l, r];
-  const milestones = keepEndedMilestones(winner.milestones, other.milestones);
   const baseStatus = isPlainObject(b) ? b.status : undefined;
   const isNews = other.status !== baseStatus && other.status !== winner.status;
   const statusOf = [winner, other].find((side) => terminalOf('initiative').includes(String(side.status))) ?? (isNews && (other.status === 'paused' || winner.status === baseStatus) ? other : winner);
   const { pause_reason: _reason, ...rest } = winner;
-  return { ...rest, milestones, status: statusOf.status, ...(statusOf.pause_reason === undefined ? {} : { pause_reason: statusOf.pause_reason }), ...(statusOf.resumed_at === undefined ? {} : { resumed_at: statusOf.resumed_at }) };
+  const withMilestones = (milestones: unknown) => ({ ...rest, milestones, status: statusOf.status, ...(statusOf.pause_reason === undefined ? {} : { pause_reason: statusOf.pause_reason }), ...(statusOf.resumed_at === undefined ? {} : { resumed_at: statusOf.resumed_at }) });
+  const merged = withMilestones(mergeMilestones(isPlainObject(b) ? b.milestones : undefined, winner.milestones, other.milestones));
+  return initiativeError({ initiatives: { merged } }) === null ? merged : withMilestones(keepEndedMilestones(winner.milestones, other.milestones));
 };
 
 const mergeInitiatives = (b: unknown, l: unknown, r: unknown): unknown => {
@@ -282,7 +341,7 @@ export const mergeQueueJson = (
         mergedIssues[key] = l;
       }
     } else if (isPlainObject(l) && isPlainObject(r)) {
-      mergedIssues[key] = { ...r, ...l };
+      mergedIssues[key] = mergeQueueEntry({}, l, r);
     } else {
       mergedIssues[key] = l;
     }
