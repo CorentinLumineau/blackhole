@@ -5,6 +5,7 @@ import { root, read } from '../checks/check-utils.ts';
 import { walkFilesAbs } from './fs.ts';
 import { expandIncludes } from './build/content.ts';
 import { AGENT_NAMES, BUILD_INPUT_ONLY_DIRS, PLATFORM_TARGETS } from './build/facts.ts';
+import { splitUnescapedPipes, unescapeTableCell } from './markdown-index-table.ts';
 
 // ADR-007 R6 / issue #375 — shared cross-domain check helpers extracted from domain
 // *.check.ts modules so checks no longer act as an informal shared library (V-INT-02).
@@ -230,15 +231,16 @@ export interface VcodeTableRow {
 
 // `blackhole-vcodes.md`'s `| Code | Rule | Severity | Primary enforcement site |` table parser:
 // single shared extraction for all checks, eval inventory/lock builders, and V-code parity (V-INT-02).
-// Skips non-`|`-leading lines, splits on `|` and trims; the first data cell's `V-` prefix
-// discriminates real rows from header/separator rows.
+// Skips non-`|`-leading lines, splits on unescaped `|` and unescapes/trims each cell (matching
+// parseIndexTableRows); the first data cell's `V-` prefix discriminates real rows from
+// header/separator rows.
 export const parseVcodeTableRows = (vcodesContent: string): VcodeTableRow[] => {
   const rows: VcodeTableRow[] = [];
   const lines = vcodesContent.split('\n');
   for (let i = 0; i < lines.length; i += 1) {
     const rawLine = lines[i].trim();
     if (!rawLine.startsWith('|')) continue;
-    const cells = lines[i].split('|').map((c) => c.trim());
+    const cells = splitUnescapedPipes(lines[i]).map((c) => unescapeTableCell(c.trim()));
     if (cells.length < 6) continue;
     const code = cells[1];
     if (!code.startsWith('V-')) continue;

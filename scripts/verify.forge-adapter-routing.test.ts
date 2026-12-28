@@ -223,6 +223,19 @@ describe('findBareForgeCliSpawns', () => {
       const escapedWhitespace = path.join(dir, 'escaped-ws.ts');
       fs.writeFileSync(escapedWhitespace, `execSync('gh\\tapi');`);
       expect(findBareForgeCliSpawns([escapedWhitespace])).toEqual([`${path.relative(root, escapedWhitespace)} (gh)`]);
+
+      const objectReturnWrapper = path.join(dir, 'wrapper-obj-return.ts');
+      fs.writeFileSync(
+        objectReturnWrapper,
+        [
+          `function run(bin: string, args: string[]): { ok: boolean; stdout: string } | null {`,
+          `  const r = spawnSync(bin, args, { encoding: 'utf-8' });`,
+          `  return { ok: r.status === 0, stdout: r.stdout ?? '' };`,
+          `}`,
+          `run('gh', ['pr', 'list']);`,
+        ].join('\n'),
+      );
+      expect(findBareForgeCliSpawns([objectReturnWrapper])).toEqual([`${path.relative(root, objectReturnWrapper)} (gh)`]);
     } finally {
       fs.rmSync(dir, { recursive: true, force: true });
     }

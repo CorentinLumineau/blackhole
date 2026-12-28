@@ -2,7 +2,7 @@ import { describe, expect, test } from 'bun:test';
 import { spawnSync } from 'node:child_process';
 import * as fs from 'fs';
 import * as path from 'path';
-import { applyOrigin, assertNoUnscripted, BARE_ORIGIN, listScenarios, loadScenario, runGitCommit, runScenario, SCENARIOS_DIR, STEP_TIMEOUT_MS, type Scenario } from './runner.ts';
+import { applyOrigin, assertNoUnscripted, BARE_ORIGIN, buildSandboxEnv, listScenarios, loadScenario, runGitCommit, runScenario, SANDBOX_GIT_ENV, SCENARIOS_DIR, STEP_TIMEOUT_MS, type Scenario } from './runner.ts';
 import { makeTempDir } from '../fs.ts';
 import { readOriginUrl, resolveForgeForRepo } from '../forge-detection.ts';
 import { withTempGitRepo } from '../test-fixtures.ts';
@@ -407,6 +407,74 @@ describe('runScenario', () => {
       if (saved.BLACKHOLE_OWNER_LOGIN === undefined) delete process.env.BLACKHOLE_OWNER_LOGIN;
       else process.env.BLACKHOLE_OWNER_LOGIN = saved.BLACKHOLE_OWNER_LOGIN;
     }
+  });
+
+  test('status-page-gitea succeeds when host GITEA_* and GITHUB_SERVER_URL env vars are set', async () => {
+    const leaked: Record<string, string> = {
+      GITEA_TOKEN: 'host-gitea-token-should-not-leak',
+      GITEA_INSTANCE_URL: 'https://gitea.host.invalid',
+      GITEA_ACTIONS: 'true',
+      GITHUB_SERVER_URL: 'https://github.host.invalid',
+    };
+    const keys = Object.keys(leaked);
+    const saved = Object.fromEntries(keys.map((key) => [key, process.env[key]]));
+    for (const [key, value] of Object.entries(leaked)) process.env[key] = value;
+    try {
+      const out = await runScenario(path.join(SCENARIOS_DIR, 'status-page-gitea'));
+      const outputs = out['outputs.json'] as Record<string, Array<{ forge_checked?: boolean; total?: number }>>;
+      expect(outputs['.blackhole/.tmp/status-data/overview.json'][0]).toMatchObject({
+        forge_checked: true,
+        total: 5,
+      });
+    } finally {
+      for (const key of keys) {
+        if (saved[key] === undefined) delete process.env[key];
+        else process.env[key] = saved[key];
+      }
+    }
+  });
+});
+
+describe('buildSandboxEnv', () => {
+  test('strips all host forge and host-only env vars while preserving sandbox vars', () => {
+    const baseEnv: NodeJS.ProcessEnv = {
+      PATH: '/usr/bin',
+      HOME: '/sandbox/home',
+      GH_TOKEN: 'gh-tok',
+      GH_HOST: 'ghe.host.invalid',
+      GITHUB_TOKEN: 'github-tok',
+      GITHUB_SERVER_URL: 'https://github.host.invalid',
+      GLAB_HOST: 'gitlab.host.invalid',
+      GITLAB_TOKEN: 'gl-tok',
+      GITEA_TOKEN: 'gt-tok',
+      GITEA_INSTANCE_URL: 'https://gitea.host.invalid',
+      GITEA_ACTIONS: 'true',
+      BLACKHOLE_OWNER_GH_TOKEN: 'owner-tok',
+      BLACKHOLE_OWNER_LOGIN: 'owner',
+      UNHARNESSED_BIN: '/host/unharnessed',
+    };
+    const env = buildSandboxEnv('/shim', '/state.json', '/log.jsonl', baseEnv);
+    for (const key of [
+      'GH_TOKEN',
+      'GH_HOST',
+      'GITHUB_TOKEN',
+      'GITHUB_SERVER_URL',
+      'GLAB_HOST',
+      'GITLAB_TOKEN',
+      'GITEA_TOKEN',
+      'GITEA_INSTANCE_URL',
+      'GITEA_ACTIONS',
+      'BLACKHOLE_OWNER_GH_TOKEN',
+      'BLACKHOLE_OWNER_LOGIN',
+      'UNHARNESSED_BIN',
+    ]) {
+      expect(env[key]).toBeUndefined();
+    }
+    expect(env.PATH).toBe(`/shim${path.delimiter}/usr/bin`);
+    expect(env.HOME).toBe('/sandbox/home');
+    expect(env.E2E_FORGE_STATE).toBe('/state.json');
+    expect(env.E2E_FORGE_LOG).toBe('/log.jsonl');
+    expect(env).toMatchObject(SANDBOX_GIT_ENV);
   });
 });
 

@@ -28,14 +28,20 @@ const EXEMPT_REL_PATH = 'scripts/lib/fs.ts';
 export const stripCommentsAndStrings = (line: string): string => stripTsCommentsAndStrings(line);
 
 // Scans `content` with comments/strings/regexes stripped across full-file boundaries (preserving
-// 1-to-1 line numbers) and flags every line matching the bare-parse shape, returning
-// `label:lineNumber` locations — same per-line scan shape as `findBareJqEmptyPrescriptions`.
+// 1-to-1 line numbers) and flags every match of the bare-parse shape (including multi-line calls),
+// returning deduplicated `label:lineNumber` locations at each match's `JSON.parse(` line.
 export const findBareJsonParseBypasses = (content: string, label: string): string[] => {
-  const codeLines = stripTsCommentsAndStrings(content).split('\n');
+  const stripped = stripTsCommentsAndStrings(content);
+  const re = new RegExp(BARE_PARSE_RE.source, 'g');
+  const seenLines = new Set<number>();
   const violations: string[] = [];
-  codeLines.forEach((line, idx) => {
-    if (BARE_PARSE_RE.test(line)) violations.push(`${label}:${idx + 1}`);
-  });
+  for (const match of stripped.matchAll(re)) {
+    const lineNum = stripped.slice(0, match.index ?? 0).split('\n').length;
+    if (!seenLines.has(lineNum)) {
+      seenLines.add(lineNum);
+      violations.push(`${label}:${lineNum}`);
+    }
+  }
   return violations;
 };
 
