@@ -122,6 +122,8 @@ describe('settleInitiatives', () => {
     expect(statusOf(r)).toEqual(['active', 'merged']);
     expect(r).toMatchObject({ finished: [], replan: ['a'] });
     expect(settleInitiatives(forever, { '1': done() }).replan).toEqual([]);
+    const held = { '1': done(), '2': { status: 'ready', labels: ['wait'] } as QueueIssue };
+    expect(settleInitiatives(forever, held, undefined, ['wait']).replan).toEqual([]);
   });
 
   test('a paused initiative still closes its milestones and stays paused; a proposed one is not touched', () => {

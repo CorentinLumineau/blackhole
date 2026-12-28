@@ -28,6 +28,7 @@ import { type TestProof, readTestProof } from './test-proof.ts';
 import {
   type ReviewerReplayResult,
   type WorkerReplayResult,
+  formatReviewerFailure,
   replayReviewerFixture,
   replayWorkerFixture,
 } from './replay.ts';
@@ -240,8 +241,7 @@ function checkReviewerFixtureProof(
     severityByRow,
   }));
   if (!replayed.pass) {
-    const detail = replayed.error ?? [...replayed.missing, ...replayed.underSeverity].join('; ');
-    failures.push(`${rowId}: reviewer fixture "${citationPath}" failed replay (${detail})`);
+    failures.push(`${rowId}: reviewer fixture "${citationPath}" failed replay (${formatReviewerFailure(replayed)})`);
   }
 }
 

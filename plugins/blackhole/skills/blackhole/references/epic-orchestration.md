@@ -141,7 +141,8 @@ different paths off an initiative milestone, each with its own plan and PR (`que
 - **Cross-issue initiatives (ADR-085)**: `§ 7` groups children of a single epic under `milestone_plan_id`.
   To cluster initiative-less `ready` issues across the backlog into long-lived topic milestones
   (`initiatives` / `milestone_id` in `queue.json`), run the design step in
-  `phase-handle.md` § Initiative design step (`bun run "${BLACKHOLE_PLUGIN_ROOT:-.}"/scripts/initiative-design.ts [--initiative <id>]`),
+  `phase-handle.md` § Initiative design step (`bun run "${BLACKHOLE_PLUGIN_ROOT:-.}"/scripts/initiative-design.ts [--initiative <id>]`;
+  `--extend` adds issues to an existing initiative without regrouping it),
   obtain the one owner sign-off gate per initiative (`clarify-gates.md` § Initiative sign-off gate), and
   claim each milestone just in time at plan start (`phase-plan.md` § Initiative milestone claim).
 

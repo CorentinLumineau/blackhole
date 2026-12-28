@@ -43,7 +43,8 @@ A conflict hunk is **mechanical** iff it matches one of:
 1. **Generated build-output tree.** The conflicting path is one the project's own committed
    build/codegen step regenerates deterministically from source (this repo:
    `scripts/lib/build/paths.ts`'s `COMMITTED_TARGET_TREES`, the list `isGeneratedBuildPath` also feeds the V-STACK-02 filter — `.cursor/`, `.claude/`, `skills/`,
-   `.agents/build/`, `plugins/`). Resolution is **self-verifying**: discard both sides' conflict
+   `.agents/build/`, `plugins/` — plus the assembled `workflows/campaign-chains.js`: resolve its parts in
+   `workflows/src/campaign-chains/` first, then rebuild). Resolution is **self-verifying**: discard both sides' conflict
    markers, run the project's build command, and require it to exit `0` and be idempotent
    (running it a second time produces a byte-identical tree) before trusting the regenerated
    file — never trust the path alone.

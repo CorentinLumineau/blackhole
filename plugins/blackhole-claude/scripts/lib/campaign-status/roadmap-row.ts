@@ -1,6 +1,6 @@
 import { writeGovernanceActive } from '../merge-gate/review-artifact.ts';
 import { drainStep, heldOf, orderReady } from '../pareto-order.ts';
-import { ownerGateHoldLabelOf } from './blocked-classes.ts';
+import { ownerHoldLabelsOf } from './blocked-classes.ts';
 import type { LaunchRow, QueueJson } from './types.ts';
 
 /** `config.json` keys the Roadmap row's doc prefix reads (`roadmap.enabled`, `roadmap.path`). */
@@ -51,7 +51,7 @@ function entryLabel(n: number, issues: NonNullable<QueueJson['issues']>): string
 
 export function roadmapRow(queue: QueueJson | undefined, config?: RoadmapRowConfig): LaunchRow {
   const issues = queue?.issues ?? {};
-  const ownerGateLabel = ownerGateHoldLabelOf(config);
+  const ownerGateLabel = ownerHoldLabelsOf(config);
   const ready = orderReady(issues, queue?.user_queue_order ?? [], ownerGateLabel);
   const top = ready.slice(0, ROADMAP_TOP).map((n) => entryLabel(n, issues));
   const held = heldOf(issues, ownerGateLabel);

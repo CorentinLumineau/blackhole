@@ -3,11 +3,12 @@ import * as fs from 'fs';
 import * as path from 'path';
 import { booleanFlag, parseFlags, unknownFlagKeys } from './lib/argv-flags.ts';
 import type { Initiative, InitiativeMilestone, QueueJson } from './lib/campaign-status/types.ts';
+import { ownerHoldLabelsOf } from './lib/campaign-status/blocked-classes.ts';
 import { readDecisions } from './lib/campaign-status/record.ts';
 import { readJsonFile } from './lib/fs.ts';
 import { briefError } from './lib/initiative-brief.ts';
 import { currentPauses } from './lib/initiative-pauses.ts';
-import { applyInitiative, designInitiative, reservedIssues, withoutEndedDrainClaims } from './lib/initiative-design.ts';
+import { applyExtension, applyInitiative, designExtension, designInitiative, reservedIssues, withoutEndedDrainClaims } from './lib/initiative-design.ts';
 import { withAnsweredHolds } from './lib/owner-hold.ts';
 import { drainMilestones, drainMilestonesError, openDrainIds } from './lib/pr-drain.ts';
 import { readPrSizing, sizingForInitiative } from './lib/pr-sizing.ts';
@@ -29,11 +30,15 @@ import { resumed, stopRulesError } from './lib/stop-rules.ts';
 // `--drain <json file>` adds drain milestones, `[{id: "D<n>", issues, drain: {prs?, stale_hours?}, touch_paths?}]` (`pr-drain.ts`): every designed
 // milestone of the initiative depends on each one still open, now and on later runs. Exit 2 for an id the initiative already has.
 // `--perpetual` marks the initiative as one that never becomes `done`: once its milestones are over the forge sync asks for a new design.
+// `--extend --initiative <id>` keeps every milestone of the initiative and adds the free issues to the not started ones that have
+// room, else to new ones (`extended`, `milestones`). With `--apply --activate` it installs that, or prints `applied: false` and
+// writes nothing when there is nothing to add. A done, paused or plan-file initiative is refused either way.
 // `--resume --initiative <id>` is the owner's override of a pause: it sets a `paused` initiative active again, with new rules or a new
 // brief when given, and leaves its milestones as they are. Exit 1 and nothing written when it is not paused; `--apply` refuses a paused one.
 
 const USAGE = `Usage: bun run scripts/initiative-design.ts [--initiative <id>] [--campaign-dir <dir>]
        bun run scripts/initiative-design.ts --apply --activate --initiative <id> [--topic <t>] [--perpetual] [--brief <json file>] [--stop-rules <json file>] [--drain <json file>] [--campaign-dir <dir>]
+       bun run scripts/initiative-design.ts --extend --initiative <id> [--apply --activate] [--campaign-dir <dir>]
        bun run scripts/initiative-design.ts --resume --initiative <id> [--brief <json file>] [--stop-rules <json file>] [--campaign-dir <dir>]`;
 
 /** The issues with each member of another initiative's milestone marked as that initiative's, so the design never proposes it twice. */
@@ -87,9 +92,10 @@ function install(dir: string, livePath: string, next: QueueJson): void {
 
 if (import.meta.main) {
   const flags = parseFlags(process.argv.slice(2));
-  const unknown = unknownFlagKeys(flags, ['campaign-dir', 'initiative', 'apply', 'activate', 'topic', 'brief', 'stop-rules', 'drain', 'resume', 'perpetual']);
+  const unknown = unknownFlagKeys(flags, ['campaign-dir', 'initiative', 'apply', 'activate', 'topic', 'brief', 'stop-rules', 'drain', 'resume', 'perpetual', 'extend']);
   if (unknown.length) fail(`unknown flag --${unknown[0]}. ${USAGE}`);
   const apply = booleanFlag(flags, 'apply', (message) => fail(`${message}. ${USAGE}`));
+  const extend = booleanFlag(flags, 'extend', (message) => fail(`${message}. ${USAGE}`));
   try {
     if ('campaign-dir' in flags && (typeof flags['campaign-dir'] !== 'string' || !flags['campaign-dir'].trim())) fail(`--campaign-dir needs a value. ${USAGE}`);
     if ('initiative' in flags && (typeof flags.initiative !== 'string' || !flags.initiative.trim())) fail(`--initiative needs a value. ${USAGE}`);
@@ -97,6 +103,9 @@ if (import.meta.main) {
     const given = (...names: string[]): boolean => names.some((n) => flags[n] !== undefined);
     if (apply !== (flags.activate === true) || (!apply && given('apply', 'activate', 'topic', 'drain', 'perpetual')) || (!apply && !resume && given('brief', 'stop-rules', 'resume')) || (apply && given('resume'))) {
       fail(`--apply and --activate go together, --perpetual, --topic and --drain need them, --brief and --stop-rules need them or --resume, and --resume stands without them. ${USAGE}`);
+    }
+    if (extend && (!('initiative' in flags) || given('topic', 'perpetual', 'brief', 'stop-rules', 'drain', 'resume'))) {
+      fail(`--extend needs --initiative <id> and goes with --apply --activate only. ${USAGE}`);
     }
     const dir = typeof flags['campaign-dir'] === 'string' ? flags['campaign-dir'] : path.join(process.cwd(), '.blackhole');
     const selected = typeof flags.initiative === 'string' ? flags.initiative : null;
@@ -111,7 +120,7 @@ if (import.meta.main) {
     if (flags.perpetual !== undefined && flags.perpetual !== true) fail(`--perpetual takes no value. ${USAGE}`);
     const { settings: files, drains } = filesFrom(flags);
     const settings: Settings = { ...files, ...(flags.perpetual ? { perpetual: true } : {}) };
-    if (!apply && selected !== null && !queue.initiatives?.[selected]) fail(`unknown initiative ${selected}`);
+    if ((!apply || extend) && selected !== null && !queue.initiatives?.[selected]) fail(`unknown initiative ${selected}`);
     const current = selected !== null ? queue.initiatives?.[selected] : undefined;
     if (apply && current && typeof flags.topic === 'string' && flags.topic !== current.topic) fail(`initiative ${selected} already has topic ${JSON.stringify(current.topic)}; --topic names a new initiative only`);
     if (resume) {
@@ -130,23 +139,49 @@ if (import.meta.main) {
     const configPath = path.join(dir, 'config.json');
     const config = fs.existsSync(configPath) ? (readJsonFile(configPath, configPath) as { default_touch_paths?: string[] }) : {};
     const sizing = sizingForInitiative(readPrSizing(config), selected);
-    const proposal = designInitiative((selected !== null ? withoutOtherInitiatives(queue, selected) : queue.issues) ?? {}, sizing, planned, selected !== null ? openDrainIds(planned) : [], config.default_touch_paths);
+    const refuseUnchangeable = (id: string, settingsAlone: boolean): void => {
+      if (current?.status === 'done') refuse(`initiative ${id} is done; nothing applied. Design under a new id, with --perpetual when it takes whatever becomes ready later`);
+      const live = current ? liveInitiatives[id] : undefined;
+      if (live?.status === 'paused') refuse(`initiative ${id} is paused (${live.pause_reason}); nothing applied. --resume sets it active again`);
+      if (current?.plan_file !== undefined && !settingsAlone) refuse(`initiative ${id} takes its milestones from ${current.plan_file}, so it gets none from here, drains included; use initiative-plan.ts --apply`);
+    };
+    const isClean = (proposed: Array<{ budget: { ok: boolean } }>, cycles: string[]): boolean => cycles.length === 0 && proposed.every((m) => m.budget.ok);
+    const refuseUnclean = (proposal: object): never => {
+      report(proposal, 2);
+      return refuse('the proposal has a dependency cycle or an over-budget milestone; nothing applied');
+    };
+    if (extend) {
+      const id = selected as string;
+      refuseUnchangeable(id, false);
+      const proposal = designExtension(id, withoutOtherInitiatives(queue, id) ?? {}, sizing, existing, config.default_touch_paths, ownerHoldLabelsOf(config));
+      const clean = isClean([...proposal.extended, ...proposal.milestones], proposal.cycles);
+      if (!apply) {
+        report(proposal, 2);
+        process.exit(clean ? 0 : 1);
+      }
+      if (!clean) refuseUnclean(proposal);
+      const applied = proposal.extended.length > 0 || proposal.milestones.length > 0;
+      const next = applied ? applyExtension(raw, id, proposal) : raw;
+      if (applied) install(dir, queuePath, next);
+      report({
+        applied,
+        initiative: id,
+        milestones: next.initiatives![id].milestones.map((m) => m.id),
+        extended: proposal.extended.map(({ id: milestone, added }) => ({ id: milestone, added })),
+        created: proposal.milestones.map((m) => m.id),
+      });
+      process.exit(0);
+    }
+    const proposal = designInitiative((selected !== null ? withoutOtherInitiatives(queue, selected) : queue.issues) ?? {}, sizing, planned, selected !== null ? openDrainIds(planned) : [], config.default_touch_paths, ownerHoldLabelsOf(config));
     const settingsOnly = apply && Object.keys(settings).length > 0 && drains.length === 0 && current !== undefined;
-    const clean = proposal.cycles.length === 0 && proposal.milestones.every((m) => m.budget.ok);
+    const clean = isClean(proposal.milestones, proposal.cycles);
     if (!apply) {
       report(proposal, 2);
       process.exit(clean ? 0 : 1);
     }
     const id = selected as string;
-    if (!clean && !settingsOnly) {
-      report(proposal, 2);
-      console.error('initiative-design: the proposal has a dependency cycle or an over-budget milestone; nothing applied');
-      process.exit(1);
-    }
-    if (current?.status === 'done') refuse(`initiative ${id} is done; nothing applied. Design under a new id, with --perpetual when it takes whatever becomes ready later`);
-    const live = current ? liveInitiatives[id] : undefined;
-    if (live?.status === 'paused') refuse(`initiative ${id} is paused (${live.pause_reason}); nothing applied. --resume sets it active again`);
-    if (current?.plan_file !== undefined && (!settingsOnly || settings.perpetual)) refuse(`initiative ${id} takes its milestones from ${current.plan_file}, so it gets none from here, drains included; use initiative-plan.ts --apply`);
+    if (!clean && !settingsOnly) refuseUnclean(proposal);
+    refuseUnchangeable(id, settingsOnly && !settings.perpetual);
     if (proposal.milestones.length === 0 && !settingsOnly && !drains.length) refuse('nothing to apply: no ready issue is free to cluster');
     const topic = typeof flags.topic === 'string' ? flags.topic : id;
     const next = settingsOnly ? { ...raw, initiatives: { ...raw.initiatives, [id]: { ...raw.initiatives![id], status: 'active', ...settings } } } : applyInitiative(raw, id, topic, proposal, settings, drains);

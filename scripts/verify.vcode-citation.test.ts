@@ -303,6 +303,22 @@ describe('expandVcodeTableKey', () => {
     expect(expandVcodeTableKey('V-KISS-01 / V-YAGNI-01')).toEqual(['V-KISS-01', 'V-YAGNI-01']);
   });
 
+  test('a family with a digit in it or at its end expands, alone and in a bundled key', () => {
+    expect(expandVcodeTableKey('V-E2E-01')).toEqual(['V-E2E-01']);
+    expect(expandVcodeTableKey('V-E2E-01/02 / V-KISS-01')).toEqual(['V-E2E-01', 'V-E2E-02', 'V-KISS-01']);
+    expect(expandVcodeTableKey('V-SEC-01 / V-S3-01/02')).toEqual(['V-SEC-01', 'V-S3-01', 'V-S3-02']);
+  });
+
+  test('a key with multi-segment families keeps each family whole', () => {
+    expect(expandVcodeTableKey('V-DOC-GOV-01/02 / V-QA-LIVE-01')).toEqual(['V-DOC-GOV-01', 'V-DOC-GOV-02', 'V-QA-LIVE-01']);
+  });
+
+  test('every row of the V-code table expands to at least one code', () => {
+    const rows = parseVcodeTableRows(fs.readFileSync(path.join(import.meta.dir, '../src/references/blackhole-vcodes.md'), 'utf8'));
+    expect(rows.length).toBeGreaterThan(0);
+    expect(rows.filter((r) => expandVcodeTableKey(r.code).length === 0).map((r) => r.code)).toEqual([]);
+  });
+
   test('a non-code key expands to nothing', () => {
     expect(expandVcodeTableKey('Code')).toEqual([]);
   });

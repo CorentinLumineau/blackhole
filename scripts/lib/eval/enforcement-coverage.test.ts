@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, spyOn } from 'bun:test';
 import * as fs from 'fs';
 import * as path from 'path';
+import { checkOfflineBehaviourReplay } from '../../checks/enforcement-coverage.check.ts';
 import { makeTempDir } from '../fs.ts';
 import { checkEnforcementCoverage, checkEvalFixtureLocks } from './enforcement-coverage.ts';
 import * as enforcementInventory from './enforcement-inventory.ts';
@@ -269,9 +270,9 @@ describe('row citation to a fixture directory', () => {
     expect(failures).toHaveLength(3);
   });
 
-  const reviewer = (id: string, expected: string[], findings: unknown[]): void => {
-    const dir = `${EVALS}/incidents/${id}`;
-    write(`${dir}/meta.json`, { id, kind: 'incident', expected_vcodes: expected });
+  const reviewer = (id: string, expected: string[], findings: unknown[], kind: 'incident' | 'clean' = 'incident'): void => {
+    const dir = `${EVALS}/${kind === 'clean' ? 'clean' : 'incidents'}/${id}`;
+    write(`${dir}/meta.json`, { id, kind, expected_vcodes: expected });
     write(`${dir}/diff.patch`, '+x\n');
     write(`${dir}/transcript.jsonl`, resultLine(JSON.stringify({ status: 'complete', findings, loaded_modules: [] })));
   };
@@ -292,6 +293,16 @@ describe('row citation to a fixture directory', () => {
     reviewer('r1', ['V-AAA-01'], []);
     writeLock();
     expect(checkEnforcementCoverage(repo).failures).toEqual([`V-AAA-01: reviewer fixture "${R}" failed replay (V-AAA-01)`]);
+  });
+
+  it('reports the BLOCK findings of a failed clean fixture cited as proof', () => {
+    const R = `${EVALS}/clean/c1`;
+    setup({ 'V-AAA-01': { tests: [dirCitation(R)] } });
+    reviewer('c1', ['V-AAA-01'], [{ vcode: 'V-AAA-01', severity: 'BLOCK', file: 'a.ts', line: 1, summary: 'false positive' }], 'clean');
+    writeLock();
+    const reason = '1 unexpected BLOCK finding(s) on clean fixture';
+    expect(checkEnforcementCoverage(repo).failures).toEqual([`V-AAA-01: reviewer fixture "${R}" failed replay (${reason})`]);
+    expect(checkOfflineBehaviourReplay(repo).detail).toBe(`reviewer/c1: ${reason}`);
   });
 
   it('reports a reviewer fixture absent from the lock even when replay passes', () => {
@@ -655,9 +666,9 @@ describe('memoization across rows', () => {
     try {
       const failures = checkEnforcementCoverage(repo).failures;
       expect(failures).toEqual([
-        `V-AAA-01: reviewer fixture "${R}" failed replay (V-AAA-03; V-AAA-02 (expected >= BLOCK, got WARN))`,
-        `V-AAA-02: reviewer fixture "${R}" failed replay (V-AAA-03; V-AAA-02 (expected >= BLOCK, got WARN))`,
-        `V-AAA-03: reviewer fixture "${R}" failed replay (V-AAA-03; V-AAA-02 (expected >= BLOCK, got WARN))`,
+        `V-AAA-01: reviewer fixture "${R}" failed replay (V-AAA-03, V-AAA-02 (expected >= BLOCK, got WARN))`,
+        `V-AAA-02: reviewer fixture "${R}" failed replay (V-AAA-03, V-AAA-02 (expected >= BLOCK, got WARN))`,
+        `V-AAA-03: reviewer fixture "${R}" failed replay (V-AAA-03, V-AAA-02 (expected >= BLOCK, got WARN))`,
       ]);
       expect(failReplaySpy).toHaveBeenCalledTimes(1);
       expect(readsMatching(failReadSpy.mock.calls, '/r1/transcript.jsonl')).toBe(1);

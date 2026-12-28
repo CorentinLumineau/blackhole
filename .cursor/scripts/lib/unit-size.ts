@@ -2,10 +2,10 @@ import { extractSection } from './member-criteria.ts';
 import { declaredTouchPaths } from './plan-touch-path-ssot-pairs.ts';
 import type { PrSizing } from './pr-sizing.ts';
 
-// R6 of the spawn gate: an oversized unit is refused at the implement step and allowed at router or plan.
-// Before a plan exists a unit is judged on proxies (size-label LOC, stored `ac_count`), but only when it has
-// two or more members: labels are an estimate, so a lone issue is never refused on them. Once a plan exists
-// every unit, a singleton included, is judged on the measured plan figures (files, domains, tasks).
+// R6 of the spawn gate: an oversized unit of two or more issues is refused at the implement step and allowed
+// at router or plan. One issue is never refused: size alone never splits a single concern, so the overrun of
+// its plan is an advisory at plan time (`planOverruns`). A group is judged on proxies (size-label LOC, stored
+// `ac_count`) and, once a plan exists, on the measured plan figures (files, domains, tasks) too.
 // Unknown inputs never refuse: an unlabelled member adds 0 LOC and is named in the refusal detail.
 
 export type SizedMember = { issue: number; size?: string | null; ac_count?: number };
@@ -63,9 +63,17 @@ export const countTasks = (planText: string): number => {
   return extractSection(planText, 'Task Breakdown') ? items('Task Breakdown') : items('Task Steps');
 };
 
-/** [] unless `unit.step === 'implement'`. */
+/** The budgets a measured plan exceeds, whatever the number of its issues; plan tasks count against `max_criteria`. */
+export const planOverruns = (plan: PlanMeasure, sizing: PrSizing): Array<{ budget: SizeBudget; actual: number; what: string }> =>
+  [
+    { budget: 'max_files' as const, actual: plan.files, what: 'plan files' },
+    { budget: 'max_domains' as const, actual: plan.domains, what: 'plan domains' },
+    { budget: 'max_criteria' as const, actual: plan.tasks, what: 'plan tasks' },
+  ].filter(({ budget, actual }) => actual > sizing[budget]);
+
+/** [] unless `unit.step === 'implement'` and the unit has two or more members. */
 export function checkUnitSize(unit: SizedUnit, sizing: PrSizing): OversizeRefusal[] {
-  if (unit.step !== 'implement') return [];
+  if (unit.step !== 'implement' || unit.members.length < 2) return [];
   const out: OversizeRefusal[] = [];
   const { loc, unsized } = unitLoc(unit.members, sizing);
   const gap = unsized.length ? ` (unsized: ${unsized.map((n) => `#${n}`).join(', ')})` : '';
@@ -82,14 +90,8 @@ export function checkUnitSize(unit: SizedUnit, sizing: PrSizing): OversizeRefusa
     }
   };
   over('max_issues', unit.members.length, 'members');
-  if (unit.members.length >= 2) {
-    over('max_loc', loc, 'summed size-label LOC');
-    over('max_criteria', unit.members.reduce((n, m) => n + (m.ac_count ?? 0), 0), 'summed acceptance criteria');
-  }
-  if (unit.plan) {
-    over('max_files', unit.plan.files, 'plan files');
-    over('max_domains', unit.plan.domains, 'plan domains');
-    over('max_criteria', unit.plan.tasks, 'plan tasks');
-  }
+  over('max_loc', loc, 'summed size-label LOC');
+  over('max_criteria', unit.members.reduce((n, m) => n + (m.ac_count ?? 0), 0), 'summed acceptance criteria');
+  if (unit.plan) for (const { budget, actual, what } of planOverruns(unit.plan, sizing)) over(budget, actual, what);
   return out;
 }

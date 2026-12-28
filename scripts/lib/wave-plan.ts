@@ -26,7 +26,7 @@ export { receiptId, SKIP_REASONS, type Proposal, type ProposalCheckContext, type
 //   R3 the units are a Pareto prefix of the plan, short only for a declared skip with a closed reason (`planFor` picks the plan)
 //   R4 at most `slots` units, and no heavy step the resource gate defers or the test slots lack
 //   R5 each unit's chain is the one `ROUTE_CHAINS` gives its route
-//   R6 an oversized unit (judged by its lead issue's initiative budget, else the global one) is refused at the implement step, allowed at router or plan (`checkUnitSize`), and in effective milestone mode a split of what `proposeGroups` merges is refused; runs only when the caller passes `size`
+//   R6 an oversized unit of two or more issues (judged by its lead issue's initiative budget, else the global one) is refused at the implement step, allowed at router or plan (`checkUnitSize`), and in effective milestone mode a split of what `proposeGroups` merges is refused; runs only when the caller passes `size`
 
 /** The verdict of `checkProposal`: `expected` is the plan the same inputs give. */
 export type Check = { ok: boolean; violations: Violation[]; expected: WavePlan };

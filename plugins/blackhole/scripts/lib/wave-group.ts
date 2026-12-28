@@ -112,29 +112,65 @@ export function proposeGroups(issues: Issues, sizing: PrSizing, candidates: numb
 /** An issue without a known size label counts as this one, so a milestone of unlabelled issues still ends at `max_loc`. */
 const UNSIZED = 'm';
 
+/** A milestone that exists, as `groupBySurface` sees it: it is never merged with another one and never loses a member. */
+export type FixedGroup = {
+  members: number[];
+  /** Takes candidates. */
+  open: boolean;
+  /** Candidates it takes none of, though it is open. */
+  refuses?: ReadonlySet<number>;
+  /** Indices of the fixed groups it depends on. */
+  after: number[];
+  /** Every new milestone depends on it. */
+  beforeNew?: boolean;
+  /** Members that take no room in its budgets. */
+  uncounted?: ReadonlySet<number>;
+};
+
+/** A milestone while issues are grouped; `fixed` is the index of the existing one it is, null for a new one. */
+export type Unit = { members: number[]; fixed: number | null };
+
 /**
- * Whether one unit of `members` would wait on itself: a `depends_on` path leaves it through another unit and comes back.
- * `unitOf` names the unit of a candidate and is undefined for any other issue, whose dependencies are over.
+ * The test whether `unit`, in place of the ones of `units` it takes in, would wait on itself. The walk goes from milestone to
+ * milestone, not from issue to issue: two may list one issue, and one may list none and still pass its edges on. A milestone waits
+ * on those it depends on and on every one that lists an open dependency it does not list itself; an issue no milestone lists is a
+ * unit of its own. A new milestone, made of `candidates` only, waits on what is behind each `beforeNew` one, but not on that one's
+ * own issues: a drain is over by its status, whatever they wait on.
  */
-function waitsOnItself(issues: Issues, members: number[], unitOf: (n: number) => number[] | undefined): boolean {
-  const inside = new Set(members);
-  const parents = (unit: number[]): number[] => unit.flatMap((n) => issues[String(n)]?.depends_on ?? []);
-  // The set grows while it is walked, so each issue outside is visited once.
-  const outside = new Set(parents(members).filter((n) => !inside.has(n)));
-  for (const n of outside) {
-    for (const parent of parents(unitOf(n) ?? [])) {
-      if (inside.has(parent)) return true;
-      outside.add(parent);
-    }
-  }
-  return false;
+export function selfWaitTest(issues: Issues, fixed: readonly FixedGroup[], candidates: readonly number[]): (unit: Unit, units: readonly Unit[]) => boolean {
+  const free = new Set(candidates);
+  const beforeNew = fixed.flatMap((f) => (f.beforeNew ? f.after : []));
+  const isOpen = (n: number): boolean => !DONE_STATUSES.includes(issues[String(n)]?.status ?? '');
+  const neededBy = (members: number[]): number[] =>
+    members.filter(isOpen).flatMap((n) => issues[String(n)]?.depends_on ?? []).filter((d) => isOpen(d) && !members.includes(d));
+  const after = (u: Unit): number[] => {
+    if (u.fixed !== null) return fixed[u.fixed].after;
+    return u.members.every((n) => free.has(n)) ? beforeNew : [];
+  };
+  return (unit, units) => {
+    const isTakenIn = (u: Unit): boolean => (u.fixed === null ? unit.members.includes(u.members[0]) : u.fixed === unit.fixed);
+    const all = [unit, ...units.filter((u) => !isTakenIn(u))];
+    const listing = (n: number): Unit[] => {
+      const found = all.filter((u) => u.members.includes(n));
+      if (found.length) return found;
+      const alone: Unit = { members: [n], fixed: null };
+      all.push(alone);
+      return [alone];
+    };
+    const parents = (u: Unit): Unit[] => [...after(u).flatMap((i) => all.find((o) => o.fixed === i) ?? []), ...neededBy(u.members).flatMap(listing)];
+    const behind = new Set(parents(unit));
+    // The set grows while it is walked, so each unit is visited once.
+    for (const u of behind) for (const parent of parents(u)) behind.add(parent);
+    return behind.has(unit);
+  };
 }
 
-/** What `groupBySurface` needs beside the issues and the budgets; both parts are optional. */
+/** What `groupBySurface` needs beside the issues and the budgets; every part is optional. */
 export type SurfaceOptions = {
   defaultTouchPaths?: readonly string[];
   /** Two issues of different topics never share a milestone. */
   topicOf?: (issue: QueueIssue) => string | null;
+  fixed?: readonly FixedGroup[];
 };
 
 /**
@@ -143,40 +179,55 @@ export type SurfaceOptions = {
  * dependency inside one forge milestone). A candidate takes in every group it belongs to, the closest first, as long as the budgets
  * of `sizing` hold and no milestone would wait on itself, so an issue that links two groups makes them one. All candidates go in one
  * call, because such a wait can run through another topic. The mean score is not read: a chain of issues along one surface is one
- * surface. Ordered by lead, like `proposeGroups`.
+ * surface. A candidate tries the `fixed` groups first and ends in at most one. Returns the `fixed` groups in their order, what they
+ * took appended, then the new ones ordered by lead, like `proposeGroups`.
  */
-export function groupBySurface(issues: Issues, sizing: PrSizing, candidates: number[], { defaultTouchPaths = [], topicOf = () => null }: SurfaceOptions = {}): number[][] {
-  const each = (change: (issue: QueueIssue) => Partial<QueueIssue>): Issues => Object.fromEntries(candidates.map((n) => [n, { ...issues[String(n)], ...change(issues[String(n)]) }]));
+export function groupBySurface(issues: Issues, sizing: PrSizing, candidates: number[], { defaultTouchPaths = [], topicOf = () => null, fixed = [] }: SurfaceOptions = {}): number[][] {
+  const known = [...new Set([...candidates, ...fixed.flatMap((f) => f.members)])];
+  const entry = (n: number): QueueIssue => issues[String(n)] ?? ({} as QueueIssue);
+  const each = (change: (issue: QueueIssue) => Partial<QueueIssue>): Issues => Object.fromEntries(known.map((n) => [n, { ...entry(n), ...change(entry(n)) }]));
   const sized = each(({ size }) => (Object.hasOwn(sizing.size_loc, bareSize(size)) ? {} : { size: UNSIZED }));
   const narrowed = each(({ touch_paths }) => ({ touch_paths: knownPaths(touch_paths, [...defaultTouchPaths]) }));
-  const alone = new Set(candidates.filter((n) => staysAlone(issues[String(n)], issues, sizing, { anySize: true, defaultTouchPaths })));
+  const alone = new Set(known.filter((n) => staysAlone(issues[String(n)], issues, sizing, { anySize: true, defaultTouchPaths })));
   const paths = (n: number): string[] => narrowed[String(n)].touch_paths ?? [];
-  const areas = (n: number): string[] => (issues[String(n)].labels ?? []).filter(isAreaLabel);
-  const topics = new Map(candidates.map((n) => [n, topicOf(issues[String(n)])]));
+  const areas = (n: number): string[] => (entry(n).labels ?? []).filter(isAreaLabel);
+  const topics = new Map(known.map((n) => [n, topicOf(entry(n))]));
   const belong = (a: number, b: number): boolean =>
     topics.get(a) === topics.get(b) &&
     (touchPathsOverlap(paths(a), paths(b)) || areas(a).some((l) => areas(b).includes(l)) || pair(narrowed, a, b, sizing) >= sizing.join_threshold);
 
-  let groups: number[][] = [];
-  const unitOf = (n: number): number[] | undefined => groups.find((g) => g.includes(n)) ?? (topics.has(n) ? [n] : undefined);
+  let groups: Unit[] = fixed.map((f, i) => ({ members: f.members, fixed: i }));
+  const waitsOnItself = selfWaitTest(issues, fixed, candidates);
+  const counted = (members: number[], into: FixedGroup | undefined): number[] => members.filter((m) => !(into?.uncounted?.has(m) && into.members.includes(m)));
   for (const n of [...candidates].sort((a, b) => a - b)) {
-    const link = (group: number[]): number => Math.max(...group.map((m) => pair(narrowed, m, n, sizing)));
-    const near = alone.has(n) ? [] : groups.filter((g) => !alone.has(g[0]) && g.some((m) => belong(m, n))).sort((a, b) => link(b) - link(a) || a[0] - b[0]);
-    let joined = [n];
+    const link = (group: Unit): number => Math.max(...group.members.map((m) => pair(narrowed, m, n, sizing)));
+    // An owner may have put two topics into one milestone; it takes neither.
+    const takes = (g: Unit): boolean => g.fixed === null || (fixed[g.fixed].open && g.members.every((m) => topics.get(m) === topics.get(n)));
+    const near = alone.has(n)
+      ? []
+      : groups
+          .filter((g) => !g.members.some((m) => alone.has(m)) && takes(g) && g.members.some((m) => belong(m, n)))
+          .sort((a, b) => Number(a.fixed === null) - Number(b.fixed === null) || link(b) - link(a) || a.members[0] - b.members[0]);
+    let joined: Unit = { members: [n], fixed: null };
     let left = near;
     // A refused group is tried again after each join: the group it waited on may be inside by then.
     for (let tried = -1; tried !== left.length; ) {
       tried = left.length;
       for (const group of left) {
-        const members = [...group, ...joined];
-        if (!fits(sized, members, sizing) || waitsOnItself(issues, members, unitOf)) continue;
-        joined = members;
+        if (group.fixed !== null && joined.fixed !== null) continue;
+        const merged: Unit = { members: [...group.members, ...joined.members], fixed: group.fixed ?? joined.fixed };
+        const seed: FixedGroup | undefined = fixed[merged.fixed ?? -1];
+        if (merged.members.some((m) => seed?.refuses?.has(m))) continue;
+        if (!fits(sized, counted(merged.members, seed), sizing) || waitsOnItself(merged, groups)) continue;
+        joined = merged;
         left = left.filter((g) => g !== group);
       }
     }
-    groups = [...groups.filter((g) => !near.includes(g) || left.includes(g)), joined.sort((a, b) => a - b)];
+    if (joined.fixed === null) joined.members.sort((a, b) => a - b);
+    groups = [...groups.filter((g) => !near.includes(g) || left.includes(g)), joined];
   }
-  return groups.sort((a, b) => a[0] - b[0]);
+  const held = fixed.map((_, i) => groups.find((g) => g.fixed === i)!.members);
+  return [...held, ...groups.filter((g) => g.fixed === null).map((g) => g.members).sort((a, b) => a[0] - b[0])];
 }
 
 export type MilestoneDropReason = 'closed' | 'claimed-elsewhere' | 'moved';

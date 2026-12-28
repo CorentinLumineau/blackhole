@@ -1,15 +1,16 @@
-import { parseFlags, unknownFlagKeys } from './lib/argv-flags.ts';
+import { booleanFlag, parseFlags, unknownFlagKeys } from './lib/argv-flags.ts';
 import * as fs from 'fs';
 import { readJsonFile } from './lib/fs.ts';
 import { ownerGateConfig } from './lib/campaign-status/owner-gate.ts';
-import { cancelledClearsOnLaterSkipFromConfig, ciVerdict, headChecks, ignoredChecksFromConfig, requiredChecksFromConfig, unconfiguredPendingMessage } from './lib/merge-gate/ci-verdict.ts';
+import { cancelledClearsOnLaterSkipFromConfig, ciVerdict, headChecks, ignoredChecksFromConfig, requiredChecksFromConfig, targetRequiredChecksFromConfig, unconfiguredPendingMessage } from './lib/merge-gate/ci-verdict.ts';
 
 // Merge-gate CI verdict from a checks snapshot file (ADR-050). Exit 0 green, 1 red, 3 pending,
 // 2 usage; the verdict JSON is printed either way.
 
-const USAGE = 'Usage: bun run scripts/ci-verdict.ts --checks <file> [--runs <file>] [--required <check name>]... [--config <path>]\n' +
-  '  --required: exact check name that must have run and succeeded (repeatable; overrides merge_ready.required_checks)\n' +
-  '  --config: campaign config to read merge_ready.required_checks and merge_ready.ignored_checks and decisions.owner_gate from (default .blackhole/config.json)\n' +
+const USAGE = 'Usage: bun run scripts/ci-verdict.ts --checks <file> [--runs <file>] [--required <check name>]... [--target] [--config <path>]\n' +
+  '  --required: exact check name that must have run and succeeded (repeatable; overrides merge_ready.required_checks and, with --target, merge_ready.target_required_checks)\n' +
+  '  --target: <file> is the tip of the target branch, so merge_ready.target_required_checks names what must have run there; absent or empty, merge_ready.required_checks does\n' +
+  '  --config: campaign config to read merge_ready.required_checks, merge_ready.target_required_checks and merge_ready.ignored_checks and decisions.owner_gate from (default .blackhole/config.json)\n' +
   '  --runs: the head\'s `GET repos/{repo}/actions/runs?head_sha=<sha>&per_page=100` JSON; it lets a newer pull_request or pull_request_target run of the same workflow and PR replace an older failing or cancelled run, unless that newer run ended NEUTRAL, SKIPPED or CANCELLED, and drops a cancelled duplicate of a workflow that also succeeded on this head; without it every run is judged\n' +
   '  <file>: REST or GitHub MCP check-runs JSON, a combined-status JSON, both merged (carrying check_runs_total_count; a bare total_count there is pending), or a ForgeCheck[] array; a total_count above the rows listed (an unread page) is pending';
 
@@ -36,7 +37,7 @@ const main = (): number => {
   const checksPath = flags.checks;
   const badOptional = (key: 'config' | 'runs'): boolean => key in flags && !isNonEmptyString(flags[key]);
   if (
-    unknownFlagKeys(flags, ['checks', 'required', 'config', 'runs']).length ||
+    unknownFlagKeys(flags, ['checks', 'required', 'target', 'config', 'runs']).length ||
     !isNonEmptyString(checksPath) ||
     badOptional('config') ||
     badOptional('runs')
@@ -51,9 +52,10 @@ const main = (): number => {
   }
   let result;
   try {
+    const target = booleanFlag(flags, 'target');
     const configPath = typeof flags.config === 'string' ? flags.config : '.blackhole/config.json';
     const config = fs.existsSync(configPath) ? (readJsonFile(configPath, configPath) as Record<string, unknown>) : {};
-    const requiredChecks = flagRequired.length > 0 ? flagRequired : requiredChecksFromConfig(config);
+    const requiredChecks = flagRequired.length > 0 ? flagRequired : target ? targetRequiredChecksFromConfig(config).names : requiredChecksFromConfig(config);
     const ignoredChecks = ignoredChecksFromConfig(config);
     const runs = typeof flags.runs === 'string' ? readJsonFile(flags.runs, flags.runs) : undefined;
     const owner = ownerGateConfig(config);

@@ -57,6 +57,81 @@ describe('re-check', () => {
     expect(f.calls.map((c) => c[0])).toEqual([2, 3]);
     expect(await claimMilestone({ ...fake().deps, waits: async (n) => n === 3 }, base())).toMatchObject({ claimed: [1, 2], unaccepted: [3] });
   });
+  test('a ready entry that waits for the owner takes no claim ref, is listed as held and stays in the milestone', async () => {
+    const f = fake();
+    const asked: number[][] = [];
+    const refs: ClaimDeps['refs'] = { me: { holder: 'me', lane: 'claude', campaign_dir: 'd' }, acquire: (issues) => (asked.push(issues), { lost: [], won: issues, before: new Map() }), release: () => {} };
+    const issues = { 1: entry({ labels: ['wait'] }), 2: entry(), 3: entry({ status: 'blocked', notes: 'awaiting-user' }) };
+    const args = { ...base(issues), holdLabels: ['wait'] };
+    const out = await claimMilestone({ ...f.deps, refs }, args);
+    expect(out).toEqual({ claimed: [2], dropped: [], unsynced: [], held: [1, 3] });
+    expect(asked).toEqual([[2]]);
+    expect(f.calls.map((c) => c[0])).toEqual([2]);
+    const applied = applyClaim(args, out, 't');
+    expect(applied.issues['1']).toEqual(issues[1]);
+    expect(applied.initiatives.x.milestones[0]).toEqual({ id: 'M1', issues: [1, 2, 3], status: 'in-flight' });
+  });
+  test('a hold label only the forge shows labels nothing, and the claim ref won for it is released', async () => {
+    const released: number[][] = [];
+    const refs: ClaimDeps['refs'] = { me: { holder: 'me', lane: 'claude', campaign_dir: 'd' }, acquire: (issues) => ({ lost: [], won: issues, before: new Map() }), release: (issues) => void released.push(issues) };
+    const snap = { labels: ['wait'], assignees: [] as string[] };
+    const claim = memoryClaim({ 1: snap });
+    const out = await claimMilestone({ claim, refs, remoteBranches: async () => [] }, { ...base(), holdLabels: ['wait'] });
+    expect(out).toEqual({ claimed: [2, 3], dropped: [], unsynced: [], held: [1] });
+    expect(released).toEqual([[1]]);
+    expect(snap).toEqual({ labels: ['wait'], assignees: [] });
+  });
+  test('a blocked entry that waits for the owner outside the ready holds is held too', async () => {
+    const f = fake();
+    const out = await claimMilestone(f.deps, base({ 1: entry({ status: 'blocked', notes: 'awaiting-design-approval' }), 2: entry(), 3: entry() }));
+    expect(out).toMatchObject({ claimed: [2, 3], held: [1] });
+  });
+  test('a held issue keeps the claim taken before, whether the queue or only the forge shows the hold', async () => {
+    const me = { lane: 'claude', holder: 'aaaaaaaaaaaa' };
+    for (const labels of [['wait', 'in-progress:claude'], []]) {
+      const { store, refs } = memoryStore();
+      acquireClaims(store, [1], me, 1);
+      const released: number[][] = [];
+      const snap = { labels: ['wait', 'in-progress:claude'] };
+      const out = await claimMilestone(
+        { claim: memoryClaim({ 1: snap }), remoteBranches: async () => [], refs: { me, acquire: (n) => acquireClaims(store, n, me, 2), release: (n) => void released.push(n) } },
+        { ...base({ 1: entry({ labels }), 2: entry(), 3: entry() }), holdLabels: ['wait'] },
+      );
+      expect(out).toMatchObject({ claimed: [2, 3], held: [1] });
+      expect(released).toEqual([]);
+      expect(refs.get(1)?.record.state).toBe('held');
+      expect(snap.labels).toEqual(['wait', 'in-progress:claude']);
+    }
+  });
+  test('a claim run on an in-flight milestone takes a freed member and takes nothing from the claimed ones', async () => {
+    const tagged = { initiative: 'x', milestone_id: 'M1' };
+    const issues = { 1: entry(), 2: entry(tagged), 3: entry({ ...tagged, pr: 7 }) };
+    const own = { labels: ['in-progress:claude'], assignees: ['me'] };
+    const args = base(issues, ini({}, { status: 'in-flight' }));
+    const out = await claimMilestone({ claim: memoryClaim({ 2: own, 3: { ...own, pr: '2026-12-28T00:00:00Z' } }), remoteBranches: async () => [] }, args);
+    expect(out).toEqual({ claimed: [1, 2], dropped: [{ issue: 3, reason: 'claimed-elsewhere' }], unsynced: [] });
+    const applied = applyClaim(args, out, 't');
+    expect(applied.issues['1']).toMatchObject(tagged);
+    expect(applied.issues['3']).toEqual(issues[3]);
+    expect(applied.initiatives.x.milestones[0]).toMatchObject({ status: 'in-flight', issues: [1, 2, 3] });
+  });
+  test('on a later run a claimed member with a pushed branch is claimed again only while its claim ref stands', async () => {
+    const me = { lane: 'claude', holder: 'aaaaaaaaaaaa' };
+    const { store } = memoryStore();
+    acquireClaims(store, [2], me, 1);
+    const args = base({ 1: entry(), 2: entry({ initiative: 'x', milestone_id: 'M1' }), 3: entry() }, ini({}, { status: 'in-flight' }));
+    const deps = { claim: memoryClaim({ 2: { labels: ['in-progress:claude'], assignees: ['me'] } }), remoteBranches: async () => ['claude/issue-2-x'] };
+    const withRef = await claimMilestone({ ...deps, refs: { me, acquire: (n) => acquireClaims(store, n, me, 2), release: () => {} } }, args);
+    expect(withRef).toEqual({ claimed: [1, 2, 3], dropped: [], unsynced: [] });
+    expect((await claimMilestone(deps, args)).dropped).toEqual([{ issue: 2, reason: 'claimed-elsewhere' }]);
+  });
+  test('a hold label does not take back an issue already worked, and holds nothing when none is configured', async () => {
+    const worked = { 1: entry({ pr: 7, labels: ['wait'] }), 2: entry({ status: 'in-flight', labels: ['wait'] }), 3: entry() };
+    const claim = memoryClaim({ 1: { labels: ['wait'] }, 2: { labels: ['wait'] } });
+    expect((await claimMilestone({ claim, remoteBranches: async () => [] }, { ...base(worked), holdLabels: ['wait'] })).claimed).toEqual([1, 2, 3]);
+    const f = fake();
+    expect((await claimMilestone(f.deps, base({ 1: entry({ labels: ['wait', 'needs-owner'] }), 2: entry(), 3: entry() }))).claimed).toEqual([1, 2, 3]);
+  });
   test('a foreign lane label and an open PR come back HELD from claimIssue and are dropped', async () => {
     const claim = memoryClaim({ 1: { labels: ['in-progress:other'] }, 2: { pr: '2026-01-01T00:00:00Z' } });
     const out = await claimMilestone({ claim, remoteBranches: async () => [] }, base());

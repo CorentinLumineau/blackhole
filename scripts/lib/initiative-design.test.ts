@@ -4,7 +4,7 @@ import * as path from 'path';
 import { runGroupCheck } from '../group-check.ts';
 import type { QueueIssue } from './campaign-status/types.ts';
 import { makeTempDir } from './fs.ts';
-import { applyInitiative, candidatesOf, designInitiative, milestoneBudget, topicOf, type DesignedMilestone } from './initiative-design.ts';
+import { applyExtension, applyInitiative, candidatesOf, designExtension, designInitiative, milestoneBudget, topicOf, withoutEndedDrainClaims, type DesignedMilestone } from './initiative-design.ts';
 import { parseAcCount } from './forge-sync.ts';
 import { PR_SIZING_DEFAULTS, sizingForInitiative } from './pr-sizing.ts';
 import { validateStateWrite } from './state-write-guard.ts';
@@ -36,6 +36,13 @@ describe('candidates', () => {
     ['held', { notes: 'another lane: x' }],
   ])('%s excludes the entry', (reason, over) => {
     expect(reasonOf(over)).toBe(reason);
+  });
+  test('a configured hold label excludes the entry as held, beside the default park label', () => {
+    const issues = queue({ 1: { labels: ['wait'] }, 2: {}, 3: { labels: ['needs-owner'] } });
+    const p = designInitiative(issues, sizing, [], [], [], ['wait']);
+    expect(p.candidates).toEqual([2]);
+    expect(p.excluded).toEqual([{ issue: 1, reason: 'held' }, { issue: 3, reason: 'held' }]);
+    expect(candidatesOf(issues).candidates).toEqual([1, 2]);
   });
   test('agent:* routing labels remain design candidates while in-progress:* still excludes as claimed', () => {
     const r = candidatesOf(queue({ 1: { labels: ['agent:lane-a'] }, 2: { labels: ['in-progress:lane-a'] } }));
@@ -468,5 +475,323 @@ describe('applyInitiative', () => {
       expect('initiative' in i).toBe(false);
       expect('milestone_id' in i).toBe(false);
     }
+  });
+});
+
+describe('designExtension', () => {
+  const unlimited = sizingForInitiative(sizing, null);
+  const at = (touch_paths: string[], extra: Record<string, unknown> = {}) => ({ touch_paths, ...extra });
+  const ms = (id: string, issues: number[], extra: Record<string, unknown> = {}) => ({ id, issues, depends_on: [], touch_paths: [], pr: null, status: 'pending', ...extra });
+  const extend = (issues: Issues, existing: ReturnType<typeof ms>[], budget = unlimited) => designExtension('a', issues, budget, existing);
+  const added = (p: ReturnType<typeof designExtension>) => p.extended.map((e) => [e.id, e.added]);
+  const fresh = (p: ReturnType<typeof designExtension>) => p.milestones.map((m) => [m.id, m.issues, m.depends_on]);
+  const two = () => [ms('M1', [1]), ms('M2', [2])];
+  const base = (spec: Record<number, Record<string, unknown>> = {}) => queue({ 1: at(['a/x.ts']), 2: at(['b/y.ts']), ...spec });
+
+  test('a free issue joins the pending milestone of its surface, and every milestone keeps its id and issues', () => {
+    const p = extend(base({ 3: at(['a/x.ts']) }), two());
+    expect(p.extended).toEqual([{ id: 'M1', added: [3], issues: [1, 3], touch_paths: ['a/x.ts'], depends_on: [], budget: { ok: true, findings: [] } }]);
+    expect(p.milestones).toEqual([]);
+  });
+
+  test('the budgets count the issues the milestone reserves: a full one is left alone and the issue opens the next id', () => {
+    const issues = base({ 1: at(['a/x.ts'], { size: 'l' }), 3: at(['a/x.ts'], { size: 'l' }) });
+    const p = extend(issues, two());
+    expect(p.extended).toEqual([]);
+    expect(fresh(p)).toEqual([['M3', [3], []]]);
+  });
+
+  test('one of two issues joins when only one still fits', () => {
+    const p = extend(base({ 3: at(['a/x.ts']), 4: at(['a/x.ts']) }), two(), { ...unlimited, max_issues: 2 });
+    expect(added(p)).toEqual([['M1', [3]]]);
+    expect(fresh(p)).toEqual([['M3', [4], []]]);
+  });
+
+  test('a free issue on another surface opens the milestone after the highest id, pending ones included', () => {
+    const p = extend(base({ 3: at(['c/z.ts']) }), [ms('M1', [1]), ms('M7', [2])]);
+    expect(p.extended).toEqual([]);
+    expect(fresh(p)).toEqual([['M8', [3], []]]);
+  });
+
+  test.each([
+    ['in-flight', { status: 'in-flight' }],
+    ['merged', { status: 'merged' }],
+    ['closed', { status: 'closed' }],
+    ['drain', { drain: { prs: [9] } }],
+  ])('a milestone that is %s takes nothing', (_name, extra) => {
+    const p = extend(base({ 3: at(['a/x.ts']) }), [ms('M1', [1], extra)]);
+    expect(p.extended).toEqual([]);
+    expect(p.milestones.flatMap((m) => m.issues)).toContain(3);
+  });
+
+  test('a pending milestone takes nothing once a member carries it, or once every listed issue is done', () => {
+    const tagged = extend(base({ 1: at(['a/x.ts'], { initiative: 'a', milestone_id: 'M1' }), 3: at(['a/x.ts']) }), [ms('M1', [1])]);
+    const over = extend(base({ 1: at(['a/x.ts'], { status: 'merged' }), 3: at(['a/x.ts']) }), [ms('M1', [1])]);
+    for (const p of [tagged, over]) {
+      expect(p.extended).toEqual([]);
+      expect(p.milestones.map((m) => m.issues)).toContainEqual([3]);
+    }
+  });
+
+  test('two seeds linked by one candidate: the closest takes it and they stay apart', () => {
+    const issues = queue({ 1: at(['a/x.ts']), 2: at(['b/y.ts'], { milestone: 'v1' }), 3: at(['a/x.ts', 'b/y.ts'], { milestone: 'v1' }) });
+    const p = extend(issues, two());
+    expect(added(p)).toEqual([['M2', [3]]]);
+    expect(p.milestones).toEqual([]);
+  });
+
+  test('a solo candidate joins nothing, and nothing joins a milestone with a solo member or an unsynced one', () => {
+    const solo = extend(base({ 3: at(['a/x.ts'], { migration_slot: true }) }), two());
+    const held = extend(base({ 1: at(['a/x.ts'], { migration_slot: true }), 3: at(['a/x.ts']) }), two());
+    const unsynced = extend(base({ 3: at(['a/x.ts']) }), [ms('M1', [1, 99])]);
+    for (const p of [solo, held, unsynced]) {
+      expect(p.extended).toEqual([]);
+      expect(p.milestones.map((m) => m.issues)).toContainEqual([3]);
+    }
+  });
+
+  test('an issue of another topic does not join', () => {
+    const p = extend(base({ 1: at(['a/x.ts'], { epic_parent: 1 }), 3: at(['a/x.ts'], { epic_parent: 2 }) }), two());
+    expect(p.extended).toEqual([]);
+  });
+
+  test('a dependency on a pending member is one that can be met: the new milestone depends on that milestone', () => {
+    const p = extend(base({ 3: at(['c/z.ts'], { depends_on: [2] }) }), two());
+    expect(p.candidates).toEqual([3]);
+    expect(fresh(p)).toEqual([['M3', [3], ['M2']]]);
+    expect(p.excluded).toEqual([
+      { issue: 1, reason: 'pending-milestone' },
+      { issue: 2, reason: 'pending-milestone' },
+    ]);
+  });
+
+  test('a seed that takes an issue keeps its drains and gains the dependency of the issue; a new milestone waits on the open drain', () => {
+    const issues = base({ 3: at(['a/x.ts'], { depends_on: [2] }), 4: at(['c/z.ts']), 9: at([], { pr: 90 }) });
+    const existing = [ms('D1', [9], { drain: { prs: [90] } }), ms('M1', [1], { touch_paths: ['z/last.ts'] }), ms('M2', [2])];
+    const p = extend(issues, existing);
+    expect(p.extended[0]).toMatchObject({ id: 'M1', added: [3], depends_on: ['M2'], touch_paths: ['a/x.ts', 'z/last.ts'] });
+    expect(fresh(p)).toEqual([['M3', [4], ['D1']]]);
+  });
+
+  test('a join that would close a cycle over a milestone-level edge is refused', () => {
+    const p = extend(base({ 3: at(['a/x.ts'], { depends_on: [2] }) }), [ms('M1', [1]), ms('M2', [2], { depends_on: ['M1'] })]);
+    expect(p.extended).toEqual([]);
+    expect(fresh(p)).toEqual([['M3', [3], ['M2']]]);
+    expect(p.cycles).toEqual([]);
+  });
+
+  test('no join makes a milestone wait on itself through issues of another one', () => {
+    const p = extend(base({ 3: at(['c/z.ts'], { depends_on: [1] }), 4: at(['a/x.ts'], { depends_on: [3] }) }), two());
+    expect(p.extended).toEqual([]);
+    expect(p.cycles).toEqual([]);
+    expect(fresh(p)).toEqual([['M3', [3], ['M1']], ['M4', [4], ['M3']]]);
+  });
+
+  test('a dependency on an issue a seed takes in the same run names that milestone', () => {
+    const onNew = extend(base({ 3: at(['a/x.ts']), 4: at(['c/z.ts'], { depends_on: [3] }) }), two());
+    expect(fresh(onNew)).toEqual([['M3', [4], ['M1']]]);
+    const onSeed = extend(base({ 3: at(['a/x.ts']), 4: at(['b/y.ts'], { depends_on: [3] }) }), two());
+    expect(onSeed.extended.map((e) => [e.id, e.added, e.depends_on])).toEqual([['M1', [3], []], ['M2', [4], ['M1']]]);
+  });
+
+  test('a dropped member takes no room in its own milestone only', () => {
+    const issues = base({ 2: at(['a/x.ts']) });
+    const existing = [ms('M1', [1]), ms('M2', [2, 9], { dropped: [{ issue: 2, reason: 'closed', at: 't' }] })];
+    const p = extend({ ...issues, '9': entry(at(['b/y.ts'])) }, existing, { ...unlimited, max_issues: 1 });
+    expect(p.extended).toEqual([]);
+    expect(fresh(p)).toEqual([['M3', [2], []]]);
+  });
+
+  const blocked = (p: ReturnType<typeof designExtension>) => p.excluded.filter((e) => e.reason !== 'pending-milestone');
+
+  test('an issue whose new milestone would close a cycle with an existing one is left out, and the rest is proposed', () => {
+    const issues = base({ 2: at(['b/y.ts'], { depends_on: [3] }), 3: at(['c/z.ts'], { depends_on: [1] }), 5: at(['e/v.ts']), 6: at(['f/u.ts'], { depends_on: [3] }) });
+    const p = extend(issues, [ms('M1', [1, 2])]);
+    expect(blocked(p)).toEqual([{ issue: 3, reason: 'would-cycle' }, { issue: 6, reason: 'unmet-dependency' }]);
+    expect(p.candidates).toEqual([5]);
+    expect(fresh(p)).toEqual([['M2', [5], []]]);
+    expect(p.cycles).toEqual([]);
+  });
+
+  test('a cycle among the free issues alone is still reported', () => {
+    const p = extend(base({ 3: at(['c/z.ts'], { depends_on: [4], size: 'l' }), 4: at(['c/z.ts'], { depends_on: [3], size: 'l' }) }), two());
+    expect(p.cycles).toEqual(['M3', 'M4']);
+  });
+
+  test('a join is refused when the cycle runs through a milestone whose issues have all left', () => {
+    const issues = base({ 2: at(['b/y.ts'], { status: 'closed' }), 3: at(['c/z.ts']), 4: at(['a/x.ts'], { depends_on: [3] }), 5: at(['e/v.ts']) });
+    const emptied = ms('M2', [2], { status: 'closed', depends_on: ['M1'], dropped: [{ issue: 2, reason: 'closed', at: 't' }] });
+    const p = extend(issues, [ms('M1', [1]), emptied, ms('M3', [3], { depends_on: ['M2'] })]);
+    expect(p.extended).toEqual([]);
+    expect(fresh(p)).toEqual([['M4', [4], ['M3']], ['M5', [5], []]]);
+    expect(p.cycles).toEqual([]);
+  });
+
+  test('a join is refused when the cycle runs through the drain a new milestone waits on', () => {
+    const issues = base({ 1: at(['a/x.ts'], { status: 'merged' }), 3: at(['c/z.ts']), 4: at(['b/y.ts'], { depends_on: [3] }), 9: at([], { pr: 90 }) });
+    const p = extend(issues, [ms('M2', [2]), ms('D4', [9], { drain: { prs: [90] }, depends_on: ['M2'] })]);
+    expect(p.extended).toEqual([]);
+    expect(fresh(p).map(([, members, deps]) => [members, deps])).toEqual([[[3], ['D4']], [[4], ['D4', 'M3']]]);
+    expect(p.cycles).toEqual([]);
+  });
+
+  test('a member waiting on a blocked issue is not taken for a new milestone behind the drain', () => {
+    const issues = base({ 1: at(['a/x.ts'], { depends_on: [7] }), 3: at(['a/x.ts']), 7: at([], { status: 'blocked' }), 9: at([], { pr: 90 }) });
+    const p = extend(issues, [ms('M1', [1]), ms('D1', [9], { drain: { prs: [90] }, depends_on: ['M1'] })]);
+    expect(added(p)).toEqual([['M1', [3]]]);
+  });
+
+  test('an issue held elsewhere and free again is taken from a milestone that is over, not from an open one', () => {
+    const issues = base({ 1: at(['a/x.ts'], { status: 'merged' }) });
+    const dropped = [{ issue: 2, reason: 'claimed-elsewhere', at: 't' }];
+    const over = extend(issues, [ms('M1', [1, 2], { status: 'merged', dropped })]);
+    expect(fresh(over)).toEqual([['M2', [2], []]]);
+    const open = extend(issues, [ms('M1', [1, 2], { status: 'in-flight', dropped })]);
+    expect([open.candidates, open.excluded]).toEqual([[], [{ issue: 2, reason: 'started-milestone' }]]);
+  });
+
+  test('a milestone stored without touch_paths gets those of its own members too', () => {
+    const issues = base({ 1: at(['a/x.ts', 'c/w.ts']), 3: at(['a/x.ts']) });
+    const p = extend(issues, [ms('M1', [1], { touch_paths: undefined }), ms('M2', [2])]);
+    expect(p.extended.map((e) => e.touch_paths)).toEqual([['a/x.ts', 'c/w.ts']]);
+  });
+
+  test('a pending milestone already over budget or in a cycle is left alone and does not fail the extension', () => {
+    const issues = queue({ 1: at(['a/x.ts'], { size: 'xl' }), 2: at(['a/x.ts'], { size: 'xl' }), 4: at(['b/y.ts']), 5: at(['d/w.ts']), 3: at(['c/z.ts']) });
+    const existing = [ms('M1', [1, 2]), ms('M2', [4], { depends_on: ['M3'] }), ms('M3', [5], { depends_on: ['M2'] })];
+    const p = extend(issues, existing);
+    expect(p.extended).toEqual([]);
+    expect(p.cycles).toEqual([]);
+    expect(p.milestones.map((m) => [m.id, m.budget.ok])).toEqual([['M4', true]]);
+  });
+
+  test('the leftover issue of an ended drain is taken, an owner-held one stays out', () => {
+    const issues = base({ 3: at(['a/x.ts']), 4: at(['a/x.ts'], { labels: ['wait'] }) });
+    const p = designExtension('a', issues, unlimited, [ms('D1', [3], { drain: { prs: [30] }, status: 'closed' }), ms('M1', [1])], [], ['wait']);
+    expect(added(p)).toEqual([['M1', [3]]]);
+    expect(p.excluded).toContainEqual({ issue: 4, reason: 'held' });
+  });
+
+  const moved = [{ issue: 5, reason: 'moved', at: 't' }];
+  const apply = (issues: Issues, existing: ReturnType<typeof ms>[]) => {
+    const q = { issues, initiatives: { a: { topic: 'T', status: 'active' as const, milestones: existing as never } } };
+    return applyExtension(q, 'a', extend(issues, existing));
+  };
+
+  test('a milestone that lists a dropped issue which is free again still takes others, only not that one', () => {
+    const issues = queue({ 4: at(['a/x.ts']), 5: at(['z/q.ts']), 6: at(['a/x.ts']) });
+    const p = extend(issues, [ms('M1', [4, 5], { dropped: moved })]);
+    expect(added(p)).toEqual([['M1', [6]]]);
+    expect(fresh(p)).toEqual([['M2', [5], []]]);
+    const same = extend({ ...issues, '5': entry(at(['a/x.ts'])) }, [ms('M1', [4, 5], { dropped: moved })]);
+    expect(added(same)).toEqual([['M1', [6]]]);
+    expect(fresh(same)).toEqual([['M2', [5], []]]);
+  });
+
+  test('a second run adds nothing after a milestone with a freed dropped issue', () => {
+    const issues = queue({ 4: at(['a/x.ts']), 5: at(['z/q.ts']), 6: at(['a/x.ts'], { depends_on: [4] }), 7: at(['a/x.ts'], { depends_on: [6] }) });
+    const out = apply(issues, [ms('M1', [4, 5, 7], { dropped: moved })]);
+    expect(out.initiatives!.a.milestones.map((m) => m.issues)).toEqual([[4, 5, 7, 6], [5]]);
+    const again = extend(out.issues!, out.initiatives!.a.milestones as never);
+    expect([again.extended, again.milestones]).toEqual([[], []]);
+  });
+
+  const inFlightPr = () => ms('D1', [4], { drain: { prs: [90] } });
+
+  test('a dependency on an issue a drain and a pending milestone both list names the pending milestone, each id once', () => {
+    const issues = queue({ 4: at(['a/x.ts'], { pr: 90 }), 5: at(['c/z.ts'], { depends_on: [4] }) });
+    const p = extend(issues, [inFlightPr(), ms('M1', [4], { depends_on: ['D1'] })]);
+    expect(fresh(p)).toEqual([['M2', [5], ['D1', 'M1']]]);
+    expect(p.cycles).toEqual([]);
+  });
+
+  test('a milestone that shares an issue with the drain it depends on still takes others', () => {
+    const issues = queue({ 4: at(['a/x.ts'], { pr: 90 }), 6: at(['a/x.ts']), 9: at([], { pr: 91 }) });
+    const existing = [ms('D1', [4, 9], { drain: { prs: [90, 91] } }), ms('M1', [4], { depends_on: ['D1'], touch_paths: ['a/x.ts'] })];
+    expect(added(extend(issues, existing))).toEqual([['M1', [6]]]);
+  });
+
+  test('the cycle check follows the pending milestone of a doubly listed issue', () => {
+    const issues = queue({ 3: at(['c/z.ts'], { depends_on: [4] }), 4: at(['a/x.ts'], { pr: 90 }), 7: at(['b/y.ts'], { depends_on: [3] }) });
+    const p = extend(issues, [inFlightPr(), ms('M2', [7]), ms('M1', [4], { depends_on: ['D1', 'M2'] })]);
+    expect(p.excluded).toContainEqual({ issue: 3, reason: 'would-cycle' });
+    expect(p.milestones).toEqual([]);
+  });
+
+  test('no join closes a cycle over the second of two open milestones that list one issue', () => {
+    const issues = queue({ 2: at(['a/x.ts'], { size: 'm' }), 7: at(['c/q.ts'], { size: 'l', depends_on: [14] }), 14: at(['c/q.ts']) });
+    const p = extend(issues, [ms('M1', [2, 7]), ms('M2', [7], { depends_on: ['M1'] })]);
+    expect(added(p)).toEqual([]);
+    expect(fresh(p)).toEqual([['M3', [14], []]]);
+    expect(p.cycles).toEqual([]);
+  });
+
+  test('two joins that would close such a cycle together are not both made', () => {
+    const issues = queue({ 1: at(['a/x.ts'], { depends_on: [3] }), 2: at(['a/x.ts', 'b/z.ts']), 3: at(['b/z.ts']) });
+    const p = extend(issues, [ms('M1', [2]), ms('M2', [2], { depends_on: ['M1'] })], { ...unlimited, max_issues: 2 });
+    expect(p.cycles).toEqual([]);
+    expect(added(p)).toEqual([['M1', [1]]]);
+    expect(fresh(p)).toEqual([['M3', [3], []]]);
+  });
+
+  test('a milestone that lists a dependency itself does not depend on the other one that lists it', () => {
+    const issues = queue({ 7: at(['a/x.ts']), 8: at(['b/y.ts']), 14: at(['b/y.ts'], { depends_on: [7] }) });
+    const p = extend(issues, [ms('M1', [7], { depends_on: ['M2'] }), ms('M2', [7, 8])]);
+    expect(p.cycles).toEqual([]);
+    expect(p.extended.map((e) => [e.id, e.added, e.depends_on])).toEqual([['M2', [14], []]]);
+  });
+
+  test('a new milestone depends on every open milestone that lists its dependency, never on one that is over', () => {
+    const issues = queue({ 1: at(['b/y.ts']), 2: at(['a/x.ts']), 5: at(['a/x.ts'], { depends_on: [1] }), 7: at(['c/z.ts'], { depends_on: [2] }) });
+    const over = ms('M3', [1], { status: 'merged' });
+    const p = extend(issues, [over, ms('M4', [1, 7])]);
+    expect(p.cycles).toEqual([]);
+    expect(fresh(p)).toEqual([['M5', [2], []], ['M6', [5], ['M4']]]);
+    const both = extend(issues, [over, ms('M4', [1, 7]), ms('M8', [1])]);
+    expect(fresh(both)).toEqual([['M9', [2], []], ['M10', [5], ['M4', 'M8']]]);
+  });
+
+  test('an issue whose own milestone would close a cycle joins one that took another issue in the same run, and a second run adds nothing', () => {
+    const issues = queue({ 1: at(['b/z.ts']), 2: at(['d/r.ts', 'b/z.ts']), 8: at(['d/r.ts'], { depends_on: [1] }), 9: at(['c/q.ts']) });
+    const existing = [ms('M1', [8]), ms('D1', [9], { drain: { prs: [90] }, depends_on: ['M1'] })];
+    const p = extend(issues, existing);
+    expect(p.extended).toEqual([{ id: 'M1', added: [2, 1], issues: [8, 2, 1],touch_paths: ['b/z.ts', 'd/r.ts'], depends_on: [], budget: { ok: true, findings: [] } }]);
+    expect(p.candidates).toEqual([1, 2]);
+    expect(p.excluded.map((e) => e.issue)).toEqual([8, 9]);
+    const out = apply(issues, existing);
+    const again = extend(out.issues!, out.initiatives!.a.milestones as never);
+    expect([again.extended, again.milestones]).toEqual([[], []]);
+  });
+
+  test('what waited on such an issue is placed in the same run too', () => {
+    const issues = queue({ 1: at(['b/z.ts']), 2: at(['d/r.ts', 'b/z.ts']), 6: at(['f/u.ts'], { depends_on: [1] }), 8: at(['d/r.ts'], { depends_on: [1] }), 9: at(['c/q.ts']) });
+    const p = extend(issues, [ms('M1', [8]), ms('D1', [9], { drain: { prs: [90] }, depends_on: ['M1'] })]);
+    expect(added(p)).toEqual([['M1', [2, 1]]]);
+    expect(fresh(p)).toEqual([['M2', [6], ['D1', 'M1']]]);
+  });
+
+  test('applyExtension changes only the milestone that takes, keeps unknown keys and order, and a second run adds nothing', () => {
+    const issues = { ...base({ 3: at(['a/x.ts']), 5: at(['e/v.ts']) }), '3': entry({ ...at(['a/x.ts']), initiative: undefined }) };
+    const existing = [{ status: 'pending', issues: [1], id: 'M1', note: 'kept' }, { status: 'pending', issues: [2], id: 'M2' }] as never;
+    const q = { issues, initiatives: { a: { topic: 'T', status: 'active', milestones: existing } } };
+    const snapshot = JSON.stringify(q);
+    const out = applyExtension(q, 'a', designExtension('a', issues, unlimited, existing));
+    const [m1, m2, m3] = out.initiatives!.a.milestones;
+    expect(JSON.stringify(m1)).toBe('{"status":"pending","issues":[1,3],"id":"M1","note":"kept","touch_paths":["a/x.ts"]}');
+    expect(JSON.stringify(m2)).toBe(JSON.stringify(q.initiatives.a.milestones[1]));
+    expect(m3).toEqual({ id: 'M3', issues: [5], touch_paths: ['e/v.ts'], depends_on: [], pr: null, status: 'pending' });
+    expect(JSON.stringify(q)).toBe(snapshot);
+    const again = designExtension('a', out.issues!, unlimited, out.initiatives!.a.milestones);
+    expect([again.extended, again.milestones]).toEqual([[], []]);
+  });
+
+  test('applyExtension frees the claim an ended drain left on an issue that a seed takes', () => {
+    const issues = base({ 3: at(['a/x.ts'], { initiative: 'a', milestone_id: 'D1' }) });
+    const existing = [ms('D1', [3], { drain: { prs: [30] }, status: 'closed' }), ms('M1', [1])];
+    const q = { issues, initiatives: { a: { topic: 'T', status: 'active', milestones: existing } } };
+    const p = designExtension('a', withoutEndedDrainClaims(q), unlimited, existing);
+    const out = applyExtension(q, 'a', p);
+    expect(out.initiatives!.a.milestones[1].issues).toEqual([1, 3]);
+    expect(out.issues!['3']).not.toHaveProperty('milestone_id');
   });
 });

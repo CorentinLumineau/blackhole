@@ -17,7 +17,7 @@ export const stubMatchesSection = (headingText: string, section: string): boolea
 
 // Every V-code a stub names, compact slash forms (`V-BETA-01/02`) expanded like the table keys.
 const codesNamedIn = (text: string): Set<string> =>
-  new Set([...text.matchAll(/V-[A-Z0-9-]*[A-Z]-\d+(?:\/\d+)*/g)].flatMap((m) => expandVcodeTableKey(m[0])));
+  new Set([...text.matchAll(/V-[A-Z0-9-]*[A-Z][A-Z0-9]*-\d+(?:\/\d+)*/g)].flatMap((m) => expandVcodeTableKey(m[0])));
 
 export const stubBody = (lines: string[], stub: ReturnType<typeof markdownHeadings>[number]): string =>
   lines.slice(stub.line, sectionEnd(markdownHeadings(lines), stub, lines.length)).join('\n');

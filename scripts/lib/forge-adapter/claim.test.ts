@@ -43,6 +43,14 @@ describe('claimIssue', () => {
     expect(await claimIssue(f.ops, 1, 'acct-a', 'me', lease)).toEqual({ verdict: 'CLAIMED' });
     expect(f.calls).toEqual(['assign me']);
   });
+  test('a hold label is HELD with no write, unless the issue is closed or no hold label is given', async () => {
+    const holding = { ...lease, guard: { holdLabels: ['wait'] } };
+    const held = fake([snap(['wait'])]);
+    expect(await claimIssue(held.ops, 1, 'acct-a', 'me', holding)).toEqual({ verdict: 'HELD', held_by: 'label:wait' });
+    expect(held.calls).toEqual([]);
+    expect(await claimIssue(fake([snap(['wait'], { state: 'CLOSED' })]).ops, 1, 'acct-a', 'me', holding)).toEqual({ verdict: 'CLOSED' });
+    expect(await claimIssue(fake([snap(['wait'])]).ops, 1, 'acct-a', 'me', lease)).toEqual({ verdict: 'CLAIMED' });
+  });
   test('a live foreign claim is HELD with no write', async () => {
     const f = fake([snap(['in-progress:acct-b'], { updatedAt: ago(2) })]);
     expect(await claimIssue(f.ops, 1, 'acct-a', 'me', lease)).toEqual({ verdict: 'HELD', held_by: 'acct-b' });

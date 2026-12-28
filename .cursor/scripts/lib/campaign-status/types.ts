@@ -137,7 +137,7 @@ export type InitiativeMilestone = {
   depends_on?: string[];
   pr?: number | null;
   status: string;
-  /** Listed issues that left the milestone (closed, claimed elsewhere, moved); `issues` is never edited. */
+  /** Listed issues that left the milestone (closed, claimed elsewhere, moved); a drop never edits `issues`, which keeps listing them. */
   dropped?: Array<{ issue: number; reason: string; at: string }>;
   /** Makes it a drain milestone: it is over once this holds, whatever its issues do. */
   drain?: PrDrain;

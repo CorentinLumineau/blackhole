@@ -54,6 +54,22 @@ describe('groupBySurface', () => {
     expect(groups({ '1': at('a/x.ts'), '2': at('a/x.ts', 1), '3': at('a/x.ts', 2) })).toEqual([[1, 2, 3]]);
   });
 
+  test('a fixed group keeps its members and comes first: it takes what belongs to it, and two of them never merge', () => {
+    const [a] = Object.values(alike(1, {}));
+    const issues = { '5': { ...a, touch_paths: ['a/x.ts'] }, '6': { ...a, touch_paths: ['a/y.ts'] }, '1': { ...a, touch_paths: ['a/x.ts', 'a/y.ts'] }, '2': { ...a, touch_paths: ['c/z.ts'] } };
+    const fixed = [5, 6].map((n) => ({ members: [n], open: true, after: [] }));
+    expect(groupBySurface(issues, milestone, [1, 2], { fixed })).toEqual([[5, 1], [6], [2]]);
+    expect(groupBySurface(issues, milestone, [1, 2], { fixed: fixed.map((g) => ({ ...g, open: false })) })).toEqual([[5], [6], [1], [2]]);
+  });
+
+  test('a member left out of the budgets takes no room', () => {
+    const issues = alike(3, { touch_paths: ['a/x.ts'] });
+    const group = { members: [1, 2], open: true, after: [] };
+    const two = { ...milestone, max_issues: 2 };
+    expect(groupBySurface(issues, two, [3], { fixed: [group] })).toEqual([[1, 2], [3]]);
+    expect(groupBySurface(issues, two, [3], { fixed: [{ ...group, uncounted: new Set([2]) }] })).toEqual([[1, 2, 3]]);
+  });
+
   test('an issue that needs a pull request of its own neither joins nor links', () => {
     const issues = alike(3, { touch_paths: ['a/x.ts'] });
     issues['1'].migration_slot = true;
