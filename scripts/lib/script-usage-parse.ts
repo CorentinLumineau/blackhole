@@ -137,16 +137,19 @@ const CALL = new RegExp(String.raw`bun run(?:\s+${CWD_CLAUSE})? (?:"[^"]*"|\S)*?
 /** The level of a character that opens or closes a nested text; it belongs to neither side. */
 const EDGE = Number.POSITIVE_INFINITY;
 
-/** A mark that can open or close a nested text, with its backslashes. */
-const MARK = /(\\*)(\$\(|["'()])/g;
+/**
+ * A mark that can open or close a nested text, with its backslashes, or a backtick. `'\\''` and `'"'"'` write a quote inside a
+ * single-quoted text, so each is one mark that leaves that text open.
+ */
+const MARK = /(\\*)('(?:\\+'|\\*"'\\*")'|\$\(|["'()`])/g;
 
 /**
  * The nesting level of each character: 0 outside, and a higher number of its own for each quoted text and `$(...)`. Marks pair as
  * they are written, not as one shell would read them, because a line can hold a command inside a command: `\"` closes only `\"`.
- * A mark opens only when its closer follows before the next backtick and, for a quote, before a quoted text around it ends, so an
- * apostrophe or a stray quote in prose nests nothing.
+ * A mark opens only when its closer follows before the next backtick and, for a quote, before the text around it ends, so an
+ * apostrophe or a stray quote in prose nests nothing. In a code block (`fenced`) a backtick ends no text.
  */
-const nestingLevels = (text: string): number[] => {
+const nestingLevels = (text: string, fenced: boolean): number[] => {
   const marks = [...text.matchAll(MARK)].map((match) => {
     const slashes = match[1]!;
     const mark = match[2]!;
@@ -158,14 +161,24 @@ const nestingLevels = (text: string): number[] => {
   // Single quotes know no escape, so a backslash before their closer is part of the text.
   const closes = ({ name, mark }: Mark, closer: string): boolean => name === closer || (closer === "'" && mark === "'");
   const opens = (m: Mark, n: number, around: string): boolean => {
-    if (/[()]$/.test(m.name) && m.name !== '$(') return false;
-    if (m.mark === "'" && /\w/.test(text[m.at - 1] ?? '')) return false;
-    const span = text.indexOf('`', m.at);
-    const ahead = marks.slice(n + 1).filter((x) => span < 0 || x.at < span);
-    if (m.name === '$(') return ahead.some((x) => closes(x, ')'));
-    // A `)` is plain text inside quotes, so it does not bound a quote that opens in `$(...)`.
-    const next = ahead.find((x) => closes(x, m.name) || (around !== ')' && closes(x, around)));
-    return next !== undefined && closes(next, m.name);
+    if (m.mark === '`' || (/[()]$/.test(m.name) && m.name !== '$(')) return false;
+    if (m.mark.startsWith("'") && /\w/.test(text[m.at - 1] ?? '')) return false;
+    let depth = 0;
+    for (let i = n + 1; i < marks.length; i += 1) {
+      const x = marks[i]!;
+      if (x.mark === '`' && !fenced) return false;
+      if (closes(x, m.name === '$(' ? ')' : m.name)) return true;
+      if (m.name === '$(') continue;
+      if (around !== ')') {
+        if (closes(x, around)) return false;
+      } else if (text[m.at - 1] === '\\') {
+        // A `)` is plain text inside quotes, so it bounds no quote that opens in `$(...)`. An escaped quote can also be a lone
+        // character there (`cut -d\"`): it is one when the `)` of that `$(...)` comes first and no closer follows it directly.
+        if (x.name === '(' || x.name === '$(') depth += 1;
+        else if (x.name === ')' && (depth -= 1) < 0 && !text.startsWith(m.name, x.at + 1)) return false;
+      }
+    }
+    return false;
   };
   const levels: number[] = [];
   const open = [{ level: 0, closer: '' }];
@@ -190,10 +203,10 @@ const nestingLevels = (text: string): number[] => {
   return levels;
 };
 
-/** The text from `from` to the end of the nesting level `level`, with everything nested deeper blanked. */
-const ownText = (text: string, levels: number[], level: number, from: number): string => {
+/** The text from `from` to `end` or the end of the nesting level `level`, with everything nested deeper blanked. */
+const ownText = (text: string, levels: number[], level: number, from: number, end: number): string => {
   let own = '';
-  for (let i = from; i < text.length && levels[i]! >= level; i += 1) own += levels[i] === level ? text[i]! : ' ';
+  for (let i = from; i < end && levels[i]! >= level; i += 1) own += levels[i] === level ? text[i]! : ' ';
   return own;
 };
 
@@ -218,14 +231,14 @@ export const extractScriptCalls = (md: string): ScriptCall[] => {
       starts.push(text.length);
       text += lines[i]!;
     }
-    const levels = nestingLevels(text);
+    const levels = nestingLevels(text, fenced);
     const matches = [...text.matchAll(CALL)];
     for (const [n, match] of matches.entries()) {
       const from = match.index! + match[0].length;
       const level = levels[match.index!]!;
       // `ownText` blanks a quoted path or `--cwd` value, so only the original text shows every next call.
       const next = matches.slice(n + 1).find((m) => levels[m.index!] === level);
-      const rest = ownText(text, levels, level, from).slice(0, next && next.index! - from);
+      const rest = ownText(text, levels, level, from, next?.index ?? text.length);
       const grouped = fenced ? rest.replace(/\([^()]*\)/g, (g) => g.replace(/\|/g, '/')) : rest;
       const cut = grouped.split(fenced ? /`| \| | && | ; | > | 2>|\s#\s/ : /`| \| | && | ; | > | 2>|\s#\s|\)\s|\(/)[0]!;
       const cleaned = cut.replace(/"[^"]*"|'[^']*'|<[^>]*>/g, ' ');

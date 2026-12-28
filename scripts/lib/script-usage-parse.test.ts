@@ -259,17 +259,26 @@ describe('several calls on one line', () => {
   test.each([
     ['a command substitution', (line: string) => `x=$(${line})`],
     ['bash -c in double quotes', (line: string) => `bash -c ${quoted(line)}`],
-    ['bash -c in single quotes', (line: string) => `bash -c '${line}'`],
+    ["bash -c in single quotes with '\\''", (line: string) => `bash -c '${line.replace(/'/g, `'\\''`)}'`],
+    [`bash -c in single quotes with '"'"'`, (line: string) => `bash -c '${line.replace(/'/g, `'"'"'`)}'`],
     ['a JSON string', (line: string) => `"command": ${JSON.stringify(line)},`],
     ['bash -c in a JSON string', (line: string) => `"command": ${JSON.stringify(`bash -c ${quoted(line)}`)},`],
     ['bash -c over ssh', (line: string) => `ssh host ${quoted(`bash -c ${quoted(line)}`)} && echo done`],
   ])('nested calls keep their own flags inside %s', (_case, wrap) => {
     const drifts = (args: string) => scanScriptCalls(fence(wrap(`bun run scripts/tool.ts ${args}`)), usage).drifts;
-    for (const nested of ['$(bun run scripts/a.ts --one)', '"$(bun run scripts/a.ts --one)"', '"bun run scripts/a.ts --one"', '$(grep -c \\( f)', '"f(x)"', '"$(bun run scripts/a.ts --one ")")"']) {
+    for (const nested of ['$(bun run scripts/a.ts --one)', '"$(bun run scripts/a.ts --one)"', '"bun run scripts/a.ts --one"', '$(grep -c \\( f)', '"f(x)"', '"$(bun run scripts/a.ts --one ")")"', '$(cut -d\\" -f2 f)', "$(cut -d\\' -f2 f)", "'a b'", "'see `x`'"]) {
       expect(drifts(`--must ${nested}`)).toEqual([]);
+      expect(drifts(`${nested} --must "$n" && echo "done"`)).toEqual([]);
       expect(drifts(`--must ${nested} --bogus "$n"`)).toEqual(['md:2 scripts/tool.ts: unknown flag --bogus']);
       expect(drifts(nested)).toEqual(['md:2 scripts/tool.ts: missing required flag --must']);
     }
+  });
+
+  test('thousands of calls on one line are read in linear time', () => {
+    const line = Array(8000).fill('bun run scripts/a.ts --one "x"').join(' ; ');
+    const start = performance.now();
+    expect(extractScriptCalls(fence(line))).toHaveLength(8000);
+    expect(performance.now() - start).toBeLessThan(2000);
   });
 
   test('an apostrophe or a stray quote in prose hides no call and no flag', () => {
