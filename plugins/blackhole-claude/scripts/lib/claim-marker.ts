@@ -1,4 +1,4 @@
-import { isOwnerAssociation } from './author-trust.ts';
+import { isOwnerAssociation, readLogins } from './author-trust.ts';
 import type { IssueComment } from './forge-adapter/types.ts';
 import { HOST_SESSION_ENV } from '../peer-campaigns.ts';
 
@@ -12,7 +12,8 @@ export const MARKER_LIVE_MS = 3.5 * 3_600_000;
 export const SESSION_ID = /^[\w.:-]+$/;
 /** A thread id is stable across a thread's subagents, whose own session ids differ, so it comes first. */
 const SESSION_ENV_VARS = ['T3CODE_THREAD_ID', HOST_SESSION_ENV] as const;
-const MARKER = /<!--\s*claim:\s*lane=(\S+)\s+session=([\w.:-]+)(?:\s+[a-z_]+=[\w.:-]+)*\s*-->/;
+/** The lane stops at `<`: anyone may comment, and a run of unfinished markers must not be scanned to its end from each start. */
+const MARKER = /<!--\s*claim:\s*lane=([^\s<]+)\s+session=([\w.:-]+)(?:\s+[a-z_]+=[\w.:-]+)*\s*-->/;
 
 /** Whether a comment body holds a claim marker, whoever wrote it and however old it is. */
 export const hasClaimMarker = (body: string): boolean => MARKER.test(body);
@@ -21,12 +22,8 @@ export const hasClaimMarker = (body: string): boolean => MARKER.test(body);
 export const sessionFromEnv = (env: Record<string, string | undefined>): string | null =>
   SESSION_ENV_VARS.map((name) => env[name] ?? '').find((value) => SESSION_ID.test(value)) ?? null;
 
-/** `trusted_marker_authors` of the campaign config, lowercased: exact forge logins whose markers count without write access. */
-export function readMarkerAuthors(config: { trusted_marker_authors?: unknown }): ReadonlySet<string> {
-  const list = config.trusted_marker_authors ?? [];
-  if (!Array.isArray(list) || list.some((a) => typeof a !== 'string' || a.trim() === '')) throw new Error('trusted_marker_authors must be an array of logins');
-  return new Set(list.map((a: string) => a.trim().toLowerCase()));
-}
+/** `trusted_marker_authors` of the campaign config: the logins whose markers count without write access. */
+export const readMarkerAuthors = (config: { trusted_marker_authors?: unknown }): ReadonlySet<string> => readLogins(config.trusted_marker_authors, 'trusted_marker_authors');
 
 /**
  * The session other than `session` that holds the issue for `lane`, or null. With no `session` every live marker is another
