@@ -441,6 +441,7 @@
 | plans/plan-initiative-design-apply-activate-installs-an-initiative-through-installstatefile.md | initiative-design.ts --apply --activate installs initiatives.<id> through installStateFile (issue #2692) | plan | archived | on issue-close #2692 |
 | plans/plan-initiatives-take-milestones-from-a-plan-file-in-the-repo-and-write-their-results.md | Initiatives: take milestones from a plan file in the repo and write their results back | plan | archived | on issue-close #2724 |
 | plans/plan-journal-de-d-cisions-consultable.md | Plan for the docs-only design slice of the shared mercure and blackhole decision-record contract: ADR-083 with three follow-up slices, brainstorm, index rows and Active Constraints | plan | archived | on issue-close #2046 |
+| plans/plan-kaizen-appendconstraintbulletifabsent-treats-distinct-uncited-constraint-bullets.md | [Kaizen] appendConstraintBulletIfAbsent treats distinct uncited constraint bullets as duplicates because null === null | plan | archived | on issue-close #3847 |
 | plans/plan-kaizen-avoid-duplicate-uncached-gh-api-issue-fetches-in-scripts-pr-lint-sh.md | [Kaizen] Avoid duplicate uncached gh api issue fetches in scripts/pr-lint.sh | plan | archived | on issue-close #3301 |
 | plans/plan-kaizen-bug-forge-sync-releases-a-fold-delivered-issue-to-ready-when-its-closed-p.md | Fix forge-sync releasing a fold-delivered issue to ready when its closed PR is in the prList window | plan | archived | on issue-close #2344 |
 | plans/plan-kaizen-decompose-411-line-e2e-scenario-runner-into-sandbox-git-and-forge-events.md | [Kaizen] Decompose 411-line e2e scenario runner into sandbox-git and forge-events modules | plan | archived | on issue-close #3366 |
@@ -451,11 +452,19 @@
 | plans/plan-kaizen-extract-os-process-table-inspection-and-bounded-execution-helpers-out-of.md | [Kaizen] Extract OS process-table inspection and bounded execution helpers out of 414-line scripts/lib/test-ci.ts | plan | archived | on issue-close #3318 |
 | plans/plan-kaizen-extract-pure-markdown-rewriting-helpers-out-of-614-line-scripts-lib-carry.md | [Kaizen] Extract pure Markdown rewriting helpers out of 614-line scripts/lib/carry-staged-artifacts.ts | plan | archived | on issue-close #3317 |
 | plans/plan-kaizen-file-patterns-decide-whether-env-example-env-sample-and-env-template-stay.md | [Kaizen] file patterns: decide whether .env.example, .env.sample and .env.template stay blocked | plan | archived | on issue-close #2747 |
+| plans/plan-kaizen-findbarejsonparsebypasses-splits-by-line-before-matching-missing-multi-li.md | [Kaizen] findBareJsonParseBypasses splits by line before matching, missing multi-line JSON.parse(fs.readFileSync(...)) calls | plan | archived | on issue-close #3853 |
+| plans/plan-kaizen-findheredocdocwrites-ignores-heredoc-end-delimiters-flagging-blockquote-b.md | [Kaizen] findHeredocDocWrites ignores heredoc end delimiters, flagging blockquote body lines and misreporting line numbers | plan | archived | on issue-close #3851 |
+| plans/plan-kaizen-findinlineatomicjsonwritebypasses-misses-path-join-first-args-and-same-li.md | [Kaizen] findInlineAtomicJsonWriteBypasses misses path.join(...) first args and same-line writeFileSync/renameSync pairs | plan | archived | on issue-close #3850 |
+| plans/plan-kaizen-findlineruleviolations-matches-hardcoded-tmp-re-into-trailing-comments-an.md | [Kaizen] findLineRuleViolations matches HARDCODED_TMP_RE into trailing comments and lets commented cleanup bypass no-uncleaned-tempdir | plan | archived | on issue-close #3852 |
 | plans/plan-kaizen-findvcodenamespacedrift-captures-trailing-cell-padding-bypassing-retired.md | [Kaizen] findVcodeNamespaceDrift captures trailing cell padding, bypassing retired-ID check and falsely failing padded Markdown tables | plan | archived | on issue-close #3871 |
+| plans/plan-kaizen-haspostacceptanceamendmentcitingissue-uses-substring-includes-allowing-71.md | [Kaizen] hasPostAcceptanceAmendmentCitingIssue uses substring includes(), allowing #7120 to satisfy a supersession check for #712 | plan | archived | on issue-close #3849 |
 | plans/plan-kaizen-loop-silent-catches.md | [Kaizen] loop silent-catches | plan | archived | on issue-close #2810 |
 | plans/plan-kaizen-n-1-git-update-ref-subprocesses-per-open-pr-in-originpullheads-plus-uncac.md | The fake forge reads the heads and writes the refs of all open pull requests with a fixed number of git processes | plan | archived | on issue-close #3277 |
 | plans/plan-kaizen-nested-o-i-m-loop-in-closecandidates-compiles-regexp-and-re-parses-every.md | closeCandidates reads each merged pull request once instead of once per open issue | plan | archived | on issue-close #3225 |
+| plans/plan-kaizen-parsevcodetablerows-splits-on-raw-instead-of-splitunescapedpipes-corrupti.md | [Kaizen] parseVcodeTableRows splits on raw '\|' instead of splitUnescapedPipes, corrupting severity and site when a rule contains '\\\|' | plan | archived | on issue-close #3848 |
+| plans/plan-kaizen-planfrontmattervalue-fails-on-crlf-line-endings-and-yaml-quoted-scalars-s.md | [Kaizen] planFrontmatterValue fails on CRLF line endings and YAML-quoted scalars, silently dropping required audit modules | plan | archived | on issue-close #3845 |
 | plans/plan-kaizen-prune-ignored-directories-and-avoid-redundant-monorepo-re-traversal-in-sc.md | [Kaizen] Prune ignored directories and avoid redundant monorepo re-traversal in scripts/detect-frontend.sh | plan | archived | on issue-close #3302 |
+| plans/plan-kaizen-regeneraterootdocindex-reads-documentation-index-md-before-realpathrefusa.md | [Kaizen] regenerateRootDocIndex reads documentation/INDEX.md before realPathRefusal security gate, crashing on symlink-to-directory targets | plan | archived | on issue-close #3844 |
 | plans/plan-kaizen-release-cadence-decide-whether-the-model-token-for-release-notes-goes-awa.md | [Kaizen] release-cadence: decide whether the model token for release notes goes away | plan | archived | on issue-close #2750 |
 | plans/plan-kaizen-release-cadence-publish-a-pushed-tag-that-has-no-release.md | [Kaizen] release-cadence: publish a pushed tag that has no release | plan | archived | on issue-close #2760 |
 | plans/plan-kaizen-remove-dead-adr-047-064-exports-iscampaignagenttype-hasnoagenttype-iscamp.md | [Kaizen] Remove dead ADR-047/064 exports (isCampaignAgentType, hasNoAgentType, isCampaignScoped) from campaign-scope.js | plan | archived | on issue-close #3334 |
@@ -465,6 +474,8 @@
 | plans/plan-kaizen-the-status-page-is-called-current-after-a-question-was-parked-or-the-scop.md | The status page is stale when a parked question, the config or the checkpoint is newer than it | plan | archived | on issue-close #3172 |
 | plans/plan-kaizen-unbounded-closed-issue-pagination-loop-in-confirmclosedissues-with-no-max.md | The read of closed issues stops after 50 pages | plan | archived | on issue-close #3226 |
 | plans/plan-kaizen-unbounded-pagination-in-githubadapter-issuecomments-limit-infinity-backed.md | The read of all comments of an issue throws after 50 pages | plan | archived | on issue-close #3227 |
+| plans/plan-kaizen-v-eval-03-drops-failure-reason-for-failing-clean-reviewer-fixtures-empty.md | [Kaizen] V-EVAL-03 drops failure reason for failing clean reviewer fixtures (empty detail after colon) | plan | archived | on issue-close #3870 |
+| plans/plan-kaizen-validateentries-throws-uncaught-typeerror-when-a-manifest-entries-element.md | [Kaizen] validateEntries throws uncaught TypeError when a manifest entries element is a primitive instead of skipping it | plan | archived | on issue-close #3846 |
 | plans/plan-kaizen-worker-json-validators-name-the-object-a-missing-field-belongs-to.md | Worker-JSON validators name the object a missing or wrong field belongs to | plan | archived | on issue-close #3170 |
 | plans/plan-keep-awake-identify-reads-out-of-range-pid-as-gone.md | keep-awake identify maps a ps out-of-range pid rejection to gone, fixing the macOS-only test failure | plan | current | on issue-close #1674 |
 | plans/plan-label-of-a-stopped-session-keeps-an-issue-out-of-the-wave-for-24-hours-after-its.md | Label of a stopped session keeps an issue out of the wave for 24 hours after its claim ref is free | plan | archived | on issue-close #2992 |
@@ -904,6 +915,7 @@
 | reviews/review-forge-sync-ts-writes-tracked-blackhole-state-without-the-behind-origin-guard-cam.md | Review artifact for issue #2608 (LGTM) | review | current | on file change |
 | reviews/review-initiatives-take-milestones-from-a-plan-file-in-the-repo-and-write-their-results.md | Review artifact for issue #2724 (LGTM) | review | current | on file change |
 | reviews/review-journal-de-d-cisions-consultable.md | Review artifact for issue #2046 (LGTM) | review | current | on file change |
+| reviews/review-kaizen-appendconstraintbulletifabsent-treats-distinct-uncited-constraint-bullets.md | Review artifact for issue #3847 (LGTM) | review | current | on file change |
 | reviews/review-kaizen-avoid-duplicate-uncached-gh-api-issue-fetches-in-scripts-pr-lint-sh.md | Review artifact for issue #3301 (LGTM) | review | current | on file change |
 | reviews/review-kaizen-bug-forge-sync-releases-a-fold-delivered-issue-to-ready-when-its-closed-p.md | Review artifact for issue #2344 (LGTM) | review | current | on file change |
 | reviews/review-kaizen-decompose-411-line-e2e-scenario-runner-into-sandbox-git-and-forge-events.md | Review artifact for issue #3366 (LGTM) | review | current | on file change |
@@ -911,14 +923,22 @@
 | reviews/review-kaizen-extract-budget-and-catchup-pacing-row-builders-out-of-479-line-launch-sum.md | Review artifact for issue #3351 (LGTM) | review | current | on file change |
 | reviews/review-kaizen-extract-os-process-table-inspection-and-bounded-execution-helpers-out-of.md | Review artifact for issue #3318 (LGTM) | review | current | on file change |
 | reviews/review-kaizen-extract-pure-markdown-rewriting-helpers-out-of-614-line-scripts-lib-carry.md | Review artifact for issue #3317 (LGTM) | review | current | on file change |
+| reviews/review-kaizen-findbarejsonparsebypasses-splits-by-line-before-matching-missing-multi-li.md | Review artifact for issue #3853 (LGTM) | review | current | on file change |
+| reviews/review-kaizen-findheredocdocwrites-ignores-heredoc-end-delimiters-flagging-blockquote-b.md | Review artifact for issue #3851 (LGTM) | review | current | on file change |
+| reviews/review-kaizen-findinlineatomicjsonwritebypasses-misses-path-join-first-args-and-same-li.md | Review artifact for issue #3850 (LGTM) | review | current | on file change |
+| reviews/review-kaizen-findlineruleviolations-matches-hardcoded-tmp-re-into-trailing-comments-an.md | Review artifact for issue #3852 (LGTM) | review | current | on file change |
 | reviews/review-kaizen-findvcodenamespacedrift-captures-trailing-cell-padding-bypassing-retired.md | Review artifact for issue #3871 (LGTM) | review | current | on file change |
 | reviews/review-kaizen-guardfor-re-reads-queue-json-and-re-spawns-git-for-each-ref-per-issue-in.md | Review artifact for issue #3251 (LGTM) | review | current | on file change |
+| reviews/review-kaizen-haspostacceptanceamendmentcitingissue-uses-substring-includes-allowing-71.md | Review artifact for issue #3849 (LGTM) | review | current | on file change |
 | reviews/review-kaizen-liveops-createissue-in-audit-route-ts-spawns-gh-label-create-force-on-eve.md | Review artifact for issue #3263 (LGTM) | review | current | on file change |
 | reviews/review-kaizen-n-1-git-cat-file-blob-subprocess-spawn-per-state-file-in-pullstate-and-ta.md | Review artifact for issue #3222 (LGTM) | review | current | on file change |
 | reviews/review-kaizen-n-1-git-ls-remote-network-round-trip-per-merged-branch-inside-sweepmerged.md | Review artifact for issue #3223 (LGTM) | review | current | on file change |
 | reviews/review-kaizen-n-1-git-update-ref-subprocesses-per-open-pr-in-originpullheads-plus-uncac.md | Review artifact for issue #3277 (LGTM) | review | current | on file change |
 | reviews/review-kaizen-nested-o-i-m-loop-in-closecandidates-compiles-regexp-and-re-parses-every.md | Review artifact for issue #3225 (LGTM) | review | current | on file change |
+| reviews/review-kaizen-parsevcodetablerows-splits-on-raw-instead-of-splitunescapedpipes-corrupti.md | Review artifact for issue #3848 (LGTM) | review | current | on file change |
+| reviews/review-kaizen-planfrontmattervalue-fails-on-crlf-line-endings-and-yaml-quoted-scalars-s.md | Review artifact for issue #3845 (LGTM) | review | current | on file change |
 | reviews/review-kaizen-prune-ignored-directories-and-avoid-redundant-monorepo-re-traversal-in-sc.md | Review artifact for issue #3302 (LGTM) | review | current | on file change |
+| reviews/review-kaizen-regeneraterootdocindex-reads-documentation-index-md-before-realpathrefusa.md | Review artifact for issue #3844 (LGTM) | review | current | on file change |
 | reviews/review-kaizen-release-cadence-publish-a-pushed-tag-that-has-no-release.md | Review artifact for issue #2760 (LGTM) | review | current | on file change |
 | reviews/review-kaizen-remove-dead-adr-047-064-exports-iscampaignagenttype-hasnoagenttype-iscamp.md | Review artifact for issue #3334 (LGTM) | review | current | on file change |
 | reviews/review-kaizen-repeated-uncached-fs-readfilesync-expandincludes-and-heading-parsing-per.md | Review artifact for issue #3224 (LGTM) | review | current | on file change |
@@ -927,6 +947,8 @@
 | reviews/review-kaizen-the-status-page-is-called-current-after-a-question-was-parked-or-the-scop.md | Review artifact for issue #3172 (LGTM) | review | current | on file change |
 | reviews/review-kaizen-unbounded-closed-issue-pagination-loop-in-confirmclosedissues-with-no-max.md | Review artifact for issue #3226 (LGTM) | review | current | on file change |
 | reviews/review-kaizen-unbounded-pagination-in-githubadapter-issuecomments-limit-infinity-backed.md | Review artifact for issue #3227 (LGTM) | review | current | on file change |
+| reviews/review-kaizen-v-eval-03-drops-failure-reason-for-failing-clean-reviewer-fixtures-empty.md | Review artifact for issue #3870 (LGTM) | review | current | on file change |
+| reviews/review-kaizen-validateentries-throws-uncaught-typeerror-when-a-manifest-entries-element.md | Review artifact for issue #3846 (LGTM) | review | current | on file change |
 | reviews/review-kaizen-worker-json-validators-name-the-object-a-missing-field-belongs-to.md | Review artifact for issue #3170 (LGTM) | review | current | on file change |
 | reviews/review-marketplace-json-path-fix.md | Review of the marketplace.json path fix | review | current | on release |
 | reviews/review-merge-gate-civerdict-reads-a-superseded-cancelled-run-as-failing-although-a-late.md | Review artifact for issue #1381 (LGTM) | review | current | on file change |

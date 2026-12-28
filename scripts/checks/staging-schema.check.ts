@@ -9,11 +9,11 @@ import { findScannedManifestWriterViolations } from '../lib/staging-writer-viola
 // `planner`/`investigator` producer prompts' literal `field: value` declarations (V-STAGE-02).
 //
 // Local table parser (not `check-common.ts`'s `parseIndexTableRows`/`parseVcodeTableRows`):
-// neither shared parser fits — `parseVcodeTableRows` splits naively on `line.split('|')`, which
-// would shred this table's Values-column escaped pipes (`` \| ``, separating enum alternatives)
-// into extra cells, and `parseIndexTableRows` reads the fixed INDEX.md 5-column schema.
-// This parser splits with the shared `splitUnescapedPipes` (a pipe *not* preceded by a
-// backslash) instead; the row logic stays local because it reads one specific doc table.
+// neither shared parser fits — `parseVcodeTableRows` keeps only rows whose first cell is a V-code,
+// and `parseIndexTableRows` reads the fixed INDEX.md 5-column schema. This parser uses the same
+// `splitUnescapedPipes` (a pipe *not* preceded by a backslash), so the escaped pipes that separate
+// enum alternatives in the Values column stay in one cell; the row logic stays local because it
+// reads one specific doc table.
 
 const blackholeStateDoc = 'src/references/blackhole-state.md';
 const plannerDoc = 'src/agents/planner.md';
