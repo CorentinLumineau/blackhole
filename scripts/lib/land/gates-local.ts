@@ -12,8 +12,8 @@ import { classifyMergeRisk, filesFromNameStatus, filesWithoutPatch, hasNeedsChef
 import { writeGovernanceActive, type DocsGovernanceConfig } from '../merge-gate/review-artifact.ts';
 import { findAuthorClosedWithoutRecheck } from '../merge-gate/review-independence.ts';
 import type { StackMergeMode } from '../merge-modes.ts';
-import { mergeNextOrder, trunkFixIssues, trunkFixOf } from '../merge-next.ts';
-import { drainStep } from '../pareto-order.ts';
+import { mergeNextOrder, trunkFixIssues } from '../merge-next.ts';
+import { drainStep, isTrunkHeld } from '../pareto-order.ts';
 import { batchIssues, prHolds } from '../pr-drain.ts';
 import { NON_CLOSING_LINK } from '../pr-state.ts';
 import { isClosedFinding, type LedgerFinding } from '../promote-review-artifact.ts';
@@ -164,9 +164,8 @@ const stepWait = (all: Members): Outcome | null => {
     const issue = all.issues[String(n)]!;
     const step = drainStep(issue);
     // A trunk fix that this pull request brings would make it wait for itself.
-    if (step?.kind === 'held' && (step.reason === 'foreign' || (step.reason === 'trunk-fix' && !landed.some((m) => m === trunkFixOf(issue))))) {
-      return { answer: 'wait', code: step.reason, reason: `#${n} is held: ${issue.notes}` };
-    }
+    const heldBy = step?.kind === 'held' && step.reason === 'foreign' ? step.reason : isTrunkHeld(issue, landed) ? 'trunk-fix' : null;
+    if (heldBy) return { answer: 'wait', code: heldBy, reason: `#${n} is held: ${issue.notes}` };
     // A folded issue's route and adoption are of its own pull request, not of this one.
     if (step?.kind !== 'worker' || !all.members.includes(n)) continue;
     if (step.step === 'router') return { answer: 'wait', code: 'unrouted', reason: `#${n} has no route yet` };

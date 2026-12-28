@@ -155,7 +155,7 @@ export const isPrHeld = (issue: QueueIssue): boolean =>
   drainStep(issue)?.kind === 'held' && (isOwnerHeld(issue, issue.notes ?? '') || DELIVERED.test(issue.notes ?? '') || isRethink(issue));
 
 /** Held for a trunk fix that another PR brings; one that names an issue of this PR (`siblings`) would make the PR wait for itself. */
-const isTrunkHeld = (issue: QueueIssue, siblings: readonly number[]): boolean => {
+export const isTrunkHeld = (issue: QueueIssue, siblings: readonly number[]): boolean => {
   const step = drainStep(issue);
   return step?.kind === 'held' && step.reason === 'trunk-fix' && !siblings.some((m) => m === trunkFixOf(issue));
 };
