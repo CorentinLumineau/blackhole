@@ -1,6 +1,6 @@
 import { REVIEW_LABEL } from '../campaign-status/pr-signals.ts';
 import { closedIssues } from '../campaign-status/merged.ts';
-import { DONE_STATUSES, isActiveHoldNote, isSameRepoKey, openIssuesOfPr, prReviewOf, unmetDependencies } from '../campaign-status/queue.ts';
+import { DONE_STATUSES, isActiveHoldNote, isSameRepoKey, openIssuesOfPr, prReviewOf } from '../campaign-status/queue.ts';
 import type { OwnerDecision, QueueIssue, QueueJson } from '../campaign-status/types.ts';
 import { holderName, standingOf, type ClaimHolder, type ClaimRecord, type ClaimStore } from '../claim-ref.ts';
 import { questionOf } from '../concept-approval.ts';
@@ -196,9 +196,7 @@ const holdGate = async (input: LocalGateInput, isApproved: () => boolean): Promi
   const before = all.folded.flatMap((n) => issues[String(n)]!.merge_after ?? []).filter((n) => !landedBy(all).includes(n) && (!issues[String(n)] || isUnfinished(issues[String(n)])));
   if (before.length) return { answer: 'wait', code: 'order', reason: `an issue folded into this pull request merges after ${issueList(before)}` };
 
-  // `mergeNextOrder` does not know a dependency that landed outside the queue, and would wait for it for good.
-  const unmet = Object.fromEntries(Object.entries(issues).map(([key, issue]) => [key, { ...issue, depends_on: unmetDependencies(issue, issues) }]));
-  const { items, cycles } = mergeNextOrder(unmet, trunkFixIssues(issues));
+  const { items, cycles } = mergeNextOrder(issues, trunkFixIssues(issues));
   const cycle = cycles.find((lead) => lead.some((n) => issues[String(n)]?.pr === pr.number));
   if (cycle) return { answer: 'wait', code: 'cycle', reason: `${issueList(cycle)} wait on each other` };
   const item = items.find((i) => i.pr === pr.number);

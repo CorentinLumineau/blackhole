@@ -1,4 +1,5 @@
 import { crossRepoBlockerText, type CrossRepoBlocker } from '../forge-deps.ts';
+import { unmetDependencies } from './campaign-status/queue.ts';
 import { effectiveParent } from './stack-overlap.ts';
 import { isOpenPr, type StackCandidate } from './stack-parent.ts';
 
@@ -10,6 +11,7 @@ import { isOpenPr, type StackCandidate } from './stack-parent.ts';
 
 export type MergeNextCandidate = StackCandidate & {
   depends_on?: number[];
+  landed_deps?: number[];
   merge_after?: number[] | null;
   merge_hold?: boolean | null;
   notes?: string | null;
@@ -50,9 +52,9 @@ export const trunkFixOf = (issue: MergeNextCandidate): number | null => {
 export const trunkFixIssues = (issues: Record<string, MergeNextCandidate>): number[] =>
   [...new Set(Object.values(issues).map(trunkFixOf).filter((n): n is number => n != null))].sort((a, b) => a - b);
 
-/** The issues `me` names as predecessors, with the field naming each. */
-const declared = (me: MergeNextCandidate): Edge[] => [
-  ...(me.depends_on ?? []).map((from): Edge => ({ from, why: 'depends on' })),
+/** The issues `me` names as predecessors, with the field naming each; a `depends_on` one that is met is left out. */
+const declared = (issues: Record<string, MergeNextCandidate>, me: MergeNextCandidate): Edge[] => [
+  ...unmetDependencies(me, issues).map((from): Edge => ({ from, why: 'depends on' })),
   ...(me.merge_after ?? []).map((from): Edge => ({ from, why: 'merges after' })),
 ];
 
@@ -62,7 +64,7 @@ const upstream = (issues: Record<string, MergeNextCandidate>, n: number, open: S
   const out: Edge[] = [];
   const parent = effectiveParent(issues, me);
   if (parent != null && open.has(parent)) out.push({ from: parent, why: 'stacked on' });
-  for (const d of declared(me)) {
+  for (const d of declared(issues, me)) {
     if (open.has(d.from) && !out.some((e) => e.from === d.from)) out.push(d);
   }
   const fix = trunkFixOf(me);
@@ -149,7 +151,7 @@ const blockerOf = (
   for (const e of edges) parts.push(`waits on #${e.from} (${e.why})`);
   for (const b of crossRepo) if (members.includes(b.issue)) parts.push(crossRepoBlockerText(b));
   const named = new Set<number>();
-  for (const { from, why } of members.flatMap((m) => declared(issues[String(m)]!))) {
+  for (const { from, why } of members.flatMap((m) => declared(issues, issues[String(m)]!))) {
     if (open.has(from) || named.has(from)) continue;
     named.add(from);
     const dep = issues[String(from)];
