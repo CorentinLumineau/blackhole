@@ -863,6 +863,7 @@
 | reviews/review-fix-catchup-the-5-hour-cap-overrides-the-launch-summary-accepts-never-reach-usag.md | Review artifact for issue #2123 (LGTM) | review | current | on file change |
 | reviews/review-fix-ci-the-script-that-lets-green-tree-skip-post-merge-checks-is-not-held-by-the.md | Review artifact for issue #3356 (LGTM) | review | current | on file change |
 | reviews/review-fix-ci-the-secret-scan-passes-what-git-log-leaves-out-diff-files-nul-bytes-merge.md | Review artifact for issue #3216 (LGTM) | review | current | on file change |
+| reviews/review-fix-claim-an-initiative-milestone-claims-and-re-claims-issues-that-wait-for-the.md | Review artifact for issue #3926 (LGTM) | review | current | on file change |
 | reviews/review-fix-claim-initiative-claim-ts-claims-and-releases-over-another-session-s-live-cl.md | Review artifact for issue #3744 (LGTM) | review | current | on file change |
 | reviews/review-fix-cleanup-list-merged-gitlab-mrs-for-the-closed-state-and-map-head-sha-and-tar.md | Review artifact for issue #1819 (LGTM) | review | current | on file change |
 | reviews/review-fix-config-registration-parent-key-coverage-for-nested-config-blocks-router-conf.md | Review artifact for issue #707 (LGTM, 1 deferred WARN) | review | current | on file change |
