@@ -220,7 +220,7 @@ export function probeHostTools(pluginDir: string, env: NodeJS.ProcessEnv, deps: 
   const pluginVersion = readVersion(pluginDir);
   if (pluginVersion === null) reasons.push('plugin-version-unknown');
   return {
-    claudeCodeVersion: (version.stdout ?? '').trim() || 'unknown',
+    claudeCodeVersion: (version.status === 0 && (version.stdout ?? '').trim()) || 'unknown',
     jqVersion: (jq.status === 0 && (jq.stdout ?? '').trim()) || 'none',
     pluginVersion,
     reasons,

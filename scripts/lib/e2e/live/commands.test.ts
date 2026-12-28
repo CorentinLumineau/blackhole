@@ -125,6 +125,20 @@ describe('probeHostTools', () => {
     });
   });
 
+  test('falls back to unknown when claude probe exits non-zero with non-empty stdout', () => {
+    const result = commands.probeHostTools('plugin-root', {}, {
+      spawn: (command) =>
+        command === 'claude' ? { status: 1, stdout: 'Error: claude failed to initialize\n' } : { status: 0, stdout: 'jq-1.7' },
+      readPluginVersion: () => '1.0.0',
+    });
+    expect(result).toEqual({
+      claudeCodeVersion: 'unknown',
+      jqVersion: 'jq-1.7',
+      pluginVersion: '1.0.0',
+      reasons: ['claude-unavailable'],
+    });
+  });
+
   test('reports jqVersion as none without failing when jq is unavailable', () => {
     const result = commands.probeHostTools('plugin-root', {}, {
       spawn: (command) =>
