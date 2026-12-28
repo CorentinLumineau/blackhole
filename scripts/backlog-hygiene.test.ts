@@ -291,7 +291,7 @@ describe('scripts/backlog-hygiene.ts', () => {
     expect(result.actions).toContain('held state labels on #4: open-pr');
   });
 
-  test('open fork PRs without authorAssociation are resolved via associationReader', async () => {
+  test('open fork PRs without authorAssociation are resolved via associationReader, and one whose author cannot be read keeps the claim', async () => {
     const associations: Record<string, string> = { member: 'MEMBER', outsider: 'NONE' };
     const issues = [
       makeIssue(1, { labels: [{ name: 'in-progress:claude' }, { name: 'kind/feature' }] }),
@@ -309,12 +309,9 @@ describe('scripts/backlog-hygiene.ts', () => {
       associationReader: () => async ({ login }) => associations[login] ?? Promise.reject(new Error('HTTP 500')),
     };
     const detected = await runDetect(dir, { adapter, now: NOW, peers: soloPeers });
-    expect(detected.claims.map((c) => c.issue)).toEqual([2, 3]);
+    expect(detected.claims.map((c) => c.issue)).toEqual([2]);
     await runHygiene(dir, { adapter, now: NOW, peers: soloPeers });
-    expect(fake.writes.filter((w) => w.op === 'release').map((w) => w.args)).toEqual([
-      [2, 'claude'],
-      [3, 'claude'],
-    ]);
+    expect(fake.writes.filter((w) => w.op === 'release').map((w) => w.args)).toEqual([[2, 'claude']]);
   });
 
   test.each([

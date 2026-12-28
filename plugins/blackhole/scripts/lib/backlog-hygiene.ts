@@ -139,11 +139,14 @@ export function readAppLabelMap(config: { issue_labels?: unknown }): Record<stri
   return out;
 }
 
+/** Whether an open pull request can keep a claim: not an outside one (`isOutsidePr`). One whose author could not be read still does: a failed read is no reason to take a claim off. */
+const mayHoldClaim = (pr: ForgePr, trusted?: ReadonlySet<string>): boolean => pr.associationUnread === true || !isOutsidePr(pr, trusted);
+
 /** Finds own-lane `in-progress:*` claims eligible for stale release; fails closed if peers are unreadable. */
 export function findStaleOwnClaims(input: FindStaleClaimsInput): FindStaleClaimsResult {
   const own = ownLanes(input.lane);
   const leaseHours = input.leaseHours ?? DEFAULT_CLAIM_LEASE_HOURS;
-  const openPrs = input.prs.filter((p) => p.state === 'OPEN' && !isOutsidePr(p, input.trusted));
+  const openPrs = input.prs.filter((p) => p.state === 'OPEN' && mayHoldClaim(p, input.trusted));
   const wouldRelease: StaleClaimCandidate[] = [];
   const held: Array<{ issue: number; lane: string; reason: string }> = [];
 
@@ -233,7 +236,7 @@ export async function withNewAuthors(adapter: Pick<ForgeAdapter, 'associationRea
   return issues.map((i) => read.get(i.number) ?? i);
 }
 
-/** The open fork pull requests with the association `isOutsidePr` needs, where the forge rows omit it. One that cannot be read stays unknown. */
+/** The open fork pull requests with the association `isOutsidePr` needs, where the forge rows omit it. One that cannot be read stays unknown (`mayHoldClaim`). */
 export async function withForkPrAuthors(adapter: Pick<ForgeAdapter, 'associationReader'>, prs: ForgePr[], trusted: ReadonlySet<string> = new Set()): Promise<ForgePr[]> {
   const forks = prs.filter((p) => p.state === 'OPEN' && p.headRepoIsFork === true);
   const read = new Map((await withAssociations(forks, adapter.associationReader?.(), trusted, () => {})).map((p) => [p.number, p] as const));
@@ -768,7 +771,7 @@ export function planStateLabels(input: PlanStateLabelsInput): StateLabelPlan {
   if (input.prLimit !== undefined && allOpenPrs.length >= input.prLimit) {
     return { changes: [], held: [], abortedReason: 'open pr list incomplete' };
   }
-  const openPrs = allOpenPrs.filter((p) => !isOutsidePr(p, input.trusted));
+  const openPrs = allOpenPrs.filter((p) => mayHoldClaim(p, input.trusted));
 
   const leaseHours = input.leaseHours ?? DEFAULT_CLAIM_LEASE_HOURS;
   const own = new Set<string>(ownLanes(input.lane));

@@ -816,6 +816,16 @@ describe('planStateLabels', () => {
     ]);
   });
 
+  test('7c: queue merged, issue open: a fork PR whose author could not be read keeps the claim', () => {
+    const res = plan({
+      issues: [makeIssue(1, { labels: lbl(CLAIM) })],
+      prs: [makePr(10, { body: 'Closes #1', headRepoIsFork: true, author: { login: 'someone' }, associationUnread: true })],
+      queue: queueOf({ '1': { status: 'merged' } }),
+    });
+    expect(res.changes).toEqual([]);
+    expect(res.held).toEqual([{ issue: 1, reason: 'open-pr' }]);
+  });
+
   test('15c: outside fork PRs still count toward prLimit truncation', () => {
     const res = plan({
       issues: [makeIssue(1, { labels: lbl(CLAIM) })],
