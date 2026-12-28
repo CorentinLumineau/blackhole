@@ -115,7 +115,9 @@ owner decision; the owner reads it before deciding whether to leave `mode: issue
 
 `wave_scheduling.pr_sizing.initiatives.<initiative-id>` may override `max_loc`, `max_files` and
 `max_issues` for that initiative's milestone PRs. Each value is a positive integer bounded by a hard
-ceiling: `1200` lines, `24` files, `10` issues (twice the fixed budgets of `600`, `12`, `5`). A
+ceiling: `1200` lines, `24` files, `20` issues. Without an override a milestone keeps the fixed budgets of
+`600` lines, `12` files and `3` domains, has no limit on its number of issues and may hold `60` acceptance
+criteria (`MILESTONE_BUDGETS`), so `max_issues` here only makes milestones smaller. A
 value above its ceiling, a non-integer, or any other key under an initiative is refused, never
 clamped. `bun run doctor` reports the refusal as `D-PRSIZING-01` with the exact key path, for
 example `wave_scheduling.pr_sizing.initiatives.<id>.max_files: exceeds hard ceiling 24, got 30`.
@@ -123,5 +125,6 @@ example `wave_scheduling.pr_sizing.initiatives.<id>.max_files: exceeds hard ceil
 `sizingForInitiative`) resolves a unit's effective budgets from its lead queue entry: the override is
 enforced by `wave-plan` R6, `group-check` and `plan-quality-gate --budget` for a lead entry that
 carries `initiative`, and a lead without one keeps the global budget. `merge-batch` reads no budget
-(only `batch_verify` and `batch_gate_allows`), so overrides never change its plan; the generic
-`proposeGroups` pass and `initiative-design` also keep the global budget.
+(only `batch_verify` and `batch_gate_allows`), so overrides never change its plan. `initiative-design
+--initiative <id>` reads the override of that initiative; the generic `proposeGroups` pass keeps the
+global budget.

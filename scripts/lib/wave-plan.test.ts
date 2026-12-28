@@ -362,7 +362,7 @@ describe('checkProposal on a milestone unit', () => {
   const ctx = { sizing: PR_SIZING_DEFAULTS };
   const at = '2026-12-03T12:00:00.000Z';
 
-  test('a six-issue milestone is refused at implement on max_issues, allowed at plan', () => {
+  test('six issues without a claimed initiative are refused at implement on max_issues, allowed at plan', () => {
     const wide = milestoneInput(6);
     expect(rules(checkProposal(wide, { units: [unit(1, 'plan')] }, ctx))).not.toContain('R6');
     const staged = { ...wide, campaigns: [{ ...wide.campaigns[0], issues: Object.fromEntries(Object.entries(wide.campaigns[0].issues).map(([k, v]) => [k, { ...v, phase: 'plan' }])) }] };
@@ -400,15 +400,24 @@ describe('checkProposal on a milestone unit', () => {
 
 describe('checkProposal R6 per-initiative budget', () => {
   // A three-issue milestone unit led by #1; `tagged` sets the queue's initiative fields on every member.
-  const milestone = (tagged: boolean): WaveInput => {
-    const issues = Object.fromEntries([1, 2, 3].map((n) => [String(n), ready({ pareto: p(8, 5), ac_count: 2, size: 'size:s', ...(tagged ? { initiative: 'a', milestone_id: 'M1' } : {}) })]));
-    const initiatives: Record<string, Initiative> = { a: { topic: 't', status: 'active', milestones: [{ id: 'M1', issues: [1, 2, 3], status: 'pending' }] } };
+  const milestone = (tagged: boolean, members = [1, 2, 3]): WaveInput => {
+    const issues = Object.fromEntries(members.map((n) => [String(n), ready({ pareto: p(8, 5), ac_count: 2, size: 'size:s', ...(tagged ? { initiative: 'a', milestone_id: 'M1' } : {}) })]));
+    const initiatives: Record<string, Initiative> = { a: { topic: 't', status: 'active', milestones: [{ id: 'M1', issues: members, status: 'pending' }] } };
     return { ...input(issues), campaigns: [{ repo: 'r', issues, initiatives }] };
   };
   const sizingWith = (override: Record<string, number>) => ({ ...PR_SIZING_DEFAULTS, initiatives: { a: override } });
   const r6 = (sizing: typeof PR_SIZING_DEFAULTS, tagged: boolean, plans?: Record<string, { files: number; domains: number; tasks: number }>) =>
     checkProposal(milestone(tagged), { units: [unit(1, 'implement')] }, { sizing, plans }).violations.filter((v) => v.rule === 'R6').map((v) => v.message).join('\n');
   const wide = { 'r#1': { files: 14, domains: 1, tasks: 1 } };
+
+  test('a claimed milestone is held to its lines, not to its number of issues or criteria', () => {
+    const at = (count: number, tagged: boolean) =>
+      checkProposal(milestone(tagged, Array.from({ length: count }, (_, i) => i + 1)), { units: [unit(1, 'implement')] }, { sizing: PR_SIZING_DEFAULTS }).violations.filter((v) => v.rule === 'R6').map((v) => v.message).join('\n');
+    expect(at(7, true)).toBe('');
+    expect(at(7, false)).toContain('max_issues');
+    expect(at(7, false)).toContain('max_criteria');
+    expect(at(8, true)).toContain('max_loc');
+  });
 
   test('a tighter override refuses a unit the global budget accepts', () => {
     expect(r6(PR_SIZING_DEFAULTS, true)).not.toContain('max_issues');

@@ -1,8 +1,8 @@
 import { DONE_STATUSES } from './campaign-status/queue.ts';
 import { waitReason } from './campaign-status/blocked-classes.ts';
 import type { Initiative, InitiativeMilestone, QueueIssue } from './campaign-status/types.ts';
-import { affinityScore, type PrSizing } from './pr-sizing.ts';
-import { isFilePath, mayTouch } from './stack-parent.ts';
+import { affinityScore, isAreaLabel, type PrSizing } from './pr-sizing.ts';
+import { isFilePath, knownPaths, mayTouch, touchPathsOverlap } from './stack-parent.ts';
 import { bareSize, domainsOf, unitLoc } from './unit-size.ts';
 
 // Pure grouping of related issues into one LLM-sized unit (`wave_scheduling.pr_sizing`). Candidates are
@@ -12,7 +12,7 @@ import { bareSize, domainsOf, unitLoc } from './unit-size.ts';
 // `max_files` and `max_domains`. `staysAlone` names the issues that are never grouped.
 
 export type GroupOptions = {
-  /** For a caller that groups by a topic somebody chose: there the budgets alone limit the size. */
+  /** For a milestone: there the budgets alone limit the size. */
   anySize?: boolean;
   defaultTouchPaths?: readonly string[];
 };
@@ -107,6 +107,41 @@ export function proposeGroups(issues: Issues, sizing: PrSizing, candidates: numb
     }
   }
   return groups.map((g) => ({ lead: g.members[0], members: g.members, score: g.score }));
+}
+
+/** An issue without a known size label counts as this one, so a milestone of unlabelled issues still ends at `max_loc`. */
+const UNSIZED = 'm';
+
+/**
+ * Milestones by surface, for the initiative design. Two issues belong together when they name an overlapping path somebody narrowed,
+ * share an `area` label, or reach `join_threshold` (one epic or one milestone plan). A candidate takes in every group it belongs
+ * to, the closest first, as long as the budgets of `sizing` hold, so an issue that links two groups makes them one. The mean score
+ * is not read: a chain of issues along one surface is one surface. Ordered by lead, like `proposeGroups`.
+ */
+export function groupBySurface(issues: Issues, sizing: PrSizing, candidates: number[], defaultTouchPaths: readonly string[] = []): number[][] {
+  const each = (change: (issue: QueueIssue) => Partial<QueueIssue>): Issues => Object.fromEntries(candidates.map((n) => [n, { ...issues[String(n)], ...change(issues[String(n)]) }]));
+  const sized = each(({ size }) => (Object.hasOwn(sizing.size_loc, bareSize(size)) ? {} : { size: UNSIZED }));
+  const narrowed = each(({ touch_paths }) => ({ touch_paths: knownPaths(touch_paths, [...defaultTouchPaths]) }));
+  const alone = new Set(candidates.filter((n) => staysAlone(issues[String(n)], issues, sizing, { anySize: true, defaultTouchPaths })));
+  const paths = (n: number): string[] => narrowed[String(n)].touch_paths ?? [];
+  const areas = (n: number): string[] => (issues[String(n)].labels ?? []).filter(isAreaLabel);
+  const belong = (a: number, b: number): boolean =>
+    touchPathsOverlap(paths(a), paths(b)) || areas(a).some((l) => areas(b).includes(l)) || pair(narrowed, a, b, sizing) >= sizing.join_threshold;
+
+  let groups: number[][] = [];
+  for (const n of [...candidates].sort((a, b) => a - b)) {
+    const link = (group: number[]): number => Math.max(...group.map((m) => pair(narrowed, m, n, sizing)));
+    const near = alone.has(n) ? [] : groups.filter((g) => !alone.has(g[0]) && g.some((m) => belong(m, n))).sort((a, b) => link(b) - link(a) || a[0] - b[0]);
+    let joined = [n];
+    const taken = new Set<number[]>();
+    for (const group of near) {
+      if (!fits(sized, [...group, ...joined], sizing)) continue;
+      joined = [...group, ...joined];
+      taken.add(group);
+    }
+    groups = [...groups.filter((g) => !taken.has(g)), joined.sort((a, b) => a - b)];
+  }
+  return groups.sort((a, b) => a[0] - b[0]);
 }
 
 export type MilestoneDropReason = 'closed' | 'claimed-elsewhere' | 'moved';
