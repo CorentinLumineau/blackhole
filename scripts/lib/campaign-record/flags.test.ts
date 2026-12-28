@@ -47,6 +47,13 @@ describe('campaign-record/flags', () => {
     expect(() => parseFlags(['--bogus'])).toThrow(/Unknown argument "--bogus"/);
   });
 
+  test('parseFlags rejects Object.prototype property names as unknown arguments', () => {
+    for (const protoKey of ['toString', 'constructor', '__proto__', 'valueOf']) {
+      expect(() => parseFlags([protoKey, 'foo'])).toThrow(`Unknown argument "${protoKey}"`);
+      expect(() => parseFlags([protoKey])).toThrow(`Unknown argument "${protoKey}"`);
+    }
+  });
+
   test('parseRefs strips leading #, deduplicates, and rejects invalid entries', () => {
     expect(parseRefs(undefined)).toBeUndefined();
     expect(parseRefs('#12, 14, 12')).toEqual([12, 14]);

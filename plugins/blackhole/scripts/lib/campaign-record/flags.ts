@@ -32,29 +32,29 @@ export type Flags = {
   jsonIn?: string;
 };
 
-const VALUED_FLAGS: Record<string, keyof Flags> = {
-  '--kind': 'kind',
-  '--text': 'text',
-  '--reason': 'reason',
-  '--refs': 'refs',
-  '--date': 'date',
-  '--campaign-dir': 'campaignDir',
-  '--question': 'question',
-  '--options': 'options',
-  '--recommended': 'recommended',
-  '--evidence': 'evidence',
-  '--gate': 'gate',
-  '--id': 'id',
-  '--answer': 'answer',
-  '--workers': 'workers',
-  '--json-in': 'jsonIn',
-};
+const VALUED_FLAGS: ReadonlyMap<string, keyof Flags> = new Map([
+  ['--kind', 'kind'],
+  ['--text', 'text'],
+  ['--reason', 'reason'],
+  ['--refs', 'refs'],
+  ['--date', 'date'],
+  ['--campaign-dir', 'campaignDir'],
+  ['--question', 'question'],
+  ['--options', 'options'],
+  ['--recommended', 'recommended'],
+  ['--evidence', 'evidence'],
+  ['--gate', 'gate'],
+  ['--id', 'id'],
+  ['--answer', 'answer'],
+  ['--workers', 'workers'],
+  ['--json-in', 'jsonIn'],
+]);
 
-const BOOLEAN_FLAGS: Record<string, 'filter' | 'ownerGated' | 'wakeArmed'> = {
-  '--filter': 'filter',
-  '--owner-gated': 'ownerGated',
-  '--wake-armed': 'wakeArmed',
-};
+const BOOLEAN_FLAGS: ReadonlyMap<string, 'filter' | 'ownerGated' | 'wakeArmed'> = new Map([
+  ['--filter', 'filter'],
+  ['--owner-gated', 'ownerGated'],
+  ['--wake-armed', 'wakeArmed'],
+]);
 
 /** Field flags a `--json-in` object replaces; mixing them is refused before any state is read. */
 const JSON_IN_FIELD_FLAGS: Record<string, keyof Flags> = {
@@ -79,13 +79,13 @@ export function parseFlags(argv: string[]): Flags {
   const flags: Flags = { filter: false, wakeArmed: false, ownerGated: false, campaignDir: path.join(process.cwd(), '.blackhole') };
   for (let i = 0; i < argv.length; i++) {
     const arg = argv[i]!;
-    const key = VALUED_FLAGS[arg];
+    const key = VALUED_FLAGS.get(arg);
     if (key) {
       (flags as Record<string, unknown>)[key] = readFlagValue(argv, i, key);
       i++;
       continue;
     }
-    const boolKey = BOOLEAN_FLAGS[arg];
+    const boolKey = BOOLEAN_FLAGS.get(arg);
     if (boolKey) {
       flags[boolKey] = true;
       continue;
