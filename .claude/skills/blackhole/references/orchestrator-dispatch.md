@@ -339,7 +339,7 @@ one `unharnessed-worker.ts` child.
    It writes `## Plan Critic Results` in the plan and one `phase: plan` ledger row per finding, and resolves the rows an earlier record left
    `open` that a completed audit no longer reports. That edit makes the staged plan older than its working copy, which refuses the dispatch: when
    `docs_governance.enabled` resolves `true`, run
-   `bun run --cwd "$BLACKHOLE_PLUGIN_ROOT" scripts/stage-document.ts plan --issue <N> --campaign-dir <abs .blackhole>` right after.
+   `bun run --cwd "$BLACKHOLE_PLUGIN_ROOT" "${BLACKHOLE_PLUGIN_ROOT:-${CLAUDE_PLUGIN_ROOT:?blackhole plugin root unset, see blackhole#1269}}"/scripts/stage-document.ts plan --issue <N> --campaign-dir <abs .blackhole>` right after.
 
 A critic that failed, returned no list or returned `not_read` is `{"critic_status": "not_run", "findings": [], "reason": "<why>"}`: recorded, never blocking, and
 never read as a clean audit.
@@ -423,7 +423,7 @@ change that diverges from the plan's declared `## Touch-Paths` section — eithe
 `mv` write already governing that file (`blackhole-state.md` § Write protocol). Exact entry
 format, the `widen`/`narrow` vocabulary, and a worked example: `plan-template.md` § Scope
 Amendments (not restated here — `V-DRY-01`). When `docs_governance.enabled` resolves `true`, then run
-`bun run --cwd "$BLACKHOLE_PLUGIN_ROOT" scripts/stage-document.ts plan --issue <N> --campaign-dir <abs repo-root>/.blackhole`;
+`bun run --cwd "$BLACKHOLE_PLUGIN_ROOT" "${BLACKHOLE_PLUGIN_ROOT:-${CLAUDE_PLUGIN_ROOT:?blackhole plugin root unset, see blackhole#1269}}"/scripts/stage-document.ts plan --issue <N> --campaign-dir <abs repo-root>/.blackhole`;
 once the issue's pull request carries the plan, the carry step leaves that copy alone, so tell the
 worker to add the same entry to it.
 

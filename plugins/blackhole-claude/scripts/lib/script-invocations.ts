@@ -21,6 +21,16 @@ export const INVOCATION_RE = new RegExp(String.raw`\bbun(\s+run(?:\s+${CWD_CLAUS
 // a bare citation of a script and a consumer-owned `./scripts/setup.sh` are never shipped or rewritten.
 export const SHELL_INVOCATION_RE = /\bbash(\s+)scripts\/([\w./-]+\.sh)\b/g;
 
+// The form the `.claude` build writes for a call that runs in the plugin root (`rewriteRootPinnedInvocations`). `INVOCATION_RE`
+// leaves it out because the build rewrites what that pattern matches.
+const ROOTED_INVOCATION_RE = new RegExp(String.raw`\bbun\s+run\s+${CWD_CLAUSE}\s+"\$\{BLACKHOLE_PLUGIN_ROOT[^"]*"\/(scripts\/[\w./-]+\.ts)`, 'g');
+
+/** Repo-relative paths of the scripts that compiled markdown under `sourceRoot` runs through the plugin root. */
+export const listRootedScripts = (sourceRoot: string): string[] =>
+  [...new Set(walkFilesAbs(sourceRoot)
+    .filter((file) => file.endsWith('.md'))
+    .flatMap((file) => [...fs.readFileSync(file, 'utf-8').matchAll(ROOTED_INVOCATION_RE)].map((match) => match[1]!)))].sort();
+
 /** Repo-relative `scripts/...` paths that the markdown under `sourceRoot` tells an agent to run with bun or bash.
  * A bare citation of a script is not an invocation and never counts. */
 export const listInvokedScripts = (sourceRoot: string): string[] => {

@@ -522,7 +522,7 @@ run) must be `true`; either absent or `false` leaves `phase-loop.md` steps 1-2 p
 Independent of `pr_sizing.mode`. `scripts/lib/merge-gate/batch-verify.ts` is the SSOT for who may
 batch and what a verdict entitles; the orchestrator does the git and CI work and passes verdicts in.
 
-1. **Plan.** `bun run --cwd "$BLACKHOLE_PLUGIN_ROOT" scripts/merge-batch.ts plan --config <abs consumer repo>/.blackhole/config.json --target-branch <b> --candidates <json>`
+1. **Plan.** `bun run --cwd "$BLACKHOLE_PLUGIN_ROOT" "${BLACKHOLE_PLUGIN_ROOT:-${CLAUDE_PLUGIN_ROOT:?blackhole plugin root unset, see blackhole#1269}}"/scripts/merge-batch.ts plan --config <abs consumer repo>/.blackhole/config.json --target-branch <b> --candidates <json>`
    (`--cwd` moves to the plugin root, so the consumer config path is absolute; one
    `{pr, issue, head_sha, base, stacked_on, eligible}` per merge-ready PR). Exit 1 (refused config) or 2
    (usage, a `head_sha` that is not 40-hex) means the per-PR path. `mode: "batch"` needs two or more members

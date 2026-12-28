@@ -95,7 +95,8 @@ Playbooks: `{{AGENT_DIR}}/skills/blackhole/references/phase-*.md`
   surfaces a running plugin older than the newest `v*` release tag (`scripts/plugin-update-signal.ts`,
   refreshed each orchestrator turn per `blackhole-state.md` § Plugin-Update Signal). **Local-only**: on a machine the run
   context marks ephemeral (`state_store: branch`), the plugin is installed fresh for each session,
-  so there is no stale cache to refresh.{{/claude}}
+  so there is no stale cache to refresh. When Bun reports a missing script under the plugin root, that root is older
+  than the playbook: report the error and run no copy from another directory.{{/claude}}
 
 ## Merge & Linkage Gate (V-GIT)
 

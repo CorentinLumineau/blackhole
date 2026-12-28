@@ -12,7 +12,7 @@ PR open. The `reviewer` never authors this artifact (`reviewer.md` denies `Write
     renderer SSOT: `scripts/lib/promote-review-artifact.ts` (ledger rows for `issue_ref`, final
     iteration selection, `recheck[]` resolution per plan).
     **Consumer worktree** (issue #687): the script lives in the vendored plugin — invoke with
-    `bun run --cwd "$BLACKHOLE_PLUGIN_ROOT" scripts/promote-review-artifact.ts --ledger
+    `bun run --cwd "$BLACKHOLE_PLUGIN_ROOT" "${BLACKHOLE_PLUGIN_ROOT:-${CLAUDE_PLUGIN_ROOT:?blackhole plugin root unset, see blackhole#1269}}"/scripts/promote-review-artifact.ts --ledger
     <consumer>/.blackhole/findings-ledger.json …` or `scripts/consumer-promote-review.sh` from the
     consumer repo (resolves `vendor/blackhole` or `BLACKHOLE_PLUGIN_ROOT`).
 *   **Stage**: write CLI outputs under `.blackhole/staged/<issue>/` and append one manifest entry
@@ -48,7 +48,7 @@ carry the staged retroactive plan onto the adopted PR branch (review-artifact pr
 unchanged and does not run here; same `docs_governance.enabled` kill switch applies):
 
 1.  Check out the remote branch tip in a detached worktree where no hook of that branch runs:
-    `bun run --cwd "$BLACKHOLE_PLUGIN_ROOT" scripts/review-worktree.ts --repo <abs repo-root> --commit origin/<head_ref> --path <abs scratch>/wt-<N>`.
+    `bun run --cwd "$BLACKHOLE_PLUGIN_ROOT" "${BLACKHOLE_PLUGIN_ROOT:-${CLAUDE_PLUGIN_ROOT:?blackhole plugin root unset, see blackhole#1269}}"/scripts/review-worktree.ts --repo <abs repo-root> --commit origin/<head_ref> --path <abs scratch>/wt-<N>`.
 2.  Re-read `gh pr view <P> --json state,headRefName,headRefOid`, and abort unless `state` is
     `OPEN`, `headRefName` equals `adopted.head_ref`, and `headRefOid` equals the checked-out
     `HEAD` SHA.

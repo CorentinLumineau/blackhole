@@ -42,7 +42,7 @@ single isolated finding or a single merged PR in isolation:
 2. **Touch-path hotspots.** Run `git fetch origin <target_branch>`, then, for at most 100 numbers per band:
 
    ```bash
-   bun run --cwd "$BLACKHOLE_PLUGIN_ROOT" scripts/hunt-hotspots.ts --campaign-dir <abs repo-root>/.blackhole --ref origin/<target_branch> --from <first> --to <last>
+   bun run --cwd "$BLACKHOLE_PLUGIN_ROOT" "${BLACKHOLE_PLUGIN_ROOT:-${CLAUDE_PLUGIN_ROOT:?blackhole plugin root unset, see blackhole#1269}}"/scripts/hunt-hotspots.ts --campaign-dir <abs repo-root>/.blackhole --ref origin/<target_branch> --from <first> --to <last>
    ```
 
    It reads the merged PRs of the band by number, from the local history first and from the forge for

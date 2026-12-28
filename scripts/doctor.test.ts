@@ -4,6 +4,7 @@ import * as os from 'os';
 import * as path from 'path';
 import { spawnSync } from 'child_process';
 import { cleanGitEnv, runGit, supportsSymlinks, withTempDir } from './lib/test-fixtures.ts';
+import { rewriteRootPinnedInvocations } from './lib/build/claude-plugin-runtime.ts';
 import { ensureStateIgnored } from './lib/repo-state-kind.ts';
 import { formatVerifyResultLine, formatVerifySummary } from './verify.ts';
 import {
@@ -1451,6 +1452,15 @@ describe('checkPluginRootScripts (D-SCRIPTS-01)', () => {
   test('skips when BLACKHOLE_PLUGIN_ROOT is unset', () => {
     withTree({ 'repo/.claude/skills/blackhole/references/phase-review.md': playbook }, (repo) => {
       expect(checkPluginRootScripts(repo, {})).toMatchObject({ id: 'D-SCRIPTS-01', severity: 'WARN', ok: true, status: 'skip' });
+    });
+  });
+
+  test('counts a call that names the plugin root in its script path', () => {
+    const call = rewriteRootPinnedInvocations('Run `bun run --cwd "$BLACKHOLE_PLUGIN_ROOT" scripts/issue-text.ts --issue <N>`.');
+    withTree({ 'repo/.claude/skills/blackhole/SKILL.md': '', 'repo/.claude/agents/planner.md': call, 'plugin/scripts/x.ts': '' }, (repo, plugin) => {
+      const check = checkPluginRootScripts(repo, { BLACKHOLE_PLUGIN_ROOT: plugin });
+      expect(check.ok).toBe(false);
+      expect(check.detail).toContain('scripts/issue-text.ts');
     });
   });
 

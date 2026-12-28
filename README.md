@@ -82,6 +82,22 @@ also warns about every script those playbooks run that `$BLACKHOLE_PLUGIN_ROOT` 
 run hits `Module not found`. The same check warns when an install folder is untracked and
 `$BLACKHOLE_PLUGIN_ROOT` is not an absolute path.
 
+#### Running a checkout's own scripts (Claude Code)
+
+By default the agents run the scripts of the installed plugin, also in a blackhole checkout. To run a
+checkout's scripts instead, pin the root before Claude Code starts:
+
+```bash
+BLACKHOLE_PLUGIN_ROOT=/absolute/path/to/blackhole claude
+```
+
+- Set it for every start and every resume. A start without it goes back to the installed plugin.
+- The path is absolute and names a checkout that no worker writes to. Never pin a review worktree or
+  a branch of an outside author: the agents run its code.
+- `env` in a `.claude/settings.json` or `.claude/settings.local.json` of the project wins over the variable you start with
+  (seen with Claude Code 2.1.358). Do not set the root in your user settings, where it also applies to your other repositories.
+- Sub-agents get the same root. When it lacks a script, Bun's error names the root and the script.
+
 ---
 
 ## What it actually does

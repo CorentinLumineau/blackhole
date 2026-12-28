@@ -5,14 +5,19 @@ import * as path from 'path';
 import { root } from './paths.ts';
 import {
   PLUGIN_ROOT_NOTE,
+  PLUGIN_ROOT_SHELL_EXPR,
+  PLUGIN_ROOT_UNSET_MESSAGE,
   SESSION_START_EXPORT_COMMAND,
   claudePluginRuntimeErrors,
   listRuntimeScriptEntrypoints,
+  rewriteRootPinnedInvocations,
   rewriteScriptInvocations,
   unrewrittenInvocationErrors,
   runtimeScriptClosure,
   withSessionStartExport,
 } from './claude-plugin-runtime.ts';
+import { rewritableFiles } from './bundled-templates.ts';
+import { listRootedScripts } from '../script-invocations.ts';
 import { IS_WINDOWS, populateClaudeFixtureTree, withTempDir } from '../test-fixtures.ts';
 
 describe('listRuntimeScriptEntrypoints', () => {
@@ -209,6 +214,54 @@ describe('finalized Claude bundle', () => {
   });
 });
 
+describe('rewriteRootPinnedInvocations', () => {
+  const pinned = 'bun run --cwd "$BLACKHOLE_PLUGIN_ROOT" scripts/lib/x.ts --issue <N>';
+
+  test('writes the quoted root into the script path once and leaves every other call', () => {
+    const rooted = `bun run --cwd "$BLACKHOLE_PLUGIN_ROOT" ${PLUGIN_ROOT_SHELL_EXPR}/scripts/lib/x.ts --issue <N>`;
+    expect(rewriteRootPinnedInvocations(`a \`${pinned}\` b`)).toBe(`a \`${rooted}\` b`);
+    expect(rewriteRootPinnedInvocations(rooted)).toBe(rooted);
+    for (const other of ['bun run scripts/x.ts', 'bun scripts/x.ts', 'bun run --cwd <abs repo-root> scripts/x.ts', 'bash scripts/x.sh', '`--cwd "$BLACKHOLE_PLUGIN_ROOT"` pins it']) {
+      expect(rewriteRootPinnedInvocations(other)).toBe(other);
+    }
+  });
+
+  test('the committed .claude playbooks hold no pinned call without its root', () => {
+    const claude = path.join(root, '.claude');
+    expect(listRootedScripts(claude)).toContain('scripts/issue-text.ts');
+    for (const sub of ['agents', 'rules', 'skills/blackhole']) {
+      for (const file of rewritableFiles(path.join(claude, sub))) {
+        const text = fs.readFileSync(file, 'utf-8');
+        expect(rewriteRootPinnedInvocations(text)).toBe(text);
+      }
+    }
+  });
+
+  test.skipIf(IS_WINDOWS)('a script that the root lacks fails with the root in the message, and no copy of the working directory runs', () => {
+    withTempDir('rooted-call', (dir) => {
+      const pluginRoot = path.join(dir, 'old root');
+      const cwd = path.join(dir, 'cwd');
+      fs.mkdirSync(pluginRoot);
+      fs.mkdirSync(path.join(cwd, 'scripts', 'lib'), { recursive: true });
+      fs.writeFileSync(path.join(cwd, 'scripts', 'lib', 'x.ts'), 'console.log("wrong copy");');
+      const call = (env: Record<string, string>) => {
+        const { BLACKHOLE_PLUGIN_ROOT: _b, CLAUDE_PLUGIN_ROOT: _c, ...rest } = process.env;
+        return spawnSync('sh', ['-c', rewriteRootPinnedInvocations(pinned.replace('<N>', '1'))], { cwd, env: { ...rest, ...env }, encoding: 'utf-8' });
+      };
+      const missing = call({ BLACKHOLE_PLUGIN_ROOT: pluginRoot });
+      expect(missing.status).not.toBe(0);
+      expect(missing.stderr).toContain(path.join(pluginRoot, 'scripts', 'lib', 'x.ts'));
+      const unset = call({});
+      expect(unset.status).not.toBe(0);
+      expect(unset.stderr).toContain(PLUGIN_ROOT_UNSET_MESSAGE);
+      expect(missing.stdout + unset.stdout).toBe('');
+      fs.mkdirSync(path.join(pluginRoot, 'scripts', 'lib'), { recursive: true });
+      fs.writeFileSync(path.join(pluginRoot, 'scripts', 'lib', 'x.ts'), 'console.log("pinned copy");');
+      expect(call({ BLACKHOLE_PLUGIN_ROOT: pluginRoot }).stdout.trim()).toBe('pinned copy');
+    });
+  });
+});
+
 const hasDash = !IS_WINDOWS && spawnSync('dash', ['-c', ':']).status === 0;
 const HOOK_PATHS = [
   '/plain/path', '/with space/p', "/it's/p", '/d$ollar/p', '/back`tick`/p',
@@ -275,12 +328,20 @@ for (const [shell, available] of [['sh', true], ['dash', hasDash]] as const) {
       expect(r.envFile).toBeNull();
     });
   });
-  test('is silent and writes nothing when the variable is already pinned', () => {
+  test('a pinned root is exported in silence and wins over the export of an earlier start', () => {
     withTempDir('hook-pinned', (dir) => {
-      const r = runHook(shell, dir, { CLAUDE_PLUGIN_ROOT: '/real/path', BLACKHOLE_PLUGIN_ROOT: '/pinned' });
+      const pin = "/pin of $x, `y` and it's";
+      runHook(shell, dir, { CLAUDE_PLUGIN_ROOT: '/real/path' });
+      const r = runHook(shell, dir, { CLAUDE_PLUGIN_ROOT: '/real/path', BLACKHOLE_PLUGIN_ROOT: pin });
       expect(r.status).toBe(0);
       expect(r.stderr).toBe('');
-      expect(r.envFile).toBeNull();
+      expect(sourced(r.file)).toBe(pin);
+      expect(sourced(runHook(shell, dir, { CLAUDE_PLUGIN_ROOT: '/real/path' }).file)).toBe('/real/path');
+    });
+  });
+  test('a pinned root needs no export when CLAUDE_ENV_FILE is unset', () => {
+    withTempDir('hook-pinned-noenv', (dir) => {
+      expect(runHook(shell, dir, { CLAUDE_ENV_FILE: '', BLACKHOLE_PLUGIN_ROOT: '/pinned' })).toMatchObject({ status: 0, stderr: '', envFile: null });
     });
   });
   });
