@@ -275,6 +275,72 @@ const PINS: Record<string, { schema_version: number; shape: string[] }> = {
       'schema_version:number',
     ],
   },
+  'initiative-design --extend': {
+    schema_version: 1,
+    shape: [
+      'candidates:array',
+      'candidates[]:number',
+      'cycles:array',
+      'cycles[]:string',
+      'excluded:array',
+      'excluded[].issue:number',
+      'excluded[].reason:string',
+      'excluded[]:object',
+      'extended:array',
+      'extended[].added:array',
+      'extended[].added[]:number',
+      'extended[].budget.findings:array',
+      'extended[].budget.findings[]:string',
+      'extended[].budget.ok:boolean',
+      'extended[].budget:object',
+      'extended[].depends_on:array',
+      'extended[].depends_on[]:string',
+      'extended[].id:string',
+      'extended[].issues:array',
+      'extended[].issues[]:number',
+      'extended[].touch_paths:array',
+      'extended[].touch_paths[]:string',
+      'extended[]:object',
+      'milestones:array',
+      'milestones[].budget.findings:array',
+      'milestones[].budget.findings[]:string',
+      'milestones[].budget.ok:boolean',
+      'milestones[].budget:object',
+      'milestones[].depends_on:array',
+      'milestones[].depends_on[]:string',
+      'milestones[].effort:number',
+      'milestones[].id:string',
+      'milestones[].issues:array',
+      'milestones[].issues[]:number',
+      'milestones[].pr:null',
+      'milestones[].priority:number',
+      'milestones[].status:string',
+      'milestones[].topic:null|string',
+      'milestones[].touch_paths:array',
+      'milestones[].touch_paths[]:string',
+      'milestones[].unscored:array',
+      'milestones[].unscored[]:number',
+      'milestones[]:object',
+      'schema_version:number',
+    ],
+  },
+  'initiative-design --extend --apply': {
+    schema_version: 1,
+    shape: [
+      'applied:boolean',
+      'created:array',
+      'created[]:string',
+      'extended:array',
+      'extended[].added:array',
+      'extended[].added[]:number',
+      'extended[].id:string',
+      'extended[]:object',
+      'initiative:string',
+      'milestones:array',
+      'milestones[]:string',
+      'schema_version:number',
+    ],
+  },
   'initiative-design --resume': {
     schema_version: 1,
     shape: [
@@ -376,6 +442,27 @@ describe('public command outputs', () => {
     queue.initiatives.a = { ...queue.initiatives.a, status: 'paused', pause_reason: 'owner' };
     writeJson(path.join(dir, 'queue.json'), queue);
     pinned('initiative-design --resume', json('initiative-design.ts', ['--campaign-dir', dir, '--resume', '--initiative', 'a']));
+  });
+
+  test('initiative-design --extend', () => {
+    const at = (path: string, over: object = {}) => ({ ...ready, touch_paths: [path], ...over });
+    const pending = (id: string, issues: number[]) => ({ id, issues, status: 'pending' });
+    const extend = (name: string, issues: object, ...more: string[]) => {
+      const campaign = path.join(root, name);
+      if (!fs.existsSync(campaign)) writeJson(path.join(campaign, 'queue.json'), { issues, initiatives: { a: { topic: 'T', status: 'active', milestones: [pending('M1', [1]), pending('M2', [2])] } } });
+      return json('initiative-design.ts', ['--campaign-dir', campaign, '--initiative', 'a', '--extend', ...more]);
+    };
+    const gaining = { '1': at('a/x.ts'), '2': at('b/y.ts'), '3': at('a/x.ts', { depends_on: [2] }), '4': at('c/z.ts', { depends_on: [1] }), '5': { ...ready, pr: 9 }, '6': at('e/v.ts', { epic_parent: 3 }) };
+    const proposal = extend('gaining', gaining);
+    const cyclic = extend('looping', { '1': at('a/x.ts'), '2': at('b/y.ts'), '3': at('c/z.ts', { depends_on: [4] }), '4': at('d/w.ts', { depends_on: [3] }) });
+    const large = { '1': { ...ready, size: 'xl' }, '2': { ...ready, size: 'xl' } };
+    const budget = milestoneBudget([1, 2], large, PR_SIZING_DEFAULTS);
+    const overBudget = { ...proposal, milestones: [{ ...proposal.milestones[0], budget }], extended: [{ ...proposal.extended[0], budget }] };
+    pinned('initiative-design --extend', proposal, { ...cyclic, extended: [] }, overBudget);
+
+    const applied = [extend('gaining', gaining, '--apply', '--activate'), extend('gaining', gaining, '--apply', '--activate')];
+    expect(applied.map((o) => o.applied)).toEqual([true, false]);
+    pinned('initiative-design --extend --apply', ...applied);
   });
 
   test('scale', () => {
