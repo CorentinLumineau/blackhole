@@ -6,4 +6,4 @@ const TEST_FILE = /(?:_test\.(?:go|py)|(?:^|\/)test_[^/]+\.py|\.(?:test|spec)\.\
 export const isTestFile = (p: string): boolean => TEST_FILE.test(p);
 
 /** Also any file in a test folder, helpers and data included, except fixtures: the wide rule, for a caller that guards tests. */
-export const holdsTests = (p: string): boolean => isTestFile(p) || (isJsTestPath(p) && !/(?:^|\/)fixtures\//i.test(p));
+export const holdsTests = (p: string): boolean => !/(?:^|\/)fixtures\//i.test(p) && (isTestFile(p) || isJsTestPath(p));

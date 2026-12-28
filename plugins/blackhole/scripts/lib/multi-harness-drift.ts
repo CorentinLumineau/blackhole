@@ -194,7 +194,9 @@ const readClaudeInstalledVersions = (
     return { kind: 'error', detail: `could not parse installed Claude plugin manifest (${installedPath})` };
   }
   const matching = readInstalledPluginRows(readFile, installedPath, `${pluginName}@${marketplace}`).filter(
-    (row) => row && (row.scope === 'user' || (row.scope === 'project' && row.projectPath === repoRoot)),
+    (row) =>
+      row &&
+      (row.scope === 'user' || ((row.scope === 'project' || row.scope === 'local') && row.projectPath === repoRoot)),
   );
   if (matching.length === 0) return { kind: 'absent' };
   const versions = Array.from(
