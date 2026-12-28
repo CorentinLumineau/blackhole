@@ -1,4 +1,5 @@
 import { describe, expect, test } from 'bun:test';
+import { spawnSync } from 'child_process';
 import * as fs from 'fs';
 import * as path from 'path';
 import { withTempDir } from '../../test-fixtures.ts';
@@ -98,6 +99,17 @@ describe('spikePrintCommand', () => {
     expect(cmd).not.toContain(`$PWD/${absPlugin}`);
     expect(cmd).not.toContain('$PWD//');
     expect(cmd).toContain('spike --check spike-baseline.jsonl spike-plugin.jsonl --plugin-dir "$PLUGIN"');
+  });
+
+  test('the shell reads back a pluginDir with special characters unchanged', () => {
+    const special = 'a b$(echo RAN)`echo RAN`$HOME"c\\d\\$e';
+    for (const [pluginDir, expected] of [[`/opt/${special}`, `/opt/${special}`], [special, `${process.cwd()}/${special}`]]) {
+      const cmd = spikePrintCommand({ pluginDir, model: 'sonnet', maxBudgetUsd: 0.25 });
+      const assignment = cmd.split('\n').find((l) => l.startsWith('PLUGIN='))!.split('; ROOT=')[0];
+      const res = spawnSync('sh', ['-c', `${assignment}; printf %s "$PLUGIN"`], { encoding: 'utf8', env: { ...process.env, PWD: process.cwd() } });
+      expect(res.stderr).toBe('');
+      expect(res.stdout).toBe(expected);
+    }
   });
 
   test('shell-escapes single quotes in arguments', () => {
