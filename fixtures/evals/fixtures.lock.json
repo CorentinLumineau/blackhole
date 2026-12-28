@@ -165,13 +165,13 @@
       ],
       "assertionsHash": "sha256:47cf123a653ea64321dd8b5bbfafee14072945ae13fe591af5da18c95ea797ea",
       "recorded": {
-        "claudeVersion": "2.1.357 (Claude Code)",
+        "claudeVersion": "2.1.358 (Claude Code)",
         "modelId": "claude-haiku-5-5",
-        "recordedOn": "2026-12-23"
+        "recordedOn": "2026-12-28"
       },
-      "inputHash": "sha256:bbf87f7d59848cb2cb056b70327c8e8607f72e94bbf3744afd221bced732b2f8",
+      "inputHash": "sha256:4cb78cc153520b4928f5e7120bdc81185ab54ec58bb24573bda7c244d98af174",
       "inputs": {
-        "composed:src/agents/planner.md": "sha256:9b425ff75e7e0f2268def76b536e17582f202c8fe30061a1c7e2394298693e0a",
+        "composed:src/agents/planner.md": "sha256:5f04cc934510fdb54bdfca5c2f70012bf0bb2f5fd2c7dee57ad99e2817cc786e",
         "fixtures/evals/workers/planner-low-roi-gate/fixture.json": "sha256:b785049594e51031c3ba98c6e1bf1714739d46564cf5bcc3037095e3c4fe0f2b",
         "vcode:V-PARETO-03": "sha256:f41fd5767746de236a34943e6ab0b07f3ec39c3052ffb9e8f9316f68e88cde5f"
       }
