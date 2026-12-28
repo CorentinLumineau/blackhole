@@ -303,9 +303,10 @@ describe('expandVcodeTableKey', () => {
     expect(expandVcodeTableKey('V-KISS-01 / V-YAGNI-01')).toEqual(['V-KISS-01', 'V-YAGNI-01']);
   });
 
-  test('a family with a digit in it expands, alone and in a bundled key', () => {
+  test('a family with a digit in it or at its end expands, alone and in a bundled key', () => {
     expect(expandVcodeTableKey('V-E2E-01')).toEqual(['V-E2E-01']);
     expect(expandVcodeTableKey('V-E2E-01/02 / V-KISS-01')).toEqual(['V-E2E-01', 'V-E2E-02', 'V-KISS-01']);
+    expect(expandVcodeTableKey('V-SEC-01 / V-S3-01/02')).toEqual(['V-SEC-01', 'V-S3-01', 'V-S3-02']);
   });
 
   test('a key with multi-segment families keeps each family whole', () => {

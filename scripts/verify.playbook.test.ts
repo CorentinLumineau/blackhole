@@ -121,10 +121,10 @@ describe('validatePhaseNames (V-PHASE-01 — #372)', () => {
 describe('validateVcodeReferences (V-VCODE-01 — #372)', () => {
   test('pass: corpus references most v-codes (under 50% unreferenced threshold)', () => {
     const vcodesContent = [
-      '| Code | Description |',
-      '| V-TEST-01 | First |',
-      '| V-TEST-02 | Second |',
-      '| V-TEST-03 | Third |',
+      '| Code | Rule | Severity | Primary enforcement site |',
+      '| V-TEST-01 | First | WARN | reviewer.md |',
+      '| V-TEST-02 | Second | WARN | reviewer.md |',
+      '| V-TEST-03 | Third | WARN | reviewer.md |',
     ].join('\n');
     const corpus = 'Agents cite V-TEST-01 and V-TEST-02 in prose.';
     const result = validateVcodeReferences(vcodesContent, corpus);
@@ -133,10 +133,10 @@ describe('validateVcodeReferences (V-VCODE-01 — #372)', () => {
 
   test('fail: many unreferenced codes when corpus is empty', () => {
     const vcodesContent = [
-      '| Code | Description |',
-      '| V-ALPHA-01 | Alpha |',
-      '| V-BETA-02 | Beta |',
-      '| V-GAMMA-03 | Gamma |',
+      '| Code | Rule | Severity | Primary enforcement site |',
+      '| V-ALPHA-01 | Alpha | WARN | reviewer.md |',
+      '| V-BETA-02 | Beta | WARN | reviewer.md |',
+      '| V-GAMMA-03 | Gamma | WARN | reviewer.md |',
     ].join('\n');
     const result = validateVcodeReferences(vcodesContent, '');
     expect(result.ok).toBe(false);
@@ -149,7 +149,7 @@ describe('vcodeCorpus (V-VCODE-01)', () => {
   test('a V-code that only the table names counts as unreferenced', () => {
     const srcDir = makeTempDir('playbook-vcodes-');
     try {
-      const table = '| V-AAA-01 | rule |\n| V-BBB-01 | rule |\n| V-CCC-01 | rule |';
+      const table = '| V-AAA-01 | rule | WARN | reviewer.md |\n| V-BBB-01 | rule | WARN | reviewer.md |\n| V-CCC-01 | rule | WARN | reviewer.md |';
       const write = (rel: string, text: string) => {
         fs.mkdirSync(path.dirname(path.join(srcDir, rel)), { recursive: true });
         fs.writeFileSync(path.join(srcDir, rel), text);
