@@ -3,6 +3,7 @@ import * as path from 'path';
 import { parseMdFrontmatter, parseFrontmatterFields } from '../lib/build/content.ts';
 import { escapeRegExp, findAdrFileByNumber, walkMdFilesAbs } from '../lib/check-common.ts';
 import { ROOT_COMPANION_MD_FILES } from '../lib/companion-file-sync.ts';
+import { headingSectionsOnce } from '../lib/markdown-headings.ts';
 import { root, type CheckResult } from './check-utils.ts';
 
 // adr-supersession.check.ts: V-ADR-06. Two legs closing the RC-E self-disclosure gap — an ADR
@@ -11,25 +12,22 @@ import { root, type CheckResult } from './check-utils.ts';
 // tracked prose that asserts a reversal in words without any declaration at all. Both legs
 // converge on the same acceptance signal — an ADR's `## Post-acceptance amendments` section.
 
-const POST_ACCEPTANCE_HEADING = '## Post-acceptance amendments';
+const POST_ACCEPTANCE_HEADING = 'Post-acceptance amendments';
 
-// The section body is everything between the heading and the next `## ` heading (or EOF) —
-// same "read until the next same-level heading" idiom used to bound any other ad hoc markdown
-// section in this codebase (no shared helper exists for it; the bound is a two-line regex, not
-// a parser worth extracting).
-const sectionBody = (content: string, heading: string): string | null => {
-  const idx = content.indexOf(heading);
-  if (idx === -1) return null;
-  const rest = content.slice(idx + heading.length);
-  const next = rest.search(/\n## /);
-  return next === -1 ? rest : rest.slice(0, next);
-};
+// Only a real level-2 heading counts: an ADR often names the section in prose or in a code
+// sample, before the section itself or without having one.
+const amendmentsSection = (adrContent: string): string | null =>
+  headingSectionsOnce(
+    adrContent,
+    (h) => h.level === 2 && h.text.startsWith(POST_ACCEPTANCE_HEADING),
+    () => false,
+  ).primary?.text ?? null;
 
 export const hasPostAcceptanceAmendmentSection = (adrContent: string): boolean =>
-  adrContent.includes(POST_ACCEPTANCE_HEADING);
+  amendmentsSection(adrContent) !== null;
 
 export const hasPostAcceptanceAmendmentCitingIssue = (adrContent: string, issueRef: string): boolean => {
-  const body = sectionBody(adrContent, POST_ACCEPTANCE_HEADING);
+  const body = amendmentsSection(adrContent);
   if (body === null) return false;
   const trimmed = issueRef.trim();
   if (!trimmed || trimmed === '#') return false;
