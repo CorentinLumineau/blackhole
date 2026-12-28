@@ -1,5 +1,5 @@
 #!/usr/bin/env bun
-import { parseFlags, requireFlag, unknownFlagKeys } from './lib/argv-flags.ts';
+import { parseFlags, requireFlag, unknownFlagKeys, validateFlagShape } from './lib/argv-flags.ts';
 import { createForgeAdapter } from './lib/forge-adapter/index.ts';
 import type { ForgeAdapter, ForgeType, PrUpdateBranchResult } from './lib/forge-adapter/types.ts';
 import { isForgeType } from './lib/forge-detection.ts';
@@ -26,11 +26,7 @@ export async function runPrUpdateBranch(argv: string[], deps: PrUpdateBranchDeps
     (deps.printErr ?? console.error)(USAGE);
     return 2;
   };
-  for (let i = 0; i < argv.length; i += 2) {
-    const arg = argv[i];
-    const next = argv[i + 1];
-    if (arg === '--' || !arg.startsWith('--') || next === undefined || next.startsWith('--')) return fail();
-  }
+  if (validateFlagShape(argv, { valueFlags: FLAGS })) return fail();
   const flags = parseFlags(argv);
   if (unknownFlagKeys(flags, FLAGS).length) return fail();
   let pr: number;
