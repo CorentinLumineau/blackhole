@@ -439,7 +439,7 @@ describe('buildSandboxEnv', () => {
   test('strips all host forge and host-only env vars while preserving sandbox vars', () => {
     const baseEnv: NodeJS.ProcessEnv = {
       PATH: '/usr/bin',
-      HOME: '/tmp/home',
+      HOME: '/sandbox/home',
       GH_TOKEN: 'gh-tok',
       GH_HOST: 'ghe.host.invalid',
       GITHUB_TOKEN: 'github-tok',
@@ -471,7 +471,7 @@ describe('buildSandboxEnv', () => {
       expect(env[key]).toBeUndefined();
     }
     expect(env.PATH).toBe(`/shim${path.delimiter}/usr/bin`);
-    expect(env.HOME).toBe('/tmp/home');
+    expect(env.HOME).toBe('/sandbox/home');
     expect(env.E2E_FORGE_STATE).toBe('/state.json');
     expect(env.E2E_FORGE_LOG).toBe('/log.jsonl');
     expect(env).toMatchObject(SANDBOX_GIT_ENV);
