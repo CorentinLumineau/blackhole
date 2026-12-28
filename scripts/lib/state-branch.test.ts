@@ -655,6 +655,16 @@ describe('state branch store (ADR-049)', () => {
       }
     });
 
+    test('two depends_on edits that close a cycle together leave the local milestones whole', () => {
+      const ini = (m1: object, m2: object) => ({ topic: 't', status: 'active', milestones: [{ id: 'M1', issues: [1], status: 'pending', ...m1 }, { id: 'M2', issues: [2], status: 'pending', ...m2 }] });
+      const base = ini({}, {});
+      const m1Waits = ini({ depends_on: ['M2'] }, {});
+      const m2Waits = ini({}, { depends_on: ['M1'] });
+      expect(merge(base, m1Waits, m2Waits).milestones).toEqual(m1Waits.milestones);
+      expect(merge(base, m2Waits, m1Waits).milestones).toEqual(m2Waits.milestones);
+      expect(merge(base, m1Waits, ini({}, { status: 'in-flight' })).milestones).toEqual(ini({ depends_on: ['M2'] }, { status: 'in-flight' }).milestones);
+    });
+
     test('a redesigned milestone plan wins whole over an in-flight claim on the old plan (#3723)', () => {
       const ini = (milestones: object[]) => ({ topic: 't', status: 'active', milestones });
       const base = ini([{ id: 'M1', issues: [1], status: 'pending' }, { id: 'M2', issues: [2], status: 'pending' }]);

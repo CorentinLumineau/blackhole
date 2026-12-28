@@ -245,18 +245,20 @@ const mergeMilestones = (base: unknown, winner: unknown, other: unknown): unknow
 
 /**
  * One initiative of both copies. The copy that changed since `base` wins, local when both did, since a plan mixed from two
- * designs is no plan; `mergeMilestones` holds the one exception. What ended in either copy stays ended, and a pause only one
- * copy knows holds until its owner resumes it.
+ * designs is no plan; `mergeMilestones` holds the one exception, unless the write guard refuses its result (two edits of
+ * `depends_on` can close a cycle). What ended in either copy stays ended, and a pause only one copy knows holds until its
+ * owner resumes it.
  */
 const mergeInitiative = (b: unknown, l: unknown, r: unknown): unknown => {
   if (!isPlainObject(l) || !isPlainObject(r)) return l ?? r;
   const [winner, other] = isDeepStrictEqual(l, b) ? [r, l] : [l, r];
-  const milestones = mergeMilestones(isPlainObject(b) ? b.milestones : undefined, winner.milestones, other.milestones);
   const baseStatus = isPlainObject(b) ? b.status : undefined;
   const isNews = other.status !== baseStatus && other.status !== winner.status;
   const statusOf = [winner, other].find((side) => terminalOf('initiative').includes(String(side.status))) ?? (isNews && (other.status === 'paused' || winner.status === baseStatus) ? other : winner);
   const { pause_reason: _reason, ...rest } = winner;
-  return { ...rest, milestones, status: statusOf.status, ...(statusOf.pause_reason === undefined ? {} : { pause_reason: statusOf.pause_reason }), ...(statusOf.resumed_at === undefined ? {} : { resumed_at: statusOf.resumed_at }) };
+  const withMilestones = (milestones: unknown) => ({ ...rest, milestones, status: statusOf.status, ...(statusOf.pause_reason === undefined ? {} : { pause_reason: statusOf.pause_reason }), ...(statusOf.resumed_at === undefined ? {} : { resumed_at: statusOf.resumed_at }) });
+  const merged = withMilestones(mergeMilestones(isPlainObject(b) ? b.milestones : undefined, winner.milestones, other.milestones));
+  return initiativeError({ initiatives: { merged } }) === null ? merged : withMilestones(keepEndedMilestones(winner.milestones, other.milestones));
 };
 
 const mergeInitiatives = (b: unknown, l: unknown, r: unknown): unknown => {
