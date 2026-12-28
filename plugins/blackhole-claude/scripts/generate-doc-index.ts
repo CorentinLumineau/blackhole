@@ -11,7 +11,7 @@ import {
   ROOT_DOC_INDEX_PATH,
 } from './lib/doc-index-generate.ts';
 import { root } from './checks/check-utils.ts';
-import { booleanFlag, parseFlags, unknownFlagKeys } from './lib/argv-flags.ts';
+import { booleanFlag, parseFlags, unknownFlagKeys, validateFlagShape } from './lib/argv-flags.ts';
 import { resolveDocContract } from './lib/doc-contract.ts';
 
 // Issue #811 (ADR-031 Phase 1, Task 6) — thin CLI wrapper over doc-index-generate.ts. Default
@@ -120,11 +120,8 @@ export function parseCliMode(argv: string[], onError: (message: string) => never
   const check = booleanFlag(flags, 'check', onError);
   const write = booleanFlag(flags, 'write', onError);
 
-  for (const arg of argv) {
-    if (arg === '--' || !arg.startsWith('--')) {
-      onError(`unexpected argument: ${arg}`);
-    }
-  }
+  const problem = validateFlagShape(argv, { valueFlags: [], booleanFlags: KNOWN_FLAGS });
+  if (problem) onError(problem);
 
   if (check && write) {
     onError('--check and --write cannot be combined');

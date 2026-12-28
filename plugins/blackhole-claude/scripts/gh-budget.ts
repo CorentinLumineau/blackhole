@@ -1,7 +1,7 @@
 import * as fs from 'fs';
 import * as path from 'path';
 import { spawnSync } from 'child_process';
-import { parseFlags, unknownFlagKeys } from './lib/argv-flags.ts';
+import { parseFlags, validateFlagShape } from './lib/argv-flags.ts';
 import { runGhApi } from './lib/forge-adapter/cli.ts';
 import {
   DEFAULT_GH_BUDGET,
@@ -22,27 +22,13 @@ import {
 // a call still running after GH_BUDGET_CONSUMER_TIMEOUT_MS is killed and counts as a failed attempt.
 // Exit 0 on any verdict, 2 on bad usage.
 export const USAGE = 'usage: gh-budget.ts [--repo-root <path>]';
-const KNOWN_FLAGS = ['repo-root'];
-
-const hasUnexpectedArg = (argv: string[]): boolean => {
-  for (let i = 0; i < argv.length; i++) {
-    const arg = argv[i];
-    if (arg === '--' || !arg.startsWith('--')) return true;
-    if (i + 1 < argv.length && !argv[i + 1].startsWith('--')) i++;
-  }
-  return false;
-};
 
 export function main(argv: string[] = process.argv.slice(2)): number {
-  const flags = parseFlags(argv);
-  const unknown = unknownFlagKeys(flags, KNOWN_FLAGS);
-  const rawRepoRoot = flags['repo-root'];
-  const badRepoRoot =
-    rawRepoRoot !== undefined && (typeof rawRepoRoot !== 'string' || rawRepoRoot.trim() === '');
-  if (hasUnexpectedArg(argv) || unknown.length > 0 || badRepoRoot) {
+  if (validateFlagShape(argv, { valueFlags: ['repo-root'] })) {
     console.error(USAGE);
     return 2;
   }
+  const rawRepoRoot = parseFlags(argv)['repo-root'];
   const repoRoot = typeof rawRepoRoot === 'string' ? rawRepoRoot : process.cwd();
   const thresholds = DEFAULT_GH_BUDGET;
 

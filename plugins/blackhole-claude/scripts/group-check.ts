@@ -1,7 +1,7 @@
 #!/usr/bin/env bun
 import * as fs from 'fs';
 import * as path from 'path';
-import { parseFlags, unknownFlagKeys, type Flags } from './lib/argv-flags.ts';
+import { parseFlags, unknownFlagKeys, validateFlagShape, type Flags } from './lib/argv-flags.ts';
 import { readJsonFile } from './lib/fs.ts';
 import { checkGroupPlan, type GroupFinding } from './lib/group-plan.ts';
 import { readPrSizing, sizingForIssue } from './lib/pr-sizing.ts';
@@ -40,22 +40,8 @@ function parseAndValidateFlags(argv: string[]): Flags {
   const unknown = unknownFlagKeys(flags, KNOWN_FLAGS);
   if (unknown.length > 0) usage(`unknown flag(s): ${unknown.map((k) => `--${k}`).join(', ')}`);
 
-  for (let i = 0; i < argv.length; i++) {
-    const arg = argv[i];
-    if (arg === '--' || !arg.startsWith('--')) usage(`unexpected argument: ${arg}`);
-    const next = argv[i + 1];
-    if (next === undefined || next.startsWith('--') || next.trim() === '') {
-      usage(`${arg} requires a non-empty value`);
-    }
-    i++;
-  }
-
-  for (const key of Object.keys(flags)) {
-    const value = flags[key];
-    if (typeof value !== 'string' || value.trim() === '') {
-      usage(`--${key} requires a non-empty value`);
-    }
-  }
+  const problem = validateFlagShape(argv, { valueFlags: KNOWN_FLAGS });
+  if (problem) usage(problem);
   return flags;
 }
 

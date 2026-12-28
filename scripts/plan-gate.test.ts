@@ -173,6 +173,19 @@ describe('plan-gate CLI', () => {
     }
   });
 
+  test('a bad value hidden by a later good one is refused', () => {
+    const errSpy = spyOn(console, 'error').mockImplementation(() => {});
+    const good = ['--issue', '7', '--campaign-dir', dir, '--ui', 'false', '--security-review-required', 'false'];
+    try {
+      for (const bad of [['--ui'], ['--ui', ''], ['--security-review-required', '   '], ['--issue'], ['--__proto__']]) {
+        expect(main([...bad, ...good])).toBe(2);
+        expect(errSpy).toHaveBeenLastCalledWith(USAGE);
+      }
+    } finally {
+      errSpy.mockRestore();
+    }
+  });
+
   test('importing scripts/plan-gate.ts has no side effects and main() returns exit codes directly (#3683)', () => {
     const imported = Bun.spawnSync(
       [process.execPath, '-e', `const mod = await import(${JSON.stringify(script)}); console.log(typeof mod.main);`],

@@ -61,7 +61,7 @@ describe('runLifecycle docs — flag validation and no disk mutation on usage er
       { argv: ['docs', '--check', 'false'], expectedError: '--check takes no value' },
       { argv: ['docs', '--write', '--check'], expectedError: 'docs needs --write or --check' },
       { argv: ['docs'], expectedError: 'docs needs --write or --check' },
-      { argv: ['docs', '--write', 'false', '--write'], expectedError: 'unexpected argument: false' },
+      { argv: ['docs', '--write', 'false', '--write'], expectedError: '--write takes no value' },
       { argv: ['docs', '--write', '--', '--check'], expectedError: 'unexpected argument: --' },
       { argv: ['docs', 'extra', '--write'], expectedError: 'unexpected argument: extra' },
       { argv: ['docs', '--write', '--unknown'], expectedError: 'unknown flag --unknown' },
@@ -120,7 +120,7 @@ describe('lifecycle.ts CLI — exit 2 on invalid docs flags (#3673)', () => {
       { args: ['docs', '--write', 'false', '--check'], expected: '--write takes no value' },
       { args: ['docs', '--write', '--check'], expected: 'docs needs --write or --check' },
       { args: ['docs'], expected: 'docs needs --write or --check' },
-      { args: ['docs', '--write', 'false', '--write'], expected: 'unexpected argument: false' },
+      { args: ['docs', '--write', 'false', '--write'], expected: '--write takes no value' },
       { args: ['docs', '--write', '--', '--check'], expected: 'unexpected argument: --' },
     ];
 

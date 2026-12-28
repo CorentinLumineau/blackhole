@@ -2,7 +2,7 @@ import * as fs from 'fs';
 import * as os from 'os';
 import * as path from 'path';
 import { spawnSync } from 'child_process';
-import { parseFlags, unknownFlagKeys } from './lib/argv-flags.ts';
+import { parseFlags, unknownFlagKeys, validateFlagShape } from './lib/argv-flags.ts';
 import {
   readHostPluginState,
   readPluginUpdateSnapshot,
@@ -113,13 +113,8 @@ const validateCliArgv = (argv: string[]): void => {
   if (unknown.length > 0) {
     throw new UsageError(`unknown flag(s): ${unknown.map((key) => `--${key}`).join(', ')}`);
   }
-  for (let i = 0; i < argv.length; i++) {
-    const arg = argv[i]!;
-    if (arg === '--' || !arg.startsWith('--')) {
-      throw new UsageError(`unexpected argument: ${arg}`);
-    }
-    if (argv[i + 1] !== undefined && !argv[i + 1]!.startsWith('--')) i++;
-  }
+  const problem = validateFlagShape(argv, { valueFlags: KNOWN_FLAGS });
+  if (problem) throw new UsageError(problem);
 };
 
 export const resolveCampaignDir = (argv: string[]): string => {
