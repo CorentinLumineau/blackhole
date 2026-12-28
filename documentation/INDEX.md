@@ -444,6 +444,7 @@
 | plans/plan-kaizen-appendconstraintbulletifabsent-treats-distinct-uncited-constraint-bullets.md | [Kaizen] appendConstraintBulletIfAbsent treats distinct uncited constraint bullets as duplicates because null === null | plan | archived | on issue-close #3847 |
 | plans/plan-kaizen-avoid-duplicate-uncached-gh-api-issue-fetches-in-scripts-pr-lint-sh.md | [Kaizen] Avoid duplicate uncached gh api issue fetches in scripts/pr-lint.sh | plan | archived | on issue-close #3301 |
 | plans/plan-kaizen-bug-forge-sync-releases-a-fold-delivered-issue-to-ready-when-its-closed-p.md | Fix forge-sync releasing a fold-delivered issue to ready when its closed PR is in the prList window | plan | archived | on issue-close #2344 |
+| plans/plan-kaizen-consumer-promote-review-sh-relative-ledger-out-dir-paths-break-or-write-i.md | [Kaizen] consumer-promote-review.sh: relative --ledger/--out-dir paths break or write into plugin dir after --cwd shift | plan | archived | on issue-close #3893 |
 | plans/plan-kaizen-decompose-411-line-e2e-scenario-runner-into-sandbox-git-and-forge-events.md | [Kaizen] Decompose 411-line e2e scenario runner into sandbox-git and forge-events modules | plan | archived | on issue-close #3366 |
 | plans/plan-kaizen-doc-health-verify-passes-a-documentation-index-whose-rows-are-out-of-orde.md | [Kaizen] doc-health: verify passes a documentation index whose rows are out of order | plan | archived | on issue-close #2825 |
 | plans/plan-kaizen-e2e-live-refuse-an-unknown-flag-before-a-paid-run.md | [Kaizen] e2e-live: refuse an unknown flag before a paid run | plan | archived | on issue-close #2802 |
@@ -915,6 +916,7 @@
 | reviews/review-kaizen-appendconstraintbulletifabsent-treats-distinct-uncited-constraint-bullets.md | Review artifact for issue #3847 (LGTM) | review | current | on file change |
 | reviews/review-kaizen-avoid-duplicate-uncached-gh-api-issue-fetches-in-scripts-pr-lint-sh.md | Review artifact for issue #3301 (LGTM) | review | current | on file change |
 | reviews/review-kaizen-bug-forge-sync-releases-a-fold-delivered-issue-to-ready-when-its-closed-p.md | Review artifact for issue #2344 (LGTM) | review | current | on file change |
+| reviews/review-kaizen-consumer-promote-review-sh-relative-ledger-out-dir-paths-break-or-write-i.md | Review artifact for issue #3893 (LGTM) | review | current | on file change |
 | reviews/review-kaizen-decompose-411-line-e2e-scenario-runner-into-sandbox-git-and-forge-events.md | Review artifact for issue #3366 (LGTM) | review | current | on file change |
 | reviews/review-kaizen-extract-bounded-stream-collector-and-kill-timeout-helpers-out-of-124-line.md | Review artifact for issue #3355 (LGTM) | review | current | on file change |
 | reviews/review-kaizen-extract-budget-and-catchup-pacing-row-builders-out-of-479-line-launch-sum.md | Review artifact for issue #3351 (LGTM) | review | current | on file change |
