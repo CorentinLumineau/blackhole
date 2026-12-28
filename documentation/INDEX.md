@@ -371,6 +371,7 @@
 | plans/plan-fix-implementer-check-that-staged-documents-were-carried-before-handing-back.md | fix(implementer): check that staged documents were carried before handing back | plan | archived | on issue-close #2855 |
 | plans/plan-fix-implementer-prs-open-without-regenerated-plugin-mirrors-failing-v-build-01.md | Make implementers rebuild and commit generated mirrors before push, and plans declare generated trees (issue #2054) | plan | archived | on issue-close #2054 |
 | plans/plan-fix-initiative-design-agent-routing-labels-exclude-ready-issues-as-claimed.md | fix(initiative-design): agent:* routing labels exclude ready issues as claimed | plan | archived | on issue-close #3839 |
+| plans/plan-fix-initiative-design-milestones-are-cut-by-a-fixed-issue-count-not-by-real-area.md | The initiative design groups issues by surface and no longer cuts a milestone by its number of issues | plan | archived | on issue-close #3840 |
 | plans/plan-fix-ledger-an-open-finding-is-marked-resolved-when-the-title-of-the-issue-it-was.md | The title of the issue a finding was found in does not resolve the finding | plan | archived | on issue-close #3269 |
 | plans/plan-fix-merge-a-merge-sweep-merges-individually-green-prs-without-re-verifying-main.md | The file-backed merge train must not merge the next ready PR while the target branch's own checks are red, pending or unreadable. | plan | archived | on issue-close #2116 |
 | plans/plan-fix-merge-gate-cancelled-gate-runs-stale-owner-approvals-and-an-outdated-adr-050.md | fix(merge-gate): cancelled gate runs, stale owner approvals and an outdated ADR-050 line | plan | archived | on issue-close #2888 |
@@ -888,6 +889,7 @@
 | reviews/review-fix-implementer-prs-open-without-regenerated-plugin-mirrors-failing-v-build-01.md | Review artifact for issue #2054 (LGTM) | review | current | on file change |
 | reviews/review-fix-implementer-refactor-strict-rollback-no-longer-instructs-a-hard-reset.md | Review artifact for issue #2597 (LGTM) | review | current | on file change |
 | reviews/review-fix-initiative-design-agent-routing-labels-exclude-ready-issues-as-claimed.md | Review artifact for issue #3839 (LGTM) | review | current | on file change |
+| reviews/review-fix-initiative-design-milestones-are-cut-by-a-fixed-issue-count-not-by-real-area.md | Review artifact for issue #3840 (LGTM) | review | current | on file change |
 | reviews/review-fix-ledger-an-open-finding-is-marked-resolved-when-the-title-of-the-issue-it-was.md | Review artifact for issue #3269 (LGTM) | review | current | on file change |
 | reviews/review-fix-ledger-map-legacy-status-deferred-to-issue-to-deferred-2598.md | Review artifact for issue #2598 (LGTM) | review | current | on file change |
 | reviews/review-fix-ledger-normalize-legacy-statuses-verification-modes-and-issue-refs-in-the-le.md | Review artifact for issue #2261 (LGTM) | review | current | on file change |
