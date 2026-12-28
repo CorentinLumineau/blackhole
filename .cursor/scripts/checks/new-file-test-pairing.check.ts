@@ -113,12 +113,13 @@ export const expectedTestPath = (sourceFile: string, convention: TestPairingConv
   toPosix(path.join(convention.testDir, `${convention.prefix}${crossDirStem(sourceFile)}.test.ts`));
 
 // Always-checked fallback alongside the derived directory convention: a same-directory
-// `<stem>.test.ts` sibling (stem including any compound extension) is valid pairing evidence
-// regardless of what the directory's dominant convention is. This is what keeps a legacy
-// co-located exception (one file pairing a different way than its 50+ neighbors) from being
-// false-flagged without hardcoding that specific file into the derivation.
-export const coLocatedTestPath = (sourceFile: string): string =>
-  toPosix(path.join(path.dirname(toPosix(sourceFile)), `${colocatedStem(sourceFile)}.test.ts`));
+// `<stem>.test.ts` sibling (stem including any compound extension), or one in the source's own
+// extension, is valid pairing evidence regardless of what the
+// directory's dominant convention is. This is what keeps a legacy co-located exception (one file
+// pairing a different way than its 50+ neighbors) from being false-flagged without hardcoding
+// that specific file into the derivation.
+export const coLocatedTestPath = (sourceFile: string, testExtension = '.ts'): string =>
+  toPosix(path.join(path.dirname(toPosix(sourceFile)), `${colocatedStem(sourceFile)}.test${testExtension}`));
 
 // PR-scoped detector: which newly-added source files have a decidable test-pairing convention in
 // this repo (derived from `baseTreeFiles`) and no test at the derived or co-located path in
@@ -143,8 +144,8 @@ export const findUnpairedNewSourceFiles = (
     if (!convention) continue;
 
     const expected = expectedTestPath(addedPosix, convention);
-    const coLocated = coLocatedTestPath(addedPosix);
-    if (!touchedSet.has(expected) && !touchedSet.has(coLocated)) unpaired.push(added);
+    const coLocated = [coLocatedTestPath(addedPosix), coLocatedTestPath(addedPosix, path.extname(addedPosix))];
+    if (![expected, ...coLocated].some((test) => touchedSet.has(test))) unpaired.push(added);
   }
 
   return unpaired;

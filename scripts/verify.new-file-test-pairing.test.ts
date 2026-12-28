@@ -132,6 +132,11 @@ describe('findUnpairedNewSourceFiles — JavaScript and TypeScript module extens
     expect(findUnpairedNewSourceFiles(added, added, SIBLING_BASE_TREE)).toEqual(added);
   });
 
+  test.each(['tsx', 'js'])('a co-located x.test.%s pairs x of the same extension', (ext) => {
+    const touched = [`dirX/x.${ext}`, `dirX/x.test.${ext}`];
+    expect(findUnpairedNewSourceFiles(touched, touched, SIBLING_BASE_TREE)).toEqual([]);
+  });
+
   test('a co-located <stem>.test.ts pairs a non-.ts source', () => {
     const added = ['dirX/bar.cjs', 'dirX/bar.test.ts'];
     expect(findUnpairedNewSourceFiles(['dirX/bar.cjs'], added, SIBLING_BASE_TREE)).toEqual([]);
