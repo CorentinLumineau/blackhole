@@ -158,4 +158,62 @@ describe('multi-harness drift direct helpers', () => {
     expect(report.status).toBe('ok');
     expect(cursor).toMatchObject({ status: 'match', installedVersions: ['1.10.0'], mismatchedVersions: [] });
   });
+
+  test('detectMultiHarnessDrift evaluates Claude scope: "local" rows for matching projectPath and ignores other repos', () => {
+    const repoRoot = '/virtual/repo';
+    const homeDir = '/virtual/home';
+    const vendoredPkg = path.join(repoRoot, 'vendor', 'blackhole', 'package.json');
+    const claudeManifest = path.join(homeDir, '.claude', 'plugins', 'installed_plugins.json');
+    const claudeFile = (rows: unknown[]) =>
+      JSON.stringify({ plugins: { [`blackhole@${PLUGIN_MARKETPLACE}`]: rows } });
+
+    const runWithRows = (rows: unknown[]) => {
+      const files: Record<string, string> = {
+        [vendoredPkg]: JSON.stringify({ version: '1.10.0' }),
+        [claudeManifest]: claudeFile(rows),
+      };
+      return detectMultiHarnessDrift({
+        repoRoot,
+        homeDir,
+        readFile: (p) => files[p] ?? null,
+        listDir: () => [],
+      });
+    };
+
+    const driftReport = runWithRows([
+      { scope: 'local', projectPath: repoRoot, version: '1.9.0' },
+      { scope: 'local', projectPath: '/other/repo', version: '0.1.0' },
+    ]);
+    const driftClaude = driftReport.harnesses.find((h): h is HarnessDriftResult => h.harness === 'claude');
+    expect(driftReport.status).toBe('drift');
+    expect(driftClaude).toMatchObject({
+      status: 'drift',
+      installedVersions: ['1.9.0'],
+      mismatchedVersions: ['1.9.0'],
+    });
+    expect(driftClaude?.detail).toContain('1.10.0');
+    expect(driftClaude?.detail).toContain('1.9.0');
+    expect(driftClaude?.detail).not.toContain('0.1.0');
+
+    const matchReport = runWithRows([
+      { scope: 'local', projectPath: repoRoot, version: '1.10.0' },
+      { scope: 'local', projectPath: '/other/repo', version: '0.1.0' },
+    ]);
+    const matchClaude = matchReport.harnesses.find((h): h is HarnessDriftResult => h.harness === 'claude');
+    expect(matchReport.status).toBe('ok');
+    expect(matchClaude).toMatchObject({
+      status: 'match',
+      installedVersions: ['1.10.0'],
+      mismatchedVersions: [],
+    });
+
+    const skipReport = runWithRows([{ scope: 'local', projectPath: '/other/repo', version: '1.9.0' }]);
+    const skipClaude = skipReport.harnesses.find((h): h is HarnessDriftResult => h.harness === 'claude');
+    expect(skipReport.status).toBe('ok');
+    expect(skipClaude).toMatchObject({
+      status: 'skip',
+      installedVersions: [],
+      mismatchedVersions: [],
+    });
+  });
 });
