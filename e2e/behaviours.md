@@ -60,6 +60,7 @@ golden. An empty golden proves nothing, and:
 | Behaviour | What a user sees |
 |---|---|
 | ingest.new-issue | a new forge issue appears in `queue.json` after forge-sync |
+| ingest.outside-author | an issue of an author who is not trusted waits for the owner with no text or priority of its own, while one of a bot in `trusted_authors` is ready |
 | dispatch.singleton | each unrelated issue gets its own PR |
 | dispatch.grouped | issues grouped into one wave open one PR closing all members |
 | grouping.mixed-concern-refusal | a group of mixed concerns is refused by group-check |

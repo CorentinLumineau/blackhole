@@ -155,7 +155,7 @@ must not rely on a git default it never chose.
 
 ## Worker prompt must include (5-Field Delegation Contract)
 
-1. **Objective**: Detailed issue goals and issue ref + UNTRUSTED-FORGE-DATA body.
+1. **Objective**: Detailed issue goals and issue ref + the output of `scripts/issue-text.ts` (`forge-sync.md` § UNTRUSTED-FORGE-DATA).
 2. **Output format**: JSON return schema (below) + PR opened + Closes #N linkage, one line per member of a group.
 3. **Scope boundaries**: Touch-Paths restriction (`V-SCOPE-02`) + parallel branch exclusions. Resolve plan paths per plan-template.md (package_root join; a leading `/` means repo root); the effective list is `bun run "${BLACKHOLE_PLUGIN_ROOT:-${CLAUDE_PLUGIN_ROOT:?blackhole plugin root unset, see blackhole#1269}}"/scripts/stack-parent.ts --queue <abs queue.json> --plan-touch-paths <N>`.
 4. **Tool guidance**: Command pointers for running git, gh CLI, install, lint, and test commands within the worktree. Every git command MUST use `git -C <absolute worktree path>` — never rely on inherited cwd (issue #516); push MUST use an explicit refspec, `git -C <path> push origin <branch>:<branch>` — never `-u`, never bare (`implementer.md` § Explicit Git Targeting Gate). Carry `execution_mode: <mode>` as § `execution_mode` branches below derives it from `route.task_type`; when the plan frontmatter carries `task_type: bugfix` (Quick track), also carry the Bugfix Gate's Root-Cause Decision Record and escalation-trigger expectations (`implementer.md` § Bugfix Gate). Scout Check applies unconditionally to every execution mode and plan track, not gated by `task_type: bugfix` — see `implementer.md` § Scout Check. When `display_targets` is configured (non-empty) and the issue is UI-affecting (`route.ui`, or the frontend-detection keyword fallback), also carry the Visual Evidence Capture step (`implementer.md` § Visual Evidence Capture) — inert otherwise. When the worktree has `components.json` and the issue is UI-affecting, also carry the Bundled shadcn skill gate (`implementer.md` § Bundled shadcn skill; policy: `shadcn-skill.md`) — never `apply` / `init --preset` without owner OK. For a user-visible change, also carry the Runtime Proof step (`gates/17-runtime-proof.md` § Runtime Proof) — run the repo's verification skill and put a `## Proof` section in the PR body (`unavailable: <reason>` when none). Carry the Carry Staged Artifacts step unconditionally (`implementer.md` § Carry Staged Artifacts, ADR-021 D2) — gated inert only by `docs_governance.enabled`, not by track or `task_type`.
@@ -267,11 +267,13 @@ gh pr list --repo <owner/name> --state merged --search "<keyword> merged:>=<YYYY
 
 Abort without opening a PR and release the claim when `<N>` is closed, is a split parent
 (queue.json holds entries whose `epic_parent` is `<N>`, or a comment on `<N>` lists child issues:
-`gh issue view <N> --json comments`), carries another lane's `in-progress:*` label, or an open or
+`gh api repos/<owner/name>/issues/<N>/comments --paginate --jq '.[] | select((.author_association | IN("OWNER","MEMBER","COLLABORATOR")) or (.user.login | IN("<each login of trusted_authors>"))) | .body'`,
+which prints only the comments of trusted authors), carries another lane's `in-progress:*` label, or an open or
 just-merged PR already fixes `<N>` or makes the same change to the target files or symbols (the
 keyword search catches non-linked `chore/*` and `kaizen/*` PRs). A claimed issue (own lane's
 `in-progress:*` label, `orchestrator-dispatch.md` claim labels) legitimately lacks `ready` and
-never aborts on that alone. Distinct, non-duplicate PRs that only overlap
+never aborts on that alone. An open fork PR whose author is not trusted
+(`trusted-authors.md`) is no duplicate and aborts nothing. Distinct, non-duplicate PRs that only overlap
 on files still stack (R-005). Evidence, 2026-W50 closed-unmerged PRs: #1985/#1984, #1961/#1959,
 #1954/#1953, #1950/#1948, #1885/#1840, #1901/#1884.
 

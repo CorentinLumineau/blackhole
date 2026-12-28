@@ -150,7 +150,7 @@ silently pick a branch.
 2. If new work → file `bun scripts/forge-scope.ts create gh issue create …` (structured body) → auto-sync ingests
 3. If queue reorder → update `user_queue_order` after user confirms
 4. If correction to in-flight issue → resume implement worker with scope update
-5. If a durable owner statement (chat message, issue comment, or clarify-gate answer) reads as a
+5. If a durable owner statement (chat message, issue comment by an `OWNER`, `MEMBER` or `COLLABORATOR`, or clarify-gate answer) reads as a
    ruling rather than a one-off task (per the classification fork above) → append it to
    `documentation/reference/product-principles.md` in the same turn:
    `bun run scripts/record-ruling.ts --repo-root <abs> --slug <kebab> --source "<chat, issue #N comment or clarify-gate answer>" --verbatim "<exact words>" --interpretation "<durable constraint>" --surface "<glob>" --keywords "<term,term>" [--related "<refs>"]`.

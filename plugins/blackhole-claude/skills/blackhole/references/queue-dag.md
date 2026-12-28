@@ -121,6 +121,9 @@ The published JSON Schema is `schemas/queue.json` at the plugin root. A field ad
 | `ci_watch` | `{pr, head, state, awaiting_since, settled_at, stuck?}` \| absent | Optional; the remote CI of `pr` on the commit `head`, written only by `scripts/ci-drain.ts` under `pipeline.ci_mode: async` (`ci-pipeline.md`). `state` is `awaiting-ci` \| `ready` \| `needs-fix` \| `merged`. `drainStep` reads it while `pr` is still the entry's: `awaiting-ci` holds the merge, `needs-fix` plans a `ci-fix`. `stuck: true` (set by `nextCiWatch` once an `awaiting-ci` head has waited `STUCK_AFTER_MS`, cleared by a new state or head) makes `drainStep` hold the entry as `owner`, so `rest` is no longer `wait-ci` for it (`ci-diagnosis.md` § Stuck head) |
 | `recheck_at` | ISO8601 \| absent | Optional; written by the forge sync on an owner-gated blocked entry whose issue comments it read and found no usable `Owner decision` comment (none, the one that already released it, or one not newer than this mark); a comment must be newer than `recheck_at` to release; a later read happens only after the issue changes |
 | `recheck_decision` | `PD-NN` \| absent | Optional; the pending decision whose comment released the entry, so one comment releases an entry once |
+| `awaiting_acceptance` | `true` \| absent | Written by the forge sync alone while the issue's author is not trusted and the owner has not accepted the issue ([trusted-authors.md](trusted-authors.md)). The entry stays `blocked`, and a finished one keeps the mark; the state write guard refuses it as `ready`, `in-flight` or with a `dispatch` |
+| `held_from` | `{status, notes}` \| absent | The wait or note the entry had when `awaiting_acceptance` was laid over it: `status` is `ready` \| `blocked`, `notes` a string or null. The forge sync gives both back with the acceptance |
+| `accepted_text` | string \| absent | Digest of the title and body the owner accepted; a different text waits again (same section) |
 | `dispatch` | `{receipt_id, role, step, at}` \| absent | Optional live worker stamp, written through the state guard at spawn and cleared at triage. A stamped entry is held `running` and is never dispatched again. The guard accepts a new or changed stamp only when `wave-receipt.json` holds the unit for that `role` and `step` and the stamp carries that receipt's `receipt_id` (V-WAVE-02) |
 | `ac_count` | number \| absent | Optional; the number of acceptance criteria in the issue body (`parseAcCount`, the length of `acceptanceItems` in `scripts/lib/acceptance-criteria.ts`, whose JSDoc holds the counting rules). Refreshed by the forge sync |
 | `depends_on` | number[] | Issue numbers that must be merged/closed first; bidirectional sync with forge issue bodies via [forge-sync.md](forge-sync.md) §6.5 write-back |
@@ -248,16 +251,15 @@ plus the pre-corruption value of `#868`'s stored `body_hash`.
 
 **Canonical implementation**: `computeBodyHash(title, body)` in `scripts/lib/body-hash.ts`.
 `scripts/compute-body-hash.ts` is its CLI wrapper, for router agents (Bash-only tool access) and for
-`recovery-protocol.md` §8's recompute step. Pipe the issue into it as the forge returns it. Never type
-the title or the body again: an added newline is another hash. On GitHub:
+`recovery-protocol.md` §8's recompute step. Pipe the issue into it as `issue-text.ts` prints it, on every forge. Never type
+the title or the body again: an added newline is another hash.
 
 ```bash
-gh issue view <N> --json title,body | bun run "${BLACKHOLE_PLUGIN_ROOT:-${CLAUDE_PLUGIN_ROOT:?blackhole plugin root unset, see blackhole#1269}}"/scripts/compute-body-hash.ts
+bun run "${BLACKHOLE_PLUGIN_ROOT:-${CLAUDE_PLUGIN_ROOT:?blackhole plugin root unset, see blackhole#1269}}"/scripts/issue-text.ts --campaign-dir <abs .blackhole> --issue <N> --json | bun run "${BLACKHOLE_PLUGIN_ROOT:-${CLAUDE_PLUGIN_ROOT:?blackhole plugin root unset, see blackhole#1269}}"/scripts/compute-body-hash.ts
 ```
 
-The script reads one JSON object with the strings `title` and `body` and ignores every other key. Gitea's
-issue answer has both. GitLab calls the body `description`, so rename it on the way:
-`glab issue view <N> --output json | jq '{title, body: (.description // "")}' | bun run "${BLACKHOLE_PLUGIN_ROOT:-${CLAUDE_PLUGIN_ROOT:?blackhole plugin root unset, see blackhole#1269}}"/scripts/compute-body-hash.ts`.
+The hash script reads one JSON object with the strings `title` and `body` and ignores every other key. An issue whose text
+waits for the owner (`trusted-authors.md`) gives it nothing to read, so it exits 2 and there is no hash.
 
 **Worked example**:
 
@@ -335,7 +337,7 @@ A cross-repo `Depends on owner/repo#N` line does **not** gate this ready set: it
 issue body, never in `depends_on`, and no queue or board code reads it. Only the status page
 reports it, as the blocker of that issue's PR in "Merge next" ([forge-sync.md](forge-sync.md) § 6.7).
 
-Promote `blocked → ready` when dependencies clear, user gates pass and no `waiting-on-trunk-fix` note remains.
+Promote `blocked → ready` when dependencies clear, user gates pass and no `waiting-on-trunk-fix` note remains. Never promote an entry with `awaiting_acceptance`: only the forge sync does.
 
 ### Trunk-red: base-fix first
 
@@ -509,13 +511,14 @@ jq '.refreshed_at = (now | todate)' .blackhole/queue.json \
 
 ## Initialize from forge
 
-On first `sync` with empty queue:
+On first `sync` with empty queue, run the script; it alone creates entries, because it alone judges who filed an
+issue ([trusted-authors.md](trusted-authors.md)):
 
 ```bash
-bun "${BLACKHOLE_PLUGIN_ROOT:-${CLAUDE_PLUGIN_ROOT:?blackhole plugin root unset, see blackhole#1269}}"/scripts/forge-scope.ts list gh issue list --state open --json number,title,labels,milestone --limit 200
+bun run "${BLACKHOLE_PLUGIN_ROOT:-${CLAUDE_PLUGIN_ROOT:?blackhole plugin root unset, see blackhole#1269}}"/scripts/forge-sync.ts
 ```
 
-Create one `issues.<n>` entry per open issue: `phase: handle`, `status: ready`,
-`depends_on` parsed from body "Blocked by #N" / "Depends on #N". A cross-repo
+It creates one `issues.<n>` entry per open issue in scope: `phase: handle`, `status: ready` for a trusted author and `blocked`
+for any other, `depends_on` parsed from a trusted body's "Blocked by #N" / "Depends on #N". A cross-repo
 `Depends on owner/repo#N` line never enters `depends_on` ([forge-sync.md](forge-sync.md) § 6.7).
 <!-- GENERATED by scripts/build.ts from src/references/queue-dag.md — do not hand-edit -->

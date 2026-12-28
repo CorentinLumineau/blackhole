@@ -40,6 +40,14 @@ describe('pareto-score verify', () => {
       { number: 5, reason: 'missing bucket label pareto:P2 for priority 64' },
     ]);
   });
+
+  test('on an issue accepted from an outside author the score of the queue counts, and one that waits is not listed', async () => {
+    const pareto = { gain: 8, effort: 3, priority: 64 };
+    fs.writeFileSync(path.join(dir, 'queue.json'), JSON.stringify({ issues: { '3': { status: 'ready', accepted_text: 'd', pareto }, '4': { status: 'ready', accepted_text: 'd', pareto }, '5': { status: 'blocked', awaiting_acceptance: true } } }));
+    const issues = [ready(3, 'no line', ['ready', 'pareto:P2']), ready(4, 'Pareto: gain=10 effort=1 priority=100', ['ready', 'pareto:P1']), ready(5, 'no line', ['ready'])];
+    expect((await runVerify(dir, { adapter: forge(issues).adapter })).map((v) => v.number)).toContain(4);
+    expect((await runVerify(dir, { adapter: forge([issues[0], issues[2]]).adapter }))).toEqual([]);
+  });
 });
 
 describe('pareto-score', () => {

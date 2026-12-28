@@ -1,5 +1,7 @@
 import { MAX_REVIEW_ITERATIONS } from '../review-aggregate.ts';
+import { underHold, withoutHold } from './author-trust.ts';
 import { CI_ROUNDS_EXHAUSTED, ciLimitOf, isHandOverNote, openIssuesOfPr, otherPrReason, prReviewOf, withCiLimit } from './campaign-status/queue.ts';
+import type { QueueIssue } from './campaign-status/types.ts';
 import { isPrHeld, standingNoteOf } from './pareto-order.ts';
 
 // Pure planning for scripts/record-ci-fix.ts: the `ci-diagnosis.ts` output plus the two parsed state
@@ -93,13 +95,16 @@ export const planRecordCiFix = ({ diagnosis, ledger, queue, issue, pr, head, env
   // (`prCarrier`): on the others they would overwrite a note or a block that is about that issue.
   const shared = { review_iteration: reviewIteration, last_ci_fix: { pr, head_sha: head, at: now } };
   // The limit is written beside an owner note, never instead of it: the once-per-head stamp keeps this head from being recorded again after the answer.
-  const stopped = withCiLimit(exhaustedNote(pr, iteration), standingNoteOf(entry));
+  const stop = (e: QueueIssue): QueueIssue => ({ ...e, status: 'blocked', notes: withCiLimit(exhaustedNote(pr, iteration), standingNoteOf(e)) });
   // One issue holds the question about the pull request, or the owner gets it once per issue. Only a `blocked` one is asked about, and one that is
   // not linked does not hold the pull request (`prCarrier`), so it does not count.
   const asked = exhausted && members.some((n) => queue.issues[String(n)].status === 'blocked' && ciLimitOf(queue.issues[String(n)].notes)?.pr === pr);
   // `blocked` is what puts the question on the owner's list (`blockedReturnDecisions`); the note alone only holds the entry.
-  const routed = exhausted ? { status: 'blocked', notes: stopped } : { phase: 'implement', status: 'ready', notes: CI_RED_NOTE };
-  const written = members.map((n) => [String(n), { ...queue.issues[String(n)], ...(n === issue && !asked ? routed : isHandOverNote(queue.issues[String(n)].notes) ? { notes: null } : {}), ...shared }]);
+  const routed = (e: QueueIssue): QueueIssue => (exhausted ? underHold(e, stop) : { ...e, phase: 'implement', status: 'ready', notes: CI_RED_NOTE });
+  const written = members.map((n) => {
+    const e: QueueIssue = queue.issues[String(n)];
+    return [String(n), { ...(n === issue && !asked ? routed(e) : isHandOverNote(withoutHold(e).notes) ? underHold(e, (under) => ({ ...under, notes: null })) : e), ...shared }];
+  });
   const nextQueue = { ...queue, refreshed_at: now, issues: { ...queue.issues, ...Object.fromEntries(written) } };
   return {
     ok: true,
