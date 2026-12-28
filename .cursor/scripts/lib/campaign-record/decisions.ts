@@ -249,9 +249,9 @@ export function handleResolve(flags: Flags, now: Date, readInput: (src: string) 
   const input = json ? parseResolveJson(json) : undefined;
   const answer = input ? input.answer : requireText(flags.answer, '--answer');
   const id = input ? input.id : requireText(flags.id, '--id');
+  const resolveDate = dateOf(input ? { ...flags, date: input.date } : flags, now);
   const shown = readShownIds(flags.campaignDir)[id] ?? readPendingDecisions(flags.campaignDir).decisions.find((d) => d.id === id)?.question;
   if (mergesOtherSlots(flags.campaignDir)) publish(flags.campaignDir, `chore(state): sync before resolve ${id}`);
-  const resolveDate = dateOf(input ? { ...flags, date: input.date } : flags, now);
   const written = withDecisionsLock(flags.campaignDir, () => resolveInLock(flags.campaignDir, id, answer, resolveDate, shown));
   if ('late' in written) {
     return formatLateResolve(id, answer, written, Boolean(json), publish(flags.campaignDir, `chore(state): resolve ${id}`));
