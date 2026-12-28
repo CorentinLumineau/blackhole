@@ -845,11 +845,11 @@ describe('GitLabForgeAdapter claim and release', () => {
     test('lists oldest first with id, body and createdAt, mapping each access level to an association', async () => {
       mockGlab(serve);
       expect(await adapter.issueComments(7)).toEqual([
-        { id: 1, body: 'Owner decision PD-5: go', createdAt: '2026-11-11T00:00:00Z', authorAssociation: 'NONE' },
-        { id: 2, body: 'Owner decision PD-5: go', createdAt: '2026-11-12T00:00:00Z', authorAssociation: 'OWNER' },
-        { id: 3, body: '', createdAt: '2026-11-13T00:00:00Z', authorAssociation: 'COLLABORATOR' },
-        { id: 4, body: 'text', createdAt: '2026-11-14T00:00:00Z', authorAssociation: 'OWNER' },
-        { id: 5, body: 'joined', createdAt: '2026-11-15T00:00:00Z', authorAssociation: null },
+        { id: 1, body: 'Owner decision PD-5: go', createdAt: '2026-11-11T00:00:00Z', authorAssociation: 'NONE', authorLogin: 'u3' },
+        { id: 2, body: 'Owner decision PD-5: go', createdAt: '2026-11-12T00:00:00Z', authorAssociation: 'OWNER', authorLogin: 'u1' },
+        { id: 3, body: '', createdAt: '2026-11-13T00:00:00Z', authorAssociation: 'COLLABORATOR', authorLogin: 'u2' },
+        { id: 4, body: 'text', createdAt: '2026-11-14T00:00:00Z', authorAssociation: 'OWNER', authorLogin: 'u1' },
+        { id: 5, body: 'joined', createdAt: '2026-11-15T00:00:00Z', authorAssociation: null, authorLogin: 'u1' },
         { id: 6, body: 'text', createdAt: '2026-11-16T00:00:00Z', authorAssociation: null },
       ]);
       expect(textCalls[0][1]).toBe(`${issueEndpoint}/notes?per_page=100&page=1&sort=asc&order_by=created_at`);
@@ -859,6 +859,13 @@ describe('GitLabForgeAdapter claim and release', () => {
       mockGlab(serve);
       await adapter.issueComments(7);
       expect(memberCalls().sort()).toEqual(['projects/group%2Fproject/members/all/1', 'projects/group%2Fproject/members/all/2', 'projects/group%2Fproject/members/all/3']);
+    });
+
+    test('with a filter, only the authors of wanted comments are asked for, and a system note is never wanted', async () => {
+      const marker = '<!-- claim: lane=claude session=x -->';
+      mockGlab((endpoint: string) => (endpoint.includes('/members/all/') ? { access_level: 30 } : [note(1, 3, 'LGTM'), note(2, 2, marker), note(3, 1, `changed title to ${marker}`, { system: true })]));
+      expect((await adapter.issueComments(7, (body) => body.includes('<!-- claim:'))).map((c) => c.id)).toEqual([2]);
+      expect(memberCalls()).toEqual(['projects/group%2Fproject/members/all/2']);
     });
 
     test('a below-developer author never reads as an owner while a maintainer does (the owner-decision gate)', async () => {
@@ -882,6 +889,19 @@ describe('GitLabForgeAdapter claim and release', () => {
         return JSON.stringify([note(1, 9)]);
       }) as never);
       await expect(adapter.issueComments(7)).rejects.toThrow('500');
+    });
+
+    test('a 403 member lookup throws, and with unknownAccess answers null, asked once per author', async () => {
+      let lookups = 0;
+      apiSpy = spyOn(glabCli, 'runGlabText').mockImplementation(((args: string[]) => {
+        if (!args[1].includes('/members/all/')) return JSON.stringify([note(1, 9), note(2, 9)]);
+        lookups += 1;
+        throw new Error('glab: 403 Forbidden (HTTP 403)');
+      }) as never);
+      await expect(adapter.issueComments(7)).rejects.toThrow('403');
+      lookups = 0;
+      expect((await adapter.issueComments(7, undefined, true)).map((c) => c.authorAssociation)).toEqual([null, null]);
+      expect(lookups).toBe(1);
     });
 
     test('a failure that merely contains 404 (a project path) is not a 404 and throws', async () => {

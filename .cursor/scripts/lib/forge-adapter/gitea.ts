@@ -11,7 +11,7 @@ import {
   type PhaseResult,
   type PhaseTarget,
 } from './phase.ts';
-import { isUnavailable, readDependencies, repoAsNamed, writeDependencies, type BodyChannel, type NativeDependencyChannel, type NativeEdge } from './dependencies.ts';
+import { isForbidden, isUnavailable, readDependencies, repoAsNamed, writeDependencies, type BodyChannel, type NativeDependencyChannel, type NativeEdge } from './dependencies.ts';
 import {
   sizeFacts,
   type ClaimLease,
@@ -41,7 +41,6 @@ type GiteaApiComment = { id: number; body?: string | null; created_at?: string |
 /** Collaborator permission to the association word `forge-sync` gates owner decisions on; an unknown permission maps to `NONE`. */
 const GITEA_PERMISSION_ASSOCIATION: Record<string, string> = { owner: 'OWNER', admin: 'OWNER', write: 'COLLABORATOR' };
 
-const FORBIDDEN = /\bHTTP\s*403\b/;
 const NOT_ORGANIZATION = /\bHTTP\s*405\b/;
 
 /** Gitea REST issue row, as `gt api` prints it. */
@@ -555,56 +554,63 @@ export class GiteaForgeAdapter implements ForgeAdapter {
    * No Gitea row carries an author-association field, so it comes from the author's permission on
    * this repo (one lookup per distinct author). The name in front of the repo proves nothing: it stays
    * the old owner's after a transfer. A 404 means "not a collaborator" (`NONE`). Only a repo admin may
-   * ask about somebody else: a 403 falls back to `writers`. Any other failure throws, so the caller
-   * never treats an unread permission as an owner's.
+   * ask about somebody else: a 403 falls back to `writers`, and where that cannot tell either, the read throws, or
+   * answers `null` with `unknownAccess`. Any other failure throws, so the caller never treats an unread permission as an owner's.
    */
   associationReader(): (author: ForgeAuthor) => Promise<string> {
     const read = this.permissionReader();
     return async ({ login }) => read(login);
   }
 
-  private permissionReader(): (login: string) => string {
+  /** `null` only with `unknownAccess`: without it an unreadable permission throws. */
+  private permissionReader(): (login: string) => string;
+  private permissionReader(unknownAccess: boolean): (login: string) => string | null;
+  private permissionReader(unknownAccess = false): (login: string) => string | null {
     const owner = this.apiSlug().split('/')[0].toLowerCase();
-    const associations = new Map<string, string>();
-    let writers: Set<string> | null = null;
-    const lookup = (login: string): string => {
-      if (!writers) {
+    const associations = new Map<string, string | null>();
+    let writers: Set<string> | null | undefined;
+    const lookup = (login: string): string | null => {
+      if (writers === undefined || (writers === null && !unknownAccess)) {
         try {
           const permission = this.api<{ permission?: string }>('GET', `repos/${this.apiSlug()}/collaborators/${encodeURIComponent(login)}/permission`).data?.permission;
           return GITEA_PERMISSION_ASSOCIATION[permission ?? ''] ?? 'NONE';
         } catch (error) {
           if (isUnavailable(String(error))) return 'NONE';
-          if (!FORBIDDEN.test(String(error))) throw error;
+          if (!isForbidden(String(error))) throw error;
           writers = this.writers();
         }
+      }
+      if (writers === null) {
+        if (unknownAccess) return null;
+        throw new Error(`the permission of an author on ${this.repo} is not readable: the gt account needs admin access to this organization repository`);
       }
       if (!writers.has(login.toLowerCase())) return 'NONE';
       return login.toLowerCase() === owner ? 'OWNER' : 'COLLABORATOR';
     };
     return (login) => {
-      const association = associations.get(login) ?? lookup(login);
-      associations.set(login, association);
-      return association;
+      if (!associations.has(login)) associations.set(login, lookup(login));
+      return associations.get(login) ?? null;
     };
   }
 
   /** Every comment of an issue, oldest first, with each author's association from `permissionReader`. */
-  async issueComments(issue: number): Promise<IssueComment[]> {
-    const associationOf = this.permissionReader();
-    return this.listCommentsRaw(issue).map((c) => ({
+  async issueComments(issue: number, wants: (body: string) => boolean = () => true, unknownAccess = false): Promise<IssueComment[]> {
+    const associationOf = this.permissionReader(unknownAccess);
+    return this.listCommentsRaw(issue).filter((c) => wants(c.body ?? '')).map((c) => ({
       id: c.id,
       body: c.body ?? '',
       createdAt: c.created_at ?? null,
       authorAssociation: c.user?.login ? associationOf(c.user.login) : null,
+      ...(c.user?.login ? { authorLogin: c.user.login } : {}),
     }));
   }
 
   /**
    * The lowercased logins with write access, from the repo's assignee list, which any reader may ask for. On an
-   * organization's repo that list also holds read-only members, so it proves nothing there. The teams endpoint tells the two
-   * apart: it answers 405 only for a repo a user owns.
+   * organization's repo that list also holds read-only members, so it proves nothing there: `null`. The teams endpoint tells the
+   * two apart: it answers 405 only for a repo a user owns.
    */
-  private writers(): Set<string> {
+  private writers(): Set<string> | null {
     try {
       this.api('GET', `repos/${this.apiSlug()}/teams`);
     } catch (error) {
@@ -612,7 +618,7 @@ export class GiteaForgeAdapter implements ForgeAdapter {
       const rows = this.api<Array<{ login?: string }>>('GET', `repos/${this.apiSlug()}/assignees`).data ?? [];
       return new Set(rows.flatMap((u) => (u.login ? [u.login.toLowerCase()] : [])));
     }
-    throw new Error(`the permission of an author on ${this.repo} is not readable: the gt account needs admin access to this organization repository`);
+    return null;
   }
 
   async upsertStateComment(issue: number, markerPrefix: string, body: string): Promise<'created' | 'updated'> {

@@ -155,3 +155,6 @@ export const writeDependencies = async (
  * status). A 403 is not that either: a rate limit or a token without the scope fails loudly.
  */
 export const isUnavailable = (text: string): boolean => /\bHTTP\s*(?:404|410)\b/.test(text);
+
+/** True when a failed forge call says this account may not make it: an `HTTP 403` status. */
+export const isForbidden = (text: string): boolean => /\bHTTP\s*403\b/.test(text);
