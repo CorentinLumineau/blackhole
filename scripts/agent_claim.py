@@ -17,6 +17,7 @@ from __future__ import annotations
 import argparse
 import json
 import os
+import re
 import subprocess
 import sys
 from typing import Any, Callable, Optional
@@ -34,6 +35,11 @@ from agent_claim_core import (
 
 class GhError(RuntimeError):
     pass
+
+
+def is_not_found(exc: GhError) -> bool:
+    """True for an HTTP 404 answer only: a bare "404" can be an issue number in the URL of a timeout."""
+    return re.search(r"\bHTTP 404\b", str(exc)) is not None
 
 
 Runner = Callable[..., str]
@@ -70,7 +76,7 @@ class Gh:
             self.api(f"repos/{repo}/labels/{quote_label(name)}")
             return True
         except GhError as exc:
-            if "404" in str(exc):
+            if is_not_found(exc):
                 return False
             raise
 
@@ -85,7 +91,7 @@ class Gh:
         try:
             self.api(f"repos/{repo}/issues/{number}/labels/{quote_label(name)}", method="DELETE")
         except GhError as exc:
-            if "404" in str(exc):
+            if is_not_found(exc):
                 return
             raise
 

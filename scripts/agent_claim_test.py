@@ -63,6 +63,38 @@ class Helpers(unittest.TestCase):
         self.assertEqual(ac.closes_issues("This PR closes CorentinLumineau/monorepo#6304"), [6304])
 
 
+class NotFound(unittest.TestCase):
+    REPO = "o/r"
+    TIMEOUT = (
+        'Delete "https://api.github.com/repos/o/r/issues/1404/labels/in-progress%3Aclaude": '
+        "context deadline exceeded"
+    )
+
+    def gh_failing_with(self, message):
+        def runner(args, stdin=None):
+            raise ac.GhError(message)
+
+        return ac.Gh(runner)
+
+    def test_an_http_404_answer_means_not_there(self):
+        gh = self.gh_failing_with("gh: Not Found (HTTP 404)")
+        self.assertFalse(gh.label_exists(self.REPO, "in-progress:claude"))
+        self.assertIsNone(gh.remove_label(self.REPO, 7, "in-progress:claude"))
+
+    def test_a_failure_whose_text_only_contains_404_is_raised(self):
+        for message in (
+            self.TIMEOUT,
+            "command failed: ['gh', 'api', 'repos/o/r/issues/1404/labels/x']",
+            "gh: Server Error (HTTP 502) request 404",
+        ):
+            gh = self.gh_failing_with(message)
+            with self.subTest(message=message):
+                with self.assertRaises(ac.GhError):
+                    gh.remove_label(self.REPO, 1404, "in-progress:claude")
+                with self.assertRaises(ac.GhError):
+                    gh.label_exists(self.REPO, "in-progress:claude")
+
+
 class Enforce(unittest.TestCase):
     def test_flags_lane_pr_without_closes(self):
         gh = FakeGh(prs={8: {"number": 8, "head": {"ref": "grokbot/x"}, "body": "Part of #4"}})
