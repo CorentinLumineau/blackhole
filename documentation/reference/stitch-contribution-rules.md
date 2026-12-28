@@ -4,7 +4,7 @@ summary: "Rules a Google Labs Stitch Loop PR (stitch/* branch) must follow to be
 status: current
 review_trigger: "on rule update"
 created: 2026-12-11
-last_updated: 2026-12-11
+last_updated: 2026-12-28
 related: [documentation/reference/product-principles.md]
 ---
 
@@ -23,7 +23,8 @@ binding rule it comes from.
 2. **Generated trees.** Edit `src/`, `templates/` or `scripts/`, then run `bun run build` and commit
    the regenerated output with it. Never hand-edit the build outputs (`.cursor/`, `.claude/`, `.agents/build/`,
    `plugins/`, `skills/`, `agents/`, `rules/`, `references/`,
-   `.claude-plugin/`).
+   `.claude-plugin/`). `workflows/campaign-chains.js` is a build output too: edit its parts in
+   `workflows/src/campaign-chains/`.
 3. **Campaign state and releases**: `.blackhole/**`, the `version` in `package.json`, `cliff.toml`.
    Releases are cut by the cadence workflow only (ADR-060, ADR-063).
 4. **V-code severities.** Do not add a V-code or change a severity in

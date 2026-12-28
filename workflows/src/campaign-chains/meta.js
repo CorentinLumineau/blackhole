@@ -9,6 +9,7 @@ export const meta = {
   ],
 }
 
+// Assembled from workflows/src/campaign-chains/ by `bun run build`: edit a part there, never the assembled workflows/campaign-chains.js.
 // Invoked with args {mode: 'decide' | 'dispatch', campaignDir, pluginRoot, agentPrefix?, issues: [{issue, route, depends_on?, milestone?, brief?}]}.
 // `milestone` ({initiative, milestone, members}) marks the lead of a claimed initiative milestone (ADR-085): the
 // lead is the only entry for its milestone, because one chain plans and ships every member in one pull request.
