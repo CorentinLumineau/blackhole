@@ -52,6 +52,18 @@ describe('initiative-design CLI', () => {
     });
   });
 
+  test('puts 12 issues on one surface in one milestone, and splits them by the max_issues of the initiative it designs', () => {
+    const issues = Object.fromEntries(Array.from({ length: 12 }, (_, i) => [i + 1, ready({ touch_paths: ['web/list.tsx'] })]));
+    withQueue(issues, (dir, file) => {
+      fs.writeFileSync(file, JSON.stringify({ issues, initiatives: { a: { topic: 'A', status: 'active', milestones: [] }, b: { topic: 'B', status: 'active', milestones: [] } } }));
+      fs.writeFileSync(path.join(dir, 'config.json'), JSON.stringify({ wave_scheduling: { pr_sizing: { initiatives: { b: { max_issues: 6 } } } } }));
+      const sizes = (...args: string[]) => JSON.parse(run(['--campaign-dir', dir, ...args]).out).milestones.map((m: { issues: number[] }) => m.issues.length);
+      expect(sizes()).toEqual([12]);
+      expect(sizes('--initiative', 'a')).toEqual([12]);
+      expect(sizes('--initiative', 'b')).toEqual([6, 6]);
+    });
+  });
+
   test('an empty candidate set prints no milestones and exits 0', () => {
     withQueue({ '1': { status: 'merged' } }, (dir) => {
       const r = run(['--campaign-dir', dir]);

@@ -4,6 +4,7 @@ import * as path from 'path';
 import { githubRunReader, recordAgentWait, type ReadRuns } from './lib/agent-wait.ts';
 import { booleanFlag, parseFlags, unknownFlagKeys } from './lib/argv-flags.ts';
 import { readScope } from './forge-scope.ts';
+import { ownerGateLabelOf } from './lib/campaign-status/blocked-classes.ts';
 import { REVIEW_LABEL } from './lib/campaign-status/pr-signals.ts';
 import { approvalGap, type ApprovalGap } from './lib/merge-gate/pr-readiness.ts';
 import { adapterForCampaign } from './lib/forge-adapter/for-campaign.ts';
@@ -209,7 +210,7 @@ const answeredDecision = (body: string): string | undefined =>
  * `pending-decisions.json` (an answered id cannot be told from a pending one) leave the entries blocked,
  * and a failed read is repeated next sync.
  */
-async function readOwnerDecisions(adapter: ForgeAdapter, campaignDir: string, queue: QueueJson | null, issues: ForgeIssue[], readAt: string): Promise<NonNullable<SyncInput['blockedRecheck']> | undefined> {
+async function readOwnerDecisions(adapter: ForgeAdapter, campaignDir: string, queue: QueueJson | null, issues: ForgeIssue[], readAt: string, ownerGateLabel: string): Promise<NonNullable<SyncInput['blockedRecheck']> | undefined> {
   let pendingIds: Set<string>;
   let pendingBlocks: Set<string>;
   try {
@@ -223,7 +224,7 @@ async function readOwnerDecisions(adapter: ForgeAdapter, campaignDir: string, qu
   const ownerDecisions: Record<string, { id: string; at: string | null }> = {};
   const read = new Set<string>();
   const readComments = adapter.issueComments?.bind(adapter);
-  const selected = readComments ? blockedEntriesToRead(queue, issues, BLOCKED_RECHECK_COMMENT_CAP, pendingBlocks) : [];
+  const selected = readComments ? blockedEntriesToRead(queue, issues, BLOCKED_RECHECK_COMMENT_CAP, pendingBlocks, ownerGateLabel) : [];
   for (const n of selected) {
     try {
       const comments = await (readComments as NonNullable<typeof readComments>)(n);
@@ -457,7 +458,7 @@ export async function runForgeSync(
   const readLanding = opts.readLanding ?? ((n: number) => (config.repo ? readPrLanding(adapter.forge, config.repo, n, prRowFetcher(path.dirname(path.resolve(campaignDir)))) : null));
   const landings = await readLandings(prsOutsideWindow(first.queue, issues, prs), readLanding);
   const localBranches = opts.localBranches === undefined ? readLocalBranches(campaignDir) : (opts.localBranches ?? undefined);
-  const blockedRecheck = await readOwnerDecisions(adapter, campaignDir, first.queue, issues, now);
+  const blockedRecheck = await readOwnerDecisions(adapter, campaignDir, first.queue, issues, now, ownerGateLabelOf(config));
   const accepted = await readAcceptances(adapter, acceptancesToRead(first.queue, issues, scope, trusted, BLOCKED_RECHECK_COMMENT_CAP));
   const openPrs = await readOpenPrs(adapter, first.queue, now, lane);
   const signs = opts.signs ?? { activityAt: worktreeActivity(path.dirname(path.resolve(campaignDir)), defaultGit), ownerGone: ownerGoneForCampaign(campaignDir) };

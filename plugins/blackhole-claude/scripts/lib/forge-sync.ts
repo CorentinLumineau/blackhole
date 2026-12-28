@@ -6,7 +6,7 @@ import { auditKey, isAuditIssue, issueMatchesScope, openAuditIssue, type Campaig
 import type { ForgeIssue, ForgePr } from './forge-adapter/types.ts';
 import { parseFoldMarker, type PrLanding } from './forge-adapter/pr-landing.ts';
 import { reviewOf } from './campaign-status/pr-signals.ts';
-import { BEING_RESOLVED, MERGE_ORDER_CYCLE_WAIT, foreignLaneLabel, isOwnLaneBranch, ownerHoldLabelsOf, waitReason } from './campaign-status/blocked-classes.ts';
+import { BEING_RESOLVED, DEFAULT_OWNER_GATE_LABEL, MERGE_ORDER_CYCLE_WAIT, foreignLaneLabel, isOwnLaneBranch, ownerGateLabelOf, ownerHoldLabelsOf, waitReason } from './campaign-status/blocked-classes.ts';
 import { closedIssues } from './campaign-status/merged.ts';
 import { latestClosingPrActivity } from './forge-adapter/claim.ts';
 import { STALE_PR_HOURS, supersededBy } from './pr-state.ts';
@@ -504,19 +504,19 @@ export function prsOutsideWindow(queue: SyncInput['queue'], issues: ForgeIssue[]
 const rechecks = (e: SyncedEntry): boolean => e.status === 'blocked' && e.phase !== 'done' && ciLimitOf(e.notes) === null && !isLaneNote(e.notes) && !isPeerHold(e.notes) && !NEVER_RELEASE.test((e.notes ?? '').trim()) && !BEING_RESOLVED.test((e.notes ?? '').trim());
 
 /** Blocked entries waiting on an owner answer, whose comments the sync reads (`BLOCKED_RECHECK_COMMENT_CAP`). */
-const ownerGated = (e: SyncedEntry, queue: Record<string, SyncedEntry>): boolean => !awaitsAcceptance(e) && rechecks(e) && waitReason(e, queue).owner;
+const ownerGated = (e: SyncedEntry, queue: Record<string, SyncedEntry>, ownerGateLabel: string): boolean => !awaitsAcceptance(e) && rechecks(e) && waitReason(e, queue, ownerGateLabel).owner;
 
 /**
  * The queue keys whose issue comments to read for the owner-decision recheck: owner-gated blocked entries
  * on an open issue updated since the entry last read it (`recheck_at`), newest update first, at most `cap`;
  * `skip` holds the keys a pending decision blocks, which the sync will not release however they read.
  */
-export function blockedEntriesToRead(queue: SyncInput['queue'], issues: ForgeIssue[], cap: number, skip: ReadonlySet<string> = new Set()): number[] {
+export function blockedEntriesToRead(queue: SyncInput['queue'], issues: ForgeIssue[], cap: number, skip: ReadonlySet<string> = new Set(), ownerGateLabel: string = DEFAULT_OWNER_GATE_LABEL): number[] {
   const all = (queue?.issues ?? {}) as Record<string, SyncedEntry>;
   const open = new Map(issues.filter((i) => i.state === 'OPEN').map((i) => [String(i.number), i.updatedAt ?? null] as const));
   return Object.entries(all)
     .filter(([key, e]) => {
-      if (!open.has(key) || skip.has(key) || !ownerGated(e, all)) return false;
+      if (!open.has(key) || skip.has(key) || !ownerGated(e, all, ownerGateLabel)) return false;
       const updated = open.get(key);
       const read = typeof e.recheck_at === 'string' ? Date.parse(e.recheck_at) : Number.NaN;
       return Number.isNaN(read) || updated == null || Date.parse(updated) > read;
@@ -810,12 +810,13 @@ export function syncQueue(input: SyncInput): SyncResult {
 
   // A blocked entry whose wait is over goes back to `ready`; the fail-closed rules are on `SyncInput.blockedRecheck`.
   const rc = input.blockedRecheck;
+  const ownerGateLabel = ownerGateLabelOf(input.config);
   const landedOnForge = (entry: SyncedEntry, n: number): boolean => !unmetDependencies({ ...entry, depends_on: [n] }, issues).length || forgeState.get(String(n)) === 'CLOSED' || mergedPr(n);
   for (const [key, entry] of Object.entries(issues)) {
     if (forgeState.get(key) !== 'OPEN' || waiting.has(key) || !rechecks(entry)) continue;
     const n = Number(key);
     if (rc?.pendingBlocks.has(key)) continue;
-    if (waitReason(entry, issues).owner) {
+    if (waitReason(entry, issues, ownerGateLabel).owner) {
       const decision = rc?.ownerDecisions[key];
       // Freshness rule: `SyncInput.blockedRecheck`.
       const fresh = !!decision && (!entry.recheck_at || (decision.at !== null && Date.parse(decision.at) > Date.parse(String(entry.recheck_at))));
@@ -826,7 +827,7 @@ export function syncQueue(input: SyncInput): SyncResult {
         issues[key] = { ...entry, recheck_at: rc.readAt };
       }
       // The other side of a cycle landing ends the wait without an answer, unless the owner label holds the entry too.
-      const onlyCycle = waitReason(entry, issues).waitsOn === MERGE_ORDER_CYCLE_WAIT && !waitReason({ ...entry, notes: null }, issues).owner;
+      const onlyCycle = waitReason(entry, issues, ownerGateLabel).waitsOn === MERGE_ORDER_CYCLE_WAIT && !waitReason({ ...entry, notes: null }, issues, ownerGateLabel).owner;
       if (issues[key].status === 'ready' || !onlyCycle) continue;
     }
     const blockers = blockersOf(key, entry);

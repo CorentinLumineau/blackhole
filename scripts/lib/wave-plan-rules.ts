@@ -177,7 +177,7 @@ function buildSizedUnit(
   const numbers = planned?.members ?? [leadNum];
   const members = numbers.map((n) => ({ issue: n, size: issues[String(n)]?.size, ac_count: issues[String(n)]?.ac_count }));
   const unit: SizedUnit = { key: u.id, step: u.step ?? planned?.step ?? '', members, plan: size.plans?.[u.id] };
-  return { unit, sizing: sizingForIssue(size.sizing, issues[String(leadNum)]) };
+  return { unit, sizing: sizingForIssue(size.sizing, issues[String(leadNum)], members.length) };
 }
 
 /** R6: an oversized unit is refused at implement, and a split of grouped members is refused; runs only when `size` is passed. */

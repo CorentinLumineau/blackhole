@@ -75,10 +75,13 @@ them, an empty `--topic`, or a `--topic` that renames an existing initiative. Th
   entries are `excluded` (`has-initiative`, `has-pr`, `claimed`, `held`, `unmet-dependency`, `started-milestone`); a
   dependency on an open non-candidate excludes transitively.
 - **Topic**: `epic:<epic_parent>`, else `plan:<milestone_plan_id>`, else the `app:*` labels with the
-  `kind/*` labels. Pass 1 packs each topic by the group budgets alone (keeping singletons in their
-  topic so distinct explicit topics never merge); pass 2 joins topic-less issues by the `pr_sizing`
-  affinity weights. An issue with no `ac_count` or with `migration_slot: true` stays alone.
-- **Budget**: each multi-issue milestone passes `checkGroupPlan`, keeping `over-budget` findings only.
+  `kind/*` labels, else none. Two topics never share a milestone.
+- **Surface**: inside a topic, and among the issues without one, `groupBySurface` joins the issues whose narrowed
+  `touch_paths` overlap, that share an `area` label, that belong to one epic or milestone plan, or that depend on each
+  other inside one forge milestone. A join that would make a milestone wait on itself, through an issue between two of its
+  own, is refused. An issue with no `ac_count` or with `migration_slot: true` stays alone.
+- **Budget**: `max_loc`, `max_files` and `max_domains` end a milestone; its number of issues does not (`MILESTONE_BUDGETS`,
+  `sizingForInitiative`). Each multi-issue milestone passes `checkGroupPlan`, keeping `over-budget` findings only.
 - **Order**: summed stored `pareto.priority` descending, then summed effort, then lowest lead, with
   dependencies first; a cycle is emitted anyway and listed in `cycles`.
 - **Output**: `{candidates, milestones, excluded, cycles}`; a milestone is the `InitiativeMilestone`
@@ -204,6 +207,14 @@ joins it with the queue. Example, after the first milestone shipped:
   shared by the wave plan, the design step and the claim; the claim reports such an issue under `held`, apart from
   `dropped`, so it is claimed normally once the owner answered. `hold_labels` is separate because a repository may mark
   issues that wait for a decision with another label than its pull requests carry.
+- 2026-12-28 (#3840): § Design step groups by surface, by owner ruling. Before, one label topic was packed five issues at a
+  time whether they shared a file or not, and issues without a topic joined on a shared path only when both were `xs` or `s`
+  and named the same file. Example: 12 `xs` issues on `web/list.tsx` were three milestones and are now one; two issues that
+  share only their labels are two. `max_criteria` rises from 12 to 60 for a milestone, because 12 criteria are four or five
+  issues, which is the old limit under another name. The later size checks (`wave-plan` R6, `group-check`, `plan-quality-gate
+  --budget`) use the same budgets for a claimed milestone of two or more issues, or they would refuse what the design
+  proposed; a lone issue keeps the limit of 12 plan tasks. Raising `max_issues` to 20 was the other option; it still cuts by
+  count.
 - 2026-12-28 (#3839): § Design step no longer excludes an issue for its `agent:*` label. That label routes an issue to a
   lane and claims nothing, so a backlog that is routed first had no candidate. A milestone can therefore hold issues of
   several lanes; `scripts/initiative-claim.ts` drops the foreign ones when it claims. A `--lane` filter in the design was

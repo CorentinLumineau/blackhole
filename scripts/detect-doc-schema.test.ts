@@ -255,6 +255,38 @@ describe.skipIf(IS_WINDOWS)('detect-doc-schema.sh — frontmatter mode', () => {
       fs.rmSync(fixtureDir, { recursive: true, force: true });
     }
   });
+
+  test('horizontal rules in a body without frontmatter -> schema=ambiguous', () => {
+    const fixtureDir = makeFixtureDir();
+    try {
+      const filePath = writeFixture(
+        fixtureDir,
+        'ADR-001.md',
+        '# ADR-001: Auth\n\n---\n\nscope: api\ntitle: OAuth2\n\n---\n'
+      );
+      const result = run('frontmatter', filePath);
+      expect(result.status).toBe(0);
+      expect(result.stdout).toBe('schema=ambiguous\n');
+    } finally {
+      fs.rmSync(fixtureDir, { recursive: true, force: true });
+    }
+  });
+
+  test('frontmatter on line 1 with horizontal rules in the body keeps its schema', () => {
+    const fixtureDir = makeFixtureDir();
+    try {
+      const filePath = writeFixture(
+        fixtureDir,
+        'ADR-013-foo.md',
+        '---\nlast_updated: 2026-07-20\nreview_trigger: "on protocol change"\n---\n\nnumber: 13\ntitle: Body line\nscope: api\n\n---\n'
+      );
+      const result = run('frontmatter', filePath);
+      expect(result.status).toBe(0);
+      expect(result.stdout).toBe('schema=blackhole\n');
+    } finally {
+      fs.rmSync(fixtureDir, { recursive: true, force: true });
+    }
+  });
 });
 
 // POSIX-only: spawns bash to execute scripts/detect-doc-schema.sh.

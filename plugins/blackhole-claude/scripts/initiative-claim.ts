@@ -11,6 +11,7 @@ import { errorLine } from './lib/error-line.ts';
 import type { ForgeAdapter } from './lib/forge-adapter/types.ts';
 import { readJsonFile } from './lib/fs.ts';
 import { gitFailureText, gitSpawnGuard } from './lib/git-network.ts';
+import { hasClaimMarker, otherMarkerHolder, readMarkerAuthors, SESSION_ID, sessionFromEnv } from './lib/claim-marker.ts';
 import { renderBrief } from './lib/initiative-brief.ts';
 import { claimHold, readInitiativePlan } from './lib/initiative-plan.ts';
 import { applyClaim, claimMilestone, resolveInitiativeLane, reusableArtifacts } from './lib/initiative-claim.ts';
@@ -18,20 +19,24 @@ import { releaseMilestone } from './lib/lifecycle-repair.ts';
 import { LANE_NAME, readLaneConfig } from './lib/lane.ts';
 import { installStateFile } from './lib/state-write-guard.ts';
 
-// Usage: bun run scripts/initiative-claim.ts --initiative <id> --milestone <id> [--campaign-dir <dir>] [--lane <name>] [--user <login>] [--release]
+// Usage: bun run scripts/initiative-claim.ts --initiative <id> --milestone <id> [--campaign-dir <dir>] [--lane <name>] [--user <login>] [--session <id>] [--release]
 // Claims one milestone's issues just in time (ADR-085 § Claim timing): re-checks each, wins their claim refs together
 // (`lib/claim-ref.ts`; `warning` in the output when the forge takes none), labels the survivors
 // `in-progress:<lane>` under the host lane (`--lane`, `catchup.lane`, else `claude`, treating the host lane's
 // own `agent:*`/`in-progress:*` labels as own), logs each drop and prints one JSON line
 // `{initiative, milestone, claimed, dropped, unsynced, unaccepted?, held?, reuse, brief?}`, `unaccepted` being the issues that wait for the owner to accept them, `held` those that wait for the owner otherwise (a note, or a label of `ownerHoldLabelsOf`) and `brief` the text for its workers' prompts. `--release` gives the milestone back: it removes that
 // `in-progress:<lane>` label from the entries nobody works on, clears their claim fields and sets the milestone `pending` (`releaseMilestone`);
-// an issue with a worker or an open pull request is listed under `kept` and holds the milestone. `--brief --initiative <id>` only prints `{initiative, brief}` (`null` without one):
+// an issue with a worker or an open pull request is listed under `kept` and holds the milestone.
+// Both read the per-session claim markers (`lib/claim-marker.ts`) as `--session`, else the harness session id from the env:
+// a claim drops an issue another session holds (`claimed-elsewhere`), a release keeps its label and lists it under `label_kept`,
+// and neither touches its claim ref.
+// `--brief --initiative <id>` only prints `{initiative, brief}` (`null` without one):
 // it reads the queue alone, so a later round can have the text without a second claim.
 // A milestone taken from a plan file is claimed only while that file still leaves it to this campaign.
 // Exit 0 on success, 2 on a usage error, 1 on an ineligible milestone, a forge or `ls-remote` failure or a refused write.
-const USAGE = 'usage: initiative-claim.ts --initiative <id> --milestone <id> [--campaign-dir <dir>] [--lane <name>] [--user <login>] [--release]\n       initiative-claim.ts --brief --initiative <id> [--campaign-dir <dir>]';
+const USAGE = 'usage: initiative-claim.ts --initiative <id> --milestone <id> [--campaign-dir <dir>] [--lane <name>] [--user <login>] [--session <id>] [--release]\n       initiative-claim.ts --brief --initiative <id> [--campaign-dir <dir>]';
 
-type Deps = { adapter?: ForgeAdapter; remoteBranches?: () => Promise<string[]>; store?: ClaimStore };
+type Deps = { adapter?: ForgeAdapter; remoteBranches?: () => Promise<string[]>; store?: ClaimStore; env?: Record<string, string | undefined> };
 
 async function lsRemoteHeads(): Promise<string[]> {
   const args = ['ls-remote', '--heads', 'origin'];
@@ -43,10 +48,11 @@ async function lsRemoteHeads(): Promise<string[]> {
 /** Runs one claim or release and returns the line to print; `deps` replace the forge, the remote probe and the claim refs, for a test (an `adapter` alone means no claim refs). */
 export async function runInitiativeClaim(argv: string[], deps: Deps = {}): Promise<Record<string, unknown>> {
   const flags = parseFlags(argv);
-  const unknown = unknownFlagKeys(flags, ['initiative', 'milestone', 'campaign-dir', 'lane', 'user', 'release', 'brief']);
+  const unknown = unknownFlagKeys(flags, ['initiative', 'milestone', 'campaign-dir', 'lane', 'user', 'session', 'release', 'brief']);
   if (unknown.length) throw new UsageError(`unknown flag(s): ${unknown.map((k) => `--${k}`).join(', ')}`);
-  for (const key of ['initiative', 'milestone', 'lane', 'user'] as const) if (flags[key] === true) throw new UsageError(`--${key} needs a value`);
+  for (const key of ['initiative', 'milestone', 'lane', 'user', 'session'] as const) if (flags[key] === true) throw new UsageError(`--${key} needs a value`);
   if (typeof flags.lane === 'string' && !LANE_NAME.test(flags.lane)) throw new UsageError('--lane must match [a-z0-9][a-z0-9._-]*');
+  if (typeof flags.session === 'string' && !SESSION_ID.test(flags.session)) throw new UsageError(`--session must match ${SESSION_ID.source}`);
   const { initiative, milestone } = flags;
   if (flags.brief !== undefined) {
     if (flags.brief !== true || typeof initiative !== 'string' || flags.release !== undefined || milestone !== undefined) throw new UsageError('--brief takes --initiative <id> and no milestone');
@@ -70,17 +76,25 @@ export async function runInitiativeClaim(argv: string[], deps: Deps = {}): Promi
   const claimLane = resolveInitiativeLane(hostLane);
   const me = claimHolder(campaignDir, claimLane);
   const store = deps.store ?? (deps.adapter ? null : gitClaimStore(path.dirname(campaignDir)));
+  const session = typeof flags.session === 'string' ? flags.session : sessionFromEnv(deps.env ?? process.env);
+  const markerAuthors = readMarkerAuthors(config);
+  const heldByMarker = async (n: number): Promise<boolean> =>
+    adapter.issueComments !== undefined && otherMarkerHolder(await adapter.issueComments(n, hasClaimMarker, true), claimLane, session, Date.now(), markerAuthors) !== null;
   const install = (sections: Pick<QueueJson, 'issues' | 'initiatives'>, at: string): string | null => {
     const written = installStateFile({ livePath: queuePath, archiveDir: path.join(campaignDir, 'archive'), content: `${JSON.stringify({ ...queue, refreshed_at: at, ...sections }, null, 2)}\n`, entityKey: 'issues' });
     return written.ok ? null : written.reason;
   };
   if (flags.release === true) {
     const { released, kept, ...sections } = releaseMilestone(queue.issues ?? {}, queue.initiatives ?? {}, initiative, milestone);
-    for (const n of released) await adapter.release(n, claimLane);
-    if (store) releaseClaims(store, released, me, Date.now());
+    // Every marker is read before the first label goes, so a failed read releases nothing.
+    const labelKept: number[] = [];
+    for (const n of released) if (await heldByMarker(n)) labelKept.push(n);
+    const unlabelled = released.filter((n) => !labelKept.includes(n));
+    for (const n of unlabelled) await adapter.release(n, claimLane);
+    if (store) releaseClaims(store, unlabelled, me, Date.now());
     const refused = install(sections, new Date().toISOString());
-    if (refused) throw new Error(`queue write refused: ${refused}; released ${JSON.stringify(released)}`);
-    return { initiative, milestone, released, ...(kept.length ? { kept } : {}) };
+    if (refused) throw new Error(`queue write refused: ${refused}; released ${JSON.stringify(unlabelled)}`);
+    return { initiative, milestone, released: unlabelled, ...(labelKept.length ? { label_kept: labelKept } : {}), ...(kept.length ? { kept } : {}) };
   }
 
   if (ini.plan_file !== undefined) {
@@ -93,7 +107,7 @@ export async function runInitiativeClaim(argv: string[], deps: Deps = {}): Promi
   const trusted = readTrustedAuthors(config);
   const unread = (n: number) => (what: string, error: unknown) => console.error(`initiative-claim: ${what} was not read, so #${n} waits for the owner: ${errorLine(error)}`);
   const outcome = await claimMilestone(
-    { claim: (i, l, u, lease) => adapter.claim(i, l, u, lease), waits: (n, entry) => waitsOnForge(adapter, n, entry, trusted, unread(n)), remoteBranches: deps.remoteBranches ?? lsRemoteHeads, ...(store ? { refs: { me, acquire: (issues) => acquireClaims(store, issues, me, Date.now()), release: (issues) => void releaseClaims(store, issues, me, Date.now()) } } : {}) },
+    { claim: (i, l, u, lease) => adapter.claim(i, l, u, lease), waits: (n, entry) => waitsOnForge(adapter, n, entry, trusted, unread(n)), remoteBranches: deps.remoteBranches ?? lsRemoteHeads, heldByMarker, ...(store ? { refs: { me, acquire: (issues) => acquireClaims(store, issues, me, Date.now()), release: (issues) => void releaseClaims(store, issues, me, Date.now()) } } : {}) },
     { ...args, user, hostLane, trusted, holdLabels: ownerHoldLabelsOf(config) },
   );
   const at = new Date().toISOString();

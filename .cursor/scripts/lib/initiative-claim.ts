@@ -25,6 +25,8 @@ export type ClaimDeps = {
   claim: (issue: number, lane: string, user: string, lease?: ClaimLease) => Promise<ClaimResult>;
   /** Names of the remote heads; throws when they cannot be read, so an unverifiable check labels nothing. */
   remoteBranches: () => Promise<string[]>;
+  /** Whether another session's live claim marker holds the issue (`lib/claim-marker.ts`); throws when that cannot be read. */
+  heldByMarker?: (issue: number) => Promise<boolean>;
   /** The claim refs of the campaign; absent when there are none to take. */
   refs?: { me: ClaimHolder; acquire: (issues: number[]) => AcquireOutcome; release: (issues: number[]) => void };
   /** Whether the issue waits for the owner by what the forge says now (`waitsOnForge`); without it the queue entry alone decides. */
@@ -76,10 +78,12 @@ export async function claimMilestone(deps: ClaimDeps, args: ClaimArgs): Promise<
   }
   if (!open.length) return out;
   const heads = (await deps.remoteBranches()).filter((b) => !b.startsWith(`initiative/${initiative}-`));
-  const refs = deps.refs?.acquire(open);
+  const marked = new Set<number>();
+  for (const n of open) if (await deps.heldByMarker?.(n)) marked.add(n);
+  const refs = deps.refs?.acquire(open.filter((n) => !marked.has(n)));
   if (refs?.refused) out.warning = `the forge took no claim ref (${refs.refused}); only the labels protect these issues`;
   const claimOne = async (n: number): Promise<MilestoneDropReason | 'held' | null> => {
-    if (refs?.lost.some((l) => l.issue === n)) return 'claimed-elsewhere';
+    if (marked.has(n) || refs?.lost.some((l) => l.issue === n)) return 'claimed-elsewhere';
     const before = refs?.before.get(n);
     if (heads.some((b) => branchNamesIssue(b, n) && !(deps.refs && isInheritedBranch(b, n, before, deps.refs.me)))) return 'claimed-elsewhere';
     const guard = deps.refs ? guardAfterClaim(lease.guard ?? {}, before ?? null, deps.refs.me) : lease.guard;
