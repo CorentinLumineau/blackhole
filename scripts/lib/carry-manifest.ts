@@ -45,6 +45,7 @@ const describeEntryShape = (value: unknown): string =>
 
 type ManifestMeta = {
   refused: SkippedEntry[];
+  rawEntries: unknown[];
   /** Original JSON array index of each kept entry in `manifest.entries`. */
   sourceIndices: number[];
 };
@@ -59,6 +60,18 @@ export const refusedManifestEntries = (manifest: Manifest): SkippedEntry[] => [
 /** Original JSON array index of `manifest.entries[pos]`, or `pos` when the manifest was built in memory. */
 export const sourceEntryIndex = (manifest: Manifest, pos: number): number =>
   manifestMeta.get(manifest)?.sourceIndices[pos] ?? pos;
+
+/**
+ * `entries` as a writer must persist them: every value refused when `manifest` was loaded goes back
+ * at its original index. Without this a write deletes the refused declaration, and the pre-merge
+ * staged gate, which blocks on it, turns green for a document that was never carried.
+ */
+export const withRefusedEntries = (manifest: Manifest, entries: ManifestEntry[]): unknown[] => {
+  const meta = manifestMeta.get(manifest);
+  const persisted: unknown[] = [...entries];
+  meta?.refused.forEach(({ index }) => persisted.splice(index, 0, meta.rawEntries[index]));
+  return persisted;
+};
 
 /**
  * Manifest shape guard (`implementer.md` § Carry Staged Artifacts, Defensive shape guard). An
@@ -104,7 +117,7 @@ export const parseManifestFile = (
     }
   });
   const manifest: Manifest = { ...(parsed as Manifest), entries };
-  if (refused.length > 0) manifestMeta.set(manifest, { refused, sourceIndices });
+  if (refused.length > 0) manifestMeta.set(manifest, { refused, rawEntries, sourceIndices });
   return manifest;
 };
 

@@ -3,6 +3,7 @@ import * as fs from 'fs';
 import * as path from 'path';
 import { withTempDir } from './test-fixtures.ts';
 import { appendManifestEntry, waiveManifestEntries } from './stage-manifest.ts';
+import { evaluatePreMergeStagedGate, sweepStaged } from './staged-promotion-sweep.ts';
 
 const entry = (over: Record<string, unknown> = {}) => ({
   route: 'plan',
@@ -51,6 +52,34 @@ describe('appendManifestEntry', () => {
       expect(() => appendManifestEntry(p, 7, entry({ target_kind: 'bogus' }))).toThrow(/target_kind/);
       expect(fs.readFileSync(p, 'utf-8')).toBe(live);
       expect(fs.existsSync(`${p}.tmp`)).toBe(false);
+    });
+  });
+
+  test('refused entries stay in the file at their index, so the pre-merge gate still blocks on them', () => {
+    withTempDir('stage-manifest', (dir) => {
+      const p = path.join(dir, 'manifest.json');
+      const wrapped = [entry({ target_path: 'documentation/plans/q.md' })];
+      fs.writeFileSync(p, JSON.stringify({ issue: 7, updated_at: 'x', entries: [null, entry(), wrapped, 'text'] }));
+      const err = spyOn(console, 'error').mockImplementation(() => {});
+      try {
+        const added = entry({ target_path: 'documentation/plans/r.md' });
+        expect(appendManifestEntry(p, 7, added).entries).toEqual([entry(), added]);
+        expect(read(p).entries).toEqual([null, entry(), wrapped, 'text', added]);
+
+        const waiver_reason = 'superseded';
+        expect(waiveManifestEntries(p, 7, waiver_reason)).toEqual({ waived: 2, entries: 2 });
+        const { entries } = read(p);
+        expect(entries).toEqual([null, entry({ waiver_reason }), wrapped, 'text', { ...added, waiver_reason }]);
+        const rows = sweepStaged({
+          manifests: [{ issue: 7, manifest: read(p) }],
+          queue: {},
+          targetExists: () => true,
+          stagedPathExists: () => true,
+        });
+        expect(evaluatePreMergeStagedGate(rows).blocking.map((r) => r.entry_index)).toEqual([0, 2, 3]);
+      } finally {
+        err.mockRestore();
+      }
     });
   });
 
@@ -137,7 +166,7 @@ describe('waiveManifestEntries', () => {
     });
   });
 
-  test('drops non-object entries via loadManifest, names the refused index, and still waives the valid entry', () => {
+  test('names a non-object entry by index, waives the valid entry, and leaves the refused value in the file', () => {
     withTempDir('stage-manifest', (dir) => {
       const p = path.join(dir, 'manifest.json');
       const valid = entry();
@@ -148,7 +177,7 @@ describe('waiveManifestEntries', () => {
       });
       try {
         expect(waiveManifestEntries(p, 7, 'superseded')).toEqual({ waived: 1, entries: 1 });
-        expect(read(p).entries).toEqual([{ ...valid, waiver_reason: 'superseded' }]);
+        expect(read(p).entries).toEqual([null, { ...valid, waiver_reason: 'superseded' }]);
         expect(messages.some((m) => m.includes('entries[0]') && m.includes('null'))).toBe(true);
 
         messages.length = 0;
