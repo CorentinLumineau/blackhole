@@ -451,6 +451,7 @@
 | plans/plan-kaizen-extract-os-process-table-inspection-and-bounded-execution-helpers-out-of.md | [Kaizen] Extract OS process-table inspection and bounded execution helpers out of 414-line scripts/lib/test-ci.ts | plan | archived | on issue-close #3318 |
 | plans/plan-kaizen-extract-pure-markdown-rewriting-helpers-out-of-614-line-scripts-lib-carry.md | [Kaizen] Extract pure Markdown rewriting helpers out of 614-line scripts/lib/carry-staged-artifacts.ts | plan | archived | on issue-close #3317 |
 | plans/plan-kaizen-file-patterns-decide-whether-env-example-env-sample-and-env-template-stay.md | [Kaizen] file patterns: decide whether .env.example, .env.sample and .env.template stay blocked | plan | archived | on issue-close #2747 |
+| plans/plan-kaizen-findlineruleviolations-matches-hardcoded-tmp-re-into-trailing-comments-an.md | [Kaizen] findLineRuleViolations matches HARDCODED_TMP_RE into trailing comments and lets commented cleanup bypass no-uncleaned-tempdir | plan | archived | on issue-close #3852 |
 | plans/plan-kaizen-loop-silent-catches.md | [Kaizen] loop silent-catches | plan | archived | on issue-close #2810 |
 | plans/plan-kaizen-n-1-git-update-ref-subprocesses-per-open-pr-in-originpullheads-plus-uncac.md | The fake forge reads the heads and writes the refs of all open pull requests with a fixed number of git processes | plan | archived | on issue-close #3277 |
 | plans/plan-kaizen-nested-o-i-m-loop-in-closecandidates-compiles-regexp-and-re-parses-every.md | closeCandidates reads each merged pull request once instead of once per open issue | plan | archived | on issue-close #3225 |
@@ -910,6 +911,7 @@
 | reviews/review-kaizen-extract-budget-and-catchup-pacing-row-builders-out-of-479-line-launch-sum.md | Review artifact for issue #3351 (LGTM) | review | current | on file change |
 | reviews/review-kaizen-extract-os-process-table-inspection-and-bounded-execution-helpers-out-of.md | Review artifact for issue #3318 (LGTM) | review | current | on file change |
 | reviews/review-kaizen-extract-pure-markdown-rewriting-helpers-out-of-614-line-scripts-lib-carry.md | Review artifact for issue #3317 (LGTM) | review | current | on file change |
+| reviews/review-kaizen-findlineruleviolations-matches-hardcoded-tmp-re-into-trailing-comments-an.md | Review artifact for issue #3852 (LGTM) | review | current | on file change |
 | reviews/review-kaizen-guardfor-re-reads-queue-json-and-re-spawns-git-for-each-ref-per-issue-in.md | Review artifact for issue #3251 (LGTM) | review | current | on file change |
 | reviews/review-kaizen-liveops-createissue-in-audit-route-ts-spawns-gh-label-create-force-on-eve.md | Review artifact for issue #3263 (LGTM) | review | current | on file change |
 | reviews/review-kaizen-n-1-git-cat-file-blob-subprocess-spawn-per-state-file-in-pullstate-and-ta.md | Review artifact for issue #3222 (LGTM) | review | current | on file change |
