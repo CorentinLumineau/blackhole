@@ -64,8 +64,25 @@ describe('detectRunContext', () => {
     const all = detectRunContext({ CLAUDECODE: '1', GH_TOKEN: 't' }, { ghAuthenticated: true }, ['agent', 'github-mcp']);
     expect(all.forge_channels.value).toEqual(['gh', 'rest', 'mcp']);
     expect(routeRunContext(all).forge_channel).toBe('gh');
-    const mcpOnly = detectRunContext({ CLAUDECODE: '1' }, { ghAuthenticated: false }, ['agent', 'github-mcp']);
-    expect(routeRunContext(mcpOnly).forge_channel).toBe('mcp');
+  });
+
+  test('GitHub MCP tools alone do not start a campaign, and the reason is named', () => {
+    const route = routeRunContext(detectRunContext({ CLAUDECODE: '1' }, { ghAuthenticated: false }, ['agent', 'github-mcp']));
+    expect(route.forge_channel).toBe('mcp');
+    expect(route.missing).toEqual([
+      'forge: GitHub MCP tools alone; the sync, the claim and the issue read are scripts and cannot use them, so give the session an authenticated gh or a GitHub token',
+    ]);
+    expect(route.warnings.filter((w) => w.startsWith('forge:'))).toEqual([]);
+  });
+
+  test.each([
+    ['gh', {}, true, []],
+    ['rest', { GH_TOKEN: 't' }, false, ['forge: gh porcelain commands are unavailable; run each forge step through its rest row in forge-channels.md']],
+  ] as const)('GitHub MCP tools beside %s leave nothing missing', (channel, env, ghAuthenticated, warnings) => {
+    const route = routeRunContext(detectRunContext({ CLAUDECODE: '1', ...env }, { ghAuthenticated }, ['agent', 'github-mcp']));
+    expect(route.forge_channel).toBe(channel);
+    expect(route.missing).toEqual([]);
+    expect(route.warnings.filter((w) => w.startsWith('forge:'))).toEqual([...warnings]);
   });
 });
 
@@ -80,9 +97,19 @@ describe('routeRunContext nonGithubForge', () => {
     );
   });
 
+  test('GitHub MCP tools are no channel to another forge: the same warning, nothing missing', () => {
+    const mcpOnly = detectRunContext({ CLAUDECODE: '1' }, { ghAuthenticated: false }, ['agent', 'github-mcp']);
+    const routed = routeRunContext(mcpOnly, { nonGithubForge: 'gitlab' });
+    expect(routed.forge_channel).toBeNull();
+    expect(routed.missing).toEqual([]);
+    expect(routed.warnings.filter((w) => w.startsWith('forge:'))).toEqual([
+      'forge: gitlab repo; gh porcelain commands cannot reach it, use the gitlab adapter and its forge-channels.md rows',
+    ]);
+  });
+
   test('without the option the no-channel case still reports forge missing', () => {
     const routed = routeRunContext(noChannel());
-    expect(routed.missing).toContain('forge: an authenticated gh, a GitHub token, or GitHub MCP tools');
+    expect(routed.missing).toContain('forge: an authenticated gh or a GitHub token');
   });
 });
 
