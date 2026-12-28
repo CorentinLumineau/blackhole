@@ -106,7 +106,8 @@ unreadable `git ls-remote` fails the run; else `ForgeAdapter.claim(issue, lane)`
 `in-progress:<lane>` under the host lane (`--lane <name>`, `catchup.lane`, else `claude`, matching
 `agent_claim.py`'s `blackhole/` → `claude` mapping; `HELD` drops `claimed-elsewhere`, `CLOSED` drops `closed`).
 The host lane's own `agent:*` / `in-progress:*` labels (from `catchup.lane`, `--lane <name>`, or the legacy
-claude/blackhole fallback) are not held: they count as own through `ClaimGuard.ownLanes`. An entry nobody works on that waits for the owner (`readyHold` answers `owner`, or its issue carries a label of
+claude/blackhole fallback) are not held: they count as own through `ClaimGuard.ownLanes`. An entry nobody works on that waits for the owner (with the answered owner decisions applied, `readyHold` answers
+`owner` or a `blocked` entry's `waitReason` is an owner wait; or its issue carries a label of
 `ownerHoldLabelsOf`, by the queue or by the forge snapshot the claim reads) is listed under `held`: it is not
 claimed anew and stays in the milestone; a label or claim ref it already had is kept. The next claim run of the
 milestone takes it once it is free. Claimed entries gain
