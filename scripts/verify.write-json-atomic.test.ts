@@ -76,6 +76,32 @@ describe('findInlineAtomicJsonWriteBypasses', () => {
     expect(findInlineAtomicJsonWriteBypasses(before, 'fixture.ts')).toEqual(['fixture.ts:1']);
   });
 
+  test('checks every write on a line, each against the first rename after it', () => {
+    const laterPayload = [
+      'const body = JSON.stringify(d);',
+      'fs.writeFileSync(marker, text); fs.writeFileSync(tmp, body);',
+      'fs.renameSync(tmp, dst);',
+    ].join('\n');
+    expect(findInlineAtomicJsonWriteBypasses(laterPayload, 'fixture.ts')).toEqual(['fixture.ts:2']);
+    const secondPair = [
+      'fs.writeFileSync(a, x); fs.renameSync(a, b); fs.writeFileSync(tmp, JSON.stringify(d));',
+      'fs.renameSync(tmp, dst);',
+    ].join('\n');
+    expect(findInlineAtomicJsonWriteBypasses(secondPair, 'fixture.ts')).toEqual(['fixture.ts:1']);
+  });
+
+  test('reads the payload of a writeFileSync call split over lines', () => {
+    const split = [
+      'const body = JSON.stringify(d);',
+      'fs.writeFileSync(',
+      '  tmp,',
+      '  body,',
+      ');',
+      'fs.renameSync(tmp, dst);',
+    ].join('\n');
+    expect(findInlineAtomicJsonWriteBypasses(split, 'fixture.ts')).toEqual(['fixture.ts:2']);
+  });
+
   test('does not flag calls using writeJsonAtomic', () => {
     const good = 'const save = (target: string, data: unknown) => writeJsonAtomic(target, data);';
     expect(findInlineAtomicJsonWriteBypasses(good, 'fixture.ts')).toEqual([]);
