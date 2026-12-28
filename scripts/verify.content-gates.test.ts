@@ -67,6 +67,73 @@ describe('parseSectionLineCounts (markdown default)', () => {
   test('returns {} for content with no `##` headers', () => {
     expect(parseSectionLineCounts('no headers here\njust prose')).toEqual({});
   });
+
+  // Issue #3874: duplicate headings under different parents (or repeated in the same file) must
+  // not overwrite an earlier section's LOC count, which would silently bypass V-CONTENTGATE-01/02.
+  test('preserves duplicate headings by disambiguating later occurrences with 1-based line numbers', () => {
+    const content = [
+      '## A',
+      '### Rules',
+      ...Array.from({ length: 200 }, () => 'x'),
+      '## B',
+      '### Rules',
+      'y',
+    ].join('\n');
+    const sections = parseSectionLineCounts(content, H3_SECTION_PATTERN);
+    expect(sections).toEqual({
+      '## A': 1,
+      '### Rules': 201,
+      '## B': 1,
+      '### Rules (line 204)': 2,
+    });
+
+    const violations = findContentGateViolations('some/file.md', sections, 205, {
+      maxSectionLoc: 186,
+      maxFileLoc: 1000,
+    });
+    expect(violations).toHaveLength(1);
+    expect(violations[0]).toContain('### Rules');
+    expect(violations[0]).toContain('201 LOC');
+
+    const warnings = findContentGateWarnings(
+      'some/file.md',
+      sections,
+      205,
+      { maxSectionLoc: 220, maxFileLoc: 1000 },
+      0.85,
+    );
+    expect(warnings).toHaveLength(1);
+    expect(warnings[0]).toContain('### Rules');
+    expect(warnings[0]).toContain('201/220 LOC');
+  });
+
+  test('disambiguates three or more identical headings and reports violations on later duplicates', () => {
+    const content = [
+      '## Same',
+      'short',
+      '## Same',
+      'a',
+      'b',
+      'c',
+      'd',
+      '## Same',
+      'tail',
+    ].join('\n');
+    const sections = parseSectionLineCounts(content);
+    expect(sections).toEqual({
+      '## Same': 2,
+      '## Same (line 3)': 5,
+      '## Same (line 8)': 2,
+    });
+
+    const violations = findContentGateViolations('some/file.md', sections, 9, {
+      maxSectionLoc: 4,
+      maxFileLoc: 100,
+    });
+    expect(violations).toHaveLength(1);
+    expect(violations[0]).toContain('## Same (line 3)');
+    expect(violations[0]).toContain('5 LOC');
+  });
 });
 
 describe('parseSectionLineCounts (CHECK_TS_SECTION_PATTERN boundary)', () => {
