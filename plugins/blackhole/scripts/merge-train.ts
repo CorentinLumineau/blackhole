@@ -5,8 +5,8 @@ import {
   cancelledClearsOnLaterSkipFromConfig,
   ignoredChecksFromConfig,
   ignoredPathsFromConfig,
-  requiredChecksFromConfig,
   targetHealthPolicyFromConfig,
+  targetRequiredChecksFromConfig,
   type CiVerdict,
   type TargetHealthPolicy,
 } from './lib/merge-gate/ci-verdict.ts';
@@ -150,7 +150,9 @@ const step = (queuePath: string, deps: StepDeps): StepResult => {
   for (const queued of queue.prs) {
     if (chosen !== null) {
       if (queued.status === 'merged' || queued.status === 'dropped') continue;
-      const stored = queued.status === 'blocked' ? 'blocked' : queued.last_class === 'stuck' ? 'stuck' : null;
+      const stored = queued.status === 'blocked' || queued.last_class === 'blocked' ? 'blocked' : queued.last_class === 'stuck' ? 'stuck' : null;
+      // Its checks can pass and start again unseen, so the stuck timer starts over at the next read. One already stuck keeps it.
+      if (stored !== 'stuck') setEntry({ ...queued, gate_absent_since: null });
       classes.push(stored ? { pr: queued.pr, class: stored, reason: queued.last_reason ?? stored } : { pr: queued.pr, class: 'waiting', reason: `not read: #${chosen} merges first` });
       continue;
     }
@@ -275,7 +277,7 @@ export const makeDeps = (configPath: string): StepDeps => {
   if (owner === null || 'invalid' in owner || !primaryWorkflow) {
     throw new Error(owner && 'invalid' in owner ? owner.invalid : 'config decisions.owner_gate with gate_workflow is required');
   }
-  const required = requiredChecksFromConfig(config);
+  const { names: required, targetOnly } = targetRequiredChecksFromConfig(config);
   const ignored = ignoredChecksFromConfig(config);
   const clearsOnLaterSkip = cancelledClearsOnLaterSkipFromConfig(config);
   const ignoredPaths = ignoredPathsFromConfig(config);
@@ -286,7 +288,7 @@ export const makeDeps = (configPath: string): StepDeps => {
     now: () => new Date(),
     targetHealth: (repo, branch) =>
       evaluateTargetHealth(
-        { repo, branch, required, ignored, clearsOnLaterSkip, ignoredPaths, gateWorkflows: [primaryWorkflow, ...(owner.gate_workflows ?? [])] },
+        { repo, branch, required, targetOnly, ignored, clearsOnLaterSkip, ignoredPaths, gateWorkflows: [primaryWorkflow, ...(owner.gate_workflows ?? [])] },
         { viewBranchHeadSha, listCheckRunsSnapshot, listWorkflowRunsForSha, viewCommitSummary },
       ),
     targetHealthPolicy,

@@ -378,8 +378,10 @@
 | plans/plan-fix-merge-a-merge-sweep-merges-individually-green-prs-without-re-verifying-main.md | The file-backed merge train must not merge the next ready PR while the target branch's own checks are red, pending or unreadable. | plan | archived | on issue-close #2116 |
 | plans/plan-fix-merge-gate-cancelled-gate-runs-stale-owner-approvals-and-an-outdated-adr-050.md | fix(merge-gate): cancelled gate runs, stale owner approvals and an outdated ADR-050 line | plan | archived | on issue-close #2888 |
 | plans/plan-fix-merge-risk-a-change-to-a-local-action-under-github-actions-is-not-held-for-t.md | fix(merge-risk): a change to a local action under .github/actions is not held for the owner | plan | archived | on issue-close #3346 |
+| plans/plan-fix-merge-train-a-pr-the-step-does-not-read-can-be-reported-stuck-too-early-or-w.md | fix(merge-train): a PR the step does not read can be reported stuck too early, or waiting although it is blocked | plan | archived | on issue-close #3918 |
 | plans/plan-fix-peers-peer-campaigns-detect-is-clone-scoped-and-reports-solo-while-other-lan.md | peer-campaigns detect gains a forge leg (--issue) so an open PR, another lane's claim or a recent issue branch is a peer, not solo | plan | archived | on issue-close #2112 |
 | plans/plan-fix-pipeline-a-ci-verdict-does-not-outlive-its-commit-when-the-drain-cannot-read.md | The forge sync removes a CI watch of an older commit, and the review manifest entry names declared_at | plan | archived | on issue-close #3167 |
+| plans/plan-fix-pipeline-async-ci-mode-waits-on-a-pull-request-for-a-check-that-only-runs-on.md | fix(pipeline): async CI mode waits on a pull request for a check that only runs on the target branch | plan | archived | on issue-close #3899 |
 | plans/plan-fix-pipeline-review-follow-ups-of-the-async-ci-drain-and-the-gitlab-adapter-f-02.md | Review follow-ups of the async CI drain and the GitLab adapter: a moved head is unread, no deprecated glab flag, three texts | plan | archived | on issue-close #3161 |
 | plans/plan-fix-planner-a-quick-plan-for-a-ui-true-unsized-issue-skips-the-ui-interpretation.md | Make campaign-chains decide mode park a ui:true unsized issue whose plan lacks ui_gate or threat_screen_passed instead of returning implement | plan | archived | on issue-close #2079 |
 | plans/plan-fix-pr-resolve-merge-conflict-on-pr-2067-fix-tests-isolate-host-and-usage-env-va.md | Resolve the merge conflict on PR #2067 by one rebase onto main and regenerating documentation/INDEX.md | plan | archived | on issue-close #2104 |
@@ -476,6 +478,7 @@
 | plans/plan-kaizen-gitleaks-scan-sh-git-quoted-paths-bypass-gitleaksignore-gitleaks-toml-ref.md | [Kaizen] gitleaks-scan.sh: git-quoted paths bypass .gitleaksignore/.gitleaks.toml refusal | plan | archived | on issue-close #3892 |
 | plans/plan-kaizen-haspostacceptanceamendmentcitingissue-uses-substring-includes-allowing-71.md | [Kaizen] hasPostAcceptanceAmendmentCitingIssue uses substring includes(), allowing #7120 to satisfy a supersession check for #712 | plan | archived | on issue-close #3849 |
 | plans/plan-kaizen-install-hook-sh-crashes-with-not-a-directory-in-any-linked-git-worktree.md | [Kaizen] install-hook.sh: crashes with "Not a directory" in any linked git worktree | plan | archived | on issue-close #3894 |
+| plans/plan-kaizen-launch-summary-says-a-pinned-floor-waits-for-the-line-to-rise-while-its-v.md | [Kaizen] launch summary says a pinned floor waits for the line to rise while its verdict is STOP-CAMPAIGN | plan | archived | on issue-close #3908 |
 | plans/plan-kaizen-loop-silent-catches.md | [Kaizen] loop silent-catches | plan | archived | on issue-close #2810 |
 | plans/plan-kaizen-n-1-git-update-ref-subprocesses-per-open-pr-in-originpullheads-plus-uncac.md | The fake forge reads the heads and writes the refs of all open pull requests with a fixed number of git processes | plan | archived | on issue-close #3277 |
 | plans/plan-kaizen-nested-o-i-m-loop-in-closecandidates-compiles-regexp-and-re-parses-every.md | closeCandidates reads each merged pull request once instead of once per open issue | plan | archived | on issue-close #3225 |
@@ -555,6 +558,7 @@
 | plans/plan-pr-merge-gate-dependency-ordering.md | Implementation plan for ADR-005's PR merge-gate and dependency ordering | plan | current | on file change |
 | plans/plan-pretooluse-outside-worktree-guard-denies-every-write-edit-in-non-campaign-intera.md | Standard-track plan for issue #729 -- union cwd own git toplevel into the PreToolUse write-containment root set plus an opt-in BLACKHOLE_SCRATCHPAD_DIR override, closing the outside-worktree false-deny for non-campaign interactive sessions | plan | archived | on file change |
 | plans/plan-pretooluse-validator-exited-1-before-producing-a-decision-the-call-was-allowed-f.md | Standard-track plan for issue #893 — turn-start ingestion of PreToolUse fail-open hook events into the findings ledger with owner-ruled per-class (vcode, pattern_id, worktree) identity, occurrence counting, open-only dedup, occurrences/last_seen_at rendering with severity+recency sort, archive-then-delete of consumed events, and a diagnosable error-tier detail — resolves ADR-042's design-approval gate (A′, owner ruling) | plan | current | on ADR-042 amendment, or on ledger dedup-key changes |
+| plans/plan-question-wave-plan-may-one-issue-with-a-single-concern-be-refused-because-its-pl.md | question(wave-plan): may one issue with a single concern be refused because its plan is large? | plan | archived | on issue-close #3190 |
 | plans/plan-ratio-based-linearity-tests.md | Replace absolute wall-clock budgets in the hook-guard 'parsers stay linear' tests with one shared n-vs-4n growth-ratio helper, proven by mutation and load evidence (test files and one helper only) | plan | current | on file change |
 | plans/plan-record-route-accepts-the-router-adoption-trigger.md | record-route.ts accepts the router adoption trigger: add adoption to TRIGGERS (issue #2653) | plan | archived | on issue-close #2653 |
 | plans/plan-refactor-argv-flags-extract-the-repeated-valueless-empty-flag-shape-check-into-s.md | refactor(argv-flags): extract the repeated valueless/empty flag shape check into scripts/lib/argv-flags.ts | plan | archived | on issue-close #3726 |
@@ -906,10 +910,12 @@
 | reviews/review-fix-merge-a-merge-sweep-merges-individually-green-prs-without-re-verifying-main.md | Review artifact for issue #2116 (LGTM) | review | current | on file change |
 | reviews/review-fix-merge-gate-review-artifact-content-verification-against-live-ledger.md | Review artifact for issue #806 (LGTM, 2 deferred WARN) | review | current | on file change |
 | reviews/review-fix-merge-risk-a-change-to-a-local-action-under-github-actions-is-not-held-for-t.md | Review artifact for issue #3346 (LGTM) | review | current | on file change |
+| reviews/review-fix-merge-train-a-pr-the-step-does-not-read-can-be-reported-stuck-too-early-or-w.md | Review artifact for issue #3918 (LGTM) | review | current | on file change |
 | reviews/review-fix-orchestrator-refresh-main-clone-from-origin-main-post-merge-and-turn-start.md | Review artifact for issue #792 (LGTM, 1 deferred WARN) | review | current | on file change |
 | reviews/review-fix-pace-gate-catchup-burn-asap-no-longer-blocked-by-compartment-stop-new.md | Review artifact for issue #1775 (LGTM) | review | current | on file change |
 | reviews/review-fix-peers-peer-campaigns-detect-is-clone-scoped-and-reports-solo-while-other-lan.md | Review artifact for issue #2112 (LGTM) | review | current | on file change |
 | reviews/review-fix-pipeline-a-ci-verdict-does-not-outlive-its-commit-when-the-drain-cannot-read.md | Review artifact for issue #3167 (LGTM) | review | current | on file change |
+| reviews/review-fix-pipeline-async-ci-mode-waits-on-a-pull-request-for-a-check-that-only-runs-on.md | Review artifact for issue #3899 (LGTM) | review | current | on file change |
 | reviews/review-fix-pipeline-ci-fix-rounds-count-toward-the-round-limit-and-stop-at-it-f-02130.md | Review artifact for issue #3165 (LGTM after fixes) | review | current | on file change |
 | reviews/review-fix-pipeline-review-follow-ups-of-the-async-ci-drain-and-the-gitlab-adapter-f-02.md | Review artifact for issue #3161 (LGTM) | review | current | on file change |
 | reviews/review-fix-plan-template-generalize-facts-ts-literal-bump-prohibition.md | Review artifact for issue #769 (LGTM) | review | current | on file change |
@@ -981,6 +987,7 @@
 | reviews/review-kaizen-guardfor-re-reads-queue-json-and-re-spawns-git-for-each-ref-per-issue-in.md | Review artifact for issue #3251 (LGTM) | review | current | on file change |
 | reviews/review-kaizen-haspostacceptanceamendmentcitingissue-uses-substring-includes-allowing-71.md | Review artifact for issue #3849 (LGTM) | review | current | on file change |
 | reviews/review-kaizen-install-hook-sh-crashes-with-not-a-directory-in-any-linked-git-worktree.md | Review artifact for issue #3894 (LGTM) | review | current | on file change |
+| reviews/review-kaizen-launch-summary-says-a-pinned-floor-waits-for-the-line-to-rise-while-its-v.md | Review artifact for issue #3908 (LGTM) | review | current | on file change |
 | reviews/review-kaizen-liveops-createissue-in-audit-route-ts-spawns-gh-label-create-force-on-eve.md | Review artifact for issue #3263 (LGTM) | review | current | on file change |
 | reviews/review-kaizen-n-1-git-cat-file-blob-subprocess-spawn-per-state-file-in-pullstate-and-ta.md | Review artifact for issue #3222 (LGTM) | review | current | on file change |
 | reviews/review-kaizen-n-1-git-ls-remote-network-round-trip-per-merged-branch-inside-sweepmerged.md | Review artifact for issue #3223 (LGTM) | review | current | on file change |
@@ -1029,6 +1036,7 @@
 | reviews/review-perf-state-the-state-write-guard-loads-the-planner-and-the-forge-layer-in-every.md | Review artifact for issue #2929 (LGTM) | review | current | on file change |
 | reviews/review-plugin-cache-1-14-0-lacks-scripts-record-review-ts-that-orchestrator-prompts-cal.md | Review artifact for issue #2659 (LGTM) | review | current | on file change |
 | reviews/review-pr-lint-v-e2e-01-compare-the-baseline-against-the-checkout-s-merge-base-not-the.md | Review artifact for issue #2575 (LGTM) | review | current | on file change |
+| reviews/review-question-wave-plan-may-one-issue-with-a-single-concern-be-refused-because-its-pl.md | Review artifact for issue #3190 (LGTM) | review | current | on file change |
 | reviews/review-record-408-s-reversal-of-adr-007-r3-supersession-rule-with-declared-phrase-scan.md | Review artifact for issue #712 (LGTM) | review | current | on file change |
 | reviews/review-refactor-argv-flags-extract-the-repeated-valueless-empty-flag-shape-check-into-s.md | Review artifact for issue #3726 (LGTM) | review | current | on file change |
 | reviews/review-refactor-build-named-flags-plumbing-for-build-targets-v-tree-01-tree-registry-ch.md | Review artifact for issue #724 (LGTM, 2 deferred WARN) | review | current | on file change |

@@ -309,14 +309,8 @@ describe('checkProposal R6 oversized unit', () => {
   const over = { 'r#1': { files: 13, domains: 4, tasks: 13 } };
   const ctx = { sizing: PR_SIZING_DEFAULTS, plans: over };
 
-  test('a unit whose plan is over budget is refused at implement, naming R6 and the budget', () => {
-    const r = checkProposal(input(sized), { units: [unit(1, 'implement')] }, ctx);
-    expect(named(r, 'R6')).toEqual(['r#1', 'r#1', 'r#1']);
-    expect(r.violations.filter((v) => v.rule === 'R6').map((v) => v.message).join('\n')).toContain('max_files');
-  });
-
-  test('the same unit at the plan step is not judged', () => {
-    expect(rules(checkProposal(input(sized), { units: [unit(1, 'plan')] }, ctx))).not.toContain('R6');
+  test('one issue whose plan is over budget is not refused at implement', () => {
+    expect(rules(checkProposal(input(sized), { units: [unit(1, 'implement')] }, ctx))).not.toContain('R6');
   });
 
   test('a lone size:xl with no plan is not refused on its label', () => {
@@ -419,11 +413,21 @@ describe('checkProposal R6 per-initiative budget', () => {
     expect(at(8, true)).toContain('max_loc');
   });
 
-  test('a lone issue of an initiative keeps the global limit on plan tasks', () => {
-    const plans = { 'r#1': { files: 1, domains: 1, tasks: 13 } };
-    const alone = checkProposal(milestone(true, [1]), { units: [unit(1, 'implement')] }, { sizing: PR_SIZING_DEFAULTS, plans }).violations;
-    expect(alone.filter((v) => v.rule === 'R6').map((v) => v.message).join()).toContain('max_criteria');
-    expect(r6(PR_SIZING_DEFAULTS, true, plans)).toBe('');
+  test('a group whose plan is over budget is refused at implement, naming R6 and the budget, and not at the plan step', () => {
+    const plans = { 'r#1': { files: 13, domains: 4, tasks: 61 } };
+    const at = (step: string) => checkProposal(milestone(true), { units: [unit(1, step)] }, { sizing: PR_SIZING_DEFAULTS, plans });
+    expect(named(at('implement'), 'R6')).toEqual(['r#1', 'r#1', 'r#1']);
+    for (const budget of ['max_files', 'max_domains', 'max_criteria']) expect(r6(PR_SIZING_DEFAULTS, true, plans)).toContain(budget);
+    expect(rules(at('plan'))).not.toContain('R6');
+  });
+
+  test('a group may hold more plan tasks than the limit of one issue', () => {
+    expect(r6(PR_SIZING_DEFAULTS, true, { 'r#1': { files: 1, domains: 1, tasks: 13 } })).toBe('');
+  });
+
+  test('a milestone of one issue is not refused on its plan', () => {
+    const plans = { 'r#1': { files: 13, domains: 4, tasks: 13 } };
+    expect(rules(checkProposal(milestone(true, [1]), { units: [unit(1, 'implement')] }, { sizing: PR_SIZING_DEFAULTS, plans }))).not.toContain('R6');
   });
 
   test('a tighter override refuses a unit the global budget accepts', () => {

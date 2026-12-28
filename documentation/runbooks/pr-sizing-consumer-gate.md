@@ -117,8 +117,9 @@ owner decision; the owner reads it before deciding whether to leave `mode: issue
 `max_issues` for that initiative's milestone PRs. Each value is a positive integer bounded by a hard
 ceiling: `1200` lines, `24` files, `20` issues. Without an override a milestone keeps the fixed budgets of
 `600` lines, `12` files and `3` domains, has no limit on its number of issues and may hold `60` acceptance
-criteria (`MILESTONE_BUDGETS`), so `max_issues` here only makes milestones smaller. A milestone of one
-issue keeps the global `max_criteria` (`12`) for its plan tasks. A
+criteria (`MILESTONE_BUDGETS`), so `max_issues` here only makes milestones smaller. The plan of a
+milestone of one issue is measured against the global `max_criteria` (`12`) for its tasks, as an advisory
+only: R6 refuses a unit of two or more issues, never one issue. A
 value above its ceiling, a non-integer, or any other key under an initiative is refused, never
 clamped. `bun run doctor` reports the refusal as `D-PRSIZING-01` with the exact key path, for
 example `wave_scheduling.pr_sizing.initiatives.<id>.max_files: exceeds hard ceiling 24, got 30`.

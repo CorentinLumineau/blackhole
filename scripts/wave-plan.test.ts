@@ -323,13 +323,10 @@ describe('wave-plan check R6', () => {
     return ['--proposal', JSON.stringify({ units: plan.units })];
   };
 
-  test('an implement unit whose plan touches 13 files is refused with R6 and max_files, writing no receipt', () => {
+  test('one issue whose plan touches 13 files is accepted at implement', () => {
     const dir = dirWithPlan(13);
-    const r = run('check', '--campaign-dir', dir, ...GATES, ...implementProposal(dir));
-    expect(r.code).toBe(1);
-    expect(r.err).toContain('R6');
-    expect(r.err).toContain('max_files');
-    expect(fs.existsSync(path.join(dir, 'wave-receipt.json'))).toBe(false);
+    expect(run('check', '--campaign-dir', dir, ...GATES, ...implementProposal(dir)).code).toBe(0);
+    expect(fs.existsSync(path.join(dir, 'wave-receipt.json'))).toBe(true);
   });
 
   test('a plan within budget, or no plan file, is accepted', () => {
@@ -337,13 +334,6 @@ describe('wave-plan check R6', () => {
     expect(run('check', '--campaign-dir', within, ...GATES, ...implementProposal(within)).code).toBe(0);
     const none = campaign(heavy);
     expect(run('check', '--campaign-dir', none, ...GATES, ...implementProposal(none)).code).toBe(0);
-  });
-
-  test('a retired max_files in the campaign config is ignored, so the 13-file plan is still refused', () => {
-    const dir = dirWithPlan(13, { repo: 'o/a', docs_governance: { enabled: false }, parallel_max: 4, wave_scheduling: { pr_sizing: { max_files: 20 } } });
-    const r = run('check', '--campaign-dir', dir, ...GATES, ...implementProposal(dir));
-    expect(r.code).toBe(1);
-    expect(r.err).toContain('max_files');
   });
 
   test('an invalid pr_sizing block exits 2', () => {
@@ -492,6 +482,22 @@ describe('wave-plan check groups (R6)', () => {
     const { units } = separate(dir);
     expect(units.map((u: { id: string }) => u.id)).toEqual(['o/a#1', 'o/a#2']);
     expect(run('check', '--campaign-dir', dir, ...GATES, '--proposal', JSON.stringify({ units })).code).toBe(0);
+  });
+
+  test('a group whose plan touches 13 files is refused with R6 and max_files, also under a retired max_files in the config', () => {
+    for (const retired of [{}, { max_files: 20 }]) {
+      const dir = campaign(pair, { ...MILESTONE, wave_scheduling: { pr_sizing: { ...MILESTONE.wave_scheduling.pr_sizing, ...retired } } });
+      fs.mkdirSync(path.join(dir, 'plans'));
+      const touch = Array.from({ length: 13 }, (_, i) => `- \`scripts/f${i}.ts\``).join('\n');
+      fs.writeFileSync(path.join(dir, 'plans', 'issue-1.md'), `## Touch-Paths\n${touch}\n\n## Task Breakdown\n- [ ] **T0** a\n`);
+      const { units } = separate(dir);
+      expect(units).toHaveLength(1);
+      const r = run('check', '--campaign-dir', dir, ...GATES, '--proposal', JSON.stringify({ units }));
+      expect(r.code).toBe(1);
+      expect(r.err).toContain('R6');
+      expect(r.err).toContain('max_files');
+      expect(fs.existsSync(path.join(dir, 'wave-receipt.json'))).toBe(false);
+    }
   });
 
   test('a multi-member group unit trips R6 max_criteria at implement from its plan tasks', () => {

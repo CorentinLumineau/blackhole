@@ -3,7 +3,7 @@ import * as path from 'path';
 import { root, read, type CheckResult } from './check-utils.ts';
 import { readJsonFile } from '../lib/fs.ts';
 import { PHASE_NAMES, PHASE_PLAYBOOK_FILES } from '../lib/build/facts.ts';
-import { walkMdFilesAbs } from '../lib/check-common.ts';
+import { expandVcodeTableKey, parseVcodeTableRows, walkMdFilesAbs } from '../lib/check-common.ts';
 import type { QueueIssue } from '../lib/campaign-status/types.ts';
 
 // ADR-007 T5/R2' — playbook.check.ts: cross-cutting playbook/harness self-consistency checks
@@ -68,8 +68,7 @@ export const vcodeCorpus = (dir: string): string =>
     .join('\n');
 
 export const validateVcodeReferences = (vcodesContent: string, corpus: string): CheckResult => {
-  const codeMatches = [...vcodesContent.matchAll(/\| (V-[A-Z]+-\d+)/g)];
-  const codes = new Set(codeMatches.map((m) => m[1]));
+  const codes = new Set(parseVcodeTableRows(vcodesContent).flatMap((r) => expandVcodeTableKey(r.code)));
 
   const unreferenced: string[] = [];
   for (const code of codes) {

@@ -249,11 +249,12 @@ export function decisionsRow(config: Record<string, unknown>, waiting: number | 
 export function buildLaunchSummary({ report, config, budget, statusPage, catchup, peers, queue, release, printOnly, accountWindows }: LaunchSummaryInput): LaunchRow[] {
   const floorBudget = catchup && !('invalid' in catchup) ? catchup.budget : undefined;
   const catchupCap = catchup && !('invalid' in catchup) ? (catchup.parallelMax ?? null) : null;
+  const pinned = catchup !== undefined && !('invalid' in catchup) && catchup.pinned === true;
   const lane = (catchup && !('invalid' in catchup) ? catchup.preset.lane : null) ?? readLaneConfig(config).lane;
   return [
     scopeRow(report, config), orderRow(), roadmapRow(queue, config), mergeRow(config.merge_mode),
     catchup ? pacingRow(catchup) : runPacingRow(config, budget),
-    budgetRow(budget, config, floorBudget, catchupCap, report.run?.route?.worker_cap ?? null), statusPageRow(statusPage), kaizenRow(config),
+    budgetRow(budget, config, floorBudget, catchupCap, report.run?.route?.worker_cap ?? null, pinned), statusPageRow(statusPage), kaizenRow(config),
     ...[releaseContractRow(config, release ?? null)].filter((r): r is LaunchRow => r !== null),
     autonomyRow(config), resourcePolicyRow(), waveSchedulingRow(config),
     withAccountNote(peersRow(config, peers), accountWindows, lane), decisionsRow(config, report.run ? report.run.parked : 0, printOnly), otherConfigRow(config),

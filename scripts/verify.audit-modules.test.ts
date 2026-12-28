@@ -293,6 +293,11 @@ describe('findOnDemandStubDrift (leg D)', () => {
     expect(findOnDemandStubDrift(STUB_SRC, STUB_MODULES)).toEqual([]);
   });
 
+  test('green — a stub names codes of a family that ends in a digit', () => {
+    const src = STUB_SRC.replace('`V-BETA-01/02`', '`V-S3-01/02`');
+    expect(findOnDemandStubDrift(src, [STUB_MODULES[0]!, onDemand('02-beta.md', 'Beta Audit', ['V-S3-01', 'V-S3-02'])])).toEqual([]);
+  });
+
   test('red — a module with no stub heading is reported by file name', () => {
     const errors = findOnDemandStubDrift(STUB_SRC, [...STUB_MODULES, onDemand('03-gamma.md', 'Gamma Audit', [])]);
     expect(errors).toHaveLength(1);
