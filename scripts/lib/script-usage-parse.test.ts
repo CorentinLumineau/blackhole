@@ -189,6 +189,23 @@ describe('several calls on one line', () => {
     expect(calls.map((c) => [c.script, c.flags])).toEqual([['a', ['--one']], ['b', ['--two']]]);
   });
 
+  test.each([
+    ['a quoted path', 'bun run "$ROOT"/scripts/b.ts'],
+    ['a wholly quoted path', 'bun run "$ROOT/scripts/b.ts"'],
+    ['a quoted --cwd value', 'bun run --cwd "$ROOT" scripts/b.ts'],
+  ])('a following call with %s ends the arguments of the call before it', (_case, next) => {
+    const flagsOf = (...lines: string[]) => extractScriptCalls(fence(...lines)).map((c) => [c.script, c.flags]);
+    const expected = [['a', ['--one']], ['b', ['--two']]];
+    expect(flagsOf(`bun run scripts/a.ts --one || ${next} --two`)).toEqual(expected);
+    expect(flagsOf('bun run scripts/a.ts --one \\', `  || ${next} --two`)).toEqual(expected);
+    expect(flagsOf(`x=$(bun run scripts/a.ts --one || ${next} --two)`)).toEqual(expected);
+  });
+
+  test('a nested call with a quoted path does not end the outer call', () => {
+    const calls = extractScriptCalls(fence('bun run scripts/tool.ts --id $(bun run "$ROOT"/scripts/a.ts --one) --must 1'));
+    expect(calls.map((c) => [c.script, c.flags])).toEqual([['tool', ['--id', '--must']], ['a', ['--one']]]);
+  });
+
   test('a drift in a later call is reported with its script and line', () => {
     const md = 'intro\n`bun run scripts/a.ts --one` and `bun run scripts/tool.ts`';
     expect(scanScriptCalls(md, usage).drifts).toEqual(['md:2 scripts/tool.ts: missing required flag --must']);
