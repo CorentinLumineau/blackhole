@@ -1,6 +1,7 @@
 import * as fs from 'fs';
 import * as path from 'path';
 import { read, root, type CheckResult } from './check-utils.ts';
+import { walkMdFilesAbs } from '../lib/check-common.ts';
 import { headingSectionsOnce } from '../lib/markdown-headings.ts';
 
 // Issue #478 — stop mode: drain default + --abandon tier (#476 leg A).
@@ -143,6 +144,17 @@ export const findSpawnSitesMissingUsageGate = (files: { path: string; content: s
 };
 
 const SPAWN_SITE_DIRS = ['src/references', 'src/agents'];
+
+/** Every `.md` file of the spawn-site directories, repo-relative (POSIX), in sorted order. */
+export const spawnSiteFiles = (repoRoot: string = root): { path: string; content: string }[] =>
+  SPAWN_SITE_DIRS.flatMap((dir) =>
+    walkMdFilesAbs(path.join(repoRoot, dir)).map((abs) => path.relative(repoRoot, abs).replace(/\\/g, '/')),
+  )
+    .sort()
+    .map((rel) => ({
+      path: rel,
+      content: repoRoot === root ? read(rel) : fs.readFileSync(path.join(repoRoot, rel), 'utf-8'),
+    }));
 // The three pattern spawn sites must each cite the usage gate, so a deleted citation cannot pass
 // the block rule above by also deleting the pace-gate one.
 const PATTERN_SPAWN_SITES = ['src/references/orchestrator-runtime.md', 'src/references/claude-code-native.md', 'src/references/project-thread-mode.md', 'src/references/phase-catchup.md'];
@@ -195,20 +207,17 @@ export const checkStopModeWiring = (): CheckResult => {
 };
 
 // V-STOP-03: the usage gate is wired into every spawn round and its stop is a drain-and-wake pause.
-export const checkUsageGateWiring = (): CheckResult => {
-  const files = SPAWN_SITE_DIRS.flatMap((dir) =>
-    fs
-      .readdirSync(path.join(root, dir))
-      .filter((name) => name.endsWith('.md'))
-      .map((name) => ({ path: `${dir}/${name}`, content: read(`${dir}/${name}`) })),
-  );
+export const checkUsageGateWiring = (repoRoot: string = root): CheckResult => {
+  const readSite = (rel: string) =>
+    repoRoot === root ? read(rel) : fs.readFileSync(path.join(repoRoot, rel), 'utf-8');
+  const files = spawnSiteFiles(repoRoot);
   const errors = findSpawnSitesMissingUsageGate(files);
   for (const site of PATTERN_SPAWN_SITES) {
-    if (!read(site).includes('usage-budget.ts')) errors.push(`${site} does not cite usage-budget.ts`);
+    if (!readSite(site).includes('usage-budget.ts')) errors.push(`${site} does not cite usage-budget.ts`);
   }
-  if (!read('src/references/phase-catchup.md').includes('--floor')) errors.push('phase-catchup.md does not cite --floor');
-  errors.push(...findUsageStopViolations(read('src/references/phase-stop.md')));
-  errors.push(...findUsageRuntimeViolations(read('src/references/orchestrator-runtime.md')));
+  if (!readSite('src/references/phase-catchup.md').includes('--floor')) errors.push('phase-catchup.md does not cite --floor');
+  errors.push(...findUsageStopViolations(readSite('src/references/phase-stop.md')));
+  errors.push(...findUsageRuntimeViolations(readSite('src/references/orchestrator-runtime.md')));
   if (errors.length) return { id: 'V-STOP-03', ok: false, detail: errors.join('; ') };
   return { id: 'V-STOP-03', ok: true };
 };
