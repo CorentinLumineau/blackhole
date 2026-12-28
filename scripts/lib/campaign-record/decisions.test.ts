@@ -83,6 +83,46 @@ describe('campaign-record/decisions', () => {
     });
   });
 
+  test('handleResolve rejects invalid --date before publishing on state_store: branch campaigns', () => {
+    withCampaign((campaignDir) => {
+      const now = new Date('2026-06-01T12:00:00Z');
+      fs.writeFileSync(path.join(campaignDir, 'run-context.json'), JSON.stringify({ route: { state_store: 'branch' } }));
+      handlePark(
+        parseFlags([
+          '--question', 'Ship v2?',
+          '--options', 'Yes: ships now|No',
+          '--recommended', 'Yes',
+          '--refs', '12',
+          '--campaign-dir', campaignDir,
+        ]),
+        now,
+        () => '',
+        noopPublish,
+      );
+
+      const pendingPath = path.join(campaignDir, 'pending-decisions.json');
+      const pendingBefore = fs.readFileSync(pendingPath, 'utf8');
+      const publishCalls: string[] = [];
+      const trackingPublish: Publisher = (_dir, message) => {
+        publishCalls.push(message);
+        return { status: 'none', target: null };
+      };
+
+      expect(() =>
+        handleResolve(
+          parseFlags(['--id', 'PD-1', '--answer', 'Yes', '--date', 'bad-date', '--campaign-dir', campaignDir]),
+          now,
+          () => '',
+          trackingPublish,
+        ),
+      ).toThrow('--date must be YYYY-MM-DD, got "bad-date".');
+
+      expect(publishCalls).toEqual([]);
+      expect(fs.readFileSync(pendingPath, 'utf8')).toBe(pendingBefore);
+      expect(fs.existsSync(path.join(campaignDir, 'owner-decisions.json'))).toBe(false);
+    });
+  });
+
   test('designTargets, parkWaitingDesigns, and conceptApprovalsForResolve enforce design gates', () => {
     withCampaign((campaignDir) => {
       const issues = {
