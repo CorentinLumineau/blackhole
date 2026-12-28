@@ -281,12 +281,15 @@ describe('spikePrintCommand', () => {
     expect(cmd).toContain('--max-budget-usd 0.25');
     expect(cmd).toContain('--model sonnet');
     expect(cmd).toContain('e2e/live/sandbox/repo');
-    expect(cmd.match(/--plugin-dir "\$PLUGIN"/g)).toHaveLength(1);
+    const claudeLines = cmd.split('\n').filter((l) => l.startsWith('claude '));
+    expect(claudeLines).toHaveLength(2);
+    expect(claudeLines[0]).not.toContain('--plugin-dir');
+    expect(claudeLines[1]).toContain('--plugin-dir "$PLUGIN"');
   });
   test('records each exit code in a file and hands both captures to --check', () => {
     expect(cmd).toContain('spike-baseline.exit');
     expect(cmd).toContain('spike-plugin.exit');
-    expect(cmd).toContain('spike --check spike-baseline.jsonl spike-plugin.jsonl');
+    expect(cmd).toContain('spike --check spike-baseline.jsonl spike-plugin.jsonl --plugin-dir "$PLUGIN"');
   });
   test('the CLI prints it for `spike --print` without spawning claude', () => {
     const res = spawnSync(process.execPath, ['run', path.join(CHECKOUT_ROOT, 'scripts', 'e2e-live.ts'), 'spike', '--print'], { encoding: 'utf8', env: { ...process.env, PATH: '/nonexistent-bin:/usr/bin:/bin' }, cwd: CHECKOUT_ROOT });
