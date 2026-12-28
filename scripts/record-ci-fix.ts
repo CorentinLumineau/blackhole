@@ -1,7 +1,7 @@
 #!/usr/bin/env bun
 import * as fs from 'fs';
 import * as path from 'path';
-import { booleanFlag, parseFlags, unknownFlagKeys } from './lib/argv-flags.ts';
+import { booleanFlag, parseFlags, unknownFlagKeys, validateFlagShape } from './lib/argv-flags.ts';
 import { readJsonFile } from './lib/fs.ts';
 import { planRecordCiFix } from './lib/record-ci-fix.ts';
 import { installStateFile } from './lib/state-write-guard.ts';
@@ -16,8 +16,8 @@ const USAGE =
   'usage: bun run --cwd <plugin root> scripts/record-ci-fix.ts --campaign-dir <abs .blackhole> --issue <N> --pr <P> --head <sha> --diagnosis-file <path> [--environment-rerun-used]';
 
 const VALUE_FLAGS = ['campaign-dir', 'issue', 'pr', 'head', 'diagnosis-file'] as const;
-const KNOWN_FLAGS = [...VALUE_FLAGS, 'environment-rerun-used'] as const;
-const VALUE_FLAG_SET: ReadonlySet<string> = new Set(VALUE_FLAGS);
+const BOOLEAN_FLAGS = ['environment-rerun-used'] as const;
+const KNOWN_FLAGS = [...VALUE_FLAGS, ...BOOLEAN_FLAGS] as const;
 
 function usage(message: string): never {
   console.error(`record-ci-fix: ${message}\n${USAGE}`);
@@ -32,34 +32,13 @@ function fail(message: string): never {
 const positive = (value: unknown): number =>
   typeof value === 'string' && /^[1-9]\d*$/.test(value) ? Number(value) : 0;
 
-const validateArgv = (argv: string[], onError: (message: string) => never): void => {
-  for (let i = 0; i < argv.length; i += 1) {
-    const arg = argv[i]!;
-    if (arg === '--' || !arg.startsWith('--')) onError(`unexpected argument: ${arg}`);
-    const key = arg.slice(2);
-    if (VALUE_FLAG_SET.has(key)) {
-      const next = argv[i + 1];
-      if (next === undefined || next.startsWith('--') || next.trim() === '') {
-        onError(`--${key} requires a non-empty value`);
-      }
-      i += 1;
-    } else if (key === 'environment-rerun-used') {
-      const next = argv[i + 1];
-      if (next !== undefined && !next.startsWith('--')) {
-        onError('--environment-rerun-used takes no value');
-      }
-    } else {
-      onError(`unknown flag(s): ${arg}`);
-    }
-  }
-};
-
 export function main(argv: string[] = process.argv.slice(2)): void {
   const flags = parseFlags(argv);
   const unknown = unknownFlagKeys(flags, [...KNOWN_FLAGS]);
   if (unknown.length > 0) usage(`unknown flag(s): ${unknown.map((k) => `--${k}`).join(', ')}`);
   const environmentRerunUsed = booleanFlag(flags, 'environment-rerun-used', usage);
-  validateArgv(argv, usage);
+  const shapeError = validateFlagShape(argv, { valueFlags: VALUE_FLAGS, booleanFlags: BOOLEAN_FLAGS });
+  if (shapeError) usage(shapeError);
 
   const issue = positive(flags.issue);
   const pr = positive(flags.pr);
