@@ -43,6 +43,73 @@ describe('attributionLines', () => {
   test('without fence skipping, as for a commit message, a line inside a fence counts too', () => {
     expect(attributionLines('fix\n```\nCo-Authored-By: Claude <x>\n```', { skipFences: false })).toEqual(['Co-Authored-By: Claude <x>']);
   });
+
+  test('inline triple-backtick span before a trailer and later fenced block does not bypass detection', () => {
+    const text = ['```foo```', 'Co-Authored-By: Claude <noreply@anthropic.com>', '```ts', 'const x = 1;', '```'].join('\n');
+    expect(attributionLines(text)).toEqual(['Co-Authored-By: Claude <noreply@anthropic.com>']);
+  });
+
+  test('a fenced block line with an info string does not close an unclosed stray fence to swallow a trailer', () => {
+    const text = ['```', 'Co-Authored-By: Claude <noreply@anthropic.com>', '```ts', 'const x = 1;'].join('\n');
+    expect(attributionLines(text)).toEqual(['Co-Authored-By: Claude <noreply@anthropic.com>']);
+  });
+
+  test('an inner fenced example with an info string does not prematurely close an outer fence', () => {
+    const text = [
+      '```markdown',
+      '```ts',
+      'Co-Authored-By: Claude <noreply@anthropic.com>',
+      '```',
+    ].join('\n');
+    expect(attributionLines(text)).toEqual([]);
+  });
+
+  test('opening backtick fence rejects backticks in its info string, while tilde fence allows any info string', () => {
+    const backtickWithInfoBacktick = [
+      '```ts `inline`',
+      'Co-Authored-By: Claude <a@example.com>',
+      '```',
+    ].join('\n');
+    expect(attributionLines(backtickWithInfoBacktick)).toEqual(['Co-Authored-By: Claude <a@example.com>']);
+
+    const tildeWithBackticksAndTildes = [
+      '~~~md `inline` ~~~',
+      'Co-Authored-By: Claude <b@example.com>',
+      '~~~',
+    ].join('\n');
+    expect(attributionLines(tildeWithBackticksAndTildes)).toEqual([]);
+  });
+
+  test('closing fence must match fence character, have no trailing content, and be at least as long', () => {
+    const nestedFourBackticks = [
+      '````markdown',
+      '```ts',
+      'const x = 1;',
+      '```',
+      'Co-Authored-By: Claude <inside@example.com>',
+      '`````',
+      'Co-Authored-By: Claude <outside@example.com>',
+    ].join('\n');
+    expect(attributionLines(nestedFourBackticks)).toEqual(['Co-Authored-By: Claude <outside@example.com>']);
+
+    const tildeNotClosedByBackticks = [
+      '~~~',
+      'Co-Authored-By: Claude <still-inside@example.com>',
+      '```',
+      '~~~~ info',
+      'Generated with Claude Code',
+      '~~~~',
+      'Co-Authored-By: Claude <after@example.com>',
+    ].join('\n');
+    expect(attributionLines(tildeNotClosedByBackticks)).toEqual(['Co-Authored-By: Claude <after@example.com>']);
+
+    const backtickNotClosedByTildes = [
+      '```',
+      'Co-Authored-By: Claude <unclosed@example.com>',
+      '~~~',
+    ].join('\n');
+    expect(attributionLines(backtickNotClosedByTildes)).toEqual(['Co-Authored-By: Claude <unclosed@example.com>']);
+  });
 });
 
 
