@@ -177,6 +177,60 @@ describe('runPluginEvals', () => {
       expect(res.reasons).toEqual(['eval-schema-unknown']);
     });
   });
+
+  test('resolves a relative jsonPath before spawning claude so results are not lost to evalWork cwd', () => {
+    withTempDir('e2e-eval-rel', (tmp) => {
+      const { pluginDir, evalsDir } = setupDirs(tmp);
+      const relJsonPath = `e2e-eval-rel-${process.pid}-${Date.now()}.json`;
+      const absJsonPath = path.resolve(relJsonPath);
+      const argsLog = path.join(tmp, 'args.log');
+      try {
+        const res = runPluginEvals({
+          pluginDir,
+          evalsDir,
+          ablation: 'with-without',
+          maxCostUsd: 1.5,
+          model: 'm',
+          jsonPath: relJsonPath,
+          env: stubEvalEnv(tmp, { jsonFile: evalFixture(tmp), exitCode: 0, argsLog }),
+        });
+        const argv = fs.readFileSync(argsLog, 'utf8').trim().split(' ');
+        const jsonArgIndex = argv.indexOf('--json');
+        expect(jsonArgIndex).toBeGreaterThan(-1);
+        expect(argv[jsonArgIndex + 1]).toBe(absJsonPath);
+        expect(fs.existsSync(absJsonPath)).toBe(true);
+        expect(res.reasons).toEqual([]);
+        expect(res.costUsd).toBeCloseTo(0.5);
+        expect(res.evals).toEqual({
+          status: 'ran',
+          ablation: 'with-without',
+          cases: [{ name: 'planner/basic', score: 0.9, pass_rate: 1, baseline_delta: 0.4 }],
+        });
+      } finally {
+        fs.rmSync(absJsonPath, { force: true });
+      }
+    });
+  });
+
+  test('removes a pre-existing stale jsonPath before running so missing output is not masked', () => {
+    withTempDir('e2e-eval-stale', (tmp) => {
+      const { pluginDir, evalsDir, jsonPath } = setupDirs(tmp);
+      fs.copyFileSync(evalFixture(tmp), jsonPath);
+      const res = runPluginEvals({
+        pluginDir,
+        evalsDir,
+        ablation: 'with-without',
+        maxCostUsd: 1,
+        model: 'm',
+        jsonPath,
+        env: stubEvalEnv(tmp, { exitCode: 0 }),
+      });
+      expect(fs.existsSync(jsonPath)).toBe(false);
+      expect(res.reasons).toContain('eval-no-result');
+      expect(res.evals.cases).toEqual([]);
+      expect(res.costUsd).toBe(0);
+    });
+  });
 });
 
 describe('buildAttestation', () => {
