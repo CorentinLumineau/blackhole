@@ -64,6 +64,30 @@ describe('runInitiativeClaim', () => {
     expect(JSON.parse(fs.readFileSync(queuePath(), 'utf8')).issues['2']).toEqual({ status: 'ready' });
   });
 
+  test.each([
+    'another lane: in-progress:other',
+    'another session: peer-1',
+    'open PR: other/issue-2',
+  ])('an answered Hold holds its issue beside a %s note, even when the forge no longer holds it', async (notes) => {
+    write({ issues: { 1: { status: 'ready' }, 2: { status: 'blocked', notes } } });
+    fs.writeFileSync(path.join(dir, 'owner-decisions.json'), JSON.stringify({ decisions: [{ id: 'PD-1', date: '2026-12-22', text: 'hold #2', answer: 'Hold until Monday', refs: [2] }] }));
+    const f = fakeAdapter();
+    expect(await runInitiativeClaim(args(), { adapter: f.adapter, remoteBranches: noHeads })).toMatchObject({ claimed: [1], held: [2] });
+    expect(f.calls).toHaveLength(1);
+    expect(JSON.parse(fs.readFileSync(queuePath(), 'utf8')).issues['2']).toEqual({ status: 'blocked', notes });
+  });
+
+  test('without decisions.owner_gate, the default needs-owner label holds a blocked entry and leaves an unblocked entry alone', async () => {
+    write(
+      { issues: { 1: { status: 'blocked', labels: ['needs-owner'] }, 2: { status: 'ready', labels: ['needs-owner'] } } },
+      { issues: [1, 2] },
+    );
+    const f = fakeAdapter();
+    expect(await runInitiativeClaim(args(), { adapter: f.adapter, remoteBranches: noHeads })).toMatchObject({ claimed: [2], held: [1] });
+    expect(f.calls).toHaveLength(1);
+    expect(f.calls[0][1]).toBe(2);
+  });
+
   test('an accepted issue whose text was edited since is not claimed, and the listed authors reach the claim', async () => {
     const row = { number: 1, title: 't', body: 'As CSV.', labels: [], milestone: null, state: 'OPEN' as const, author: { login: 'someone' }, authorAssociation: 'NONE' };
     write({ issues: { 1: { status: 'ready', accepted_text: textDigest(row) }, 2: { status: 'ready' } } }, {}, { trusted_authors: ['helper[bot]'] });

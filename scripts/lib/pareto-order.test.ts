@@ -2,7 +2,7 @@ import { describe, expect, test } from 'bun:test';
 import { PARK_REASON } from './campaign-status/pending-decisions.ts';
 import type { Initiative, QueueIssue } from './campaign-status/types.ts';
 import type { PaceGateVerdict } from './pace-gate.ts';
-import { checkBatch, drainStep, heldOf, orderIssues, orderReady, planWave, readyHold, releaseOwnSessionHolds, waveOf, type DrainStep, type WaveInput } from './pareto-order.ts';
+import { checkBatch, drainStep, hasOwnerHold, heldOf, orderIssues, orderReady, planWave, readyHold, releaseOwnSessionHolds, waveOf, type DrainStep, type WaveInput } from './pareto-order.ts';
 import { checkProposal } from './wave-plan.ts';
 import { PR_SIZING_DEFAULTS, type PrSizing } from './pr-sizing.ts';
 import type { ResourceGateVerdict } from './resource-gate.ts';
@@ -280,6 +280,15 @@ describe('readyHold', () => {
     expect(readyHold(ready({ notes: 'waiting-on-trunk-fix #4' }))).toBe('trunk-fix');
     expect(readyHold(ready({ notes: 'overlap with #9' }))).toBeNull();
     expect(readyHold(ready())).toBeNull();
+  });
+
+  test('hasOwnerHold sees an owner hold even beside a foreign note', () => {
+    expect(hasOwnerHold(ready({ notes: 'another lane: in-progress:x; awaiting-user: PD-1 hold' }), [])).toBe(true);
+    expect(hasOwnerHold(ready({ notes: 'another session: s1; awaiting-user: PD-1 hold' }), [])).toBe(true);
+    expect(hasOwnerHold(ready({ notes: 'open PR: other/branch; awaiting-user: PD-1 hold' }), [])).toBe(true);
+    expect(hasOwnerHold(ready({ notes: 'another lane: in-progress:x', labels: ['wait'] }), ['wait'])).toBe(true);
+    expect(hasOwnerHold(ready({ notes: 'another lane: in-progress:x' }), [])).toBe(false);
+    expect(hasOwnerHold(ready({ labels: ['needs-owner'] }), [])).toBe(false);
   });
 });
 

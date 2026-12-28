@@ -1435,6 +1435,20 @@ describe('forge-sync repairs what its worker or its issues left behind', () => {
     expect((await sync([{ name: 'wait' }])).settled?.replan ?? []).toEqual([]);
     expect((await sync([])).settled?.replan).toEqual(['a']);
   });
+
+  test('a perpetual initiative asks for no design while the only free issue is under an answered Hold', async () => {
+    seed({ '1': { title: 'Issue 1', status: 'closed', phase: 'done', initiative: 'a', milestone_id: 'M1' }, '2': { title: 'Issue 2', status: 'ready', phase: 'handle' } }, { a: { topic: 'T', status: 'active', perpetual: true, milestones: [{ id: 'M1', issues: [1], status: 'merged' }] } });
+    const writeDecisions = (decisions: unknown[]) => fs.writeFileSync(path.join(campaign(), 'owner-decisions.json'), JSON.stringify({ decisions }));
+    const sync = () => runForgeSync(campaign(), { adapter: forge([issue(1, { state: 'CLOSED' }), issue(2)]), now: NOW, signs });
+    writeDecisions([{ id: 'PD-1', date: '2026-11-17', text: 'hold #2', answer: 'Hold until next week', refs: [2] }]);
+    expect((await sync()).settled?.replan ?? []).toEqual([]);
+    expect(entry(2).notes ?? null).toBeNull();
+    writeDecisions([
+      { id: 'PD-1', date: '2026-11-17', text: 'hold #2', answer: 'Hold until next week', refs: [2] },
+      { id: 'PD-2', date: '2026-11-17', text: 'release #2', answer: 'Proceed', refs: [2] },
+    ]);
+    expect((await sync()).settled?.replan).toEqual(['a']);
+  });
 });
 
 describe('forge-sync agent wait record', () => {
