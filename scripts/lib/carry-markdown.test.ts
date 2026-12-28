@@ -212,8 +212,22 @@ describe('a staged fragment with more than one bullet', () => {
     expect(carried('- Rule, reworded:\n  - sub (ADR-001)', '- Rule:\n  - sub (ADR-001)')).toBe(true);
   });
 
+  test.each([
+    ['the same bullet under another parent', '- Hooks must not:\n  - write\n- Workers must not:\n  - push', '- Workers must not:\n  - write'],
+    ['top-level rules that are nested there', '- Hooks must not:\n  - write\n  - push', '- write\n- push'],
+    ['a last word in parentheses that is no citation', '- Run lint (always)\n- Second', '- Never log secrets (always)\n- Second'],
+    ['the same bullets with another one between them', '- First\n- Other\n- Second', '- First\n- Second'],
+  ])('is added when the section only looks like it (%s)', (_name, section, staged) => {
+    expect(carried(section, staged)).toBe(false);
+  });
+
   test.each(['- Rule\nand its exception', '- Rule\n```\ncode\n```', '- Rule\n* Other rule', '* Rule', 'Rule'])('is added when its bullets leave text out (%j)', (staged) => {
     expect(carried('- Rule', staged)).toBe(false);
+  });
+
+  test.each(['', ' \n'])('an empty one never counts as carried (%j)', (staged) => {
+    expect(carried('- Rule', staged)).toBe(false);
+    expect(appendConstraintBulletIfAbsent(HEAD, staged).appended).toBe(true);
   });
 });
 
