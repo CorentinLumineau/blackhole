@@ -368,6 +368,7 @@
 | plans/plan-fix-hooks-validate-file-changes-js-510-512-tests-fail-on-macos-os-tmpdir-under-p.md | Bugfix plan fixing hook-event-log.js's symlink-unaware `BARE_TEMP_DIRS` broad-root check (issue #714, R-21) — closes #510/#512 macOS test failures without weakening the guard | plan | archived | on file change |
 | plans/plan-fix-implementer-check-that-staged-documents-were-carried-before-handing-back.md | fix(implementer): check that staged documents were carried before handing back | plan | archived | on issue-close #2855 |
 | plans/plan-fix-implementer-prs-open-without-regenerated-plugin-mirrors-failing-v-build-01.md | Make implementers rebuild and commit generated mirrors before push, and plans declare generated trees (issue #2054) | plan | archived | on issue-close #2054 |
+| plans/plan-fix-initiative-design-agent-routing-labels-exclude-ready-issues-as-claimed.md | fix(initiative-design): agent:* routing labels exclude ready issues as claimed | plan | archived | on issue-close #3839 |
 | plans/plan-fix-ledger-an-open-finding-is-marked-resolved-when-the-title-of-the-issue-it-was.md | The title of the issue a finding was found in does not resolve the finding | plan | archived | on issue-close #3269 |
 | plans/plan-fix-merge-a-merge-sweep-merges-individually-green-prs-without-re-verifying-main.md | The file-backed merge train must not merge the next ready PR while the target branch's own checks are red, pending or unreadable. | plan | archived | on issue-close #2116 |
 | plans/plan-fix-merge-gate-cancelled-gate-runs-stale-owner-approvals-and-an-outdated-adr-050.md | fix(merge-gate): cancelled gate runs, stale owner approvals and an outdated ADR-050 line | plan | archived | on issue-close #2888 |
@@ -503,6 +504,7 @@
 | plans/plan-merge-gate-unconfigured-civerdict-still-reads-detect-passed-everything-else-skip.md | Plan for issue 1380: fail-closed unconfigured merge gate - ciVerdict is pending and names merge_ready.required_checks whenever a gating check is SKIPPED; skipped_is_not_green dropped | plan | archived | on file change |
 | plans/plan-merge-risk-reads-release-contract-via-readreleasecontract.md | Plan for #2291: scripts/merge-risk.ts reads release settings only through readReleaseContract, removing a second reader (V-INT-02) | plan | archived | on issue-close #2291 |
 | plans/plan-merge-train-holds-the-target-as-red-when-a-superseded-push-run-of-the-required-check-was-cancelled.md | Treat a cancelled, superseded push run of the target-branch tip as replaced, not red, in the merge gate (issue #2647) | plan | archived | on issue-close #2647 |
+| plans/plan-mergequeuejson-two-copies-claiming-different-milestones-of-one-initiative-lose-t.md | mergeQueueJson: two copies claiming different milestones of one initiative lose the second claim's milestone state | plan | archived | on issue-close #3723 |
 | plans/plan-migrate-ledger-schema-flag.md | Plan: add --ledger <abs path> to migrate-ledger-schema.ts for consumer ledgers | plan | archived | on issue-close #1746 |
 | plans/plan-migrate-ledger-schema-map-legacy-status-deferred-to-issue-to-deferred.md | Map legacy ledger status deferred_to_issue to deferred in LEGACY_STATUS_ALIASES so migrate-ledger-schema.ts fixes V-LEDGER-01 (issue #2598) | plan | archived | on issue-close #2598 |
 | plans/plan-model-routing-the-agent-tool-now-takes-effort-decide-whether-spawns-pass-the-tie.md | model-routing: the Agent tool now takes effort - decide whether spawns pass the tier effort | plan | archived | on issue-close #2683 |
@@ -872,6 +874,7 @@
 | reviews/review-fix-hooks-validate-upstream-branch-identity-before-trusting-u-in-checkunpushedco.md | Review artifact for issue #781 (LGTM) | review | current | on file change |
 | reviews/review-fix-implementer-prs-open-without-regenerated-plugin-mirrors-failing-v-build-01.md | Review artifact for issue #2054 (LGTM) | review | current | on file change |
 | reviews/review-fix-implementer-refactor-strict-rollback-no-longer-instructs-a-hard-reset.md | Review artifact for issue #2597 (LGTM) | review | current | on file change |
+| reviews/review-fix-initiative-design-agent-routing-labels-exclude-ready-issues-as-claimed.md | Review artifact for issue #3839 (LGTM) | review | current | on file change |
 | reviews/review-fix-ledger-an-open-finding-is-marked-resolved-when-the-title-of-the-issue-it-was.md | Review artifact for issue #3269 (LGTM) | review | current | on file change |
 | reviews/review-fix-ledger-map-legacy-status-deferred-to-issue-to-deferred-2598.md | Review artifact for issue #2598 (LGTM) | review | current | on file change |
 | reviews/review-fix-ledger-normalize-legacy-statuses-verification-modes-and-issue-refs-in-the-le.md | Review artifact for issue #2261 (LGTM) | review | current | on file change |
@@ -978,6 +981,7 @@
 | reviews/review-marketplace-json-path-fix.md | Review of the marketplace.json path fix | review | current | on release |
 | reviews/review-merge-gate-civerdict-reads-a-superseded-cancelled-run-as-failing-although-a-late.md | Review artifact for issue #1381 (LGTM) | review | current | on file change |
 | reviews/review-merge-gate-unconfigured-civerdict-still-reads-detect-passed-everything-else-skip.md | Review artifact for issue #1380 (LGTM) | review | current | on file change |
+| reviews/review-mergequeuejson-two-copies-claiming-different-milestones-of-one-initiative-lose-t.md | Review artifact for issue #3723 (LGTM) | review | current | on file change |
 | reviews/review-pareto-order-bound-router-re-spawn-for-own-lane-pr-whose-route-never-records.md | Review artifact for issue #2624 (LGTM) | review | current | on file change |
 | reviews/review-peer-campaigns-launch-gate-reports-solo-while-a-second-account-s-session-in-a-li.md | Review artifact for issue #2662 (LGTM) | review | current | on file change |
 | reviews/review-peer-campaigns-peers-row-notes-a-second-account-under-one-lane-display-only.md | Review artifact for issue #2665 (LGTM) | review | current | on file change |
