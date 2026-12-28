@@ -5,6 +5,7 @@ import * as os from 'os';
 import * as path from 'path';
 import { runInitiativeClaim } from './initiative-claim.ts';
 import { textDigest } from './lib/author-trust.ts';
+import { hasClaimMarker } from './lib/claim-marker.ts';
 import { UsageError } from './lib/claim-cli.ts';
 import { claimRecord, memoryStore } from './lib/claim-ref-fake.ts';
 import { claimHolder } from './lib/claim-ref.ts';
@@ -254,6 +255,12 @@ describe('per-session claim markers', () => {
     write();
     const f = withComments({ 1: comments });
     expect(await run(f, args())).toMatchObject({ claimed: [1, 2], dropped: [] });
+  });
+
+  test('a comment full of unfinished markers is read in linear time', () => {
+    const started = performance.now();
+    expect(hasClaimMarker('<!--claim:lane='.repeat(40_000))).toBe(false);
+    expect(performance.now() - started).toBeLessThan(1000);
   });
 
   test('the oldest live marker wins, and a same-second tie goes to the lower comment id', async () => {
