@@ -451,7 +451,10 @@ no claim ref and only the labels protect the issue: report that once per session
 the refs and labels that could not be given back: report that every time. `HELD` also answers for an open PR linking
 the issue that the queue entry does not own (`open-pr`) and for a remote issue branch with a commit inside the
 lease that is not the entry's own (`branch:<ref>`); the branch leg reads the refs the turn-start
-`git fetch --prune` brought in, so run it after that fetch. `held_by` is one token.
+`git fetch --prune` brought in, so run it after that fetch. `held_by` is one token. Claim and release also honour a host
+repository's per-session claim marker (`scripts/lib/claim-marker.ts`; `--session <id>`, else the session id in the env):
+when another session holds the oldest live marker for this lane, `--claim` answers `HELD` (`<lane>@<session>`) without
+writing a ref or label, and `--release` answers `HELD` and leaves both in place.
 
 **Claim before dispatch.** Before the status moves to `in-flight`, run
 `bun run "${BLACKHOLE_PLUGIN_ROOT:-.}"/scripts/claim.ts --claim <N> --campaign-dir .blackhole [--lane <pinned>]`:
