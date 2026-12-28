@@ -208,4 +208,26 @@ describe('several calls on one line', () => {
     const calls = extractScriptCalls(fence('bun run scripts/a.ts --one \\', '  then bun run scripts/b.ts --two'));
     expect(calls.map((c) => [c.script, c.flags, c.line])).toEqual([['a', ['--one'], 2], ['b', ['--two'], 3]]);
   });
+
+  test.each([
+    ['a command substitution', '$(bun run scripts/a.ts)'],
+    ['a quoted command substitution', '"$(bun run scripts/a.ts)"'],
+    ['a double-quoted text', '"bun run scripts/a.ts"'],
+    ['a single-quoted text', "'bun run scripts/a.ts'"],
+  ])('a call inside %s leaves the later flags to the outer call', (_case, nested) => {
+    const drifts = (...lines: string[]) => scanScriptCalls(fence(...lines), usage).drifts;
+    expect(drifts(`bun run scripts/tool.ts --must 1 --note ${nested} --one`)).toEqual(['md:2 scripts/tool.ts: unknown flag --note, --one']);
+    expect(drifts('bun run scripts/tool.ts --must 1 \\', `  --note ${nested} --one`)).toEqual(['md:2 scripts/tool.ts: unknown flag --note, --one']);
+    expect(drifts(`bun run scripts/tool.ts ${nested} --must 1`)).toEqual([]);
+  });
+
+  test('a call inside another one keeps its own flags', () => {
+    const calls = extractScriptCalls(fence('bun run scripts/tool.ts --id $(bun run scripts/a.ts --one) --must 1'));
+    expect(calls.map((c) => [c.script, c.flags])).toEqual([['tool', ['--id', '--must']], ['a', ['--one']]]);
+  });
+
+  test('an apostrophe or a stray quote in prose hides no call and no flag', () => {
+    const calls = extractScriptCalls("It's `bun run scripts/a.ts --one`, isn't 5\" `bun run scripts/b.ts --two` the script's next step?");
+    expect(calls.map((c) => [c.script, c.flags, c.complete])).toEqual([['a', ['--one'], true], ['b', ['--two'], true]]);
+  });
 });

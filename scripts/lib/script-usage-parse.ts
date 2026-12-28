@@ -129,41 +129,85 @@ export const parseScriptUsage = (content: string): UsageForm[] => {
   return forms.flatMap((f) => splitAlternatives(f.text)).map(parseForm);
 };
 
+const FENCE = /^\s*(?:[*>-]\s+)?```/;
 const CALL = /bun run(?: --cwd (?:"[^"]*"|<[^>]*>|\S+))? (?:"[^"]*"|\S)*?scripts\/([a-z0-9-]+)\.ts(?![\w-])/g;
 
+/** The level of a character that opens or closes a nested text; it belongs to neither side. */
+const EDGE = Number.POSITIVE_INFINITY;
+
+/**
+ * The nesting level of each character: 0 outside, and a higher number of its own for each quoted text and `$(...)`. One opens only
+ * when it also closes before the next backtick, so an apostrophe or a stray quote in prose nests nothing.
+ */
+const nestingLevels = (text: string): number[] => {
+  const levels: number[] = [];
+  const open: { level: number; closer: string }[] = [{ level: 0, closer: '' }];
+  let last = 0;
+  for (let i = 0; i < text.length; i += 1) {
+    const { level, closer } = open.at(-1)!;
+    if (text[i] === closer) {
+      open.pop();
+      levels.push(EDGE);
+      continue;
+    }
+    const opener = closer === "'" ? null : text.startsWith('$(', i) ? '$(' : (text[i] === '"' && closer !== '"') || (text[i] === "'" && closer !== '"' && !/\w/.test(text[i - 1] ?? '')) ? text[i]! : null;
+    const ends = opener === '$(' ? ')' : opener;
+    if (opener === null || !text.slice(i + opener.length).split('`')[0]!.includes(ends!)) {
+      levels.push(level);
+      continue;
+    }
+    last += 1;
+    open.push({ level: last, closer: ends! });
+    levels.push(...Array<number>(opener.length).fill(EDGE));
+    i += opener.length - 1;
+  }
+  return levels;
+};
+
+/** The text from `from` to the end of the nesting level `level`, with everything nested deeper blanked. */
+const ownText = (text: string, levels: number[], level: number, from: number): string => {
+  let own = '';
+  for (let i = from; i < text.length && levels[i]! >= level; i += 1) own += levels[i] === level ? text[i]! : ' ';
+  return own;
+};
+
 // Calls quoted in a markdown file. `complete` is false when the call may continue past what the
-// parser saw (an inline span with no closing backtick on the line, or a `...` elision).
+// parser saw (an inline span with no closing backtick on the line, or a `...` elision). A call's
+// arguments are the text of its own nesting level, up to the next call of that level.
 export const extractScriptCalls = (md: string): ScriptCall[] => {
   const calls: ScriptCall[] = [];
   const lines = md.split('\n');
   let fenced = false;
   for (let i = 0; i < lines.length; i += 1) {
-    if (/^\s*(?:[*>-]\s+)?```/.test(lines[i]!)) {
+    if (FENCE.test(lines[i]!)) {
       fenced = !fenced;
       continue;
     }
-    for (const match of lines[i]!.matchAll(CALL)) {
-      let tail = lines[i]!.slice(match.index! + match[0].length);
-      let end = i;
-      while (/\\\s*$/.test(tail) && end + 1 < lines.length) {
-        end += 1;
-        tail = `${tail.replace(/\\\s*$/, '')} ${lines[end]!}`;
-      }
-      // A call's arguments end where the next call starts, but the backtick that closes its span may
-      // follow that call, so it is looked up in the whole tail.
-      const next = tail.search(CALL);
-      const rest = next < 0 ? tail : tail.slice(0, next);
-      const closed = tail.includes('`');
+    let text = lines[i]!;
+    const starts = [0];
+    const first = i;
+    while (/\\\s*$/.test(text) && i + 1 < lines.length && !FENCE.test(lines[i + 1]!)) {
+      i += 1;
+      text = `${text.replace(/\\\s*$/, '')} `;
+      starts.push(text.length);
+      text += lines[i]!;
+    }
+    const levels = nestingLevels(text);
+    for (const match of text.matchAll(CALL)) {
+      const from = match.index! + match[0].length;
+      const own = ownText(text, levels, levels[match.index!]!, from);
+      const next = own.search(CALL);
+      const rest = next < 0 ? own : own.slice(0, next);
       const grouped = fenced ? rest.replace(/\([^()]*\)/g, (g) => g.replace(/\|/g, '/')) : rest;
       const cut = grouped.split(fenced ? /`| \| | && | ; | > | 2>|\s#\s/ : /`| \| | && | ; | > | 2>|\s#\s|\)\s|\(/)[0]!;
       const cleaned = cut.replace(/"[^"]*"|'[^']*'|<[^>]*>/g, ' ');
-      const first = cleaned.trim().split(/\s+/)[0] ?? '';
+      const word = cleaned.trim().split(/\s+/)[0] ?? '';
       calls.push({
         script: match[1]!,
-        subcommand: /^[a-z][a-z0-9-]*$/.test(first) ? first : /^<[^>]*>/.test(cut.trim()) ? '*' : null,
+        subcommand: /^[a-z][a-z0-9-]*$/.test(word) ? word : /^<[^>]*>/.test(cut.trim()) ? '*' : null,
         flags: [...new Set(cleaned.match(FLAG) ?? [])],
-        complete: (fenced || closed) && !/\.\.\./.test(cut),
-        line: i + 1,
+        complete: (fenced || text.includes('`', from)) && !/\.\.\./.test(cut),
+        line: first + 1 + starts.findLastIndex((s) => s <= match.index!),
       });
     }
   }
