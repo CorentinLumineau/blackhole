@@ -29,6 +29,60 @@ describe('requiredAuditModules', () => {
     expect(requiredAuditModules({ ...ctx, route: { security_review_required: false } })).not.toContain('16-threat-model-audit.md');
   });
 
+  test('frontmatter parsing handles CRLF line endings and YAML-quoted scalars without unquoting mismatched quotes', () => {
+    // CRLF line endings
+    expect(
+      requiredAuditModules({
+        ...base,
+        planText: '---\r\ntrack: quick\r\n---\r\nbody',
+        route: { security_review_required: true },
+      })
+    ).toEqual(['16-threat-model-audit.md']);
+    expect(
+      requiredAuditModules({
+        ...base,
+        planText: '---\r\nfoo: bar\r\nexecution_mode: docs-only\r\nbaz: qux\r\n---\r\nbody',
+      })
+    ).toEqual(['08-docs-only-execution-mode.md']);
+
+    // Double-quoted and single-quoted scalars (LF and CRLF)
+    expect(
+      requiredAuditModules({
+        ...base,
+        planText: '---\ntrack: "quick"\n---\nbody',
+        route: { security_review_required: true },
+      })
+    ).toEqual(['16-threat-model-audit.md']);
+    expect(
+      requiredAuditModules({
+        ...base,
+        planText: "---\nexecution_mode: 'docs-only'\n---\nbody",
+      })
+    ).toEqual(['08-docs-only-execution-mode.md']);
+    expect(
+      requiredAuditModules({
+        ...base,
+        planText: '---\r\ntrack: \'quick\'\r\n---\r\nbody',
+        route: { security_review_required: true },
+      })
+    ).toEqual(['16-threat-model-audit.md']);
+
+    // Mismatched quotes must not be silently unquoted
+    expect(
+      requiredAuditModules({
+        ...base,
+        planText: '---\ntrack: "quick\'\n---\nbody',
+        route: { security_review_required: true },
+      })
+    ).toEqual([]);
+    expect(
+      requiredAuditModules({
+        ...base,
+        planText: '---\nexecution_mode: \'docs-only"\n---\nbody',
+      })
+    ).toEqual([]);
+  });
+
   test('a Performance Budget heading requires V-PERF-01; the substring in prose does not', () => {
     expect(requiredAuditModules({ ...base, planText: '## Performance Budget\nx' })).toEqual(['17-performance-budget-audit.md']);
     expect(requiredAuditModules({ ...base, planText: 'see the ## Performance Budget idea' })).toEqual([]);
