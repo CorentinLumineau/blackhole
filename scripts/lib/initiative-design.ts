@@ -98,20 +98,12 @@ export function milestoneBudget(members: number[], issues: Issues, sizing: PrSiz
   return { ok: findings.length === 0, findings };
 }
 
-/** Groups by surface inside each topic, the issues without one last; two topics never share a milestone. */
-function cluster(issues: Issues, candidates: number[], sizing: PrSizing, defaultTouchPaths: readonly string[]): Array<{ members: number[]; topic: string | null }> {
-  const byTopic = Map.groupBy(candidates, (n) => topicOf(issues[String(n)]));
-  const none = byTopic.get(null) ?? [];
-  byTopic.delete(null);
-  return [...byTopic, [null, none] as const].flatMap(([topic, members]) => groupBySurface(issues, sizing, members, defaultTouchPaths).map((group) => ({ members: group, topic })));
-}
-
 /** Cluster, check and order the initiative-less `ready` issues; see ADR-085 § Design step for the rules. `existing` is the target initiative's milestones: a started one keeps its issues and its id, and new ids continue after the highest started one, since a pending one is re-designed and its id reused. Every proposed milestone also depends on `drains`, the open drain milestones of the target initiative. */
 export function designInitiative(issues: Issues, sizing: PrSizing, existing: InitiativeMilestone[] = [], drains: string[] = [], defaultTouchPaths: readonly string[] = []): InitiativeProposal {
   const started = existing.filter((m) => isStarted(m, issues));
   const kept = new Set(started.flatMap(reservedIssues));
   const { candidates, excluded } = candidatesOf(issues, kept);
-  const groups = cluster(issues, candidates, sizing, defaultTouchPaths);
+  const groups = groupBySurface(issues, sizing, candidates, { defaultTouchPaths, topicOf }).map((members) => ({ members, topic: topicOf(issues[String(members[0])]) }));
   const scored = groups.map((g) => {
     const stored = g.members.map((n) => issues[String(n)].pareto);
     return {

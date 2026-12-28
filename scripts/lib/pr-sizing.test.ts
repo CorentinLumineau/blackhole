@@ -161,16 +161,21 @@ describe('sizingForIssue', () => {
   const sizing = readPrSizing(withBlock({ initiatives: { x: { max_files: 20 } } }));
 
   test('an entry with an overridden initiative gets that initiative budgets', () => {
-    expect(sizingForIssue(sizing, { initiative: 'x' }).max_files).toBe(20);
+    expect(sizingForIssue(sizing, { initiative: 'x' }, 2).max_files).toBe(20);
+    expect(sizingForIssue(sizing, { initiative: 'x' }, 1).max_files).toBe(20);
   });
 
   test('no initiative or no entry returns the same sizing object', () => {
-    expect(sizingForIssue(sizing, {})).toBe(sizing);
-    expect(sizingForIssue(sizing, undefined)).toBe(sizing);
+    expect(sizingForIssue(sizing, {}, 2)).toBe(sizing);
+    expect(sizingForIssue(sizing, undefined, 2)).toBe(sizing);
   });
 
   test('an unlisted initiative keeps the global line, file and domain budgets and the milestone ones', () => {
     const { max_loc, max_files, max_domains } = PR_SIZING_BUDGETS;
-    expect(sizingForIssue(sizing, { initiative: 'other' })).toMatchObject({ max_loc, max_files, max_domains, ...MILESTONE_BUDGETS });
+    expect(sizingForIssue(sizing, { initiative: 'other' }, 2)).toMatchObject({ max_loc, max_files, max_domains, ...MILESTONE_BUDGETS });
+  });
+
+  test('a lone issue of an initiative keeps the global task limit', () => {
+    expect(sizingForIssue(sizing, { initiative: 'other' }, 1).max_criteria).toBe(PR_SIZING_BUDGETS.max_criteria);
   });
 });

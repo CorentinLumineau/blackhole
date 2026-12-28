@@ -174,9 +174,14 @@ export function sizingForInitiative(sizing: PrSizing, initiativeId: string | nul
   return { ...sizing, ...MILESTONE_BUDGETS, ...(initiativeId === null ? {} : sizing.initiatives[initiativeId]) };
 }
 
-/** The sizing a unit led by queue `entry` is held to: its initiative's (`sizingForInitiative`), or `sizing` itself when the entry carries no `initiative`. */
-export function sizingForIssue(sizing: PrSizing, entry: { initiative?: string } | undefined): PrSizing {
-  return entry?.initiative === undefined ? sizing : sizingForInitiative(sizing, entry.initiative);
+/**
+ * The sizing a unit of `members` issues led by queue `entry` is held to: its initiative's (`sizingForInitiative`), or `sizing` itself
+ * when the entry carries no `initiative`. A lone issue keeps the global `max_criteria`, which limits the tasks of its plan.
+ */
+export function sizingForIssue(sizing: PrSizing, entry: { initiative?: string } | undefined, members: number): PrSizing {
+  if (entry?.initiative === undefined) return sizing;
+  const own = sizingForInitiative(sizing, entry.initiative);
+  return members < 2 ? { ...own, max_criteria: sizing.max_criteria } : own;
 }
 
 export type EffectiveMode = { declared: PrSizingMode; effective: PrSizingMode; reasons: string[] };
@@ -191,6 +196,7 @@ export function resolveEffectiveMode(sizing: PrSizing): EffectiveMode {
   return { declared: 'milestone', effective: reasons.length === 0 ? 'milestone' : 'issue', reasons };
 }
 
+/** An `area:<name>` or `area/<name>` label, which names the part of the product an issue is about. */
 export const isAreaLabel = (label: string): boolean => /^area[:/]/.test(label);
 
 /**

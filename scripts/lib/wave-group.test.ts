@@ -13,7 +13,7 @@ const issue = (extra: QueueIssue = {}): QueueIssue => ({ status: 'ready', ac_cou
 describe('groupBySurface', () => {
   const milestone = sizingForInitiative(PR_SIZING_DEFAULTS, null);
   const alike = (count: number, extra: QueueIssue): Record<string, QueueIssue> => Object.fromEntries(Array.from({ length: count }, (_, i) => [i + 1, { status: 'ready', ac_count: 2, size: 'xs', ...extra }]));
-  const groups = (issues: Record<string, QueueIssue>, defaults: string[] = []) => groupBySurface(issues, milestone, Object.keys(issues).map(Number), defaults);
+  const groups = (issues: Record<string, QueueIssue>, defaults: string[] = []) => groupBySurface(issues, milestone, Object.keys(issues).map(Number), { defaultTouchPaths: defaults });
   const range = (from: number, to: number): number[] => Array.from({ length: to - from + 1 }, (_, i) => from + i);
 
   test('an issue that links two groups makes them one', () => {
@@ -39,6 +39,19 @@ describe('groupBySurface', () => {
     for (const touch_paths of [['lib/core/**'], ['src/**'], []]) {
       expect(groups(alike(2, { milestone: 'v1', touch_paths }), ['lib/core/**'])).toEqual([[1], [2]]);
     }
+  });
+
+  test('a dependency inside one forge milestone joins issues with disjoint paths', () => {
+    const [a, b] = Object.values(alike(2, { milestone: 'v1' }));
+    const pair = (depends_on: number[]) => groups({ '1': { ...a, touch_paths: ['a/x.ts'] }, '2': { ...b, touch_paths: ['b/y.ts'], depends_on } });
+    expect(pair([1])).toEqual([[1, 2]]);
+    expect(pair([])).toEqual([[1], [2]]);
+  });
+
+  test('two issues do not join when a third one between them would make their milestone wait on itself', () => {
+    const at = (path: string, ...depends_on: number[]): QueueIssue => ({ status: 'ready', ac_count: 2, size: 'xs', touch_paths: [path], depends_on });
+    expect(groups({ '1': at('a/x.ts'), '2': at('b/y.ts', 1), '3': at('a/x.ts', 2) })).toEqual([[1], [2], [3]]);
+    expect(groups({ '1': at('a/x.ts'), '2': at('a/x.ts', 1), '3': at('a/x.ts', 2) })).toEqual([[1, 2, 3]]);
   });
 
   test('an issue that needs a pull request of its own neither joins nor links', () => {

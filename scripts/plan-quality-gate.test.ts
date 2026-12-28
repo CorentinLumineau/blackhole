@@ -421,6 +421,9 @@ describe('plan-quality-gate exports', () => {
     const text = `## Touch-Paths\n${paths}\n\n## Task Breakdown\n- [ ] one\n- [ ] two\n`;
     expect(planBudget(text, {})).toEqual({ files: 13, domains: 1, tasks: 2, over: ['max_files'] });
     expect(planBudget(text, { wave_scheduling: { pr_sizing: { initiatives: { x: { max_files: 20 } } } } }, { initiative: 'x' }).over).toEqual([]);
+    const tasks = `## Touch-Paths\n\n- \`a/1.ts\`\n\n## Task Breakdown\n\n${Array.from({ length: 13 }, (_, i) => `- [ ] **Task ${i + 1}** — AC`).join('\n')}\n`;
+    expect(planBudget(tasks, {}, { initiative: 'x' })).toMatchObject({ tasks: 13, over: ['max_criteria'] });
+    expect(planBudget(tasks, {}, { initiative: 'x', group_members: [1, 2] }).over).toEqual([]);
   });
 
   test('planAdvisories keeps only the checks that found something, reading Task Steps when there is no breakdown', () => {

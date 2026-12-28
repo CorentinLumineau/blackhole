@@ -113,30 +113,60 @@ export function proposeGroups(issues: Issues, sizing: PrSizing, candidates: numb
 const UNSIZED = 'm';
 
 /**
- * Milestones by surface, for the initiative design. Two issues belong together when they name an overlapping path somebody narrowed,
- * share an `area` label, or reach `join_threshold` (one epic or one milestone plan). A candidate takes in every group it belongs
- * to, the closest first, as long as the budgets of `sizing` hold, so an issue that links two groups makes them one. The mean score
- * is not read: a chain of issues along one surface is one surface. Ordered by lead, like `proposeGroups`.
+ * Whether one unit of `members` would wait on itself: a `depends_on` path leaves it through another unit and comes back.
+ * `unitOf` names the unit of a candidate and is undefined for any other issue, whose dependencies are over.
  */
-export function groupBySurface(issues: Issues, sizing: PrSizing, candidates: number[], defaultTouchPaths: readonly string[] = []): number[][] {
+function waitsOnItself(issues: Issues, members: number[], unitOf: (n: number) => number[] | undefined): boolean {
+  const inside = new Set(members);
+  const parents = (unit: number[]): number[] => unit.flatMap((n) => issues[String(n)]?.depends_on ?? []);
+  // The set grows while it is walked, so each issue outside is visited once.
+  const outside = new Set(parents(members).filter((n) => !inside.has(n)));
+  for (const n of outside) {
+    for (const parent of parents(unitOf(n) ?? [])) {
+      if (inside.has(parent)) return true;
+      outside.add(parent);
+    }
+  }
+  return false;
+}
+
+export type SurfaceOptions = {
+  defaultTouchPaths?: readonly string[];
+  /** Two issues of different topics never share a milestone. */
+  topicOf?: (issue: QueueIssue) => string | null;
+};
+
+/**
+ * Milestones by surface, for the initiative design. Two issues of one topic belong together when they name an overlapping path
+ * somebody narrowed, share an `area` label, or reach `join_threshold` with their other signals (one epic, one milestone plan, or a
+ * dependency inside one forge milestone). A candidate takes in every group it belongs to, the closest first, as long as the budgets
+ * of `sizing` hold and no milestone would wait on itself, so an issue that links two groups makes them one. All candidates go in one
+ * call, because such a wait can run through another topic. The mean score is not read: a chain of issues along one surface is one
+ * surface. Ordered by lead, like `proposeGroups`.
+ */
+export function groupBySurface(issues: Issues, sizing: PrSizing, candidates: number[], { defaultTouchPaths = [], topicOf = () => null }: SurfaceOptions = {}): number[][] {
   const each = (change: (issue: QueueIssue) => Partial<QueueIssue>): Issues => Object.fromEntries(candidates.map((n) => [n, { ...issues[String(n)], ...change(issues[String(n)]) }]));
   const sized = each(({ size }) => (Object.hasOwn(sizing.size_loc, bareSize(size)) ? {} : { size: UNSIZED }));
   const narrowed = each(({ touch_paths }) => ({ touch_paths: knownPaths(touch_paths, [...defaultTouchPaths]) }));
   const alone = new Set(candidates.filter((n) => staysAlone(issues[String(n)], issues, sizing, { anySize: true, defaultTouchPaths })));
   const paths = (n: number): string[] => narrowed[String(n)].touch_paths ?? [];
   const areas = (n: number): string[] => (issues[String(n)].labels ?? []).filter(isAreaLabel);
+  const topics = new Map(candidates.map((n) => [n, topicOf(issues[String(n)])]));
   const belong = (a: number, b: number): boolean =>
-    touchPathsOverlap(paths(a), paths(b)) || areas(a).some((l) => areas(b).includes(l)) || pair(narrowed, a, b, sizing) >= sizing.join_threshold;
+    topics.get(a) === topics.get(b) &&
+    (touchPathsOverlap(paths(a), paths(b)) || areas(a).some((l) => areas(b).includes(l)) || pair(narrowed, a, b, sizing) >= sizing.join_threshold);
 
   let groups: number[][] = [];
+  const unitOf = (n: number): number[] | undefined => groups.find((g) => g.includes(n)) ?? (topics.has(n) ? [n] : undefined);
   for (const n of [...candidates].sort((a, b) => a - b)) {
     const link = (group: number[]): number => Math.max(...group.map((m) => pair(narrowed, m, n, sizing)));
     const near = alone.has(n) ? [] : groups.filter((g) => !alone.has(g[0]) && g.some((m) => belong(m, n))).sort((a, b) => link(b) - link(a) || a[0] - b[0]);
     let joined = [n];
     const taken = new Set<number[]>();
     for (const group of near) {
-      if (!fits(sized, [...group, ...joined], sizing)) continue;
-      joined = [...group, ...joined];
+      const members = [...group, ...joined];
+      if (!fits(sized, members, sizing) || waitsOnItself(issues, members, unitOf)) continue;
+      joined = members;
       taken.add(group);
     }
     groups = [...groups.filter((g) => !taken.has(g)), joined.sort((a, b) => a - b)];

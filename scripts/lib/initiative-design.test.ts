@@ -324,6 +324,14 @@ describe('order', () => {
     expect(ids(p)).toEqual([[1], [2]]);
     expect(p.milestones[1].depends_on).toEqual(['M1']);
   });
+  test('grouping by surface makes no cycle out of dependencies that have none, inside a topic or across two', () => {
+    const at = (path: string, label: string, ...depends_on: number[]) => ({ size: 'm', labels: [label], touch_paths: [path], depends_on });
+    for (const other of ['app:web', 'app:api']) {
+      const p = designInitiative(queue({ 1: at('web/a.ts', 'app:web'), 2: at('web/b.ts', other, 1), 3: at('web/b.ts', other), 4: at('web/a.ts', 'app:web', 3) }), sizingForInitiative(sizing, null));
+      expect(p.cycles).toEqual([]);
+      expect(ids(p)).toEqual([[1], [2, 3], [4]]);
+    }
+  });
   test('a done dependency adds no edge', () => {
     const p = designInitiative({ ...queue({ 2: scored(50, 1, { depends_on: [1] }) }), '1': entry({ status: 'merged' }) }, sizing);
     expect(p.milestones[0].depends_on).toEqual([]);
