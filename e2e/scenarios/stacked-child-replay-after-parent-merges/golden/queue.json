@@ -2,6 +2,12 @@
   "refreshed_at": "<ts>",
   "campaign_started_at": "<ts>",
   "user_queue_order": [],
+  "open_agent_prs": [
+    {
+      "number": 14,
+      "draft": false
+    }
+  ],
   "issues": {
     "11": {
       "title": "Add base retry client",

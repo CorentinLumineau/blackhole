@@ -12,7 +12,7 @@ import type { ForgeAdapter, ForgeIssue, ForgePr } from './lib/forge-adapter/type
 import { ACCEPT_DECISION, isAcceptedOnForge, isOwnerAssociation, readTrustedAuthors, withAssociations } from './lib/author-trust.ts';
 import { readJsonFile } from './lib/fs.ts';
 import { GIT_REPO_ENV_VARS } from './lib/git-env-guard.ts';
-import { MERGED_PR_LIMIT } from './lib/campaign-status/forge.ts';
+import { COUNT_LIMIT, MERGED_PR_LIMIT } from './lib/campaign-status/forge.ts';
 import { oneLine } from './lib/campaign-status/owner-gate.ts';
 import { DONE_STATUSES } from './lib/campaign-status/queue.ts';
 import { readDecisions } from './lib/campaign-status/record.ts';
@@ -460,6 +460,16 @@ export async function runForgeSync(
   const blockedRecheck = await readOwnerDecisions(adapter, campaignDir, first.queue, issues, now, ownerGateLabelOf(config));
   const accepted = await readAcceptances(adapter, acceptancesToRead(first.queue, issues, scope, trusted, BLOCKED_RECHECK_COMMENT_CAP));
   const openPrs = await readOpenPrs(adapter, first.queue, now, lane);
+  // When the all-PR window hit its limit, an older open agent PR can sit outside it; read the open list so `open_agent_prs`
+  // matches `claim.ts` (`COUNT_LIMIT`). Reuse `openPrs` when a drain already read it; fall back to `prs` on failure.
+  let openPrsForCap: ForgePr[] | undefined = openPrs ?? undefined;
+  if (openPrsForCap === undefined && prs.length >= MERGED_PR_LIMIT) {
+    try {
+      openPrsForCap = await adapter.prList({ state: 'open', limit: COUNT_LIMIT });
+    } catch (error) {
+      console.error(`forge-sync: open pull requests beyond the ${MERGED_PR_LIMIT}-PR window not read, so open_agent_prs uses the window alone: ${oneLine(error instanceof Error ? error.message : String(error))}`);
+    }
+  }
   const signs = opts.signs ?? { activityAt: worktreeActivity(path.dirname(path.resolve(campaignDir)), defaultGit), ownerGone: ownerGoneForCampaign(campaignDir) };
   const updatedAt = new Map(prs.map((p) => [p.number, p.updatedAt] as const));
   const headGap = opts.headGap ?? ((from: string, to: string) => promotionGap(path.dirname(path.resolve(campaignDir)), from, to));
@@ -467,7 +477,7 @@ export async function runForgeSync(
   let landedDeps: ReadonlySet<number> | undefined;
   const sync = (queue: QueueJson | null, verdictReads?: SyncInput['verdictReads']): ForgeSyncResult => {
     const loops = campaignLoops(campaignDir, queue ?? {});
-    const read = syncQueue({ queue, loops, issues, prs, scope, config, now, lane, claimLeaseHours: laneConfig.leaseHours, landings, closeIfUnlisted: gone, localBranches, blockedRecheck, claims, verdictReads, promotedReviews, landedDeps, prsNumberedApart: prsNumberedApart(adapter), accepted, noAcceptance: !adapter.textTimes, ...peers });
+    const read = syncQueue({ queue, loops, issues, prs, ...(openPrsForCap ? { openPrs: openPrsForCap } : {}), scope, config, now, lane, claimLeaseHours: laneConfig.leaseHours, landings, closeIfUnlisted: gone, localBranches, blockedRecheck, claims, verdictReads, promotedReviews, landedDeps, prsNumberedApart: prsNumberedApart(adapter), accepted, noAcceptance: !adapter.textTimes, ...peers });
     const { issues: repaired, orphans, unproven } = repairOrphans(read.queue.issues, { now, prUpdatedAt: (pr) => updatedAt.get(pr), heldElsewhere: (n) => me.shared === true && (claims === null || claims?.held[n] !== undefined), ...signs });
     const synced: ForgeSyncResult & SyncResult = { ...read, queue: { ...read.queue, issues: repaired }, ...(orphans.length ? { orphans } : {}), ...(unproven.length ? { unproven } : {}) };
     if (!synced.queue.initiatives) return synced;

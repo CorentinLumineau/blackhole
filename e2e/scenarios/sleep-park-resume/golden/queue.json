@@ -1,7 +1,6 @@
 {
   "refreshed_at": "<ts>",
   "campaign_started_at": "<ts>",
-  "user_queue_order": [],
   "issues": {
     "12": {
       "title": "Choose the retry default",
@@ -16,5 +15,7 @@
       "recheck_decision": "PD-1",
       "recheck_at": "<ts>"
     }
-  }
+  },
+  "user_queue_order": [],
+  "open_agent_prs": []
 }

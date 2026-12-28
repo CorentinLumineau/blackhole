@@ -2,6 +2,24 @@
   "refreshed_at": "<ts>",
   "campaign_started_at": "<ts>",
   "user_queue_order": [],
+  "open_agent_prs": [
+    {
+      "number": 101,
+      "draft": false
+    },
+    {
+      "number": 102,
+      "draft": false
+    },
+    {
+      "number": 103,
+      "draft": false
+    },
+    {
+      "number": 104,
+      "draft": false
+    }
+  ],
   "issues": {
     "1": {
       "title": "Large payload issue 1",

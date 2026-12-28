@@ -165,11 +165,16 @@ export type Initiative = {
   milestones: InitiativeMilestone[];
 };
 
+/** One open agent pull request on the forge as the last forge sync read it (`open_agent_prs`); same predicate as `claim.ts`. */
+export type OpenAgentPr = { number: number; draft?: boolean };
+
 export type QueueJson = {
   refreshed_at?: string;
   campaign_started_at?: string;
   /** Owner pins: the run takes these first (`planWave`). */
   user_queue_order?: number[];
+  /** Open agent pull requests on the forge as the last forge sync read them (`isAgentPr`), sorted by number; absent before the first sync that writes it. */
+  open_agent_prs?: OpenAgentPr[];
   issues?: Record<string, QueueIssue>;
   /** Optional: milestone-sized bundles of issues, keyed by initiative id (`queue-dag.md` § Root-level fields). */
   initiatives?: Record<string, Initiative>;

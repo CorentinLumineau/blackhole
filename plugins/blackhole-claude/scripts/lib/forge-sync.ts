@@ -18,7 +18,8 @@ import { ciLimitOf, DONE_STATUSES, isActiveHoldNote, isSameRepoKey, NEEDS_CHEF_L
 import { hasNeedsChefLabel } from './merge-gate/merge-risk.ts';
 import { ANOTHER_SESSION, isPeerHold } from './peer-campaigns.ts';
 import { PARK_REASON } from './campaign-status/pending-decisions.ts';
-import type { PrFacts, QueueIssue, QueueJson, VerdictRead } from './campaign-status/types.ts';
+import type { OpenAgentPr, PrFacts, QueueIssue, QueueJson, VerdictRead } from './campaign-status/types.ts';
+import { isAgentPr } from './open-pr-cap.ts';
 import { acceptanceItems } from './acceptance-criteria.ts';
 import { loopIssueTitle } from './improvement-loop/next.ts';
 import type { Loop } from './improvement-loop/read-loops.ts';
@@ -39,6 +40,8 @@ export type SyncInput = {
   issues: ForgeIssue[];
   /** Open and merged PRs. */
   prs: ForgePr[];
+  /** Every open pull request on the forge when read separately (e.g. `prs` hit `MERGED_PR_LIMIT` or a drain read them); absent reads the open rows of `prs`. */
+  openPrs?: ForgePr[];
   scope: CampaignScope;
   config: { default_touch_paths?: string[]; touch_paths_by_label?: Record<string, string[]>; size_label_prefix?: string; trusted_authors?: unknown };
   /** `AcceptanceRules.accepted`: the issues of `acceptancesToRead` the owner accepted. Absent: none. */
@@ -90,7 +93,7 @@ export type SyncInput = {
 };
 
 export type SyncResult = {
-  queue: QueueJson & { issues: Record<string, SyncedEntry>; user_queue_order: number[] };
+  queue: QueueJson & { issues: Record<string, SyncedEntry>; user_queue_order: number[]; open_agent_prs: OpenAgentPr[] };
   added: number[];
   closed: number[];
   linked: number[];
@@ -853,8 +856,15 @@ export function syncQueue(input: SyncInput): SyncResult {
     return row?.state === 'MERGED' && row.mergedAt ? [{ issue: Number(key), at: row.mergedAt }] : [];
   });
   const initiatives = input.queue?.initiatives && recordPrOutcomes(input.queue.initiatives, initiativeMembers(issues, input.queue.initiatives, input.loops), { merged: merges, closed: closures });
+  const openAgentPrMap = new Map<number, OpenAgentPr>();
+  for (const p of input.openPrs ?? input.prs) {
+    if (p.state === 'OPEN' && isAgentPr(p, { lane }) && !openAgentPrMap.has(p.number)) {
+      openAgentPrMap.set(p.number, { number: p.number, ...(p.draft === undefined ? {} : { draft: p.draft }) });
+    }
+  }
+  const openAgentPrs = [...openAgentPrMap.values()].sort((a, b) => a.number - b.number);
   return {
-    queue: { ...(input.queue ?? {}), ...(initiatives ? { initiatives } : {}), refreshed_at: input.now, campaign_started_at: input.queue?.campaign_started_at ?? input.now, user_queue_order: order, issues },
+    queue: { ...(input.queue ?? {}), ...(initiatives ? { initiatives } : {}), refreshed_at: input.now, campaign_started_at: input.queue?.campaign_started_at ?? input.now, user_queue_order: order, open_agent_prs: openAgentPrs, issues },
     added,
     closed: closed.sort((a, b) => a - b),
     linked: linked.sort((a, b) => a - b),

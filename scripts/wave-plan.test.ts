@@ -425,6 +425,54 @@ describe('wave-plan check multi-repo receipt', () => {
     expect(units({ default_touch_paths: ['src/b/y.ts'] })).toEqual(['o/a#1']);
   });
 
+  test('#3403 open_agent_prs counts other lanes open PRs with pr: null, excludes held drafts and locally merged PRs, and keeps P0/drain exempt', () => {
+    const otherHeld = { status: 'blocked', pr: null, notes: 'another lane: in-progress:codex' };
+    const ownDone = { status: 'merged', phase: 'done', pr: 90 };
+    const ownDrain = { status: 'ready', phase: 'review', pr: 101, route: {}, pareto: p(8, 5), pr_facts: { state: 'open', draft: false } };
+    const baseQueue = {
+      open_agent_prs: [
+        { number: 90, draft: false }, // locally marked merged before next sync -> excluded
+        { number: 101, draft: false },
+        { number: 201, draft: false },
+        { number: 202, draft: true }, // other lane's draft
+      ],
+      issues: {
+        '9': ownDone,
+        '10': ownDrain,
+        '11': otherHeld,
+        '12': otherHeld,
+        '1': { status: 'ready', pareto: p(8, 5) },
+        '2': { status: 'ready', labels: ['priority:P0'], pareto: p(8, 5) },
+      },
+    };
+    // Cap 3, 3 open agent PRs (101, 201, 202; 90 is merged): #1 is held open-pr-cap, #10 (drain) and #2 (P0) proceed.
+    const dir = campaign(baseQueue, { repo: 'o/a', wave_scheduling: { max_open_agent_prs: 3 } });
+    const atCap = JSON.parse(run('plan', '--campaign-dir', dir).out);
+    expect(atCap.units.map((u: { issue: number; kind: string }) => [u.issue, u.kind])).toEqual([
+      [10, 'drain'],
+      [2, 'new'],
+    ]);
+    expect(atCap.held.filter((h: { reason: string }) => h.reason === 'open-pr-cap').map((h: { issue: number }) => h.issue)).toEqual([1]);
+
+    // Holding other lane's draft PR #202 drops the open count to 2, freeing room for #1 (without P0).
+    const dirNoP0 = campaign(
+      { ...baseQueue, issues: { '9': ownDone, '11': otherHeld, '12': otherHeld, '1': { status: 'ready', pareto: p(8, 5) } } },
+      { repo: 'o/a', wave_scheduling: { max_open_agent_prs: 3 } },
+    );
+    expect(JSON.parse(run('plan', '--campaign-dir', dirNoP0).out).held.filter((h: { reason: string }) => h.reason === 'open-pr-cap')).toEqual([
+      { id: 'o/a#1', issue: 1, reason: 'open-pr-cap', detail: ['3 of 3 pull requests open or on the way'] },
+    ]);
+    fs.writeFileSync(path.join(dirNoP0, 'owner-decisions.json'), JSON.stringify({ decisions: [{ date: '2026-12-17', text: 'hold', refs: [202], answer: 'hold' }] }));
+    expect(JSON.parse(run('plan', '--campaign-dir', dirNoP0).out).units.map((u: { issue: number }) => u.issue)).toEqual([1]);
+    // If PR #202 is marked ready (draft: false) or draft is unknown, it counts again.
+    for (const entry of [{ number: 202, draft: false }, { number: 202 }]) {
+      const q = JSON.parse(fs.readFileSync(path.join(dirNoP0, 'queue.json'), 'utf8'));
+      q.open_agent_prs = [{ number: 101, draft: false }, { number: 201, draft: false }, entry];
+      fs.writeFileSync(path.join(dirNoP0, 'queue.json'), JSON.stringify(q));
+      expect(JSON.parse(run('plan', '--campaign-dir', dirNoP0).out).units).toEqual([]);
+    }
+  });
+
   test('each campaign keeps its own protected zones', () => {
     const queue = {
       issues: { '1': { status: 'ready', pareto: p(8, 5), touch_paths: ['src/a.ts'] }, '2': { status: 'ready', pareto: p(8, 5), touch_paths: ['db/u.ts'] } },

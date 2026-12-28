@@ -1,31 +1,30 @@
 {
   "refreshed_at": "<ts>",
   "campaign_started_at": "<ts>",
-  "user_queue_order": [],
   "issues": {
     "101": {
       "title": "Edge case 101",
       "status": "merged",
       "phase": "done",
-      "pr": 201,
+      "notes": "waiting on design",
       "labels": [],
       "milestone": null,
       "size": null,
       "ac_count": 0,
       "depends_on": [],
-      "notes": "waiting on design"
+      "pr": 201
     },
     "102": {
       "title": "Edge case 102",
       "status": "closed",
       "phase": "done",
-      "pr": null,
+      "notes": "waiting on design",
       "labels": [],
       "milestone": null,
       "size": null,
       "ac_count": 0,
       "depends_on": [],
-      "notes": "waiting on design"
+      "pr": null
     },
     "103": {
       "title": "Edge case 103",
@@ -37,36 +36,36 @@
       "size": null,
       "ac_count": 0,
       "depends_on": [],
+      "notes": "linked-pr-landed #203",
       "pr_facts": {
         "state": "merged",
         "verdict": null,
         "mergeable": null,
         "read_at": "<ts>",
         "draft": false
-      },
-      "notes": "linked-pr-landed #203"
+      }
     },
     "104": {
       "title": "Edge case 104",
       "status": "merged",
       "phase": "done",
-      "pr": 204,
       "labels": [],
       "milestone": null,
       "size": null,
       "ac_count": 0,
-      "depends_on": []
+      "depends_on": [],
+      "pr": 204
     },
     "105": {
       "title": "Edge case 105",
       "status": "closed",
       "phase": "done",
-      "pr": null,
       "labels": [],
       "milestone": null,
       "size": null,
       "ac_count": 0,
-      "depends_on": []
+      "depends_on": [],
+      "pr": null
     },
     "106": {
       "title": "Edge case 106",
@@ -90,36 +89,38 @@
       "size": null,
       "ac_count": 0,
       "depends_on": [],
+      "notes": "linked-pr-landed #207",
       "pr_facts": {
         "state": "merged",
         "verdict": null,
         "mergeable": null,
         "read_at": "<ts>",
         "draft": false
-      },
-      "notes": "linked-pr-landed #207"
+      }
     },
     "108": {
       "title": "Edge case 108",
       "status": "merged",
       "phase": "done",
-      "pr": 208,
       "labels": [],
       "milestone": null,
       "size": null,
       "ac_count": 0,
-      "depends_on": []
+      "depends_on": [],
+      "pr": 208
     },
     "109": {
       "title": "Edge case 109",
       "status": "closed",
       "phase": "done",
-      "pr": null,
       "labels": [],
       "milestone": null,
       "size": null,
       "ac_count": 0,
-      "depends_on": []
+      "depends_on": [],
+      "pr": null
     }
-  }
+  },
+  "user_queue_order": [],
+  "open_agent_prs": []
 }

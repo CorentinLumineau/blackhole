@@ -97,6 +97,41 @@ describe('planWave holds new issues at the open pull request cap', () => {
     const out = plan([{ repo: 'a', openPrCap: 2, issues: many(1, 9) }], 4);
     expect(out.scale).toMatchObject({ target: 2, limited_by: 'ready' });
   });
+
+  test('#3403 openAgentPrs counts other lanes open PRs whose queue entries have pr: null, while keeping P0 and existing-PR drain exempt', () => {
+    const otherLane = { status: 'blocked', pr: null, notes: 'another lane: in-progress:codex' } as QueueIssue;
+    const ownPr: QueueIssue = { status: 'ready', phase: 'review', pr: 101, pareto: p, route: {}, pr_facts: { state: 'open', verdict: null, mergeable: true, read_at: '2026-12-28T00:00:00Z', draft: false } };
+    const issues = {
+      '10': ownPr,
+      '11': otherLane,
+      '12': otherLane,
+      '13': otherLane,
+      '14': otherLane,
+      '15': otherLane,
+      '1': ready(),
+      '2': ready({ labels: ['priority:P0'] }),
+    };
+    const out = plan([{ repo: 'a', openPrCap: 6, openAgentPrs: [101, 102, 103, 201, 202, 203, 204, 205], issues }], 9);
+    expect(out.units.map((u) => [u.issue, u.kind])).toEqual([[10, 'drain'], [2, 'new']]);
+    // Without the P0 unit taking a slot, the held count equals the exact openAgentPrs count (8 of 6).
+    const noP0 = plan([{ repo: 'a', openPrCap: 6, openAgentPrs: [101, 102, 103, 201, 202, 203, 204, 205], issues: { '11': otherLane, '1': ready() } }], 9);
+    expect(noP0.units).toEqual([]);
+    expect(noP0.rest).toBe('wait-foreign');
+    expect(noP0.held.filter((h) => h.reason === 'open-pr-cap')).toEqual([
+      { id: 'a#1', issue: 1, reason: 'open-pr-cap', detail: ['8 of 6 pull requests open or on the way'] },
+    ]);
+  });
+
+  test('#3403 with openAgentPrs present, newly linked PRs without pr_facts still count while synced non-agent PRs do not', () => {
+    const syncedNonAgent: QueueIssue = { status: 'blocked', pr: 50, notes: 'awaiting-user', pr_facts: { state: 'open', verdict: null, mergeable: true, read_at: '2026-12-28T00:00:00Z' } };
+    const unsyncedNewPr: QueueIssue = { status: 'in-flight', phase: 'review', pr: 200, notes: 'awaiting-user' };
+    // Synced non-agent PR #50 is absent from openAgentPrs -> does not count; unsynced PR #200 (no pr_facts) counts -> 1 open, room for 1 new.
+    const out = plan([{ repo: 'a', openPrCap: 2, openAgentPrs: [], issues: { '5': syncedNonAgent, '6': unsyncedNewPr, ...many(1, 2) } }], 9);
+    expect(out.units.map((u) => u.issue)).toEqual([1]);
+    expect(out.held.filter((h) => h.reason === 'open-pr-cap')).toEqual([
+      { id: 'a#2', issue: 2, reason: 'open-pr-cap', detail: ['2 of 2 pull requests open or on the way'] },
+    ]);
+  });
 });
 
 describe('disjointParts', () => {
