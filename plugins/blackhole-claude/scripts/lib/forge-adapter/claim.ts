@@ -97,10 +97,14 @@ export async function claimIssue(ops: ClaimOps, issue: number, lane: string, use
   // Race: another lane may have labelled the issue meanwhile. Both claimants apply the same rule,
   // so exactly one survives: the lexicographically greater lane rolls back.
   const after = await ops.read(issue);
-  const rival = foreignLabels(after.labels, lane, guard?.ownLanes).map((l) => laneOfLabel(l) as string).find((r) => !stale.includes(laneLabel(r)));
+  const ignored = new Set(guard?.adopted === true ? snap.labels : stale);
+  const rival = foreignLabels(after.labels, lane, guard?.ownLanes)
+    .filter((l) => !ignored.has(l))
+    .map((l) => laneOfLabel(l) as string)
+    .sort()[0];
   if (rival !== undefined && lane > rival) {
     await ops.labelRemove(issue, own);
-    if (!assigned) await ops.unassign(issue, user, [...snap.assignees, user]);
+    if (!assigned && after.assignees.includes(user)) await ops.unassign(issue, user, after.assignees);
     return { verdict: 'HELD', held_by: rival };
   }
   return { verdict: stale.length > 0 ? 'RECLAIMED' : 'CLAIMED' };

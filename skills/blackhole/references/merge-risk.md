@@ -31,7 +31,7 @@ fourth `mergeEligible()` condition (same shape as `merge-gate.md` § 6 / Step 0.
 | `secrets-env` | `.env*`, `secrets`, `credentials`, `*.pem`/`*.key`, `.ssh/`, `.aws/credentials` |
 | `prod-db` | paths combining prod/production with db/database/sql/postgres/mysql/mongo |
 | `migrations` | `migrations/`, `migrate/`, `prisma/migrations/`, alembic, knexfile, flyway |
-| `github-workflows` | `.github/workflows/**` |
+| `github-workflows` | `.github/workflows/**`, `.github/actions/**` |
 | `release-tag` | `.releaserc*`, `release-please*`, `semantic-release*`, any path matching `release.hold_paths` (`config-template.md`), and `package.json` version bump (only when the repo's `release.version_bump` is `at-cut`, the default; under `per-pr` a version change is routine) |
 | `deletes-data` | `data/`/`dumps/`/`*.sql`/`*.csv` files deleted or renamed away, or `DROP TABLE`/`TRUNCATE TABLE x`/`DELETE FROM`, or `TRUNCATE` followed by a table name (`TRUNCATE x`, `TRUNCATE ${t}`; the word `truncate` followed by a quote, comma or `(`, as in shell command lists and calls, does not count), in a patch to a `.sql`/`.dump`/migration file or to non-test, non-markdown code (the classifier's own source and its built copies are exempt) |
 

@@ -3,7 +3,7 @@ import * as fs from 'fs';
 import * as path from 'path';
 import * as forgeCli from './lib/forge-adapter/cli.ts';
 import { makeTempDir } from './lib/fs.ts';
-import { githubLookup, readAdrFile } from './prior-verdict.ts';
+import { githubLookup, parseCliArgs, readAdrFile, UsageError } from './prior-verdict.ts';
 
 const root = path.resolve(import.meta.dirname);
 const script = path.join(root, 'prior-verdict.ts');
@@ -78,5 +78,70 @@ describe('prior-verdict CLI', () => {
     const r = await run(['--repo', 'Owner/plugin']);
     expect(r.code).toBe(2);
     expect(r.stderr).toContain('usage:');
+  });
+
+  test.each([
+    ['unknown --forge', (f: string) => ['--issue-file', f, '--repo', 'Owner/plugin', '--repo-root', dir, '--forge', 'githb']],
+    ['valueless --forge at end', (f: string) => ['--issue-file', f, '--repo', 'Owner/plugin', '--repo-root', dir, '--forge']],
+    ['valueless --forge before another flag', (f: string) => ['--forge', '--issue-file', f, '--repo', 'Owner/plugin', '--repo-root', dir]],
+    ['empty --forge', (f: string) => ['--issue-file', f, '--repo', 'Owner/plugin', '--repo-root', dir, '--forge', '']],
+    ['whitespace --forge', (f: string) => ['--issue-file', f, '--repo', 'Owner/plugin', '--repo-root', dir, '--forge', '   ']],
+    ['empty --repo-root', (f: string) => ['--issue-file', f, '--repo', 'Owner/plugin', '--repo-root', '']],
+    ['whitespace --repo-root', (f: string) => ['--issue-file', f, '--repo', 'Owner/plugin', '--repo-root', '   ']],
+    ['relative --repo-root', (f: string) => ['--issue-file', f, '--repo', 'Owner/plugin', '--repo-root', 'relative/checkout']],
+    ['empty --issue-file', () => ['--issue-file', '', '--repo', 'Owner/plugin', '--repo-root', dir]],
+    ['whitespace --issue-file', () => ['--issue-file', '   ', '--repo', 'Owner/plugin', '--repo-root', dir]],
+    ['invalid --repo', (f: string) => ['--issue-file', f, '--repo', 'bad', '--repo-root', dir]],
+    ['unknown flag', (f: string) => ['--issue-file', f, '--repo', 'Owner/plugin', '--repo-root', dir, '--bogus', '1']],
+    ['stray positional token', (f: string) => ['--issue-file', f, 'extra', '--repo', 'Owner/plugin', '--repo-root', dir]],
+    ['bare -- separator', (f: string) => ['--issue-file', f, '--repo', 'Owner/plugin', '--repo-root', dir, '--']],
+  ])('rejects %s with exit 2 and usage', async (_label, buildArgs) => {
+    const f = issueFile('Please add a feature.');
+    const r = await run(buildArgs(f));
+    expect(r.code).toBe(2);
+    expect(r.stderr).toContain('usage:');
+  });
+
+  test('a missing issue file on disk exits 1 without usage', async () => {
+    const missing = path.join(dir, 'does-not-exist.json');
+    const r = await run(['--issue-file', missing, '--repo', 'Owner/plugin', '--repo-root', dir, '--forge', 'gitea']);
+    expect(r.code).toBe(1);
+    expect(r.stderr).not.toContain('usage:');
+  });
+});
+
+describe('parseCliArgs', () => {
+  test('defaults --forge to github and accepts github, gitea, gitlab', () => {
+    const f = path.join(dir, 'issue.json');
+    expect(parseCliArgs(['--issue-file', f, '--repo', 'Owner/plugin', '--repo-root', dir])).toEqual({
+      issueFile: f,
+      repo: 'Owner/plugin',
+      repoRoot: dir,
+      forge: 'github',
+    });
+    for (const forge of ['github', 'gitea', 'gitlab'] as const) {
+      expect(parseCliArgs(['--issue-file', f, '--repo', 'Owner/plugin', '--repo-root', dir, '--forge', forge]).forge).toBe(forge);
+    }
+  });
+
+  test('throws UsageError for invalid CLI inputs', () => {
+    const f = path.join(dir, 'issue.json');
+    const badCases: string[][] = [
+      ['--issue-file', f, '--repo', 'Owner/plugin', '--repo-root', dir, '--forge', 'githb'],
+      ['--issue-file', f, '--repo', 'Owner/plugin', '--repo-root', dir, '--forge'],
+      ['--issue-file', f, '--repo', 'Owner/plugin', '--repo-root', dir, '--forge', ''],
+      ['--issue-file', f, '--repo', 'Owner/plugin', '--repo-root', ''],
+      ['--issue-file', f, '--repo', 'Owner/plugin', '--repo-root', 'rel/path'],
+      ['--issue-file', '', '--repo', 'Owner/plugin', '--repo-root', dir],
+      ['--issue-file', '   ', '--repo', 'Owner/plugin', '--repo-root', dir],
+      ['--issue-file', f, '--repo', 'not-a-slug', '--repo-root', dir],
+      ['--issue-file', f, '--repo', 'a/b/c', '--repo-root', dir],
+      ['--issue-file', f, '--repo', 'Owner/plugin', '--repo-root', dir, '--unknown', 'x'],
+      ['--issue-file', f, '--repo', 'Owner/plugin', '--repo-root', dir, 'stray'],
+      ['--issue-file', f, '--repo', 'Owner/plugin', '--repo-root', dir, '--'],
+    ];
+    for (const argv of badCases) {
+      expect(() => parseCliArgs(argv)).toThrow(UsageError);
+    }
   });
 });

@@ -7,7 +7,8 @@ import { DEFAULT_USAGE_BUDGET } from '../usage-budget.ts';
 import { resolveHost, usageSourceFor } from '../usage-source.ts';
 import { readPublishState, statusPageEnabled } from './staleness.ts';
 import { releaseContractLine } from './launch-config-rows.ts';
-import { buildLaunchSummary, gateCards, renderLaunchSummary, type CatchupInput } from './launch-summary.ts';
+import type { CatchupInput } from './launch-budget-rows.ts';
+import { buildLaunchSummary, gateCards, renderLaunchSummary } from './launch-summary.ts';
 import { readReleaseDiscovery, type ReleaseDiscovery } from '../release-discovery.ts';
 import { readReleaseContract } from '../version-bump-model.ts';
 import { PEER_LEASE_MINUTES, type DetectResult } from '../peer-campaigns.ts';
@@ -117,7 +118,7 @@ function readCatchup(config: Record<string, unknown>, host: ReturnType<typeof re
       config,
       source: reading.source,
       budget,
-      catchup: { floor: floorPct ?? 100, preset, parallelMax: flags.parallelMax },
+      catchup: { floor: floorPct ?? 100, preset, parallelMax: flags.parallelMax, pinned: flags.floorPct !== null },
     });
     const overridden = (['floorPct', 'weeklyTarget', 'fiveHourTarget', 'noSpawnAt', 'stopWorkersAt', 'lane', 'parallelMax'] as const)
       .filter((k) => flags[k] !== null)

@@ -2,7 +2,7 @@ import { afterEach, beforeEach, describe, expect, test } from 'bun:test';
 import * as fs from 'fs';
 import * as path from 'path';
 import { makeTempDir } from './fs.ts';
-import { conceptApprovalsFor, isAffirmativeAnswer, isDesignApproval, parseConceptApproval } from './concept-approval.ts';
+import { conceptApprovalsFor, isAffirmativeAnswer, isDesignApproval, latestAnswers, parseConceptApproval } from './concept-approval.ts';
 
 let dir: string;
 beforeEach(() => { dir = makeTempDir('concept-approval'); });
@@ -97,6 +97,53 @@ describe('conceptApprovalsFor', () => {
       ],
     });
     expect(conceptApprovalsFor(dir, 7)).toEqual([{ issue: 7, body_hash: 'hash-7' }]);
+  });
+
+  test.each([
+    ['missing date', {}],
+    ['null date', { date: null }],
+    ['non-ISO date', { date: 'bad-date' }],
+  ])('#3773 malformed row with %s does not shadow a dated refusal', (_label, badDate) => {
+    writeDecisions({
+      decisions: [
+        { date: '2026-12-01', id: 'PD-1', text: 'Design #7? → Approve', answer: 'Approve', refs: [7], concept_approval: { issue: 7, body_hash: 'hash-7' } },
+        { date: '2026-12-02', id: 'PD-1', text: 'Design #7? → Reject', answer: 'Reject', refs: [7] },
+        { ...badDate, id: 'PD-1', text: 'malformed entry' },
+      ],
+    });
+    expect(conceptApprovalsFor(dir, 7)).toEqual([]);
+  });
+});
+
+describe('latestAnswers', () => {
+  const approves = (row: { answer?: unknown }): boolean => typeof row.answer !== 'string' || isDesignApproval(row.answer);
+
+  test.each([
+    ['missing date', {}],
+    ['undefined date', { date: undefined }],
+    ['null date', { date: null }],
+    ['non-ISO date', { date: 'bad-date' }],
+  ])('#3773 ignores malformed row with %s so it cannot shadow a dated refusal', (_label, badDate) => {
+    const approval = { date: '2026-12-01', id: 'PD-1', text: 'Design #7? → Approve', answer: 'Approve', refs: [7] };
+    const refusal = { date: '2026-12-02', id: 'PD-1', text: 'Design #7? → Reject', answer: 'Reject', refs: [7] };
+    const malformed = { ...badDate, id: 'PD-1', text: 'malformed entry' };
+    expect(latestAnswers([approval, refusal, malformed], 'PD-1', 7, approves)).toEqual({ latest: refusal, refusal });
+  });
+
+  test('#3773 ignores malformed dates beside a dated twin refusal', () => {
+    const approval = { date: '2026-12-01', id: 'PD-1', text: 'Design #7? → Approve', answer: 'Approve', refs: [7] };
+    const twinRefusal = { date: '2026-12-02', id: 'PD-2', renumbered_from: ['PD-1'], text: 'Design #7? → Reject', answer: 'Reject', refs: [7] };
+    const malformed = { date: 'bad-date', id: 'PD-1', text: 'malformed entry' };
+    expect(latestAnswers([approval, twinRefusal, malformed], 'PD-1', 7, approves)).toEqual({ latest: twinRefusal, refusal: twinRefusal });
+  });
+
+  test('#3773 returns empty result when all matching rows have missing, null, or non-ISO dates', () => {
+    const rows = [
+      { id: 'PD-1', text: 'missing', answer: 'Approve' },
+      { date: null, id: 'PD-1', text: 'null', answer: 'Approve' },
+      { date: 'bad-date', id: 'PD-1', text: 'bad', answer: 'Approve' },
+    ];
+    expect(latestAnswers(rows, 'PD-1', 7, approves)).toEqual({ latest: undefined, refusal: undefined });
   });
 });
 

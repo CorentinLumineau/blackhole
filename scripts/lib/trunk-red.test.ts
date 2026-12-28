@@ -260,6 +260,40 @@ describe('fingerprintLog / pathsInLog', () => {
     expect(fingerprintLog(a)).toBe(fingerprintLog('  ✗ adds A'));
   });
 
+  test('an ungrouped Run line does not skip to a later ##[endgroup] and discard real failure lines', () => {
+    const makeLog = (file: string) =>
+      [
+        'Run bun test',
+        `FAIL ${file}`,
+        '  ✗ rejects expired token',
+        '##[group]Upload diagnostics',
+        'uploading...',
+        '##[endgroup]',
+        'Finished step',
+      ].join('\n');
+    const a = makeLog('src/auth.test.ts');
+    const b = makeLog('src/billing.test.ts');
+    expect(fingerprintLog(a)).toBe(fingerprintLog('FAIL src/auth.test.ts'));
+    expect(fingerprintLog(a)).not.toBe(fingerprintLog('Finished step'));
+    expect(fingerprintLog(a)).not.toBe(fingerprintLog(b));
+    expect(failingPaths(a)).toEqual(['src/auth.test.ts']);
+  });
+
+  test('a grouped ##[group]Run line still skips to its matching ##[endgroup]', () => {
+    const log = [
+      '##[group]Run bun test --fail-fast',
+      'FAIL_FAST=1',
+      '##[endgroup]',
+      'FAIL src/auth.test.ts',
+      '##[group]Upload diagnostics',
+      'uploading...',
+      '##[endgroup]',
+      'Finished step',
+    ].join('\n');
+    expect(fingerprintLog(log)).toBe(fingerprintLog('FAIL src/auth.test.ts'));
+    expect(failingPaths(log)).toEqual(['src/auth.test.ts']);
+  });
+
   test('ISO timestamp and BOM prefixes are stripped before matching', () => {
     const ts = (l: string) => `2026-08-12T10:00:03.1234567Z ${l}`;
     const log = (f: string) =>

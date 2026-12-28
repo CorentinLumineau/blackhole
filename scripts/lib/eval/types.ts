@@ -1,4 +1,4 @@
-import type { Finding, ReviewerInput } from '../../review-aggregate.ts';
+import type { Finding, ReviewerInput } from '../review-types.ts';
 
 export type { Finding, ReviewerInput };
 

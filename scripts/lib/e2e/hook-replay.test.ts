@@ -84,6 +84,43 @@ describe('replay', () => {
     expect(replay({ records, headPatterns: patterns, baseRecords }).failures).toHaveLength(2);
   });
 
+  test('a listed expectation edit that disagrees with head patterns still fails', () => {
+    const denyToAllow = records.map((r) => (r.id === 'env-deny-plain' ? { ...r, expect: 'allow' as const } : r));
+    expect(
+      replay({
+        records: denyToAllow,
+        headPatterns: patterns,
+        basePatterns: patterns,
+        baseRecords: records,
+        prBody: 'Hook-verdict: env-deny-plain deny->allow - mismatched edit',
+      }).failures,
+    ).toEqual(['env-deny-plain: expected allow (allow) at head, got deny']);
+
+    const allowToDeny = records.map((r) => (r.id === 'env-suffixed-allow-example' ? { ...r, expect: 'deny' as const } : r));
+    expect(
+      replay({
+        records: allowToDeny,
+        headPatterns: patterns,
+        basePatterns: patterns,
+        baseRecords: records,
+        prBody: 'Hook-verdict: env-suffixed-allow-example allow->deny - mismatched edit',
+      }).failures,
+    ).toEqual(['env-suffixed-allow-example: expected deny (deny) at head, got allow']);
+  });
+
+  test('a listed expectation edit that matches a head pattern change passes', () => {
+    const updated = records.map((r) => (r.id === FLIPPED ? { ...r, expect: 'allow' as const } : r));
+    expect(
+      replay({
+        records: updated,
+        headPatterns: withoutFlags('env'),
+        basePatterns: patterns,
+        baseRecords: records,
+        prBody: LISTED,
+      }).failures,
+    ).toEqual([]);
+  });
+
   test('the output is one summary line, then one line per pattern id', () => {
     const { lines } = replay({ records, headPatterns: patterns });
     expect(lines[0]).toBe(`hook replay: ${records.length} records, ${patterns.length} pattern ids, head only`);

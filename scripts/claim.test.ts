@@ -350,6 +350,17 @@ describe('runClaim', () => {
     await expect(runClaim(args(...extra), { adapter: fakeAdapter().adapter, git: noGit })).rejects.toBeInstanceOf(UsageError);
   });
 
+  test.each([
+    [['--claim', '1', '--campaign-dir', '']],
+    [['--claim', '1', '--campaign-dir', '   ']],
+    [['--claim', '1', '--campaign-dir']],
+  ])('empty or valueless --campaign-dir %p rejects with UsageError before touching the forge', async (argv) => {
+    const f = fakeAdapter();
+    await expect(runClaim(argv, { adapter: f.adapter, git: noGit })).rejects.toThrow(UsageError);
+    await expect(runClaim(argv, { adapter: f.adapter, git: noGit })).rejects.toThrow('--campaign-dir needs a value');
+    expect(f.calls).toEqual([]);
+  });
+
   test('a forge read failure with no lane rejects, so nothing is dispatched', async () => {
     writeConfig();
     const adapter = { claim: async () => { throw new Error('gh down'); } } as unknown as ForgeAdapter;
@@ -512,6 +523,18 @@ describe('claim CLI exit codes', () => {
     const r = run('--campaign-dir', dir, '--claim', '3');
     expect(r.status).toBe(1);
     expect(r.stderr).toContain('no "repo"');
+  });
+
+  test.each([
+    [['--claim', '3', '--campaign-dir', '']],
+    [['--claim', '3', '--campaign-dir', '   ']],
+    [['--claim', '3', '--campaign-dir']],
+  ])('empty or valueless --campaign-dir %p exits 2', (argv) => {
+    const r = run(...argv);
+    expect(r.status).toBe(2);
+    expect(r.stderr).toContain('--campaign-dir needs a value');
+    expect(r.stderr).toContain('usage: claim.ts');
+    expect(r.stdout).toBe('');
   });
 });
 

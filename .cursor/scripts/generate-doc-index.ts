@@ -11,6 +11,7 @@ import {
   ROOT_DOC_INDEX_PATH,
 } from './lib/doc-index-generate.ts';
 import { root } from './checks/check-utils.ts';
+import { booleanFlag, parseFlags, unknownFlagKeys } from './lib/argv-flags.ts';
 import { resolveDocContract } from './lib/doc-contract.ts';
 
 // Issue #811 (ADR-031 Phase 1, Task 6) — thin CLI wrapper over doc-index-generate.ts. Default
@@ -99,11 +100,46 @@ function runCheck(): number {
   return 1;
 }
 
-function main(): void {
-  if (process.argv.includes('--check')) {
+const KNOWN_FLAGS = ['check', 'write'];
+const USAGE = 'Usage: bun run scripts/generate-doc-index.ts [--check | --write]';
+
+export type DocIndexCliMode = 'print' | 'check' | 'write';
+
+function failUsage(message: string): never {
+  process.stderr.write(`generate-doc-index: ${message}\n${USAGE}\n`);
+  process.exit(2);
+}
+
+export function parseCliMode(argv: string[], onError: (message: string) => never = failUsage): DocIndexCliMode {
+  const flags = parseFlags(argv);
+  const unknown = unknownFlagKeys(flags, KNOWN_FLAGS);
+  if (unknown.length > 0) {
+    onError(`unknown flag(s): ${unknown.map((key) => `--${key}`).join(', ')}`);
+  }
+
+  const check = booleanFlag(flags, 'check', onError);
+  const write = booleanFlag(flags, 'write', onError);
+
+  for (const arg of argv) {
+    if (arg === '--' || !arg.startsWith('--')) {
+      onError(`unexpected argument: ${arg}`);
+    }
+  }
+
+  if (check && write) {
+    onError('--check and --write cannot be combined');
+  }
+  if (check) return 'check';
+  if (write) return 'write';
+  return 'print';
+}
+
+function main(argv: string[] = process.argv.slice(2)): void {
+  const mode = parseCliMode(argv);
+  if (mode === 'check') {
     process.exit(runCheck());
   }
-  if (process.argv.includes('--write')) {
+  if (mode === 'write') {
     process.exit(runWrite());
   }
   process.stdout.write(renderFullIndexFile(DOCS_DIR, ARCHIVE_RULE));

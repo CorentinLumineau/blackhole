@@ -1,5 +1,5 @@
 import * as path from 'path';
-import { parseFlags, unknownFlagKeys } from './lib/argv-flags.ts';
+import { booleanFlag, parseFlags, unknownFlagKeys } from './lib/argv-flags.ts';
 import {
   INVENTORY_JSON_PATH,
   REGENERATE_COMMAND,
@@ -17,9 +17,26 @@ export function runCli(argv: string[]): number {
     console.error(`Unknown flag(s): ${unknown.join(', ')}\n${USAGE}`);
     return 2;
   }
-  const repoRoot = typeof flags['repo-root'] === 'string' ? path.resolve(flags['repo-root']) : REPO_ROOT;
 
-  if (flags.check === true) {
+  let check: boolean;
+  try {
+    check = booleanFlag(flags, 'check');
+  } catch (error) {
+    console.error(`${error instanceof Error ? error.message : String(error)}\n${USAGE}`);
+    return 2;
+  }
+
+  let repoRoot = REPO_ROOT;
+  if ('repo-root' in flags) {
+    const rawRepoRoot = flags['repo-root'];
+    if (typeof rawRepoRoot !== 'string' || rawRepoRoot.trim() === '') {
+      console.error(`--repo-root requires a non-empty value\n${USAGE}`);
+      return 2;
+    }
+    repoRoot = path.resolve(rawRepoRoot);
+  }
+
+  if (check) {
     const drift = checkInventoryDrift(repoRoot);
     if (drift.ok) {
       console.log(`${INVENTORY_JSON_PATH} is up to date`);

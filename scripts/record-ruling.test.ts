@@ -4,7 +4,7 @@ import * as path from 'path';
 import { templatePath } from './lib/companion-file-sync.ts';
 import { appendRuling, parseRulingLayout, parseRulings, RULINGS_LEDGER_PATH, type RulingInput } from './lib/rulings-ledger.ts';
 import { withTempDir } from './lib/test-fixtures.ts';
-import { recordRuling } from './record-ruling.ts';
+import { parseCliArgs, recordRuling } from './record-ruling.ts';
 
 const root = path.resolve(import.meta.dir, '..');
 const read = (abs: string): string => fs.readFileSync(abs, 'utf-8');
@@ -216,10 +216,90 @@ test('a plugin-root variable that names an older install does not decide the lay
   });
 });
 
+describe('parseCliArgs', () => {
+  const parseOrThrow = (argv: string[]) =>
+    parseCliArgs(argv, {
+      today: '2026-02-03',
+      onError: (message) => {
+        throw new Error(message ?? 'USAGE');
+      },
+    });
+
+  const baseArgs = (repoRoot = 'repo'): string[] => [
+    '--repo-root', repoRoot,
+    '--slug', 'my-rule',
+    '--source', 'chat',
+    '--verbatim', 'exact words',
+    '--interpretation', 'durable constraint',
+    '--surface', 'src/**',
+    '--keywords', 'alpha, beta',
+  ];
+
+  test('defaults date to today and related to undefined when omitted, and parses repeated --surface', () => {
+    const parsed = parseOrThrow([...baseArgs('repo'), '--surface', 'docs/guide.md']);
+    expect(parsed).toEqual({
+      repoRoot: path.resolve('repo'),
+      input: {
+        slug: 'my-rule',
+        source: 'chat',
+        verbatim: 'exact words',
+        interpretation: 'durable constraint',
+        surface: ['src/**', 'docs/guide.md'],
+        keywords: ['alpha', 'beta'],
+        related: undefined,
+        date: '2026-02-03',
+      },
+    });
+  });
+
+  test('preserves explicit --related and --date when provided', () => {
+    const parsed = parseOrThrow([...baseArgs('repo'), '--related', 'issue #12', '--date', '2026-01-15']);
+    expect(parsed.input.related).toBe('issue #12');
+    expect(parsed.input.date).toBe('2026-01-15');
+  });
+
+  test.each([
+    ['valueless --date and --related (#3706 repro)', [...baseArgs(), '--date', '--related'], '--date requires a non-empty value'],
+    ['trailing valueless --date', [...baseArgs(), '--date'], '--date requires a non-empty value'],
+    ['trailing valueless --related', [...baseArgs(), '--related'], '--related requires a non-empty value'],
+    ['valueless --related before --date', [...baseArgs(), '--related', '--date', '2026-02-03'], '--related requires a non-empty value'],
+    ['empty --date', [...baseArgs(), '--date', ''], '--date requires a non-empty value'],
+    ['whitespace --date', [...baseArgs(), '--date', '   '], '--date requires a non-empty value'],
+    ['empty --related', [...baseArgs(), '--related', ''], '--related requires a non-empty value'],
+    ['whitespace --related', [...baseArgs(), '--related', '  '], '--related requires a non-empty value'],
+    ['trailing valueless repeated --surface', [...baseArgs(), '--surface'], '--surface requires a non-empty value'],
+    ['leading valueless repeated --surface', ['--surface', ...baseArgs()], '--surface requires a non-empty value'],
+    ['empty repeated --surface', [...baseArgs(), '--surface', ''], '--surface requires a non-empty value'],
+    ['whitespace repeated --surface', [...baseArgs(), '--surface', '   '], '--surface requires a non-empty value'],
+    ['comma-only --keywords', [...baseArgs().slice(0, -2), '--keywords', ' , , '], '--keywords requires at least one non-empty keyword'],
+    ['unknown flag', [...baseArgs(), '--bogus', 'x'], 'unknown flag: bogus'],
+    ['stray positional token', ['stray', ...baseArgs()], 'unexpected argument: stray'],
+    ['POSIX end-of-options --', [...baseArgs(), '--', '--bogus'], 'unexpected argument: --'],
+  ])('rejects %s', (_label, argv, expected) => {
+    expect(() => parseOrThrow(argv)).toThrow(expected);
+  });
+
+  test.each(['repo-root', 'slug', 'source', 'verbatim', 'interpretation', 'surface', 'keywords'] as const)(
+    'rejects missing or valueless/empty required flag --%s',
+    (flag) => {
+      const args = baseArgs();
+      const idx = args.indexOf(`--${flag}`);
+      const withoutFlag = [...args.slice(0, idx), ...args.slice(idx + 2)];
+      expect(() => parseOrThrow(withoutFlag)).toThrow('USAGE');
+
+      const valueless = [...args.slice(0, idx + 1), ...args.slice(idx + 2)];
+      expect(() => parseOrThrow(valueless)).toThrow(`--${flag} requires a non-empty value`);
+
+      const emptyVal = [...args.slice(0, idx + 1), '   ', ...args.slice(idx + 2)];
+      expect(() => parseOrThrow(emptyVal)).toThrow(`--${flag} requires a non-empty value`);
+    },
+  );
+});
+
 describe('command line', () => {
   const run = (script: string, args: string[], env: Record<string, string>) => {
     const r = Bun.spawnSync(['bun', 'run', path.join(root, 'scripts', script), ...args], { env: { ...process.env, ...env } });
-    return { code: r.exitCode, out: r.stdout.toString().trim() };
+    return { code: r.exitCode, out: r.stdout.toString().trim(), err: r.stderr.toString() };
   };
 
   test('with mercure installed and enabled, both commands find its template without being told where', () => {
@@ -238,6 +318,50 @@ describe('command line', () => {
       expect(read(path.join(repo, RULINGS_LEDGER_PATH))).toContain('- **Surface**: `a/**`, `b.md`\n- **Keywords**: `k, l`');
       expect(run('record-ruling.ts', args, { CLAUDE_CONFIG_DIR: config }).code).toBe(1);
       expect(run('record-ruling.ts', ['--slug', 'x'], {}).code).toBe(2);
+    });
+  });
+
+  test('rejects valueless/empty optional and repeated flags and missing required flags with exit 2 without writing ledger', () => {
+    withTempDir('ruling', (dir) => {
+      const repo = path.join(dir, 'repo');
+      fs.mkdirSync(repo);
+      const valid = ['--repo-root', repo, '--slug', 'my-rule', '--source', 'chat', '--verbatim', 'x', '--interpretation', 'y', '--surface', 'src/**', '--keywords', 'k'];
+      const badCases: [string, string[], string][] = [
+        ['valueless --date --related', [...valid, '--date', '--related'], '--date requires a non-empty value'],
+        ['valueless --related', [...valid, '--related'], '--related requires a non-empty value'],
+        ['empty --date', [...valid, '--date', ''], '--date requires a non-empty value'],
+        ['whitespace --related', [...valid, '--related', '   '], '--related requires a non-empty value'],
+        ['valueless repeated --surface', [...valid, '--surface'], '--surface requires a non-empty value'],
+        ['whitespace repeated --surface', [...valid, '--surface', '  '], '--surface requires a non-empty value'],
+        ['missing --slug', valid.filter((_, i) => i !== 2 && i !== 3), 'Usage:'],
+        ['missing --surface', valid.filter((_, i) => i !== 10 && i !== 11), 'Usage:'],
+        ['missing --keywords', valid.filter((_, i) => i !== 12 && i !== 13), 'Usage:'],
+        ['unknown flag', [...valid, '--unknown', 'v'], 'unknown flag: unknown'],
+        ['stray positional', [...valid, 'stray'], 'unexpected argument: stray'],
+        ['POSIX --', [...valid, '--'], 'unexpected argument: --'],
+      ];
+
+      for (const [_label, args, expectedErr] of badCases) {
+        const res = run('record-ruling.ts', args, {});
+        expect(res.code).toBe(2);
+        expect(res.out).toBe('');
+        expect(res.err).toContain(expectedErr);
+        expect(res.err).toContain('Usage:');
+      }
+      expect(fs.existsSync(path.join(repo, RULINGS_LEDGER_PATH))).toBe(false);
+
+      const okDefault = run('record-ruling.ts', valid, {});
+      expect(okDefault.code).toBe(0);
+      const ledgerAfterDefault = read(path.join(repo, RULINGS_LEDGER_PATH));
+      const myRuleEntry = ledgerAfterDefault.slice(ledgerAfterDefault.indexOf('### my-rule'), ledgerAfterDefault.indexOf('<!-- Example'));
+      expect(myRuleEntry).toContain(`- **Date**: ${new Date().toISOString().slice(0, 10)}`);
+      expect(myRuleEntry).not.toContain('- **Related**');
+
+      const okExplicit = run('record-ruling.ts', ['--repo-root', repo, '--slug', 'with-meta', '--source', 'chat', '--verbatim', 'x2', '--interpretation', 'y2', '--surface', 'src/**', '--keywords', 'k2', '--date', '2026-02-03', '--related', 'issue #9'], {});
+      expect(okExplicit.code).toBe(0);
+      const ledgerAfterExplicit = read(path.join(repo, RULINGS_LEDGER_PATH));
+      expect(ledgerAfterExplicit).toContain('- **Date**: 2026-02-03');
+      expect(ledgerAfterExplicit).toContain('- **Related**: issue #9');
     });
   });
 });

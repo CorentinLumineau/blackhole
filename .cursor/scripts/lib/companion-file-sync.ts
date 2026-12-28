@@ -255,9 +255,18 @@ export const repairJourneysSummary = (repoRoot: string): CompanionRepair | null 
   if (!needsJourneysSummaryRepair(repoRoot)) return null;
   const journeysPath = path.join(repoRoot, JOURNEYS_DOC_REL_PATH);
   const { frontmatter, body } = parseMdFrontmatter(fs.readFileSync(journeysPath, 'utf-8'));
-  const lines = frontmatter.split('\n');
-  const typeIdx = lines.findIndex((l) => l.startsWith('type:'));
-  lines.splice(typeIdx === -1 ? 0 : typeIdx + 1, 0, `summary: ${JSON.stringify(JOURNEYS_SUMMARY)}`);
+  const summaryLine = `summary: ${JSON.stringify(JOURNEYS_SUMMARY)}`;
+  const lines = frontmatter ? frontmatter.split(/\r?\n/) : [];
+  const summaryIdx = lines.findIndex((l) => /^\s*summary\s*:/.test(l));
+  if (summaryIdx !== -1) {
+    lines[summaryIdx] = summaryLine;
+    for (let i = lines.length - 1; i > summaryIdx; i--) {
+      if (/^\s*summary\s*:/.test(lines[i]!)) lines.splice(i, 1);
+    }
+  } else {
+    const typeIdx = lines.findIndex((l) => l.startsWith('type:'));
+    lines.splice(typeIdx === -1 ? 0 : typeIdx + 1, 0, summaryLine);
+  }
   fs.writeFileSync(journeysPath, `---\n${lines.join('\n')}\n---\n${body}`, 'utf-8');
   return {
     vcode: 'V-ADA-09',

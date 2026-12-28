@@ -3,7 +3,7 @@ import * as path from 'path';
 import { defaultCampaignDir } from './lib/campaign-status/cli.ts';
 import { isSameRepoKey } from './lib/campaign-status/queue.ts';
 import type { QueueJson } from './lib/campaign-status/types.ts';
-import { parseFlags, unknownFlagKeys } from './lib/argv-flags.ts';
+import { booleanFlag, parseFlags, unknownFlagKeys, type Flags } from './lib/argv-flags.ts';
 import { readJsonFile, writeJsonAtomic } from './lib/fs.ts';
 import { buildWorkerContextReport, collectWorkerRows, WORKER_CONTEXT_FILE, type WorkerContextReport } from './lib/worker-context-report.ts';
 
@@ -50,21 +50,59 @@ export const formatWorkerContextReport = (r: WorkerContextReport): string => {
   ].join('\n');
 };
 
-const main = (): void => {
-  const flags = parseFlags(process.argv.slice(2));
-  const unknown = unknownFlagKeys(flags, ['transcripts', 'campaign-dir', 'since', 'record', 'json']);
-  const str = (k: string): string | undefined => (typeof flags[k] === 'string' ? (flags[k] as string) : undefined);
-  if (unknown.length || !str('transcripts')) {
-    console.error(`worker-context-report: ${unknown.length ? `unknown flag(s): ${unknown.map((k) => `--${k}`).join(', ')}` : 'missing --transcripts <dir>'}\n${USAGE}`);
-    process.exit(2);
-  }
-  const report = runWorkerContextReport({
-    transcripts: path.resolve(str('transcripts')!),
-    campaignDir: path.resolve(str('campaign-dir') ?? defaultCampaignDir()),
-    since: str('since'),
-    record: flags.record === true,
-  });
-  console.log(flags.json ? JSON.stringify(report, null, 2) : formatWorkerContextReport(report));
+export type CliIo = {
+  stdout?: (line: string) => void;
+  stderr?: (line: string) => void;
 };
 
-if (import.meta.main) main();
+const KNOWN_FLAGS = ['transcripts', 'campaign-dir', 'since', 'record', 'json'];
+
+const nonEmptyFlag = (flags: Flags, name: string): { ok: true; value: string | undefined } | { ok: false; error: string } => {
+  const raw = flags[name];
+  if (raw === undefined) return { ok: true, value: undefined };
+  if (typeof raw !== 'string' || raw.trim() === '') return { ok: false, error: `--${name} requires a non-empty value` };
+  return { ok: true, value: raw };
+};
+
+export function runCli(argv: string[], io: CliIo = {}): number {
+  const out = io.stdout ?? console.log;
+  const err = io.stderr ?? console.error;
+  const usageError = (message: string): number => {
+    err(`worker-context-report: ${message}\n${USAGE}`);
+    return 2;
+  };
+
+  const flags = parseFlags(argv);
+  const unknown = unknownFlagKeys(flags, KNOWN_FLAGS);
+  if (unknown.length > 0) return usageError(`unknown flag(s): ${unknown.map((k) => `--${k}`).join(', ')}`);
+
+  let record: boolean;
+  let json: boolean;
+  try {
+    record = booleanFlag(flags, 'record');
+    json = booleanFlag(flags, 'json');
+  } catch (error) {
+    return usageError(error instanceof Error ? error.message : String(error));
+  }
+
+  const transcriptsFlag = nonEmptyFlag(flags, 'transcripts');
+  if (!transcriptsFlag.ok) return usageError(transcriptsFlag.error);
+  if (transcriptsFlag.value === undefined) return usageError('missing --transcripts <dir>');
+
+  const campaignDirFlag = nonEmptyFlag(flags, 'campaign-dir');
+  if (!campaignDirFlag.ok) return usageError(campaignDirFlag.error);
+
+  const sinceFlag = nonEmptyFlag(flags, 'since');
+  if (!sinceFlag.ok) return usageError(sinceFlag.error);
+
+  const report = runWorkerContextReport({
+    transcripts: path.resolve(transcriptsFlag.value),
+    campaignDir: path.resolve(campaignDirFlag.value ?? defaultCampaignDir()),
+    since: sinceFlag.value,
+    record,
+  });
+  out(json ? JSON.stringify(report, null, 2) : formatWorkerContextReport(report));
+  return 0;
+}
+
+if (import.meta.main) process.exit(runCli(process.argv.slice(2)));

@@ -2,10 +2,11 @@
 
 export type MarkdownHeading = { line: number; level: number; text: string };
 
-// Fence delimiters follow CommonMark: a run of 3+ backticks or tildes opens a block, and only a
-// run of the same character, at least as long, with nothing after it, closes it. The opening
-// indent is not capped at 3 spaces, because a fence nested in a list item is indented further.
-const FENCE_OPEN = /^[ \t]*(`{3,}|~{3,})/;
+// Fence delimiters follow CommonMark § 4.5: a run of 3+ backticks (with no backticks in its info
+// string, so inline triple-backtick code spans never open a fence) or 3+ tildes opens a block,
+// and only a run of the same character, at least as long, with nothing after it, closes it. The
+// opening indent is not capped at 3 spaces, because a fence nested in a list item is indented further.
+const FENCE_OPEN = /^[ \t]*(`{3,}(?=[^`]*$)|~{3,})/;
 const FENCE_CLOSE = /^[ \t]*(`{3,}|~{3,})[ \t]*$/;
 // CommonMark ATX heading: 0-3 spaces indent, 1-6 `#`, then space/tab and text, optional closing `#`s.
 const HEADING = /^ {0,3}(#{1,6})[ \t]+(.*?)(?:[ \t]+#+)?[ \t]*$/;

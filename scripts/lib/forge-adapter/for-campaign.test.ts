@@ -49,4 +49,36 @@ describe('adapterForCampaign', () => {
       expect(adapterForCampaign(campaignDir, { repo: 'acme/widgets', forge: 'unknown-forge' }).forge).toBe('github');
     });
   });
+
+  test('throws on unresolved forge when strict is true', () => {
+    withGitOrigin(null, (campaignDir) => {
+      expect(() =>
+        adapterForCampaign(campaignDir, { repo: 'acme/widgets', forge: 'unknown-forge' }, { strict: true }),
+      ).toThrow();
+    });
+  });
+
+  test('passes resolved absolute checkout and forge to injected createAdapter', () => {
+    withGitOrigin('https://github.com/acme/widgets.git', (campaignDir) => {
+      const relativeCampaign = path.relative(process.cwd(), campaignDir);
+      let seen: { repo: string; forge: string; checkout?: string } | null = null;
+      const custom = adapterForCampaign(
+        relativeCampaign,
+        { repo: 'acme/widgets' },
+        {
+          strict: true,
+          createAdapter: (cfg) => {
+            seen = cfg;
+            return { custom: true };
+          },
+        },
+      );
+      expect(custom).toEqual({ custom: true });
+      expect(seen).toEqual({
+        repo: 'acme/widgets',
+        forge: 'github',
+        checkout: path.dirname(path.resolve(campaignDir)),
+      });
+    });
+  });
 });

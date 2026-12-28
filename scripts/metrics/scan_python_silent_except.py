@@ -34,262 +34,122 @@ import argparse
 import ast
 import json
 import os
-import subprocess
+import subprocess  # noqa: F401 - re-exported for callers/tests patching scanner.subprocess
 import sys
-from typing import Iterable
+from typing import Callable
+
+if __package__:
+    from . import python_silent_except_discovery as _discovery
+    from . import python_silent_except_predicates as _predicates
+else:
+    import python_silent_except_discovery as _discovery
+    import python_silent_except_predicates as _predicates
 
 METHOD_VERSION = "1.0.0"
 
-BROAD_EXCEPTION_NAMES = frozenset({"Exception", "BaseException"})
+BROAD_EXCEPTION_NAMES = _predicates.BROAD_EXCEPTION_NAMES
+EXPLICIT_ERROR_HELPERS = _predicates.EXPLICIT_ERROR_HELPERS
+LOG_METHOD_NAMES = _predicates.LOG_METHOD_NAMES
+LOG_FUNCTION_NAMES = _predicates.LOG_FUNCTION_NAMES
+ERROR_RESPONSE_CALLS = _predicates.ERROR_RESPONSE_CALLS
+ERROR_DICT_KEYS = _predicates.ERROR_DICT_KEYS
+ERROR_COLLECTOR_TOKENS = _predicates.ERROR_COLLECTOR_TOKENS
+EXCLUDED_DIRS = _discovery.EXCLUDED_DIRS
 
-EXPLICIT_ERROR_HELPERS = frozenset({
-    "health_err",
-    "alert",
-    "record_error",
-    "report_error",
-    "emit_error",
-    "_emit_stderr",
-})
+_iter_handler_nodes = _predicates._iter_handler_nodes
+_is_broad_handler = _predicates._is_broad_handler
+_references_name = _predicates._references_name
+_dict_has_error_key = _predicates._dict_has_error_key
+_expr_contains_error_dict = _predicates._expr_contains_error_dict
+_call_name = _predicates._call_name
+_is_error_surfacing_call = _predicates._is_error_surfacing_call
+_is_error_surfacing_assign = _predicates._is_error_surfacing_assign
+_is_error_surfacing_return = _predicates._is_error_surfacing_return
+_is_excluded_path = _discovery._is_excluded_path
+_discover_git_python_files = _discovery._discover_git_python_files
+discover_python_files = _discovery.discover_python_files
 
-LOG_METHOD_NAMES = frozenset({
-    "debug",
-    "info",
-    "warning",
-    "warn",
-    "error",
-    "exception",
-    "critical",
-    "fatal",
-    "log",
-    "write",
-    "writelines",
-    "act",
-    "notify",
-})
+__all__ = [
+    "METHOD_VERSION",
+    "BROAD_EXCEPTION_NAMES",
+    "EXPLICIT_ERROR_HELPERS",
+    "LOG_METHOD_NAMES",
+    "LOG_FUNCTION_NAMES",
+    "ERROR_RESPONSE_CALLS",
+    "ERROR_DICT_KEYS",
+    "ERROR_COLLECTOR_TOKENS",
+    "EXCLUDED_DIRS",
+    "classify_except_handler",
+    "scan_python_source",
+    "discover_python_files",
+    "scan_files",
+    "main",
+]
 
-LOG_FUNCTION_NAMES = frozenset({
-    "print",
-    "log",
-    "warn",
-    "error",
-    "debug",
-    "info",
-    "warning",
-})
 
-ERROR_RESPONSE_CALLS = frozenset({
-    "json_response",
-    "JSONResponse",
-})
+def _is_pass_or_ellipsis(stmt: ast.stmt) -> bool:
+    if isinstance(stmt, ast.Pass):
+        return True
+    return isinstance(stmt, ast.Expr) and isinstance(stmt.value, ast.Constant) and stmt.value.value is Ellipsis
 
-ERROR_DICT_KEYS = frozenset({
-    "error",
-    "errors",
-    "probe_error",
-    "issues",
-})
 
-ERROR_COLLECTOR_TOKENS = (
-    "error",
-    "err",
-    "fail",
-    "ko",
-    "finding",
-    "issue",
-    "tried",
-    "problem",
+def _is_return_none_stmt(stmt: ast.stmt) -> bool:
+    if not isinstance(stmt, ast.Return):
+        return False
+    val = stmt.value
+    return val is None or (isinstance(val, ast.Constant) and val.value is None)
+
+
+def _classify_single_return(body: list[ast.stmt]) -> str | None:
+    if len(body) != 1 or not isinstance(body[0], ast.Return):
+        return None
+    if _is_return_none_stmt(body[0]):
+        return "python_except_return_none"
+    return "python_except_return_fallback"
+
+
+def _is_pass_body(body: list[ast.stmt]) -> bool:
+    return all(_is_pass_or_ellipsis(s) for s in body)
+
+
+def _is_continue_body(body: list[ast.stmt]) -> bool:
+    return all(isinstance(s, (ast.Continue, ast.Break)) for s in body)
+
+
+def _is_fallback_assign_body(body: list[ast.stmt]) -> bool:
+    return all(isinstance(s, (ast.Assign, ast.AnnAssign, ast.AugAssign)) for s in body)
+
+
+def _has_any_return(body: list[ast.stmt]) -> bool:
+    return any(isinstance(s, ast.Return) for s in body)
+
+
+_SILENT_BODY_RULES: tuple[tuple[Callable[[list[ast.stmt]], bool], str], ...] = (
+    (_is_continue_body, "python_except_continue"),
+    (_is_fallback_assign_body, "python_except_fallback_assign"),
+    (_has_any_return, "python_except_return_fallback"),
 )
 
-EXCLUDED_DIRS = frozenset({
-    ".git",
-    ".venv",
-    "venv",
-    "__pycache__",
-    "node_modules",
-    "vendor",
-    "dist",
-    "build",
-    ".next",
-    "coverage",
-    "fixtures",
-    "__tests__",
-    "tests",
-    "e2e",
-})
 
-
-def _iter_handler_nodes(stmts: list[ast.stmt]) -> Iterable[ast.AST]:
-    """Yield AST nodes in handler statements without descending into nested defs/classes/lambdas."""
-    stack: list[ast.AST] = list(stmts)
-    while stack:
-        node = stack.pop()
-        yield node
-        if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef, ast.Lambda)):
-            continue
-        stack.extend(ast.iter_child_nodes(node))
-
-
-def _is_broad_handler(handler: ast.ExceptHandler) -> bool:
-    if handler.type is None:
-        return True
-    if isinstance(handler.type, ast.Name):
-        return handler.type.id in BROAD_EXCEPTION_NAMES
-    if isinstance(handler.type, ast.Tuple):
-        return any(
-            isinstance(elt, ast.Name) and elt.id in BROAD_EXCEPTION_NAMES
-            for elt in handler.type.elts
-        )
-    return False
-
-
-def _references_name(node: ast.AST, name: str | None) -> bool:
-    if not name:
-        return False
-    for child in ast.walk(node):
-        if isinstance(child, ast.Name) and child.id == name:
-            return True
-    return False
-
-
-def _dict_has_error_key(node: ast.AST) -> bool:
-    if not isinstance(node, ast.Dict):
-        return False
-    for key in node.keys:
-        if isinstance(key, ast.Constant) and isinstance(key.value, str):
-            if key.value in ERROR_DICT_KEYS:
-                return True
-    return False
-
-
-def _expr_contains_error_dict(node: ast.AST) -> bool:
-    for child in ast.walk(node):
-        if _dict_has_error_key(child):
-            return True
-    return False
-
-
-def _call_name(call: ast.Call) -> tuple[str | None, str | None]:
-    """Return (receiver_text, attr_or_func_name)."""
-    if isinstance(call.func, ast.Name):
-        return None, call.func.id
-    if isinstance(call.func, ast.Attribute):
-        try:
-            receiver = ast.unparse(call.func.value)
-        except Exception:
-            receiver = ""
-        return receiver, call.func.attr
-    return None, None
-
-
-def _is_error_surfacing_call(call: ast.Call, exc_name: str | None) -> bool:
-    receiver, name = _call_name(call)
-    if not name:
-        return False
-
-    if name in EXPLICIT_ERROR_HELPERS:
-        return True
-    if name in ERROR_RESPONSE_CALLS:
-        return True
-
-    if receiver is None:
-        if name in LOG_FUNCTION_NAMES:
-            return True
-        if exc_name and _references_name(call, exc_name):
-            # Passing caught exception to a callback/helper (e.g. on_error(exc))
-            if any(tok in name.lower() for tok in ERROR_COLLECTOR_TOKENS):
-                return True
-    else:
-        if name in LOG_METHOD_NAMES or name.startswith("_log") or name.startswith("log_"):
-            return True
-        if name in ("append", "add", "extend", "setdefault"):
-            recv_lower = receiver.lower()
-            if any(tok in recv_lower for tok in ERROR_COLLECTOR_TOKENS):
-                return True
-            if exc_name and _references_name(call, exc_name):
-                return True
-
-    return False
-
-
-def _is_error_surfacing_assign(stmt: ast.AST, exc_name: str | None) -> bool:
-    if isinstance(stmt, ast.Assign):
-        targets = stmt.targets
-        value = stmt.value
-    elif isinstance(stmt, ast.AnnAssign) and stmt.value is not None:
-        targets = [stmt.target]
-        value = stmt.value
-    else:
-        return False
-
-    if _expr_contains_error_dict(value):
-        return True
-
-    for target in targets:
-        if isinstance(target, ast.Subscript):
-            sl = target.slice
-            if isinstance(sl, ast.Constant) and isinstance(sl.value, str) and sl.value in ERROR_DICT_KEYS:
-                return True
-        if isinstance(target, ast.Name) and any(tok in target.id.lower() for tok in ("error", "err")):
-            if _references_name(value, exc_name):
-                return True
-
-    return False
-
-
-def _is_error_surfacing_return(stmt: ast.Return, exc_name: str | None) -> bool:
-    if stmt.value is None:
-        return False
-    if _expr_contains_error_dict(stmt.value):
-        return True
-    if _references_name(stmt.value, exc_name):
-        return True
-    if isinstance(stmt.value, ast.Constant) and isinstance(stmt.value.value, str):
-        if stmt.value.value.lower() == "error":
-            return True
-    return False
+def _classify_silent_body(body: list[ast.stmt]) -> str:
+    if _is_pass_body(body):
+        return "python_except_pass"
+    single_return = _classify_single_return(body)
+    if single_return is not None:
+        return single_return
+    for predicate, kind in _SILENT_BODY_RULES:
+        if predicate(body):
+            return kind
+    return "python_except_silent_other"
 
 
 def classify_except_handler(handler: ast.ExceptHandler) -> str | None:
     """Return a silent finding kind string, or None if the handler is not silent."""
     if not _is_broad_handler(handler):
         return None
-
-    exc_name = handler.name
-
-    for node in _iter_handler_nodes(handler.body):
-        if isinstance(node, ast.Raise):
-            return None
-        if isinstance(node, ast.Call) and _is_error_surfacing_call(node, exc_name):
-            return None
-        if isinstance(node, (ast.Assign, ast.AnnAssign)) and _is_error_surfacing_assign(node, exc_name):
-            return None
-        if isinstance(node, ast.Return) and _is_error_surfacing_return(node, exc_name):
-            return None
-
-    body = handler.body
-    if all(
-        isinstance(s, ast.Pass)
-        or (isinstance(s, ast.Expr) and isinstance(s.value, ast.Constant) and s.value.value is Ellipsis)
-        for s in body
-    ):
-        return "python_except_pass"
-
-    if len(body) == 1 and isinstance(body[0], ast.Return):
-        val = body[0].value
-        if val is None or (isinstance(val, ast.Constant) and val.value is None):
-            return "python_except_return_none"
-        return "python_except_return_fallback"
-
-    if all(isinstance(s, (ast.Continue, ast.Break)) for s in body):
-        return "python_except_continue"
-
-    if all(isinstance(s, (ast.Assign, ast.AnnAssign, ast.AugAssign)) for s in body):
-        return "python_except_fallback_assign"
-
-    if any(isinstance(s, ast.Return) for s in body):
-        return "python_except_return_fallback"
-
-    return "python_except_silent_other"
+    if _predicates.handler_surfaces_error(handler):
+        return None
+    return _classify_silent_body(handler.body)
 
 
 def scan_python_source(source: str, rel_path: str) -> list[dict[str, object]]:
@@ -312,69 +172,6 @@ def scan_python_source(source: str, rel_path: str) -> list[dict[str, object]]:
 
     findings.sort(key=lambda item: (str(item["path"]), int(item["line"]), str(item["kind"])))
     return findings
-
-
-def _is_excluded_path(rel_path: str, include_tests: bool) -> bool:
-    parts = rel_path.split("/")
-    for part in parts[:-1]:
-        if include_tests and part in ("tests", "__tests__", "fixtures", "e2e"):
-            continue
-        if part in EXCLUDED_DIRS:
-            return True
-    if not include_tests:
-        base = parts[-1]
-        if base.startswith("test_") or base.endswith("_test.py"):
-            return True
-    return False
-
-
-def _discover_git_python_files(root: str, include_tests: bool) -> list[str] | None:
-    """List tracked .py files via git ls-files, or return None if git discovery cannot run."""
-    if not os.path.exists(os.path.join(root, ".git")):
-        return None
-    try:
-        out = subprocess.check_output(
-            ["git", "-C", root, "ls-files", "*.py"],
-            text=True,
-            stderr=subprocess.DEVNULL,
-        )
-    except (OSError, subprocess.SubprocessError):
-        return None
-
-    files: list[str] = []
-    for line in out.splitlines():
-        rel = line.strip().replace("\\", "/")
-        if not rel or _is_excluded_path(rel, include_tests):
-            continue
-        if not os.path.isfile(os.path.join(root, rel)):
-            continue
-        files.append(rel)
-    files.sort()
-    return files
-
-
-def discover_python_files(root: str, include_tests: bool = False) -> list[str]:
-    """Discover .py files deterministically (git ls-files when available, else sorted walk)."""
-    git_files = _discover_git_python_files(root, include_tests)
-    if git_files is not None:
-        return git_files
-
-    files: list[str] = []
-    for dirpath, dirnames, filenames in os.walk(root):
-        dirnames[:] = sorted(
-            d for d in dirnames
-            if d not in EXCLUDED_DIRS or (include_tests and d in ("tests", "__tests__", "fixtures", "e2e"))
-        )
-        for fname in sorted(filenames):
-            if not fname.endswith(".py"):
-                continue
-            full = os.path.join(dirpath, fname)
-            rel = os.path.relpath(full, root).replace("\\", "/")
-            if not _is_excluded_path(rel, include_tests):
-                files.append(rel)
-
-    files.sort()
-    return files
 
 
 def scan_files(root: str, rel_paths: list[str]) -> list[dict[str, object]]:

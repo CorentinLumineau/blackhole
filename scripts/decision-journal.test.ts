@@ -76,4 +76,20 @@ describe('decision-journal CLI', () => {
       expect(out.stderr.toString()).toContain('Usage:');
     }));
   });
+
+  test.each([
+    [['--include-security-text', 'false'], '--include-security-text takes no value'],
+    [['--include-archives', 'false'], '--include-archives takes no value'],
+    [['--json', 'false'], '--json takes no value'],
+    [['--unknown-flag'], 'unknown flag(s): --unknown-flag'],
+  ])('%j exits 2 without printing records', (args, expectedErr) => {
+    withTempDir('journal-cli', (root) => withTempDir('journal-cfg', (cfg) => {
+      const out = run(['--campaign-dir', fixture(root), ...args], cfg);
+      expect(out.exitCode).toBe(2);
+      expect(out.stdout.toString()).toBe('');
+      expect(out.stderr.toString()).toContain(expectedErr);
+      expect(out.stderr.toString()).toContain('Usage:');
+      expect(out.stderr.toString()).not.toContain(SEC_SUMMARY);
+    }));
+  });
 });

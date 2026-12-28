@@ -15,6 +15,27 @@ import {
 const REPO_ROOT = path.resolve(import.meta.dirname, '..');
 const USAGE =
   'Usage: bun run eval:lock <write|check|stale|redeclare> [--only <id>] [--changed <paths>] [--repo-root <dir>] [--evals-root <dir>]';
+const STRING_FLAGS = ['only', 'changed', 'repo-root', 'evals-root'] as const;
+
+function extractPositionals(argv: string[]): string[] {
+  const positionals: string[] = [];
+  for (let i = 0; i < argv.length; i++) {
+    const arg = argv[i];
+    if (arg === '--') {
+      positionals.push(...argv.slice(i + 1));
+      break;
+    }
+    if (arg.startsWith('--')) {
+      const next = argv[i + 1];
+      if (next !== undefined && !next.startsWith('--')) {
+        i++;
+      }
+      continue;
+    }
+    positionals.push(arg);
+  }
+  return positionals;
+}
 
 export function runCli(argv: string[]): number {
   const cmd = argv[0];
@@ -24,9 +45,23 @@ export function runCli(argv: string[]): number {
   }
   const rest = argv.slice(1);
   const flags = parseFlags(rest);
-  const unknown = unknownFlagKeys(flags, ['only', 'changed', 'repo-root', 'evals-root']);
+  const unknown = unknownFlagKeys(flags, [...STRING_FLAGS]);
   if (unknown.length > 0) {
     console.error(`Unknown flag(s): ${unknown.join(', ')}\n${USAGE}`);
+    return 2;
+  }
+  for (const key of STRING_FLAGS) {
+    if (key in flags) {
+      const value = flags[key];
+      if (typeof value !== 'string' || value.trim() === '') {
+        console.error(`--${key} requires a non-empty value\n${USAGE}`);
+        return 2;
+      }
+    }
+  }
+  const positionals = extractPositionals(rest);
+  if (cmd !== 'redeclare' && positionals.length > 0) {
+    console.error(`Unexpected positional argument(s): ${positionals.join(', ')}\n${USAGE}`);
     return 2;
   }
   const repoRoot = typeof flags['repo-root'] === 'string' ? path.resolve(flags['repo-root']) : REPO_ROOT;
@@ -86,8 +121,13 @@ export function runCli(argv: string[]): number {
     }
 
     // redeclare
-    const id = typeof flags.only === 'string' ? flags.only : rest.find((a) => !a.startsWith('--'));
-    if (!id) {
+    const hasOnly = typeof flags.only === 'string';
+    if ((hasOnly && positionals.length > 0) || positionals.length > 1) {
+      console.error(`redeclare accepts a single fixture id (either positional or via --only)\n${USAGE}`);
+      return 2;
+    }
+    const id = hasOnly ? (flags.only as string) : positionals[0];
+    if (!id || id.trim() === '') {
       console.error(`redeclare requires a fixture id\n${USAGE}`);
       return 2;
     }

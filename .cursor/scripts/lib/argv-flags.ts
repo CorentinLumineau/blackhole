@@ -10,12 +10,13 @@
 export type Flags = Record<string, string | true>;
 
 // The `!next.startsWith('--')` check is the load-bearing fix: a flag immediately followed by
-// another flag name (e.g. `--entity-key --live <path>`) binds as boolean `true` instead of
-// silently swallowing the next flag's name as a string value.
+// another flag name (e.g. `--entity-key --live <path>`) or the POSIX `--` end-of-options
+// marker binds as boolean `true` instead of silently swallowing it as a string value.
 export const parseFlags = (argv: string[]): Flags => {
   const flags: Flags = {};
   for (let i = 0; i < argv.length; i++) {
     const arg = argv[i];
+    if (arg === '--') break;
     if (!arg.startsWith('--')) continue;
     const key = arg.slice(2);
     const next = argv[i + 1];
@@ -54,6 +55,7 @@ export const unknownFlagKeys = (flags: Flags, knownKeys: string[]): string[] => 
 export const flagValues = (argv: string[], name: string): string[] => {
   const out: string[] = [];
   for (let i = 0; i < argv.length - 1; i++) {
+    if (argv[i] === '--') break;
     if (argv[i] === `--${name}` && !argv[i + 1].startsWith('--')) out.push(argv[++i]);
   }
   return out;
@@ -71,4 +73,41 @@ export const booleanFlag = (
   const value = flags[name];
   if (typeof value === 'string') return onValue(`--${name} takes no value`);
   return value === true;
+};
+
+// Strict raw-argv shape check for CLIs that reject valueless/empty value flags, valued boolean
+// switches, stray positional tokens, and bare `--` across every occurrence (including shadowed
+// repeated flags that parseFlags collapses to the last occurrence). Returns the first violation
+// message, or null when the shape is clean; exit-code selection stays at each call site.
+export const validateFlagShape = (
+  argv: string[],
+  options: {
+    valueFlags: readonly string[];
+    booleanFlags?: readonly string[];
+    unexpectedArgPrefix?: string;
+  },
+): string | null => {
+  const valueSet = new Set(options.valueFlags);
+  const booleanSet = new Set(options.booleanFlags ?? []);
+  const unexpectedPrefix = options.unexpectedArgPrefix ?? 'unexpected argument';
+
+  for (let i = 0; i < argv.length; i += 1) {
+    const arg = argv[i]!;
+    if (arg === '--' || !arg.startsWith('--')) return `${unexpectedPrefix}: ${arg}`;
+    const key = arg.slice(2);
+    const next = argv[i + 1];
+    if (valueSet.has(key)) {
+      if (next === undefined || next.startsWith('--') || next.trim() === '') {
+        return `--${key} requires a non-empty value`;
+      }
+      i += 1;
+    } else if (booleanSet.has(key)) {
+      if (next !== undefined && !next.startsWith('--')) {
+        return `--${key} takes no value`;
+      }
+    } else {
+      return `unknown flag: ${arg}`;
+    }
+  }
+  return null;
 };

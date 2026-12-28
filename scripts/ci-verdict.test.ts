@@ -21,6 +21,32 @@ describe('ci-verdict CLI', () => {
     expect(spawnSync('bun', ['run', script, '--checks', 'x.json', '--required'], { encoding: 'utf-8' }).status).toBe(2);
   });
 
+  test('#3490 exits 2 on bare or empty --config, --checks, --runs, or --required instead of failing open', () => {
+    withFiles((dir) => {
+      const greenFile = path.join(dir, 'green.json');
+      const runsFile = path.join(dir, 'runs.json');
+      fs.writeFileSync(greenFile, JSON.stringify({ total_count: 1, check_runs: [{ name: 'test', status: 'completed', conclusion: 'success' }] }));
+      fs.writeFileSync(runsFile, JSON.stringify({ workflow_runs: [] }));
+      const expectUsageError = (args: string[]) => {
+        const res = spawnSync('bun', ['run', script, ...args], { cwd: dir, encoding: 'utf-8' });
+        expect(res.status).toBe(2);
+        expect(res.stdout).toBe('');
+        expect(res.stderr).toMatch(/^Usage:/);
+      };
+
+      expectUsageError(['--checks', greenFile, '--config', '--runs', runsFile]);
+      expectUsageError(['--checks', greenFile, '--config']);
+      expectUsageError(['--checks', greenFile, '--config', '']);
+      expectUsageError(['--checks', greenFile, '--config', '   ']);
+      expectUsageError(['--checks', '']);
+      expectUsageError(['--checks', '   ']);
+      expectUsageError(['--checks', greenFile, '--runs', '']);
+      expectUsageError(['--checks', greenFile, '--runs', '   ']);
+      expectUsageError(['--checks', greenFile, '--runs']);
+      expectUsageError(['--checks', greenFile, '--required', '   ']);
+    });
+  });
+
   test('exits 0 on green, 1 on red, and 3 on pending snapshots', () => {
     withFiles((dir) => {
       const greenFile = path.join(dir, 'green.json');
@@ -84,5 +110,14 @@ describe('ci-verdict CLI', () => {
     const runs = [run(1, 'success'), run(2, 'success'), run(3, 'cancelled')];
     expect(exitWithRuns(skippedThenCancelled, runs)).toBe(1);
     expect(exitWithRuns([row(1, 'success'), row(2, 'cancelled', 'e2e')], [run(1, 'success'), run(2, 'cancelled')], ['e2e'])).toBe(1);
+  });
+
+  test('a later skip clears a cancelled job only when merge_ready lists it', () => {
+    const rows = [row(1, 'success'), row(2, 'cancelled', 'trust'), row(3, 'skipped', 'trust')];
+    const runs = [run(1, 'success'), run(2, 'cancelled'), run(3, 'success')];
+    const listed = { merge_ready: { required_checks: ['test'], cancelled_clears_on_later_skip: ['trust'] } };
+    expect(exitWithRuns(rows, runs, [], { merge_ready: { required_checks: ['test'] } })).toBe(1);
+    expect(exitWithRuns(rows, runs, [], listed)).toBe(0);
+    expect(exitWithRuns(rows, runs, ['trust'], listed)).toBe(1);
   });
 });

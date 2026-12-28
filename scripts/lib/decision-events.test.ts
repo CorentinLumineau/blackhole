@@ -90,9 +90,42 @@ describe('decisionEvents', () => {
 
   test('work outside an initiative is claimed under null; an ingest, a first score and an unchanged queue decide nothing', () => {
     expect(events(queue({ '3': { status: 'ready' } }), queue({ '3': { status: 'in-flight', phase: 'plan' } }))).toMatchObject([{ initiative_id: null, action: 'claim', reason: 'starts at plan', refs: { issues: [3] } }]);
+    expect(events(queue({ '3': { status: 'ready' } }), queue({ '3': { status: 'in-flight' } }))).toMatchObject([{ initiative_id: null, action: 'claim', reason: 'starts at handle', refs: { issues: [3] } }]);
+    const grouped = (status: QueueIssue['status']) => queue({ '3': { status, group_id: 'g1' }, '4': { status, group_id: 'g1' } });
+    expect(events(grouped('ready'), grouped('in-flight'))).toMatchObject([{ initiative_id: null, action: 'claim', reason: 'starts at handle', refs: { issues: [3, 4] } }]);
     const after = queue({ '3': { status: 'merged', pr: 4 }, '4': { status: 'ready', pareto: { gain: 1, effort: 1, priority: 10 } } });
     expect(events(queue({ '4': { status: 'ready' } }), after)).toEqual([]);
     expect(events(after, after)).toEqual([]);
+  });
+
+  test('initiative finish and fallback pause reason are logged accurately', () => {
+    const active = queue({}, { initiatives: { a: ini() } });
+    const pausedNoReason = queue({}, { initiatives: { a: ini({ status: 'paused' }) } });
+    const done = queue({}, { initiatives: { a: ini({ status: 'done' }) } });
+    expect(events(active, pausedNoReason)).toMatchObject([{ initiative_id: 'a', action: 'pause', reason: 'no reason recorded', refs: { issues: [1, 2] } }]);
+    expect(events(active, done)).toMatchObject([{ initiative_id: 'a', action: 'finish', reason: 'every milestone is over', refs: { issues: [1, 2] } }]);
+    expect(events(pausedNoReason, done)).toMatchObject([{ initiative_id: 'a', action: 'finish', reason: 'was paused', refs: { issues: [1, 2] } }]);
+    expect(events(queue({}), done)).toEqual([]);
+  });
+
+  test('milestone release and merge transitions are logged once', () => {
+    const at = (status: string) => queue({}, { initiatives: { a: ini({ milestones: [{ id: 'M1', issues: [1, 2], status }] }) } });
+    expect(events(at('in-flight'), at('pending'))).toMatchObject([{ initiative_id: 'a', action: 'release', reason: 'milestone M1 is free again', refs: { issues: [1, 2], milestone: 'M1' } }]);
+    expect(events(at('in-flight'), at('merged'))).toMatchObject([{ initiative_id: 'a', action: 'finish', reason: 'milestone M1 merged', refs: { issues: [1, 2], milestone: 'M1' } }]);
+    expect(events(at('merged'), at('merged'))).toEqual([]);
+  });
+
+  test('status merge without PR, done-status PR clear, and dispatch run edge cases', () => {
+    expect(events(queue({ '3': { status: 'in-flight' } }), queue({ '3': { status: 'merged' } }))).toEqual([
+      { ts: AT, initiative_id: null, action: 'merge', reason: 'closed by a merged pull request', actor: 'acct', refs: { issues: [3] } },
+    ]);
+    expect(events(queue({ '3': { status: 'in-flight', pr: 9 } }), queue({ '3': { status: 'closed', pr: null } }))).toEqual([]);
+    const futureDispatch = { receipt_id: 'r2', role: 'reviewer', step: 'review', at: '2026-12-22T12:05:00.000Z' };
+    expect(events(queue({ '3': { status: 'in-flight', initiative: 'a', dispatch: futureDispatch } }), queue({ '3': { status: 'ready' } }))).toEqual([
+      { ts: AT, initiative_id: 'a', action: 'run', reason: 'reviewer run ended (review)', actor: 'acct', refs: { issues: [3], started: futureDispatch.at, seconds: 0 } },
+    ]);
+    const badDispatch = { receipt_id: 'r3', role: 'reviewer', step: 'review', at: 'not-a-date' };
+    expect(events(queue({ '3': { status: 'in-flight', dispatch: badDispatch } }), queue({ '3': { status: 'ready' } }))).toEqual([]);
   });
 });
 

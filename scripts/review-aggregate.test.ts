@@ -781,6 +781,11 @@ describe('#2959 a row this round re-checked as not fixed is live', () => {
   test('#2959 a row with no status is not absorbed by a deferred row at its place', () => {
     expect(aggregate([row({ status: 'deferred' }), row({ id: 'F-00011' })], [])).toMatchObject({ blockers_count: 1, lgtm: false });
   });
+
+  test('not_fixed wins over fixed for a row with no status that shares its place with a deferred row', () => {
+    const recheck = (['fixed', 'not_fixed'] as const).map((verdict) => ({ finding_id: 'F-00011', verdict }));
+    expect(aggregate([row({ status: 'deferred' }), row({ id: 'F-00011' })], recheck)).toMatchObject({ blockers_count: 1, lgtm: false });
+  });
 });
 
 describe('independent verification downgrades (V-SEC-07, issue #439)', () => {
@@ -1266,6 +1271,218 @@ describe('review convergence', () => {
     ]);
   });
 
+  test('#3736 earlier low-confidence WARN + later high-confidence BLOCK keeps BLOCK id, confidence, and blocks', () => {
+    const out = run([
+      baseFinding({ id: 'V1', vcode: 'V-SEC-01', severity: 'WARN', line: 10, summary: 'sql injection', confidence: 30 }),
+      baseFinding({ id: 'V2', vcode: 'V-SEC-01', severity: 'BLOCK', line: 50, summary: 'sql injection', confidence: 95 }),
+    ]);
+    expect(out).toMatchObject({ status: 'changes_requested', blockers_count: 1, lgtm: false });
+    expect(out.findings).toHaveLength(1);
+    expect(out.findings[0]).toMatchObject({
+      id: 'V2',
+      severity: 'BLOCK',
+      line: 50,
+      confidence: 95,
+      locations: [
+        { file: 'src/a.ts', line: 10 },
+        { file: 'src/a.ts', line: 50 },
+      ],
+    });
+  });
+
+  test('#3736 earlier WARN with confidence 60 + later BLOCK with undefined confidence preserves full confidence', () => {
+    const out = run([
+      baseFinding({ id: 'V1', vcode: 'V-SEC-01', severity: 'WARN', line: 10, summary: 'sql injection', confidence: 60 }),
+      baseFinding({ id: 'V2', vcode: 'V-SEC-01', severity: 'BLOCK', line: 50, summary: 'sql injection' }),
+    ]);
+    expect(out).toMatchObject({ status: 'changes_requested', blockers_count: 1, lgtm: false });
+    expect(out.findings[0]).toMatchObject({ id: 'V2', severity: 'BLOCK' });
+    expect(out.findings[0].confidence).toBeUndefined();
+    expect('confidence' in out.findings[0]).toBe(false);
+    expect(out.findings[0].summary).not.toContain('low-confidence');
+  });
+
+  test('#3736 earlier BLOCK with confidence 60 + later WARN with confidence 95 keeps BLOCK and confidence 95', () => {
+    const out = run([
+      baseFinding({ id: 'V1', vcode: 'V-SEC-01', severity: 'BLOCK', line: 10, summary: 'sql injection', confidence: 60 }),
+      baseFinding({ id: 'V2', vcode: 'V-SEC-01', severity: 'WARN', line: 50, summary: 'sql injection', confidence: 95 }),
+    ]);
+    expect(out).toMatchObject({ status: 'changes_requested', blockers_count: 1, lgtm: false });
+    expect(out.findings[0]).toMatchObject({ id: 'V1', severity: 'BLOCK', confidence: 95 });
+    expect(out.findings[0].summary).not.toContain('low-confidence');
+  });
+
+  test('#3736 earlier BLOCK with confidence 60 + later WARN with undefined confidence keeps BLOCK and full confidence', () => {
+    const out = run([
+      baseFinding({ id: 'V1', vcode: 'V-SEC-01', severity: 'BLOCK', line: 10, summary: 'sql injection', confidence: 60 }),
+      baseFinding({ id: 'V2', vcode: 'V-SEC-01', severity: 'WARN', line: 50, summary: 'sql injection' }),
+    ]);
+    expect(out).toMatchObject({ status: 'changes_requested', blockers_count: 1, lgtm: false });
+    expect(out.findings[0]).toMatchObject({ id: 'V1', severity: 'BLOCK' });
+    expect(out.findings[0].confidence).toBeUndefined();
+    expect('confidence' in out.findings[0]).toBe(false);
+  });
+
+  test('#3736 earlier WARN with undefined confidence + later BLOCK with confidence 60 keeps BLOCK and full confidence', () => {
+    const out = run([
+      baseFinding({ id: 'V1', vcode: 'V-SEC-01', severity: 'WARN', line: 10, summary: 'sql injection' }),
+      baseFinding({ id: 'V2', vcode: 'V-SEC-01', severity: 'BLOCK', line: 50, summary: 'sql injection', confidence: 60 }),
+    ]);
+    expect(out).toMatchObject({ status: 'changes_requested', blockers_count: 1, lgtm: false });
+    expect(out.findings[0]).toMatchObject({ id: 'V2', severity: 'BLOCK' });
+    expect(out.findings[0].confidence).toBeUndefined();
+    expect('confidence' in out.findings[0]).toBe(false);
+    expect(out.findings[0].summary).not.toContain('low-confidence');
+  });
+
+  test('#3736 earlier WARN with confidence 95 + later BLOCK with confidence 30 keeps BLOCK and confidence 95', () => {
+    const out = run([
+      baseFinding({ id: 'V1', vcode: 'V-SEC-01', severity: 'WARN', line: 10, summary: 'sql injection', confidence: 95 }),
+      baseFinding({ id: 'V2', vcode: 'V-SEC-01', severity: 'BLOCK', line: 50, summary: 'sql injection', confidence: 30 }),
+    ]);
+    expect(out).toMatchObject({ status: 'changes_requested', blockers_count: 1, lgtm: false });
+    expect(out.findings[0]).toMatchObject({ id: 'V2', severity: 'BLOCK', confidence: 95 });
+    expect(out.findings[0].summary).not.toContain('low-confidence');
+  });
+
+  test('#3736 confidence edge cases clamp out-of-range values and treat NaN as full confidence', () => {
+    const withNaN = run([
+      baseFinding({ id: 'V1', vcode: 'V-SEC-01', severity: 'WARN', line: 10, summary: 'sql injection', confidence: Number.NaN }),
+      baseFinding({ id: 'V2', vcode: 'V-SEC-01', severity: 'BLOCK', line: 50, summary: 'sql injection', confidence: 60 }),
+    ]);
+    expect(withNaN).toMatchObject({ status: 'changes_requested', blockers_count: 1, lgtm: false });
+    expect(withNaN.findings[0]).toMatchObject({ id: 'V2', severity: 'BLOCK' });
+    expect(withNaN.findings[0].confidence).toBeUndefined();
+    expect('confidence' in withNaN.findings[0]).toBe(false);
+
+    const clampedHigh = run([
+      baseFinding({ id: 'V1', vcode: 'V-SEC-01', severity: 'WARN', line: 10, summary: 'sql injection', confidence: 150 }),
+      baseFinding({ id: 'V2', vcode: 'V-SEC-01', severity: 'BLOCK', line: 50, summary: 'sql injection', confidence: 60 }),
+    ]);
+    expect(clampedHigh).toMatchObject({ status: 'changes_requested', blockers_count: 1, lgtm: false });
+    expect(clampedHigh.findings[0]).toMatchObject({ id: 'V2', severity: 'BLOCK', confidence: 100 });
+
+    const clampedLow = run([
+      baseFinding({ id: 'V1', vcode: 'V-SEC-01', severity: 'WARN', line: 10, summary: 'sql injection', confidence: -10 }),
+      baseFinding({ id: 'V2', vcode: 'V-SEC-01', severity: 'BLOCK', line: 50, summary: 'sql injection', confidence: -20 }),
+    ]);
+    expect(clampedLow).toMatchObject({ status: 'approved', blockers_count: 0, lgtm: true, findings: [] });
+  });
+
+  test('#3736 promoting a later BLOCK preserves its citation fields and id for verification', () => {
+    const out = run(
+      [
+        baseFinding({ id: 'S1', vcode: 'V-UX-09', severity: 'WARN', file: 'src/Card.tsx', line: 10, summary: 'radius outside set' }),
+        baseFinding({
+          id: 'S2',
+          vcode: 'V-UX-09',
+          severity: 'BLOCK',
+          file: 'src/Card.tsx',
+          line: 50,
+          summary: 'radius outside set',
+          cited_value: 'rounded-sm',
+          declared_set_ref: 'DESIGN.md#radius',
+        }),
+      ],
+      {
+        verification: confirm('S2'),
+        slopCheck: () => ({ verified: true }),
+      },
+    );
+    expect(out).toMatchObject({ status: 'changes_requested', blockers_count: 1, lgtm: false, unverified: [] });
+    expect(out.findings[0]).toMatchObject({
+      id: 'S2',
+      severity: 'BLOCK',
+      cited_value: 'rounded-sm',
+      declared_set_ref: 'DESIGN.md#radius',
+    });
+  });
+
+  test('#3736 earlier pre-existing WARN + later new BLOCK keeps origin new and blocks', () => {
+    const out = run([
+      baseFinding({ id: 'V1', vcode: 'V-SEC-01', severity: 'WARN', line: 10, summary: 'sql injection', origin: 'pre-existing' }),
+      baseFinding({ id: 'V2', vcode: 'V-SEC-01', severity: 'BLOCK', line: 50, summary: 'sql injection', origin: 'new' }),
+    ]);
+    expect(out).toMatchObject({ status: 'changes_requested', blockers_count: 1, lgtm: false });
+    expect(out.findings[0]).toMatchObject({ id: 'V2', severity: 'BLOCK', origin: 'new' });
+  });
+
+  test('#3736 earlier pre-existing BLOCK + later new WARN prefers non-pre-existing origin new and blocks', () => {
+    const out = run([
+      baseFinding({ id: 'V1', vcode: 'V-SEC-01', severity: 'BLOCK', line: 10, summary: 'sql injection', origin: 'pre-existing' }),
+      baseFinding({ id: 'V2', vcode: 'V-SEC-01', severity: 'WARN', line: 50, summary: 'sql injection', origin: 'new' }),
+    ]);
+    expect(out).toMatchObject({ status: 'changes_requested', blockers_count: 1, lgtm: false });
+    expect(out.findings[0]).toMatchObject({ id: 'V1', severity: 'BLOCK', origin: 'new' });
+  });
+
+  test.each([
+    ['pre-existing WARN + undefined-origin BLOCK', 'WARN', 'BLOCK', 'V2'],
+    ['pre-existing BLOCK + undefined-origin WARN', 'BLOCK', 'WARN', 'V1'],
+  ] as const)('#3736 %s does not let pre-existing overwrite undefined origin', (_label, firstSev, secondSev, expectedId) => {
+    const out = run([
+      baseFinding({ id: 'V1', vcode: 'V-SEC-01', severity: firstSev, line: 10, summary: 'sql injection', origin: 'pre-existing' }),
+      baseFinding({ id: 'V2', vcode: 'V-SEC-01', severity: secondSev, line: 50, summary: 'sql injection' }),
+    ]);
+    expect(out).toMatchObject({ status: 'changes_requested', blockers_count: 1, lgtm: false });
+    expect(out.findings[0]).toMatchObject({ id: expectedId, severity: 'BLOCK' });
+    expect(out.findings[0].origin).toBeUndefined();
+    expect('origin' in out.findings[0]).toBe(false);
+  });
+
+  test('#3736 two pre-existing findings keep origin pre-existing and still downgrade to WARN', () => {
+    const out = run([
+      baseFinding({ id: 'V1', vcode: 'V-SEC-01', severity: 'WARN', line: 10, summary: 'sql injection', origin: 'pre-existing' }),
+      baseFinding({ id: 'V2', vcode: 'V-SEC-01', severity: 'BLOCK', line: 50, summary: 'sql injection', origin: 'pre-existing' }),
+    ]);
+    expect(out).toMatchObject({ status: 'approved', blockers_count: 0, lgtm: true });
+    expect(out.findings[0]).toMatchObject({ id: 'V2', severity: 'WARN', origin: 'pre-existing' });
+  });
+
+  test('#3736 merging same root cause does not mutate existing.locations in place', () => {
+    const existingLocations = [{ file: 'src/a.ts', line: 10 }];
+    const out = run([
+      baseFinding({ id: 'V1', severity: 'WARN', line: 10, summary: 'dup cause', locations: existingLocations }),
+      baseFinding({ id: 'V2', severity: 'BLOCK', line: 50, summary: 'dup cause' }),
+    ]);
+    expect(existingLocations).toEqual([{ file: 'src/a.ts', line: 10 }]);
+    expect(out.findings[0].locations).toEqual([
+      { file: 'src/a.ts', line: 10 },
+      { file: 'src/a.ts', line: 50 },
+    ]);
+  });
+
+  test('#3736 merging an incoming finding with multi-entry locations preserves all unique locations and skips duplicates', () => {
+    const existingLocations = [
+      { file: 'src/a.ts', line: 10 },
+      { file: 'src/a.ts', line: 20 },
+    ];
+    const incomingLocations = [
+      { file: 'src/a.ts', line: 20 },
+      { file: 'src/a.ts', line: 50 },
+      { file: 'src/a.ts', line: 60 },
+    ];
+    const out = run([
+      baseFinding({ id: 'V1', severity: 'WARN', line: 10, summary: 'dup cause', locations: existingLocations }),
+      baseFinding({ id: 'V2', severity: 'BLOCK', line: 50, summary: 'dup cause', locations: incomingLocations }),
+    ]);
+    expect(existingLocations).toEqual([
+      { file: 'src/a.ts', line: 10 },
+      { file: 'src/a.ts', line: 20 },
+    ]);
+    expect(incomingLocations).toEqual([
+      { file: 'src/a.ts', line: 20 },
+      { file: 'src/a.ts', line: 50 },
+      { file: 'src/a.ts', line: 60 },
+    ]);
+    expect(out.findings[0].locations).toEqual([
+      { file: 'src/a.ts', line: 10 },
+      { file: 'src/a.ts', line: 20 },
+      { file: 'src/a.ts', line: 50 },
+      { file: 'src/a.ts', line: 60 },
+    ]);
+  });
+
   test.each(['fixed-in-pr', 'resolved'])(
     'a prior finding with ledger status %s does not suppress an identical new finding',
     (status) => {
@@ -1278,6 +1495,96 @@ describe('review convergence', () => {
       expect(out.rechecked).toEqual([]);
     },
   );
+
+  test('#3735 a prior open BLOCK marked recheck fixed does not suppress a fresh BLOCK with the same rootCauseKey', () => {
+    const out = aggregateReview({
+      reviewer: {
+        status: 'complete',
+        findings: [
+          baseFinding({
+            id: 'V1',
+            vcode: 'V-SEC-01',
+            severity: 'BLOCK',
+            file: 'src/a.ts',
+            line: 42,
+            summary: 'sql injection',
+          }),
+        ],
+        recheck: [{ finding_id: 'F-00001', verdict: 'fixed', evidence: 'fixed at line 10' }],
+      },
+      issueRef: 100,
+      priorFindings: [
+        baseFinding({
+          id: 'F-00001',
+          vcode: 'V-SEC-01',
+          severity: 'BLOCK',
+          file: 'src/a.ts',
+          line: 10,
+          summary: 'sql injection',
+          status: 'open',
+        }),
+      ],
+      convergence: { reviewIteration: 1 },
+    });
+    expect(out).toMatchObject({
+      status: 'changes_requested',
+      blockers_count: 1,
+      lgtm: false,
+      rechecked: [],
+      unresolved_recheck: [],
+    });
+    expect(out.findings.map((f) => [f.id, f.line, f.severity])).toEqual([['V1', 42, 'BLOCK']]);
+  });
+
+  test.each<[string, Array<{ finding_id: string; verdict: 'fixed' | 'not_fixed'; evidence: string }>]>([
+    ['absent from recheck', []],
+    ['marked not_fixed in recheck', [{ finding_id: 'F-00001', verdict: 'not_fixed', evidence: 'still present' }]],
+    [
+      'marked both fixed and not_fixed in recheck (not_fixed wins)',
+      [
+        { finding_id: 'F-00001', verdict: 'fixed', evidence: 'partial' },
+        { finding_id: 'F-00001', verdict: 'not_fixed', evidence: 'still present' },
+      ],
+    ],
+  ])('#3735 a prior open BLOCK %s still suppresses a fresh duplicate with the same rootCauseKey', (_label, recheck) => {
+    const out = aggregateReview({
+      reviewer: {
+        status: 'complete',
+        findings: [
+          baseFinding({
+            id: 'V1',
+            vcode: 'V-SEC-01',
+            severity: 'BLOCK',
+            file: 'src/a.ts',
+            line: 42,
+            summary: 'sql injection',
+          }),
+        ],
+        recheck,
+      },
+      issueRef: 100,
+      priorFindings: [
+        baseFinding({
+          id: 'F-00001',
+          vcode: 'V-SEC-01',
+          severity: 'BLOCK',
+          file: 'src/a.ts',
+          line: 10,
+          summary: 'sql injection',
+          status: 'open',
+        }),
+      ],
+      convergence: { reviewIteration: 1 },
+    });
+    expect(out).toMatchObject({
+      status: 'changes_requested',
+      blockers_count: 1,
+      lgtm: false,
+      rechecked: [{ ledger_id: 'F-00001', vcode: 'V-SEC-01', file: 'src/a.ts' }],
+      unresolved_recheck: [],
+    });
+    expect(out.findings.map((f) => [f.id, f.line])).toEqual([['F-00001', 10]]);
+  });
 
   test('round 3 with an open verified blocker returns rethink and not lgtm', () => {
     const out = run([block()], {
@@ -1733,5 +2040,152 @@ describe('#2959 severity is normalised before blockers are counted', () => {
 
   test('#2959 a closed prior row keeps its own words', () => {
     expect(asPrior('major', { status: 'intentional' })).toMatchObject({ status: 'approved', lgtm: true });
+  });
+});
+
+describe('review-aggregate CLI flag validation (#3775)', () => {
+  let tmpDir: string;
+  let reviewerFile: string;
+
+  beforeEach(() => {
+    tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'review-aggregate-flags-'));
+    reviewerFile = path.join(tmpDir, 'reviewer.json');
+    fs.writeFileSync(reviewerFile, JSON.stringify({ status: 'complete', findings: [baseFinding()] }), 'utf-8');
+  });
+
+  afterEach(() => {
+    fs.rmSync(tmpDir, { recursive: true, force: true });
+  });
+
+  const baseArgs = () => [
+    '--reviewer-file',
+    reviewerFile,
+    '--issue-ref',
+    '46',
+    '--audit-context-file',
+    docsOnlyContextFile,
+    '--reviewer-agent',
+    'blackhole:reviewer',
+  ];
+
+  test.each([
+    ['unknown bare flag', ['--unknown-flag'], '--unknown-flag'],
+    ['unknown valued flag', ['--bogus', 'value'], '--bogus'],
+  ])('rejects %s with exit 2', async (_label, extra, expectedMessage) => {
+    const r = await runReviewAggregateCli([...baseArgs(), '--direct-review', ...extra], { strict: true, withAgent: false });
+    expect(r.exitCode).toBe(2);
+    expect(r.stdout).toBe('');
+    expect(r.stderr).toContain(expectedMessage);
+  });
+
+  test.each([
+    ['valueless --prior-file before another flag', ['--prior-file', '--base-ref', 'main'], '--prior-file'],
+    ['valueless --verification-file at end of argv', ['--verification-file'], '--verification-file'],
+    ['valueless --base-ref before another flag', ['--base-ref', '--head', 'HEAD'], '--base-ref'],
+    ['valueless --repo-dir at end of argv', ['--repo-dir'], '--repo-dir'],
+    ['valueless --head at end of argv', ['--head'], '--head'],
+    ['valueless --pr-body-file at end of argv', ['--pr-body-file'], '--pr-body-file'],
+    ['valueless --group-members at end of argv', ['--group-members'], '--group-members'],
+    ['valueless --plan-file at end of argv', ['--plan-file'], '--plan-file'],
+    ['blank --prior-file', ['--prior-file', ''], '--prior-file'],
+    ['whitespace --prior-file', ['--prior-file', '   '], '--prior-file'],
+    ['whitespace --base-ref', ['--base-ref', '   '], '--base-ref'],
+  ])('rejects %s with exit 2', async (_label, extra, expectedMessage) => {
+    const r = await runReviewAggregateCli([...baseArgs(), '--direct-review', ...extra], { strict: true, withAgent: false });
+    expect(r.exitCode).toBe(2);
+    expect(r.stdout).toBe('');
+    expect(r.stderr).toContain(expectedMessage);
+  });
+
+  test.each([
+    ['valueless --reviewer-file', ['--reviewer-file', '--issue-ref', '46'], '--reviewer-file'],
+    ['blank --reviewer-file', ['--reviewer-file', '   ', '--issue-ref', '46'], '--reviewer-file'],
+    ['valueless --audit-context-file', ['--reviewer-file', 'x.json', '--issue-ref', '46', '--audit-context-file'], '--audit-context-file'],
+    ['blank --reviewer-agent', ['--reviewer-file', 'x.json', '--issue-ref', '46', '--reviewer-agent', '   '], '--reviewer-agent'],
+  ])('rejects %s with exit 2', async (_label, args, expectedMessage) => {
+    const r = await runReviewAggregateCli(args, { strict: true, withAgent: false });
+    expect(r.exitCode).toBe(2);
+    expect(r.stdout).toBe('');
+    expect(r.stderr).toContain(expectedMessage);
+  });
+
+  test.each([
+    ['empty --issue-ref', ['--issue-ref', ''], '--issue-ref'],
+    ['whitespace --issue-ref', ['--issue-ref', '   '], '--issue-ref'],
+    ['zero --issue-ref', ['--issue-ref', '0'], '--issue-ref'],
+    ['negative --issue-ref', ['--issue-ref', '-1'], '--issue-ref'],
+    ['decimal --issue-ref', ['--issue-ref', '1.5'], '--issue-ref'],
+    ['leading-zero --issue-ref', ['--issue-ref', '01'], '--issue-ref'],
+    ['unsafe integer --issue-ref', ['--issue-ref', '99999999999999999999'], '--issue-ref'],
+    ['valueless --issue-ref', ['--issue-ref'], '--issue-ref'],
+  ])('rejects %s with exit 2', async (_label, issueArg, expectedMessage) => {
+    const r = await runReviewAggregateCli(
+      [
+        '--reviewer-file',
+        reviewerFile,
+        ...issueArg,
+        '--audit-context-file',
+        docsOnlyContextFile,
+        '--reviewer-agent',
+        'blackhole:reviewer',
+        '--direct-review',
+      ],
+      { strict: true, withAgent: false },
+    );
+    expect(r.exitCode).toBe(2);
+    expect(r.stdout).toBe('');
+    expect(r.stderr).toContain(expectedMessage);
+  });
+
+  test.each([
+    ['empty --pr-ref', ['--pr-ref', ''], '--pr-ref'],
+    ['whitespace --pr-ref', ['--pr-ref', '   '], '--pr-ref'],
+    ['zero --pr-ref', ['--pr-ref', '0'], '--pr-ref'],
+    ['negative --pr-ref', ['--pr-ref', '-3'], '--pr-ref'],
+    ['decimal --pr-ref', ['--pr-ref', '2.5'], '--pr-ref'],
+    ['valueless --pr-ref', ['--pr-ref'], '--pr-ref'],
+    ['empty --review-iteration', ['--review-iteration', ''], '--review-iteration'],
+    ['whitespace --review-iteration', ['--review-iteration', '   '], '--review-iteration'],
+    ['negative --review-iteration', ['--review-iteration', '-1'], '--review-iteration'],
+    ['decimal --review-iteration', ['--review-iteration', '1.5'], '--review-iteration'],
+    ['non-numeric --review-iteration', ['--review-iteration', 'abc'], '--review-iteration'],
+    ['valueless --review-iteration', ['--review-iteration'], '--review-iteration'],
+  ])('rejects %s with exit 2', async (_label, extra, expectedMessage) => {
+    const r = await runReviewAggregateCli([...baseArgs(), '--direct-review', ...extra], { strict: true, withAgent: false });
+    expect(r.exitCode).toBe(2);
+    expect(r.stdout).toBe('');
+    expect(r.stderr).toContain(expectedMessage);
+  });
+
+  test.each(['true', 'false', '1', ''])('rejects valued --direct-review %p with exit 2', async (val) => {
+    const r = await runReviewAggregateCli([...baseArgs(), '--direct-review', val], { strict: true, withAgent: false });
+    expect(r.exitCode).toBe(2);
+    expect(r.stdout).toBe('');
+    expect(r.stderr).toContain('--direct-review takes no value');
+  });
+
+  test('accepts trimmed positive --issue-ref/--pr-ref and trimmed non-negative --review-iteration', async () => {
+    const r = await runReviewAggregateCli(
+      [
+        '--reviewer-file',
+        reviewerFile,
+        '--issue-ref',
+        ' 46 ',
+        '--pr-ref',
+        ' 99 ',
+        '--review-iteration',
+        ' 0 ',
+        '--audit-context-file',
+        docsOnlyContextFile,
+        '--reviewer-agent',
+        'blackhole:reviewer',
+        '--direct-review',
+      ],
+      { strict: true, withAgent: false },
+    );
+    expect(r.exitCode).toBe(0);
+    const out = JSON.parse(r.stdout);
+    expect(out.findings[0].issue_ref).toBe(46);
+    expect(out.findings[0].pr_ref).toBe(99);
   });
 });

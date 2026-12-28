@@ -71,6 +71,35 @@ export function requireField(
   }
 }
 
+export function requireEnumField(
+  errors: string[],
+  obj: Record<string, unknown>,
+  field: string,
+  allowed: readonly string[],
+): boolean {
+  requireField(errors, obj, field, isString, 'string');
+  if (isString(obj[field])) {
+    pushEnumError(errors, field, obj[field], allowed);
+    return true;
+  }
+  return false;
+}
+
+export function optionalEnumField(
+  errors: string[],
+  obj: Record<string, unknown>,
+  field: string,
+  allowed: readonly string[],
+): boolean {
+  if (!(field in obj)) return false;
+  if (!isString(obj[field])) {
+    errors.push(`${field}: expected string`);
+    return false;
+  }
+  pushEnumError(errors, field, obj[field], allowed);
+  return true;
+}
+
 /**
  * Checks a nested object. `check` writes its messages with bare field names, as `requireField` does;
  * each one leaves here with `path` in front, so a check never writes the path itself.

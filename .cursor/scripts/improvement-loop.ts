@@ -36,13 +36,20 @@ function next(root: string, campaignDir: string): number {
   return 0;
 }
 
+function optionalFlag(flags: ReturnType<typeof parseFlags>, name: string): string | undefined {
+  if (flags[name] === undefined) return undefined;
+  const value = requireFlag(flags, name);
+  if (value.trim() === '') throw new Error(`--${name} requires a non-empty value`);
+  return value;
+}
+
 function attempt(root: string, flags: ReturnType<typeof parseFlags>): number {
   const loop = requireFlag(flags, 'loop');
   const pr = flags.pr === undefined ? null : Number(requireFlag(flags, 'pr'));
   if (pr !== null && !(Number.isInteger(pr) && pr > 0)) throw new Error('--pr must be a positive integer');
   let io: GitIo | undefined;
   try {
-    io = gitIo(root, requireFlag(flags, 'base'), typeof flags.head === 'string' ? flags.head : 'HEAD');
+    io = gitIo(root, requireFlag(flags, 'base'), optionalFlag(flags, 'head') ?? 'HEAD');
     const { entry, reasons } = runAttempt(io, loop, { date: new Date().toISOString(), base: io.sha.base, commit: io.sha.head, pr });
     const file = ledgerPath(root, loop);
     const history = readText(file);
@@ -77,10 +84,12 @@ function main([mode, ...argv]: string[]): number {
     if (!known) throw new Error(USAGE);
     const unknown = unknownFlagKeys(flags, known);
     if (unknown.length) throw new Error(`unknown flag(s): ${unknown.join(', ')}\n${USAGE}`);
-    const root = typeof flags['repo-root'] === 'string' ? path.resolve(flags['repo-root']) : process.cwd();
+    const repoRoot = optionalFlag(flags, 'repo-root');
+    const root = repoRoot !== undefined ? path.resolve(repoRoot) : process.cwd();
     if (mode === 'attempt') return attempt(root, flags);
     if (mode === 'withdraw') return withdraw(root, flags);
-    return next(root, typeof flags['campaign-dir'] === 'string' ? path.resolve(flags['campaign-dir']) : path.join(root, '.blackhole'));
+    const campaignDir = optionalFlag(flags, 'campaign-dir');
+    return next(root, campaignDir !== undefined ? path.resolve(campaignDir) : path.join(root, '.blackhole'));
   } catch (error) {
     console.error(`improvement-loop: ${error instanceof Error ? error.message : String(error)}`);
     return 2;

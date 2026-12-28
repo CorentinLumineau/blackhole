@@ -1,7 +1,7 @@
 import { describe, expect, test } from 'bun:test';
 import * as fs from 'fs';
 import * as path from 'path';
-import { checkDocIndexContent } from './generate-doc-index.ts';
+import { checkDocIndexContent, parseCliMode } from './generate-doc-index.ts';
 import { MERCURE_CONTRACT_RELATIVE_PATH, defaultMercureContractPaths } from './lib/doc-contract.ts';
 import { withTempDir } from './lib/test-fixtures.ts';
 
@@ -64,5 +64,97 @@ describe('checkDocIndexContent — title block check (#3240)', () => {
   test('fails with row-mismatch on a double-header corrupted index', () => {
     const corrupted = `${BLACKHOLE_HEADER}\n${BLACKHOLE_HEADER}\n${ROW}\n`;
     expect(checkDocIndexContent(corrupted, ROW)).toMatchObject({ ok: false, reason: 'row-mismatch' });
+  });
+});
+
+describe('parseCliMode — CLI flag validation (#3671)', () => {
+  const throwOnError = (message: string): never => {
+    throw new Error(message);
+  };
+
+  test('resolves valid modes', () => {
+    expect(parseCliMode([], throwOnError)).toBe('print');
+    expect(parseCliMode(['--check'], throwOnError)).toBe('check');
+    expect(parseCliMode(['--write'], throwOnError)).toBe('write');
+    expect(parseCliMode(['--check', '--check'], throwOnError)).toBe('check');
+  });
+
+  test('rejects unknown flags including misspelled --check', () => {
+    expect(() => parseCliMode(['--chekc'], throwOnError)).toThrow('unknown flag(s): --chekc');
+    expect(() => parseCliMode(['--check', '--unknown'], throwOnError)).toThrow('unknown flag(s): --unknown');
+    expect(() => parseCliMode(['--check=true'], throwOnError)).toThrow('unknown flag(s): --check=true');
+  });
+
+  test('rejects values attached to boolean switches', () => {
+    expect(() => parseCliMode(['--check', 'false'], throwOnError)).toThrow('--check takes no value');
+    expect(() => parseCliMode(['--write', 'foo'], throwOnError)).toThrow('--write takes no value');
+    expect(() => parseCliMode(['--check', ''], throwOnError)).toThrow('--check takes no value');
+  });
+
+  test('rejects unexpected positional, short, and -- arguments', () => {
+    expect(() => parseCliMode(['foo'], throwOnError)).toThrow('unexpected argument: foo');
+    expect(() => parseCliMode(['-c'], throwOnError)).toThrow('unexpected argument: -c');
+    expect(() => parseCliMode(['--'], throwOnError)).toThrow('unexpected argument: --');
+    expect(() => parseCliMode(['--check', '--'], throwOnError)).toThrow('unexpected argument: --');
+    expect(() => parseCliMode(['--', '--check'], throwOnError)).toThrow('unexpected argument: --');
+    expect(() => parseCliMode(['foo', '--check'], throwOnError)).toThrow('unexpected argument: foo');
+    expect(() => parseCliMode(['--check', 'false', '--check'], throwOnError)).toThrow('unexpected argument: false');
+  });
+
+  test('rejects mutually exclusive --check and --write', () => {
+    expect(() => parseCliMode(['--check', '--write'], throwOnError)).toThrow('--check and --write cannot be combined');
+    expect(() => parseCliMode(['--write', '--check'], throwOnError)).toThrow('--check and --write cannot be combined');
+  });
+});
+
+describe('generate-doc-index CLI — exit 2 on invalid flags (#3671)', () => {
+  const runCli = (args: string[]) =>
+    Bun.spawnSync([process.execPath, 'run', 'scripts/generate-doc-index.ts', ...args], { cwd: REPO_ROOT });
+
+  test('exits 2 with usage on stderr for misspelled --check without printing index', () => {
+    const run = runCli(['--chekc']);
+    expect(run.exitCode).toBe(2);
+    expect(run.stdout.toString()).toBe('');
+    expect(run.stderr.toString()).toContain('unknown flag(s): --chekc');
+    expect(run.stderr.toString()).toContain('Usage: bun run scripts/generate-doc-index.ts [--check | --write]');
+  });
+
+  test('exits 2 on mutually exclusive --check --write', () => {
+    const run = runCli(['--check', '--write']);
+    expect(run.exitCode).toBe(2);
+    expect(run.stdout.toString()).toBe('');
+    expect(run.stderr.toString()).toContain('--check and --write cannot be combined');
+    expect(run.stderr.toString()).toContain('Usage: bun run scripts/generate-doc-index.ts [--check | --write]');
+  });
+
+  test('exits 2 when a value is passed to --check or --write', () => {
+    for (const [args, expected] of [
+      [['--check', 'false'], '--check takes no value'],
+      [['--write', 'foo'], '--write takes no value'],
+    ] as const) {
+      const run = runCli([...args]);
+      expect(run.exitCode).toBe(2);
+      expect(run.stdout.toString()).toBe('');
+      expect(run.stderr.toString()).toContain(expected);
+      expect(run.stderr.toString()).toContain('Usage: bun run scripts/generate-doc-index.ts [--check | --write]');
+    }
+  });
+
+  test('exits 2 on positional, short flag, or -- terminator', () => {
+    // Bun consumes a single leading `--` itself, so pass `-- --` and `--check --` to deliver `--` to process.argv.
+    for (const args of [['positional'], ['-c'], ['--', '--'], ['--check', '--']]) {
+      const run = runCli(args);
+      expect(run.exitCode).toBe(2);
+      expect(run.stdout.toString()).toBe('');
+      expect(run.stderr.toString()).toContain('unexpected argument:');
+      expect(run.stderr.toString()).toContain('Usage: bun run scripts/generate-doc-index.ts [--check | --write]');
+    }
+  });
+
+  test('default invocation with no flags prints index table and exits 0', () => {
+    const run = runCli([]);
+    expect(run.exitCode).toBe(0);
+    expect(run.stderr.toString()).toBe('');
+    expect(run.stdout.toString()).toContain('| path | summary | type | status | review_trigger |');
   });
 });

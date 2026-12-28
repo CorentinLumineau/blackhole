@@ -100,6 +100,22 @@ describe('buildNoiseReport', () => {
     const r = buildNoiseReport([row('V-H', 'wrong', 'not-a-date'), row('V-I', 'wrong')], opts);
     expect(r.vcodes.map((v) => v.vcode)).toEqual(['V-I']);
   });
+  test('enforces inclusive [cutoff, now] window bounds and excludes rows after now', () => {
+    const r = buildNoiseReport(
+      [
+        row('V-BEFORE', 'resolved', '2026-10-21T23:59:59.999Z'),
+        row('V-AT-CUTOFF', 'resolved', '2026-10-22T00:00:00.000Z'),
+        row('V-AT-NOW', 'resolved', '2026-10-29T00:00:00.000Z'),
+        row('V-AFTER-NOW', 'resolved', '2026-10-29T00:00:00.001Z'),
+      ],
+      opts,
+    );
+    expect(r.vcodes.map((v) => v.vcode)).toEqual(['V-AT-CUTOFF', 'V-AT-NOW']);
+  });
+  test('skips null and primitive entries in rows without throwing', () => {
+    const r = buildNoiseReport([null, undefined, 42, 'bad-row', true, row('V-J', 'resolved')], opts);
+    expect(r.vcodes.map((v) => v.vcode)).toEqual(['V-J']);
+  });
 });
 
 describe('blocking slop codes (V-UX-09/10, ADR-134) use Tricorder thresholds', () => {

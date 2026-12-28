@@ -360,18 +360,18 @@ describe('cli async (gh)', () => {
       const result = await runGhAsync(['api', 'repos/o/r/pulls'], { timeoutMs: 5, killGraceMs: 15 });
       expect(result.error?.code).toBe('ETIMEDOUT');
       expect(signals).toEqual(['SIGTERM']);
+      // Read while the timer is pending: a timer that has fired holds no ref either way.
+      const escalation = timeoutSpy.mock.results.find((_, i) => timeoutSpy.mock.calls[i]?.[1] === 15)?.value as { hasRef?: () => boolean };
+      expect(escalation?.hasRef?.()).toBe(false);
 
       await new Promise((r) => setTimeout(r, 60));
       expect(signals).toEqual(['SIGTERM', 'SIGKILL']);
-
-      const escalation = timeoutSpy.mock.results.find((_, i) => timeoutSpy.mock.calls[i]?.[1] === 15)?.value as { hasRef?: () => boolean };
-      expect(escalation?.hasRef?.()).toBe(false);
     } finally {
       timeoutSpy.mockRestore();
     }
   });
 
-  test('runGhAsync does not SIGKILL a child that exits after SIGTERM', async () => {
+  test.each(['close', 'error'])('runGhAsync does not SIGKILL a child whose %s follows SIGTERM', async (end) => {
     const signals: Array<NodeJS.Signals | number | undefined> = [];
     let child: childProcess.ChildProcess | undefined;
     spawnSpy = spyOn(childProcess, 'spawn').mockImplementation(() => {
@@ -380,7 +380,7 @@ describe('cli async (gh)', () => {
     });
 
     await runGhAsync(['api', 'repos/o/r/pulls'], { timeoutMs: 5, killGraceMs: 20 });
-    child?.emit('close', null, 'SIGTERM');
+    child?.emit(end, end === 'error' ? new Error('gone') : null, 'SIGTERM');
     await new Promise((r) => setTimeout(r, 60));
 
     expect(signals).toEqual(['SIGTERM']);
@@ -410,6 +410,113 @@ describe('cli async (gh)', () => {
     expect(message).toContain('gh api repos/o/r/pulls?per_page=100');
     expect(message).toContain('64');
     expect(message).not.toMatch(/JSON/);
+  });
+
+  /** Spawns a child the test drives by hand, and records the signals it gets. */
+  const drivenChild = () => {
+    const signals: Array<NodeJS.Signals | number | undefined> = [];
+    const child = mockAsyncChild({ neverClose: true, onKill: (signal) => void signals.push(signal) });
+    return { child, signals, emit: (stream: 'stdout' | 'stderr', text: string) => child[stream]?.emit('data', Buffer.from(text, 'utf-8')) };
+  };
+
+  test.each(['stdout', 'stderr'] as const)('runGhAsync caps %s over all its chunks: the limit itself passes, one byte more kills the child', async (stream) => {
+    for (const [chunks, fits] of [[['aaaa', 'bbbb'], true], [['aaaa', 'bbbb', 'c'], false]] as const) {
+      const driven = drivenChild();
+      spawnSpy = spyOn(childProcess, 'spawn').mockImplementation(() => driven.child);
+      const run = runGhAsync(['api', 'x'], { maxBuffer: 8 });
+      await Promise.resolve();
+      for (const chunk of chunks) driven.emit(stream, chunk);
+      driven.child.emit('close', 0, null);
+      if (fits) {
+        expect((await run)[stream]).toBe('aaaabbbb');
+        expect(driven.signals).toEqual([]);
+      } else {
+        await expect(run).rejects.toThrow('gh api x: output exceeded the 8-byte spawn buffer (ENOBUFS) and was cut off');
+        expect(driven.signals).toEqual(['SIGTERM']);
+      }
+    }
+  });
+
+  test('runGhAsync sends no signal to a child that ended in time, nor to any child when timeoutMs is 0', async () => {
+    for (const [timeoutMs, closeAfterMs] of [[15, 0], [0, 30]]) {
+      const driven = drivenChild();
+      spawnSpy = spyOn(childProcess, 'spawn').mockImplementation(() => driven.child);
+      const run = runGhAsync(['api', 'x'], { timeoutMs });
+      await new Promise((r) => setTimeout(r, closeAfterMs));
+      driven.child.emit('close', 0, null);
+      expect((await run).status).toBe(0);
+      await new Promise((r) => setTimeout(r, 30));
+      expect(driven.signals).toEqual([]);
+    }
+  });
+
+  test('runGhAsync counts stdout and stderr apart', async () => {
+    const driven = drivenChild();
+    spawnSpy = spyOn(childProcess, 'spawn').mockImplementation(() => driven.child);
+    const run = runGhAsync(['api', 'x'], { maxBuffer: 8 });
+    await Promise.resolve();
+    driven.emit('stdout', '12345678');
+    driven.emit('stderr', '87654321');
+    driven.child.emit('close', 3, null);
+    expect(await run).toEqual({ status: 3, stdout: '12345678', stderr: '87654321', error: null });
+  });
+
+  test('runGhAsync returns the output read before a timeout, and ignores what the dying child still sends', async () => {
+    const driven = drivenChild();
+    spawnSpy = spyOn(childProcess, 'spawn').mockImplementation(() => driven.child);
+    const run = runGhAsync(['api', 'x'], { timeoutMs: 10, killGraceMs: 10, maxBuffer: 8 });
+    await Promise.resolve();
+    driven.emit('stdout', 'part');
+    driven.emit('stderr', 'warn');
+    const result = await run;
+    expect(result).toMatchObject({ status: null, stdout: 'part', stderr: 'warn', error: { code: 'ETIMEDOUT' } });
+    driven.emit('stdout', 'far more than eight bytes');
+    driven.child.emit('close', null, 'SIGTERM');
+    expect(driven.signals).toEqual(['SIGTERM']);
+  });
+
+  test('a run that overflows, times out or cannot spawn gives its slot back exactly once', async () => {
+    setGhConcurrencyLimit(1);
+    const [overflow, timeout, held, last] = [drivenChild(), drivenChild(), drivenChild(), drivenChild()];
+    const spawns = [() => overflow.child, () => timeout.child, () => { throw new Error('spawn EAGAIN'); }, () => held.child, () => last.child];
+    spawnSpy = spyOn(childProcess, 'spawn').mockImplementation(() => (spawns.shift() as () => childProcess.ChildProcess)());
+    // Every later run waits from the start, so a slot given back twice would start one too early.
+    const runs = [{ maxBuffer: 2 }, { timeoutMs: 20, killGraceMs: 10 }, {}, {}, {}].map((o, i) => runGhAsync(['api', String(i)], o));
+    const messageOf = (run: Promise<unknown>) => run.then(() => 'resolved', (e: Error) => e.message);
+    const [overflowed, unspawned] = [messageOf(runs[0]), messageOf(runs[2])];
+    await Promise.resolve();
+    expect(spawnSpy).toHaveBeenCalledTimes(1);
+
+    overflow.emit('stdout', 'abc');
+    overflow.emit('stderr', 'abc');
+    overflow.child.emit('close', null, 'SIGTERM');
+    expect(await overflowed).toContain('ENOBUFS');
+    await new Promise((r) => setTimeout(r, 1));
+    expect(overflow.signals).toEqual(['SIGTERM']);
+    expect(spawnSpy).toHaveBeenCalledTimes(2);
+
+    expect((await runs[1]).error?.code).toBe('ETIMEDOUT');
+    timeout.child.emit('close', null, 'SIGTERM');
+    expect(await unspawned).toBe('spawn EAGAIN');
+    await new Promise((r) => setTimeout(r, 1));
+    expect(spawnSpy).toHaveBeenCalledTimes(4);
+
+    held.child.emit('close', 0, null);
+    await runs[3];
+    await new Promise((r) => setTimeout(r, 1));
+    expect(spawnSpy).toHaveBeenCalledTimes(5);
+    last.child.emit('close', 0, null);
+    expect((await runs[4]).status).toBe(0);
+  });
+
+  test('a child that exits without reading its input reports its status, not the broken pipe', async () => {
+    const driven = drivenChild();
+    spawnSpy = spyOn(childProcess, 'spawn').mockImplementation(() => driven.child);
+    const run = runGhAsync(['api', 'x', '--input', '-'], { input: 'unread' });
+    await Promise.resolve();
+    driven.child.stdin?.emit('error', new Error('EPIPE'));
+    driven.child.emit('close', 1, null);
+    expect((await run).status).toBe(1);
   });
 
   test('runGhApiJsonAsync parses JSON and runGhApiTextAsync preserves --allow-escape-sequences retry fallback', async () => {

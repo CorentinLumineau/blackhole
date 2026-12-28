@@ -17,6 +17,7 @@ import {
   staleFor,
 } from './fixture-lock.ts';
 import { INVENTORY_JSON_PATH, VCODES_PATH } from './enforcement-inventory.ts';
+import { sha256Text } from './fixture-spec.ts';
 
 function writeFile(root: string, rel: string, content: string): void {
   const abs = path.join(root, rel);
@@ -273,6 +274,109 @@ describe('fixture-lock targeted staleness & canaries', () => {
     }
   });
 
+  it('redeclare rejects removed context.md on a reviewer fixture and preserves the lock (#3525)', () => {
+    const dir = makeMiniRepo();
+    try {
+      const evalsRoot = path.join(dir, DEFAULT_EVALS_REL);
+      const contextRel = `${DEFAULT_EVALS_REL}/incidents/sec-case/context.md`;
+      writeFile(dir, contextRel, 'PR context for security review.\n');
+
+      const lock = buildLock(dir, evalsRoot);
+      const serialized = serializeLock(lock);
+      fs.writeFileSync(lockPath(evalsRoot), serialized, 'utf-8');
+      expect(checkLock(dir, evalsRoot, lock).ok).toBe(true);
+
+      fs.rmSync(path.join(dir, contextRel));
+      expect(checkLock(dir, evalsRoot, lock).fixtures['sec-case'].ok).toBe(false);
+
+      expect(() => redeclare(dir, evalsRoot, 'sec-case')).toThrow(
+        new RegExp(`inputs changed \\(${contextRel.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}\\); re-record`),
+      );
+      expect(fs.readFileSync(lockPath(evalsRoot), 'utf-8')).toBe(serialized);
+    } finally {
+      fs.rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  it('redeclare rejects removed audit_modules on a worker fixture while allowing non-prompt row/assertion edits (#3525)', () => {
+    const dir = makeMultiFixtureRepo();
+    try {
+      const evalsRoot = path.join(dir, DEFAULT_EVALS_REL);
+      const fixtureJsonRel = `${DEFAULT_EVALS_REL}/workers/worker-a/fixture.json`;
+
+      const lock = buildLock(dir, evalsRoot);
+      const serialized = serializeLock(lock);
+      fs.writeFileSync(lockPath(evalsRoot), serialized, 'utf-8');
+      expect(checkLock(dir, evalsRoot, lock).ok).toBe(true);
+
+      // Removing an audit_module does not change workerSpecHash, only removes its key from inputs
+      const spec = JSON.parse(fs.readFileSync(path.join(dir, fixtureJsonRel), 'utf-8'));
+      writeFile(dir, fixtureJsonRel, JSON.stringify({ ...spec, audit_modules: [] }, null, 2));
+      expect(checkLock(dir, evalsRoot, lock).fixtures['worker-a'].ok).toBe(false);
+
+      expect(() => redeclare(dir, evalsRoot, 'worker-a')).toThrow(
+        /inputs changed \(src\/references\/audits\/security\.md\); re-record/,
+      );
+      expect(fs.readFileSync(lockPath(evalsRoot), 'utf-8')).toBe(serialized);
+
+      // Restore audit_modules and edit only non-prompt fields (rows + assertions): redeclare must succeed
+      writeFile(
+        dir,
+        fixtureJsonRel,
+        JSON.stringify(
+          {
+            ...spec,
+            rows: ['V-SEC-01', 'V-UX-01'],
+            assertions: { 'V-SEC-01': ['runSucceeded'], 'V-UX-01': ['runSucceeded'] },
+          },
+          null,
+          2,
+        ),
+      );
+      expect(checkLock(dir, evalsRoot, lock).fixtures['worker-a'].ok).toBe(false);
+      redeclare(dir, evalsRoot, 'worker-a');
+      const reloaded = JSON.parse(fs.readFileSync(lockPath(evalsRoot), 'utf-8'));
+      expect(checkLock(dir, evalsRoot, reloaded).fixtures['worker-a'].ok).toBe(true);
+    } finally {
+      fs.rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  it('redeclare rejects removing canary from a clean reviewer fixture and names sorted removed keys (#3525)', () => {
+    const dir = makeMiniRepo();
+    try {
+      const evalsRoot = path.join(dir, DEFAULT_EVALS_REL);
+      const metaRel = `${DEFAULT_EVALS_REL}/clean/canary-clean/meta.json`;
+
+      const lock = buildLock(dir, evalsRoot);
+      const serialized = serializeLock(lock);
+      fs.writeFileSync(lockPath(evalsRoot), serialized, 'utf-8');
+      expect(checkLock(dir, evalsRoot, lock).ok).toBe(true);
+
+      // Remove canary from clean reviewer meta.json: removes always-on glob keys while keeping meta.json hash and composed reviewer hash
+      writeFile(
+        dir,
+        metaRel,
+        JSON.stringify({ id: 'canary-clean', kind: 'clean', expected_vcodes: [] }, null, 2),
+      );
+      expect(checkLock(dir, evalsRoot, lock).fixtures['canary-clean'].ok).toBe(false);
+
+      const expectedRemoved = [
+        'src/references/audits/security.md',
+        'src/references/audits/ux.md',
+        VCODES_PATH,
+      ]
+        .sort()
+        .join(', ');
+      expect(() => redeclare(dir, evalsRoot, 'canary-clean')).toThrow(
+        new RegExp(`inputs changed \\(${expectedRemoved.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}\\); re-record`),
+      );
+      expect(fs.readFileSync(lockPath(evalsRoot), 'utf-8')).toBe(serialized);
+    } finally {
+      fs.rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
   it('writes every digest as sha256:<hex> so a path-keyed entry never reads as a bare API key', () => {
     const dir = makeMiniRepo();
     try {
@@ -454,6 +558,48 @@ describe('fixture-lock per-run caching (#3293)', () => {
       expect(counts.get(path.resolve(dir, VCODES_PATH))).toBe(1);
       expect(counts.get(path.resolve(dir, 'src/agents/reviewer.md'))).toBe(1);
       expect(counts.get(path.resolve(dir, 'fixtures/seeds/shared-seed.txt'))).toBe(1);
+    } finally {
+      fs.rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  it('buildEntry expands {{INCLUDE:references/audits/*}} in an external repoRoot so scoped hashes track inlined audit edits (#3529)', () => {
+    const dir = makeMiniRepo();
+    try {
+      writeFile(dir, 'src/agents/reviewer.md', '# Reviewer\n\n{{INCLUDE:references/audits/*}}\n');
+      const evalsRoot = path.join(dir, DEFAULT_EVALS_REL);
+      const fixtures = discoverFixtures(evalsRoot);
+      const secFx = fixtures.find((f) => f.id === 'sec-case')!;
+      const uxFx = fixtures.find((f) => f.id === 'ux-case')!;
+
+      const secBefore = buildEntry(dir, secFx);
+      const uxBefore = buildEntry(dir, uxFx);
+      const emptyDigest = sha256Text('');
+      expect(secBefore.inputs['composed-scope:src/agents/reviewer.md']).not.toBe(emptyDigest);
+      expect(uxBefore.inputs['composed-scope:src/agents/reviewer.md']).not.toBe(emptyDigest);
+
+      writeFile(
+        dir,
+        'src/references/audits/security.md',
+        [
+          '---',
+          'section: Security Audit',
+          'vcodes: [V-SEC-01]',
+          '---',
+          '### Security Audit',
+          'Reject unparameterized SQL and template literals (`V-SEC-01`).',
+          '',
+        ].join('\n'),
+      );
+
+      const secAfter = buildEntry(dir, secFx);
+      const uxAfter = buildEntry(dir, uxFx);
+      expect(secAfter.inputs['composed-scope:src/agents/reviewer.md']).not.toBe(
+        secBefore.inputs['composed-scope:src/agents/reviewer.md'],
+      );
+      expect(uxAfter.inputs['composed-scope:src/agents/reviewer.md']).toBe(
+        uxBefore.inputs['composed-scope:src/agents/reviewer.md'],
+      );
     } finally {
       fs.rmSync(dir, { recursive: true, force: true });
     }
