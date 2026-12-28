@@ -135,45 +135,55 @@ const CALL = /bun run(?: --cwd (?:"[^"]*"|<[^>]*>|\S+))? (?:"[^"]*"|\S)*?scripts
 /** The level of a character that opens or closes a nested text; it belongs to neither side. */
 const EDGE = Number.POSITIVE_INFINITY;
 
+/** A mark that can open or close a nested text, with its backslashes. */
+const MARK = /(\\*)(\$\(|["'()])/g;
+
 /**
- * The nesting level of each character: 0 outside, and a higher number of its own for each quoted text and `$(...)`. One opens only
- * when it also closes before the next backtick, so an apostrophe or a stray quote in prose nests nothing. An escaped character is
- * plain text of its level, except in single quotes, where the shell knows no escape.
+ * The nesting level of each character: 0 outside, and a higher number of its own for each quoted text and `$(...)`. Marks pair as
+ * they are written, not as one shell would read them, because a line can hold a command inside a command: `\"` closes only `\"`.
+ * A mark opens only when its closer follows before the next backtick and, for a quote, before the text around it ends, so an
+ * apostrophe or a stray quote in prose nests nothing.
  */
 const nestingLevels = (text: string): number[] => {
+  const marks = [...text.matchAll(MARK)].map((match) => {
+    const slashes = match[1]!;
+    const mark = match[2]!;
+    // An outer text doubles the backslash of `\(` but adds none to a bare parenthesis, so any backslash makes one plain.
+    const escaped = mark !== '$(' && (/[()]/.test(mark) ? slashes !== '' : slashes.length % 2 === 1);
+    return { mark, at: match.index + slashes.length, name: escaped ? match[0] : mark };
+  });
+  type Mark = (typeof marks)[number];
+  // Single quotes know no escape, so a backslash before their closer is part of the text.
+  const closes = ({ name, mark }: Mark, closer: string): boolean => name === closer || (closer === "'" && mark === "'");
+  const opens = (m: Mark, n: number, around: string): boolean => {
+    if (/[()]$/.test(m.name) && m.name !== '$(') return false;
+    if (m.mark === "'" && /\w/.test(text[m.at - 1] ?? '')) return false;
+    const span = text.indexOf('`', m.at);
+    const ahead = marks.slice(n + 1).filter((x) => span < 0 || x.at < span);
+    if (m.name === '$(') return ahead.some((x) => closes(x, ')'));
+    const next = ahead.find((x) => closes(x, m.name) || closes(x, around));
+    return next !== undefined && closes(next, m.name);
+  };
   const levels: number[] = [];
-  const open: { level: number; closer: string }[] = [{ level: 0, closer: '' }];
+  const open = [{ level: 0, closer: '' }];
   let last = 0;
-  for (let i = 0; i < text.length; i += 1) {
+  marks.forEach((m, n) => {
     const { level, closer } = open.at(-1)!;
-    if (text[i] === '\\' && closer !== "'" && i + 1 < text.length) {
-      levels.push(level, level);
-      i += 1;
-      continue;
-    }
-    if (text[i] === closer) {
+    while (levels.length < m.at) levels.push(level);
+    let own = level;
+    if (closes(m, closer)) {
       open.pop();
       // A subshell inside `$(...)` shares its level, so its closer is not an edge.
-      levels.push(open.at(-1)!.level === level ? level : EDGE);
-      continue;
+      own = open.at(-1)!.level === level ? level : EDGE;
+    } else if (m.name === '(' && closer === ')') open.push({ level, closer });
+    else if (opens(m, n, closer)) {
+      last += 1;
+      open.push({ level: last, closer: m.name === '$(' ? ')' : m.name });
+      own = EDGE;
     }
-    if (text[i] === '(' && closer === ')') {
-      open.push({ level, closer });
-      levels.push(level);
-      continue;
-    }
-    const opener = closer === "'" ? null : text.startsWith('$(', i) ? '$(' : (text[i] === '"' && closer !== '"') || (text[i] === "'" && closer !== '"' && !/\w/.test(text[i - 1] ?? '')) ? text[i]! : null;
-    const ends = opener === '$(' ? ')' : opener;
-    const ahead = opener === null ? '' : text.slice(i + opener.length).split('`')[0]!;
-    if (opener === null || !(ends === "'" ? ahead : ahead.replace(/\\./g, '')).includes(ends!)) {
-      levels.push(level);
-      continue;
-    }
-    last += 1;
-    open.push({ level: last, closer: ends! });
-    levels.push(...Array<number>(opener.length).fill(EDGE));
-    i += opener.length - 1;
-  }
+    levels.push(...Array<number>(m.mark.length).fill(own));
+  });
+  while (levels.length < text.length) levels.push(open.at(-1)!.level);
   return levels;
 };
 
