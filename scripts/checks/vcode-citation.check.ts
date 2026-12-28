@@ -28,7 +28,7 @@ type Segment = { file: string; sectionRef: string | null };
 export const parseCitationCell = (site: string): Segment[] =>
   site.split(' + ').map((raw) => {
     const seg = raw.trim();
-    const numMatch = seg.match(/^(.*?)\s*§(\d+)(?:\s*\([^)]*\))?\s*$/);
+    const numMatch = seg.match(/^(.*?)\s*§\s*(\d+)(?:\s*\([^)]*\))?\s*$/);
     if (numMatch) return { file: numMatch[1].trim(), sectionRef: `§${numMatch[2]}` };
 
     const namedMatch = seg.match(/^(.*?)\s*§\s*([^(]+?)(?:\s*\([^)]*\))?\s*$/);
@@ -36,7 +36,7 @@ export const parseCitationCell = (site: string): Segment[] =>
       return { file: namedMatch[1].trim(), sectionRef: namedMatch[2].trim() };
     }
 
-    const multiLevel = seg.match(/^(.*?)\s*§[\d.]+\s*$/);
+    const multiLevel = seg.match(/^(.*?)\s*§\s*[\d.]+(?:\s*\([^)]*\))?\s*$/);
     if (multiLevel) return { file: multiLevel[1].trim(), sectionRef: null };
 
     const bare = seg.match(/^([^(]+)/);
