@@ -54,6 +54,40 @@ describe.skipIf(IS_WINDOWS)('detect-monorepo.sh', () => {
     }
   });
 
+  test.each([
+    {
+      name: 'a block with comments and a quoted path',
+      goWork: 'go 1.22\n\nuse (\n\t// backend\n\t./mod-a\n\t./mod-b // web\n\t"./mod-c"\n)\n',
+      expected: ['monorepo=yes', 'packages=mod-a,mod-b,mod-c'],
+    },
+    {
+      name: 'quoted single lines with a comment, trailing white space or a carriage return',
+      goWork: 'go 1.22\n\nuse "./mod-a" // web\r\nuse `./mod-b`\t\r\nuse ./mod-c \r\n',
+      expected: ['monorepo=yes', 'packages=mod-a,mod-b,mod-c'],
+    },
+    {
+      name: 'two slashes inside quotes, which start no comment',
+      goWork: 'go 1.22\n\nuse "./mod//a" // web\n',
+      expected: ['monorepo=yes', 'packages=mod//a'],
+    },
+    {
+      name: 'a block that holds only comments',
+      goWork: 'go 1.22\n\nuse (\n\t// backend\n\t// web\n)\n',
+      expected: ['monorepo=yes'],
+    },
+  ])('go.work with $name -> clean package paths', ({ goWork, expected }) => {
+    const fixtureDir = makeFixtureDir();
+    try {
+      fs.writeFileSync(path.join(fixtureDir, 'go.work'), goWork, 'utf-8');
+
+      const result = run(fixtureDir);
+      expect(result.status).toBe(0);
+      expect(result.stdout.split('\n').filter((l) => l.length > 0)).toEqual(expected);
+    } finally {
+      fs.rmSync(fixtureDir, { recursive: true, force: true });
+    }
+  });
+
   test('no workspace config, but >=2 package dirs -> monorepo=yes (fallback heuristic)', () => {
     const fixtureDir = makeFixtureDir();
     try {
