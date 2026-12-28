@@ -25,16 +25,21 @@ const REGEX_PREV_KEYWORDS = new Set([
   'yield',
   'else',
   'do',
+  'default',
 ]);
+
+/** A `(...)` after one of these is a condition or a loop header, so a statement and not an operator follows it. */
+const CONTROL_KEYWORDS = new Set(['if', 'while', 'for', 'with']);
 
 const CLOSE_FOR: Record<string, string> = { '(': ')', '[': ']', '{': '}' };
 
 const SKIP_RE = /(?:\s+|\/\/[^\n]*|\/\*[\s\S]*?(?:\*\/|$))+/y;
 const COMMENT_RE = /\/\/[^\n]*|\/\*[\s\S]*?(?:\*\/|$)/g;
 const NON_CODE_TOKEN_KINDS = new Set<TsTokenKind>(['string', 'template_head', 'template_middle', 'template_tail', 'regex']);
-const STRING_RE = /'((?:\\[\s\S]|[^'\\])*)'|"((?:\\[\s\S]|[^"\\])*)"/y;
+// A raw newline ends no string: an unclosed quote is a punctuator, and the code after it stays visible.
+const STRING_RE = /'((?:\\(?:\r\n|[\s\S])|[^'\\\n])*)'|"((?:\\(?:\r\n|[\s\S])|[^"\\\n])*)"/y;
 const REGEX_RE = /\/(?:\\.|\[(?:\\.|[^\]\n])*\]|[^/\\\n])+\/[a-zA-Z]*/y;
-const IDENT_RE = /[A-Za-z_$][\w$]*/y;
+const IDENT_RE = /[\p{ID_Start}_$][\p{ID_Continue}$\u200c\u200d]*/uy;
 const NUMBER_RE = /[0-9][0-9a-zA-Z_.]*/y;
 const PUNCT_RE = /===|!==|=>|==|!=|<=|>=|\+\+|--|./y;
 
@@ -52,13 +57,39 @@ const blankKeepingNewlines = (text: string): string => (text.includes('\n') ? te
 const stripCommentsFromGap = (gap: string): string =>
   gap.replace(COMMENT_RE, (comment) => (comment.startsWith('//') ? '' : blankKeepingNewlines(comment)));
 
-const canStartRegex = (prev: TsToken | undefined): boolean =>
-  !prev ||
-  prev.kind === 'template_head' ||
-  prev.kind === 'template_middle' ||
-  (prev.kind === 'punct'
-    ? !/^[)\]]|\+\+|--$/.test(prev.value)
-    : prev.kind === 'ident' && REGEX_PREV_KEYWORDS.has(prev.value));
+/**
+ * What a `/` means depends on what came before it: a division after an operand, else the start of a regex.
+ * The last token alone does not tell for `)`, `!` and a keyword used as a property name.
+ */
+class OperandTracker {
+  /** The last token closes an operand. */
+  endsOperand = false;
+  private dots = 0;
+  private afterHash = false;
+  private controlHead = false;
+  private readonly controlParens: boolean[] = [];
+
+  /** `gap` is the text between the last token and this one. */
+  push(tok: TsToken, gap: string): void {
+    const isProperty = this.dots === 1 || this.afterHash;
+    this.afterHash = tok.kind === 'punct' && tok.value === '#';
+    this.dots = tok.kind === 'punct' && tok.value === '.' ? this.dots + 1 : 0;
+    const wasControlHead = this.controlHead;
+    this.controlHead =
+      tok.kind === 'ident' && !isProperty && (CONTROL_KEYWORDS.has(tok.value) || (tok.value === 'await' && wasControlHead));
+    if (tok.kind === 'ident') this.endsOperand = isProperty || !REGEX_PREV_KEYWORDS.has(tok.value);
+    else if (tok.kind === 'punct') this.endsOperand = this.punctEndsOperand(tok.value, gap, wasControlHead);
+    else this.endsOperand = tok.kind !== 'template_head' && tok.kind !== 'template_middle';
+  }
+
+  private punctEndsOperand(value: string, gap: string, wasControlHead: boolean): boolean {
+    if (value === '(') this.controlParens.push(wasControlHead);
+    if (value === ')') return !this.controlParens.pop();
+    // A non-null assertion follows its operand on the same line; every other `!` is a negation.
+    if (value === '!') return this.endsOperand && !gap.includes('\n');
+    return value === ']' || value === '++' || value === '--';
+  }
+}
 
 const readTemplateChunk = (src: string, start: number, isHead: boolean, depths: number[]): [TsToken, number] => {
   let i = start;
@@ -92,13 +123,13 @@ const readTemplateBrace = (src: string, i: number, depths: number[]): [TsToken, 
   return [{ kind: 'punct', value: '}' }, i + 1];
 };
 
-const matchLiteralOrIdent = (src: string, i: number, prev: TsToken | undefined): [TsToken, number] | null => {
+const matchLiteralOrIdent = (src: string, i: number, regexAllowed: boolean): [TsToken, number] | null => {
   const str = matchAt(STRING_RE, src, i);
   if (str) {
     const raw = str[1] !== undefined ? str[1] : str[2];
     return [{ kind: 'string', value: decodeString(raw) }, STRING_RE.lastIndex];
   }
-  if (src[i] === '/' && canStartRegex(prev)) {
+  if (src[i] === '/' && regexAllowed) {
     const rx = matchAt(REGEX_RE, src, i);
     if (rx) return [{ kind: 'regex', value: rx[0] }, REGEX_RE.lastIndex];
   }
@@ -109,10 +140,10 @@ const matchLiteralOrIdent = (src: string, i: number, prev: TsToken | undefined):
   return null;
 };
 
-const scanNextToken = (src: string, i: number, depths: number[], prev: TsToken | undefined): [TsToken, number] => {
+const scanNextToken = (src: string, i: number, depths: number[], regexAllowed: boolean): [TsToken, number] => {
   if (src[i] === '`') return readTemplateChunk(src, i + 1, true, depths);
   if (depths.length > 0 && (src[i] === '{' || src[i] === '}')) return readTemplateBrace(src, i, depths);
-  const lit = matchLiteralOrIdent(src, i, prev);
+  const lit = matchLiteralOrIdent(src, i, regexAllowed);
   if (lit) return lit;
   const pun = matchAt(PUNCT_RE, src, i)!;
   return [{ kind: 'punct', value: pun[0] }, PUNCT_RE.lastIndex];
@@ -120,16 +151,18 @@ const scanNextToken = (src: string, i: number, depths: number[], prev: TsToken |
 
 const scanTsTokens = (src: string, onToken: (tok: TsToken, start: number, end: number) => void): void => {
   const depths: number[] = [];
-  let prev: TsToken | undefined;
+  const operands = new OperandTracker();
+  let prevEnd = 0;
   for (let i = 0; i < src.length; ) {
     const skip = matchAt(SKIP_RE, src, i);
     if (skip) {
       i = SKIP_RE.lastIndex;
       continue;
     }
-    const [tok, end] = scanNextToken(src, i, depths, prev);
+    const [tok, end] = scanNextToken(src, i, depths, !operands.endsOperand);
     onToken(tok, i, end);
-    prev = tok;
+    operands.push(tok, src.slice(prevEnd, i));
+    prevEnd = end;
     i = end;
   }
 };
