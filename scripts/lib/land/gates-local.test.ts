@@ -126,6 +126,42 @@ describe('gate 1, hold', () => {
     expect(await hold({ issues: behind, open })).toMatchObject({ answer: 'wait', code: 'order', reason: 'after CI fix #9' });
   });
 
+  test.each<[string, string, string]>([
+    ['a trunk fix that has no pull request', 'waiting-on-trunk-fix #9', 'trunk-fix'],
+    ['another session', 'another session: abc', 'foreign'],
+    ['another lane', 'another lane: cursor', 'foreign'],
+  ])('a note that names %s waits', async (_name, notes, code) => {
+    expect(await hold({ issues: { '7': entry({ notes }) } })).toMatchObject({ answer: 'wait', code, reason: expect.stringContaining('#7') });
+    expect(await hold({ issues: { '7': entry(), '5': entry({ pr: 50, folded_into: 70, notes }) } })).toMatchObject({ answer: 'wait', code });
+  });
+
+  test('a trunk note that names an issue of the same pull request passes', async () => {
+    expect(await hold({ issues: { '7': entry(), '8': entry({ notes: 'waiting-on-trunk-fix #7' }) } })).toEqual(pass('hold'));
+  });
+
+  test.each<[string, Partial<QueueIssue>, string]>([
+    ['with no route', { route: undefined }, 'unrouted'],
+    ['whose adoption plan is not made', { adopted: { pr: 70, head_ref: 'x', at: '2026-12-28T10:00:00.000Z', stage: 'plan' } }, 'adopting'],
+    ['whose adoption plan is not carried', { adopted: { pr: 70, head_ref: 'x', at: '2026-12-28T10:00:00.000Z', stage: 'carry' } }, 'adopting'],
+  ])('an entry %s waits', async (_name, over, code) => {
+    expect(await hold({ issues: { '7': entry(over) } })).toMatchObject({ answer: 'wait', code, reason: expect.stringContaining('#7') });
+  });
+
+  test('a finished adoption passes', async () => {
+    const adopted = { pr: 70, head_ref: 'x', at: '2026-12-28T10:00:00.000Z', stage: 'done' as const };
+    expect(await hold({ issues: { '7': entry({ adopted }) } })).toEqual(pass('hold'));
+  });
+
+  test.each<[string, object]>([
+    ['merge_after holds text', { merge_after: ['8'] }],
+    ['depends_on holds text', { depends_on: ['8'] }],
+    ['merge_after is no list', { merge_after: 8 }],
+  ])('an order where %s waits', async (_name, over) => {
+    const wrong = over as Partial<QueueIssue>;
+    expect(await hold({ issues: { '7': entry(wrong), '8': entry({ pr: 80 }) } })).toMatchObject({ answer: 'wait', code: 'unreadable' });
+    expect(await hold({ issues: { '7': entry(), '5': entry({ pr: 50, folded_into: 70, ...wrong }) } })).toMatchObject({ answer: 'wait', code: 'unreadable' });
+  });
+
   describe('in a gated batch', () => {
     const batch = (sibling: Partial<QueueIssue>, own: Partial<QueueIssue> = {}, config: LocalGateInput['config'] = {}): Promise<GateResult> =>
       hold({
@@ -488,6 +524,7 @@ describe('gate 13, merge risk', () => {
 
   test('a head branch that is not the campaign\'s, or is in a fork, holds', async () => {
     expect(await risk({ pr: { headRefName: 'feature/x' } })).toMatchObject({ answer: 'hold', code: 'risk' });
+    expect(await risk({ pr: { headRefName: 'dependabot/npm_and_yarn/zod-4.0.0' } })).toMatchObject({ answer: 'hold', code: 'risk' });
     expect(await risk({ pr: { headRepoIsFork: true } })).toMatchObject({ answer: 'hold', code: 'risk' });
   });
 

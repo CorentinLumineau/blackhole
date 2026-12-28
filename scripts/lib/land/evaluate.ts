@@ -20,10 +20,12 @@ export const GATE_ORDER = [
   'claim',
   'risk',
 ] as const;
+/** The name of one gate of `GATE_ORDER`. */
 export type GateName = (typeof GATE_ORDER)[number];
 
 /** `wait`: ask again later. `hold`: the owner decides. `delegate`: the branch must change, with the `command` to run when there is one. `refuse`: it cannot land as it is. */
 export type Outcome = { answer: 'pass' } | { answer: 'wait' | 'hold' | 'delegate' | 'refuse'; code: string; reason: string; command?: string };
+/** One named check of a land request; a `run` that throws is answered `wait`. */
 export type Gate = { name: GateName; run: () => Outcome | Promise<Outcome> };
 
 /** `pull-request` stands for the checks before the gates: it could be read, is open and is no draft. */
@@ -32,6 +34,7 @@ export type GateResult = { gate: GateName | 'pull-request' } & Outcome;
 /** What the engine itself reads of a pull request; a forge row has these fields. */
 export type LandPr = { headRefOid?: string; baseRefName?: string; state: 'OPEN' | 'CLOSED' | 'MERGED'; draft?: boolean };
 
+/** Whether one pull request can land, and what every gate that ran said. */
 export type LandAnswer = {
   pr: number;
   /** The one commit every gate judged; null when the pull request could not be read. */
@@ -47,6 +50,7 @@ export type LandAnswer = {
   gates: GateResult[];
 };
 
+/** What `evaluateLand` is asked: the pull request, how it would merge, and how to read it and build its gates. */
 export type LandRequest<P extends LandPr> = {
   pr: number;
   mode: StackMergeMode;
@@ -71,6 +75,7 @@ const stateOutcome = (pr: LandPr): Outcome | null => {
   return pr.draft ? { answer: 'wait', code: 'draft', reason: 'the pull request is a draft' } : null;
 };
 
+/** Runs every gate on the one head `readPr` names and answers with the first of `GATE_ORDER` that did not pass. It writes nothing. */
 export async function evaluateLand<P extends LandPr>({ pr, mode, issues, readPr, gatesOf }: LandRequest<P>): Promise<LandAnswer> {
   const answerOf = (head: string | null, base: string | null, gates: GateResult[]): LandAnswer => {
     const known = { pr, head, base, mode, issues };

@@ -12,7 +12,8 @@ import { classifyMergeRisk, filesFromNameStatus, filesWithoutPatch, hasNeedsChef
 import { writeGovernanceActive, type DocsGovernanceConfig } from '../merge-gate/review-artifact.ts';
 import { findAuthorClosedWithoutRecheck } from '../merge-gate/review-independence.ts';
 import type { StackMergeMode } from '../merge-modes.ts';
-import { mergeNextOrder, trunkFixIssues } from '../merge-next.ts';
+import { mergeNextOrder, trunkFixIssues, trunkFixOf } from '../merge-next.ts';
+import { drainStep } from '../pareto-order.ts';
 import { batchIssues, prHolds } from '../pr-drain.ts';
 import { NON_CLOSING_LINK } from '../pr-state.ts';
 import { isClosedFinding, type LedgerFinding } from '../promote-review-artifact.ts';
@@ -23,6 +24,7 @@ import type { Gate, Outcome } from './evaluate.ts';
 
 // The gates of ADR-147 § 3 that read campaign files and git only: 1 to 3 and 10 to 13.
 
+/** The campaign settings the local gates read: those of the drain holds, and the documentation governance of gate 10. */
 export type LocalGateConfig = Parameters<typeof prHolds>[3] & { docs_governance?: DocsGovernanceConfig };
 
 /** A reader throws when it cannot read, and never answers "nothing there" instead: only a throw makes its gate wait. */
@@ -146,6 +148,33 @@ const unapprovedInBatch = (issues: Record<string, QueueIssue>, { config, ledger 
   return batchIssues(issues, config).filter((item) => !isApproved(item)).map(([key]) => (isSameRepoKey(key) ? `#${key}` : key));
 };
 
+/** An order that names its issues as anything but numbers would be read as no order at all, so it is an error. */
+const assertOrder = (issues: Record<string, QueueIssue>, landed: number[]): void => {
+  for (const n of landed) {
+    for (const list of [issues[String(n)]!.merge_after, issues[String(n)]!.depends_on]) {
+      if (list != null && !(Array.isArray(list) && list.every((v) => Number.isInteger(v)))) throw new Error(`the merge order of #${n} is not a list of issue numbers`);
+    }
+  }
+};
+
+/** The waits `drainStep` puts ahead of a merge that neither `prHolds` nor the merge order knows. */
+const stepWait = (all: Members): Outcome | null => {
+  const landed = landedBy(all);
+  for (const n of landed) {
+    const issue = all.issues[String(n)]!;
+    const step = drainStep(issue);
+    // A trunk fix that this pull request brings would make it wait for itself.
+    if (step?.kind === 'held' && (step.reason === 'foreign' || (step.reason === 'trunk-fix' && !landed.some((m) => m === trunkFixOf(issue))))) {
+      return { answer: 'wait', code: step.reason, reason: `#${n} is held: ${issue.notes}` };
+    }
+    // A folded issue's route and adoption are of its own pull request, not of this one.
+    if (step?.kind !== 'worker' || !all.members.includes(n)) continue;
+    if (step.step === 'router') return { answer: 'wait', code: 'unrouted', reason: `#${n} has no route yet` };
+    if (issue.adopted && issue.adopted.pr === issue.pr && issue.adopted.stage !== 'done') return { answer: 'wait', code: 'adopting', reason: `the adoption of #${n} is not finished` };
+  }
+  return null;
+};
+
 const holdGate = async (input: LocalGateInput, isApproved: () => boolean): Promise<Outcome> => {
   const { pr, mode, lane } = input;
   const rows = await input.open();
@@ -164,6 +193,7 @@ const holdGate = async (input: LocalGateInput, isApproved: () => boolean): Promi
   const all = membersOf(issues, pr.number);
   const heldFolds = all.folded.filter((n) => issues[String(n)]!.merge_hold === true || held.has(issues[String(n)]!.pr as number));
   if (heldFolds.length) return { answer: 'hold', code: 'held', reason: `${issueList(heldFolds)}, folded into this pull request, waits for the owner` };
+  assertOrder(issues, landedBy(all));
   const before = all.folded.flatMap((n) => issues[String(n)]!.merge_after ?? []).filter((n) => !landedBy(all).includes(n) && (!issues[String(n)] || isUnfinished(issues[String(n)])));
   if (before.length) return { answer: 'wait', code: 'order', reason: `an issue folded into this pull request merges after ${issueList(before)}` };
 
@@ -175,6 +205,8 @@ const holdGate = async (input: LocalGateInput, isApproved: () => boolean): Promi
   const item = items.find((i) => i.pr === pr.number);
   if (!item) return { answer: 'wait', code: 'not-queued', reason: 'no open queue entry names this pull request' };
   if (!item.blocker.startsWith('none')) return { answer: 'wait', code: 'order', reason: item.blocker };
+  const waiting = stepWait(all);
+  if (waiting) return waiting;
 
   const unapproved = mode === 'gated-batch' ? unapprovedInBatch(issues, input) : [];
   return unapproved.length ? { answer: 'wait', code: 'batch', reason: `the batch waits for the review of ${unapproved.join(', ')}` } : PASS;
