@@ -27,6 +27,7 @@ import {
 const REPO_ROOT = path.resolve(import.meta.dirname, '..');
 const USAGE =
   'Usage: bun run eval:live [--fixtures <id1,id2>] [--k <3..5>] [--effort <low,medium,high>] [--repo-root <dir>]';
+const VALUE_FLAGS = ['fixtures', 'k', 'effort', 'repo-root'] as const;
 
 export interface LiveRunOptions {
   repoRoot: string;
@@ -132,9 +133,26 @@ export async function runCli(
   overrides: Partial<Pick<LiveRunOptions, 'runner' | 'skipAuthCheck' | 'env'>> = {},
 ): Promise<number> {
   const flags = parseFlags(argv);
-  const unknown = unknownFlagKeys(flags, ['fixtures', 'k', 'effort', 'repo-root']);
+  const unknown = unknownFlagKeys(flags, [...VALUE_FLAGS]);
   if (unknown.length > 0) {
     console.error(`Unknown flag(s): ${unknown.join(', ')}\n${USAGE}`);
+    return 2;
+  }
+  for (let i = 0; i < argv.length; i++) {
+    const arg = argv[i]!;
+    if (arg === '--' || !arg.startsWith('--')) {
+      console.error(`Unexpected argument: ${arg}\n${USAGE}`);
+      return 2;
+    }
+    const next = argv[i + 1];
+    if (next === undefined || next.startsWith('--')) {
+      console.error(`${arg} requires a value\n${USAGE}`);
+      return 2;
+    }
+    i++;
+  }
+  if (flags['repo-root'] !== undefined && (typeof flags['repo-root'] !== 'string' || flags['repo-root'].trim() === '')) {
+    console.error(`--repo-root requires a non-empty value\n${USAGE}`);
     return 2;
   }
   const repoRoot = typeof flags['repo-root'] === 'string' ? path.resolve(flags['repo-root']) : REPO_ROOT;
@@ -155,6 +173,10 @@ export async function runCli(
           .map((s) => s.trim())
           .filter(Boolean)
       : [];
+  if (flags.fixtures !== undefined && fixtureIds.length === 0) {
+    console.error(`--fixtures requires at least one non-empty fixture id\n${USAGE}`);
+    return 2;
+  }
 
   try {
     const res = await runLiveTrials({
