@@ -141,7 +141,7 @@ const MARK = /(\\*)(\$\(|["'()])/g;
 /**
  * The nesting level of each character: 0 outside, and a higher number of its own for each quoted text and `$(...)`. Marks pair as
  * they are written, not as one shell would read them, because a line can hold a command inside a command: `\"` closes only `\"`.
- * A mark opens only when its closer follows before the next backtick and, for a quote, before the text around it ends, so an
+ * A mark opens only when its closer follows before the next backtick and, for a quote, before a quoted text around it ends, so an
  * apostrophe or a stray quote in prose nests nothing.
  */
 const nestingLevels = (text: string): number[] => {
@@ -161,7 +161,8 @@ const nestingLevels = (text: string): number[] => {
     const span = text.indexOf('`', m.at);
     const ahead = marks.slice(n + 1).filter((x) => span < 0 || x.at < span);
     if (m.name === '$(') return ahead.some((x) => closes(x, ')'));
-    const next = ahead.find((x) => closes(x, m.name) || closes(x, around));
+    // A `)` is plain text inside quotes, so it does not bound a quote that opens in `$(...)`.
+    const next = ahead.find((x) => closes(x, m.name) || (around !== ')' && closes(x, around)));
     return next !== undefined && closes(next, m.name);
   };
   const levels: number[] = [];

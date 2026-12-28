@@ -240,6 +240,7 @@ describe('several calls on one line', () => {
 
   const quoted = (text: string) => `"${text.replace(/[\\"$]/g, (c) => `\\${c}`)}"`;
   test.each([
+    ['a command substitution', (line: string) => `x=$(${line})`],
     ['bash -c in double quotes', (line: string) => `bash -c ${quoted(line)}`],
     ['bash -c in single quotes', (line: string) => `bash -c '${line}'`],
     ['a JSON string', (line: string) => `"command": ${JSON.stringify(line)},`],
@@ -247,9 +248,9 @@ describe('several calls on one line', () => {
     ['bash -c over ssh', (line: string) => `ssh host ${quoted(`bash -c ${quoted(line)}`)} && echo done`],
   ])('nested calls keep their own flags inside %s', (_case, wrap) => {
     const drifts = (args: string) => scanScriptCalls(fence(wrap(`bun run scripts/tool.ts ${args}`)), usage).drifts;
-    for (const nested of ['$(bun run scripts/a.ts --one)', '"$(bun run scripts/a.ts --one)"', '"bun run scripts/a.ts --one"', '$(grep -c \\( f)']) {
+    for (const nested of ['$(bun run scripts/a.ts --one)', '"$(bun run scripts/a.ts --one)"', '"bun run scripts/a.ts --one"', '$(grep -c \\( f)', '"f(x)"', '"$(bun run scripts/a.ts --one ")")"']) {
       expect(drifts(`--must ${nested}`)).toEqual([]);
-      expect(drifts(`--must ${nested} --bogus`)).toEqual(['md:2 scripts/tool.ts: unknown flag --bogus']);
+      expect(drifts(`--must ${nested} --bogus "$n"`)).toEqual(['md:2 scripts/tool.ts: unknown flag --bogus']);
       expect(drifts(nested)).toEqual(['md:2 scripts/tool.ts: missing required flag --must']);
     }
   });
