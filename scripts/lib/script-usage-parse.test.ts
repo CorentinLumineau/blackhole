@@ -274,6 +274,7 @@ describe('several calls on one line', () => {
     }
   });
 
+  const usageWithId = { tool: parseScriptUsage('// Usage: bun run scripts/tool.ts --must <n> [--id <t>]') };
   test.each([
     ['an escaped quote before a command that ends the substitution', String.raw`bun run scripts/tool.ts --id "$(grep -c \" f)" --must 1 @ && echo \"done\"`],
     ['an unbalanced bracket in a JSON string', String.raw`"command": "x=$(bun run scripts/tool.ts --id \"a) b\" --must 1 @)",`],
@@ -285,8 +286,8 @@ describe('several calls on one line', () => {
     ['a value spliced into single quotes', String.raw`bash -c 'echo "'"$v"'"' && bun run scripts/tool.ts --must "$v" @`],
   ])('%s hides no flag, in a code block or inline', (_case, line) => {
     for (const wrap of [fence, (text: string) => `See \`${text}\` now`]) {
-      expect(scanScriptCalls(wrap(line.replace(' @', '')), usage).drifts).toEqual([]);
-      const drifts = scanScriptCalls(wrap(line.replace('@', '--bogus')), usage).drifts;
+      expect(scanScriptCalls(wrap(line.replace(' @', '')), usageWithId).drifts).toEqual([]);
+      const drifts = scanScriptCalls(wrap(line.replace('@', '--bogus')), usageWithId).drifts;
       expect(drifts.map((drift) => drift.replace(/^md:\d /, ''))).toEqual(['scripts/tool.ts: unknown flag --bogus']);
     }
   });
@@ -296,8 +297,8 @@ describe('several calls on one line', () => {
     ['after a closed quote', 'echo "$(date): `bun run scripts/tool.ts --id "$n" --must 1 @`"'],
     ['after an inch mark', 'a 5" pipe: `bun run scripts/tool.ts --id "$n" --must 1 @`'],
   ])('a backticked command %s in a code block keeps its own quotes', (_case, line) => {
-    expect(scanScriptCalls(fence(line.replace(' @', '')), usage).drifts).toEqual([]);
-    expect(scanScriptCalls(fence(line.replace('@', '--bogus')), usage).drifts).toEqual(['md:2 scripts/tool.ts: unknown flag --bogus']);
+    expect(scanScriptCalls(fence(line.replace(' @', '')), usageWithId).drifts).toEqual([]);
+    expect(scanScriptCalls(fence(line.replace('@', '--bogus')), usageWithId).drifts).toEqual(['md:2 scripts/tool.ts: unknown flag --bogus']);
   });
 
   test('thousands of calls on one line are read in linear time', () => {
