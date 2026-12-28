@@ -87,12 +87,12 @@ export const parseTag = (raw: string, where: string): Tag | null => {
   return { kind, id: m[2], case: m[3], raw, where };
 };
 
-// Code cells such as `V-SOLID-01/03` or `V-KISS-01 / V-YAGNI-01` expand to one id per code.
+// Code cells such as `V-SOLID-01/03`, `V-KISS-01 / V-YAGNI-01` or `V-DOC-GOV-01` expand to one id per code.
 const expandCodeCell = (cell: string): string[] => {
   const ids: string[] = [];
   let prefix = '';
   for (const token of cell.split(/\s*\/\s*/)) {
-    if (/^V-[A-Z0-9]+-\d+$/.test(token)) {
+    if (/^V-[A-Z0-9]+(?:-[A-Z0-9]+)*-\d+$/.test(token)) {
       ids.push(token);
       prefix = token.replace(/\d+$/, '');
     } else if (/^\d+$/.test(token) && prefix) {

@@ -112,7 +112,7 @@ into a prompt (token cost, drift). Persist every finding to `findings-ledger.jso
 | V-WORKTREE-01 | Worktree leak — failed to clean up temporary directories | BLOCK | orchestrator.md (turn-start prune step) |
 | V-GIT-01 | PR created without Closes #N issue linkage in description | BLOCK | reviewer.md § PR & Git Hygiene |
 | V-GITATTR-01 | AI attribution line (`Co-Authored-By: Claude`, `Claude-Session`, `Generated with Claude Code`) in a commit message, PR body, PR comment or issue body any campaign role writes, whatever the harness attribution setting says | BLOCK | scripts/review-aggregate.ts (PR body and branch commits) |
-| V-QA-LIVE-01 | Acceptance criteria name a deployed or running surface but the review records no functional QA evidence from it and no reason why none was possible | WARN | phase-review.md § Audit Checklist Extensions |
+| V-QA-LIVE-01 | Acceptance criteria name a deployed or running surface but the review records no functional QA evidence from it and no reason why none was possible | WARN | reviewer.md § Runtime Proof Audit |
 | V-GITFIX-01 | Campaign posted a bot-invoking slash comment (e.g. `/git-fix-pr`) delegating a PR fix back to an installed ActionMan/workclaude review pipeline instead of applying findings in-process | BLOCK | reviewer.md § ActionMan/Workclaude Discipline Audit |
 | V-CI-01 | Required CI check failed after transient retries; failing-step log retrieved; routed to implementer fix loop | BLOCK | ci-diagnosis.md |
 | V-CI-02 | Trunk-red set fixed per PR — a `V-CI-01` implement round was spent on a PR parked `waiting-on-trunk-fix`, or the same check and fingerprint was fixed in 2+ PR branches instead of one base-fix PR | BLOCK | ci-diagnosis.md § Trunk-red |
