@@ -16,25 +16,12 @@ export type RetiredRegistry = {
   added?: Record<string, unknown>;
 };
 
-/** Dotted keys of every empty object in `obj`; a retired block emptied of its keys still matches. */
-export function collectEmptyObjectKeys(obj: Record<string, unknown>, prefix = ''): string[] {
-  const keys: string[] = [];
-  for (const [k, v] of Object.entries(obj)) {
-    const dotted = prefix ? `${prefix}.${k}` : k;
-    if (!isObject(v)) continue;
-    if (Object.keys(v).length === 0) keys.push(dotted);
-    else keys.push(...collectEmptyObjectKeys(v, dotted));
-  }
-  return keys;
-}
-
 /** A key is retired when it is a listed key or lives under one. */
 export const isRetiredKey = (key: string, retiredKeys: readonly string[]): boolean => retiredKeys.some((r) => key === r || key.startsWith(`${r}.`));
 
-/** Every leaf (and empty-object) dotted key of `config` that is retired, in walk order, deduplicated. */
+/** Every leaf dotted key of `config` that is retired, in walk order; a retired block emptied of its keys still matches. */
 export function findRetiredConfigKeys(config: Record<string, unknown>, retiredKeys: readonly string[]): string[] {
-  const all = [...flattenConfigKeys(config), ...collectEmptyObjectKeys(config)];
-  return [...new Set(all.filter((k) => isRetiredKey(k, retiredKeys)))];
+  return flattenConfigKeys(config).filter((k) => isRetiredKey(k, retiredKeys));
 }
 
 const stringMap = (v: unknown): Record<string, string> | undefined =>

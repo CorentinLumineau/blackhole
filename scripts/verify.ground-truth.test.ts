@@ -164,6 +164,37 @@ describe('findVcodeNamespaceDrift', () => {
     expect(mismatch).toContain('V-DOCFACT-01');
   });
 
+  test('detects a retired id even when the first cell has column-alignment padding (#3871)', () => {
+    const content = [
+      '| Code          | Rule             | Severity |',
+      '|---------------|------------------|----------|',
+      '| V-DOC-02/04   | docs sync        | BLOCK    |',
+      '| V-DOCSYNC-01  | docs sync        | BLOCK    |',
+      '| V-DOCFACT-01  | prose fact check | WARN     |',
+    ].join('\n');
+
+    const mismatch = findVcodeNamespaceDrift(content);
+    expect(mismatch).toBe('retired id still present: V-DOC-02/04');
+  });
+
+  test('accepts column-aligned padded and unpadded replacement ids without false positives (#3871)', () => {
+    const padded = [
+      '| Code          | Rule             | Severity |',
+      '|---------------|------------------|----------|',
+      '|  V-DOCSYNC-01   | docs sync        | BLOCK    |',
+      '| V-DOCFACT-01  | prose fact check | WARN     |',
+    ].join('\n');
+    expect(findVcodeNamespaceDrift(padded)).toBeNull();
+
+    const unpadded = [
+      '|Code|Rule|Severity|',
+      '|---|---|---|',
+      '|V-DOCSYNC-01|docs sync|BLOCK|',
+      '|V-DOCFACT-01|prose fact check|WARN|',
+    ].join('\n');
+    expect(findVcodeNamespaceDrift(unpadded)).toBeNull();
+  });
+
   test('returns null for the current real blackhole-vcodes.md content', () => {
     const vcodes = read('src/references/blackhole-vcodes.md');
     expect(findVcodeNamespaceDrift(vcodes)).toBeNull();
