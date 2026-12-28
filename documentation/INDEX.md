@@ -459,6 +459,7 @@
 | plans/plan-kaizen-findinlineatomicjsonwritebypasses-misses-path-join-first-args-and-same-li.md | [Kaizen] findInlineAtomicJsonWriteBypasses misses path.join(...) first args and same-line writeFileSync/renameSync pairs | plan | archived | on issue-close #3850 |
 | plans/plan-kaizen-findlineruleviolations-matches-hardcoded-tmp-re-into-trailing-comments-an.md | [Kaizen] findLineRuleViolations matches HARDCODED_TMP_RE into trailing comments and lets commented cleanup bypass no-uncleaned-tempdir | plan | archived | on issue-close #3852 |
 | plans/plan-kaizen-findvcodenamespacedrift-captures-trailing-cell-padding-bypassing-retired.md | [Kaizen] findVcodeNamespaceDrift captures trailing cell padding, bypassing retired-ID check and falsely failing padded Markdown tables | plan | archived | on issue-close #3871 |
+| plans/plan-kaizen-flattenconfigkeys-drops-empty-object-keys-letting-unregistered-config-blo.md | [Kaizen] flattenConfigKeys drops empty-object keys ({}), letting unregistered config blocks bypass V-CONFIG-02 | plan | archived | on issue-close #3878 |
 | plans/plan-kaizen-gitleaks-scan-sh-git-quoted-paths-bypass-gitleaksignore-gitleaks-toml-ref.md | [Kaizen] gitleaks-scan.sh: git-quoted paths bypass .gitleaksignore/.gitleaks.toml refusal | plan | archived | on issue-close #3892 |
 | plans/plan-kaizen-haspostacceptanceamendmentcitingissue-uses-substring-includes-allowing-71.md | [Kaizen] hasPostAcceptanceAmendmentCitingIssue uses substring includes(), allowing #7120 to satisfy a supersession check for #712 | plan | archived | on issue-close #3849 |
 | plans/plan-kaizen-loop-silent-catches.md | [Kaizen] loop silent-catches | plan | archived | on issue-close #2810 |
@@ -466,6 +467,7 @@
 | plans/plan-kaizen-nested-o-i-m-loop-in-closecandidates-compiles-regexp-and-re-parses-every.md | closeCandidates reads each merged pull request once instead of once per open issue | plan | archived | on issue-close #3225 |
 | plans/plan-kaizen-new-file-test-pairing-check-ts-treats-non-ts-files-as-source-files-causin.md | [Kaizen] new-file-test-pairing.check.ts treats non-.ts files as source files, causing false positives and inflating the 2-pair threshold | plan | archived | on issue-close #3875 |
 | plans/plan-kaizen-parsecitationcell-corrupts-file-path-on-multi-level-n-m-with-parenthetica.md | [Kaizen] parseCitationCell corrupts file path on multi-level §N.M with parenthetical and misparses spaced § N | plan | archived | on issue-close #3880 |
+| plans/plan-kaizen-parsesectionlinecounts-overwrites-earlier-sections-on-duplicate-headings.md | [Kaizen] parseSectionLineCounts overwrites earlier sections on duplicate headings, bypassing V-CONTENTGATE-01/02 | plan | archived | on issue-close #3874 |
 | plans/plan-kaizen-parsevcodetablerows-splits-on-raw-instead-of-splitunescapedpipes-corrupti.md | [Kaizen] parseVcodeTableRows splits on raw '\|' instead of splitUnescapedPipes, corrupting severity and site when a rule contains '\\\|' | plan | archived | on issue-close #3848 |
 | plans/plan-kaizen-planfrontmattervalue-fails-on-crlf-line-endings-and-yaml-quoted-scalars-s.md | [Kaizen] planFrontmatterValue fails on CRLF line endings and YAML-quoted scalars, silently dropping required audit modules | plan | archived | on issue-close #3845 |
 | plans/plan-kaizen-prune-ignored-directories-and-avoid-redundant-monorepo-re-traversal-in-sc.md | [Kaizen] Prune ignored directories and avoid redundant monorepo re-traversal in scripts/detect-frontend.sh | plan | archived | on issue-close #3302 |
@@ -938,6 +940,7 @@
 | reviews/review-kaizen-findinlineatomicjsonwritebypasses-misses-path-join-first-args-and-same-li.md | Review artifact for issue #3850 (LGTM) | review | current | on file change |
 | reviews/review-kaizen-findlineruleviolations-matches-hardcoded-tmp-re-into-trailing-comments-an.md | Review artifact for issue #3852 (LGTM) | review | current | on file change |
 | reviews/review-kaizen-findvcodenamespacedrift-captures-trailing-cell-padding-bypassing-retired.md | Review artifact for issue #3871 (LGTM) | review | current | on file change |
+| reviews/review-kaizen-flattenconfigkeys-drops-empty-object-keys-letting-unregistered-config-blo.md | Review artifact for issue #3878 (LGTM) | review | current | on file change |
 | reviews/review-kaizen-gitleaks-scan-sh-git-quoted-paths-bypass-gitleaksignore-gitleaks-toml-ref.md | Review artifact for issue #3892 (LGTM) | review | current | on file change |
 | reviews/review-kaizen-guardfor-re-reads-queue-json-and-re-spawns-git-for-each-ref-per-issue-in.md | Review artifact for issue #3251 (LGTM) | review | current | on file change |
 | reviews/review-kaizen-haspostacceptanceamendmentcitingissue-uses-substring-includes-allowing-71.md | Review artifact for issue #3849 (LGTM) | review | current | on file change |
@@ -948,6 +951,7 @@
 | reviews/review-kaizen-nested-o-i-m-loop-in-closecandidates-compiles-regexp-and-re-parses-every.md | Review artifact for issue #3225 (LGTM) | review | current | on file change |
 | reviews/review-kaizen-new-file-test-pairing-check-ts-treats-non-ts-files-as-source-files-causin.md | Review artifact for issue #3875 (LGTM) | review | current | on file change |
 | reviews/review-kaizen-parsecitationcell-corrupts-file-path-on-multi-level-n-m-with-parenthetica.md | Review artifact for issue #3880 (LGTM) | review | current | on file change |
+| reviews/review-kaizen-parsesectionlinecounts-overwrites-earlier-sections-on-duplicate-headings.md | Review artifact for issue #3874 (LGTM) | review | current | on file change |
 | reviews/review-kaizen-parsevcodetablerows-splits-on-raw-instead-of-splitunescapedpipes-corrupti.md | Review artifact for issue #3848 (LGTM) | review | current | on file change |
 | reviews/review-kaizen-planfrontmattervalue-fails-on-crlf-line-endings-and-yaml-quoted-scalars-s.md | Review artifact for issue #3845 (LGTM) | review | current | on file change |
 | reviews/review-kaizen-prune-ignored-directories-and-avoid-redundant-monorepo-re-traversal-in-sc.md | Review artifact for issue #3302 (LGTM) | review | current | on file change |
