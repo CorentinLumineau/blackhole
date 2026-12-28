@@ -6,6 +6,8 @@ import { acceptanceItems } from './acceptance-criteria.ts';
 import type { ClaimView } from './claim-sync.ts';
 import { OUTSIDE_AUTHOR, OUTSIDE_AUTHOR_NOT_ACCEPTABLE, TEXT_CHANGED, textDigest } from './author-trust.ts';
 import { acceptancesToRead, BLOCKED_RECHECK_COMMENT_CAP, blockedEntriesToRead, extractRepoTouchPaths, parseAcCount, prsOutsideWindow, syncQueue } from './forge-sync.ts';
+import { ownerHoldLabelsOf } from './campaign-status/blocked-classes.ts';
+import { readyHold } from './pareto-order.ts';
 import { waitReason } from './campaign-status/blocked-classes.ts';
 import type { QueueJson, VerdictRead } from './campaign-status/types.ts';
 import { claimsOf, peerClaims } from './peer-campaigns.ts';
@@ -1013,6 +1015,18 @@ describe('syncQueue — linked PR reconcile', () => {
     });
     expect(r.queue.issues['42']).toMatchObject({ pr: null, status: 'blocked', notes: 'ci-red' });
     expect(r.released).toEqual([]);
+  });
+
+  test('a hold label does not keep the entry blocked: it becomes ready, held while the label is there', () => {
+    const config = { decisions: { owner_gate: { hold_labels: ['wait'] } } };
+    const holds = ownerHoldLabelsOf(config);
+    const labelled = issue(42, { labels: [{ name: 'wait' }] });
+    const first = sync({ queue: queue({ status: 'blocked', notes: 'ci-red', labels: ['wait'] }), issues: [labelled], prs: [closedUnmerged], config: config as never });
+    expect(first.queue.issues['42']).toMatchObject({ pr: null, status: 'ready' });
+    expect(readyHold(first.queue.issues['42'], holds)).toBe('owner');
+    const freed = sync({ queue: first.queue, issues: [issue(42)], prs: [closedUnmerged], config: config as never });
+    expect(freed.queue.issues['42']).toMatchObject({ status: 'ready' });
+    expect(readyHold(freed.queue.issues['42'], holds)).toBeNull();
   });
 
   test('a close counts from the time the forge gives, for the issue of a loop too', () => {

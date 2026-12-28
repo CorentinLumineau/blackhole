@@ -492,11 +492,11 @@ On release, park (`blocked-*`) and campaign end, also run `bun run "${BLACKHOLE_
 
 ## Initiative milestone claim and release (ADR-085)
 
-An initiative milestone is claimed once, at its plan start (`phase-plan.md` § Initiative milestone claim), through
+An initiative milestone is claimed at its plan start, and again for a member freed later (`phase-plan.md` § Initiative milestone claim), through
 `bun run "${BLACKHOLE_PLUGIN_ROOT:-.cursor}"/scripts/initiative-claim.ts --initiative <id> --milestone <M> --campaign-dir .blackhole [--lane <name>]`, which
 wins the claim refs of every issue nobody else holds in one write and labels them `in-progress:<lane>` under the host lane (`--lane`, `catchup.lane`, or `claude` by default); it
 replaces the per-issue claim of § Lane claim and release for those issues. Claim and release honour a host repository's per-session claim marker (`scripts/lib/claim-marker.ts`; `--session <id>`, else the session id in the env): an issue another session holds is dropped as `claimed-elsewhere`, or keeps its label and is listed under `label_kept`. Markers count from the owner, members, collaborators, the logins in `trusted_marker_authors` (list a GitHub App as `name[bot]`), and authors whose association the forge does not say or this account may not read (a Gitea organization repository without admin access). Dispatch the plan, implement and review steps
-only for issues the output lists as `claimed`; one under `unaccepted` (not yet accepted) or `held` (an owner note or a hold label, `config-template.md` § `decisions.owner_gate`) waits for the owner, has no claim and stays in the milestone. Release with
+for the issues the output lists as `claimed` (and go on with a member claimed earlier that a later run reports `claimed-elsewhere` for its own pull request or branch, `phase-plan.md` § Initiative milestone claim); one under `unaccepted` (not yet accepted) or `held` (an owner note or a hold label, `config-template.md` § `decisions.owner_gate`) waits for the owner and stays in the milestone: it gets no new claim, and a label or claim ref it already had is kept. Release with
 `bun run "${BLACKHOLE_PLUGIN_ROOT:-.cursor}"/scripts/initiative-claim.ts --initiative <id> --milestone <M> --release --campaign-dir .blackhole [--lane <name>]`
 when the milestone's PR merges or the milestone is abandoned. It also sets the milestone back to `pending` (or to its end
 status when no issue is left) and clears the claim fields of its issues. An issue it lists under `kept` has a worker or an

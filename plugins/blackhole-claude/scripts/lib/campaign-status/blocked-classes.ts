@@ -25,12 +25,15 @@ export const BEING_RESOLVED = /^(?:investigator-escalated|dispatch-refused)\b/;
 /** Default label name for owner-gated issues when `decisions.owner_gate.pending_label` is unset. */
 export const DEFAULT_OWNER_GATE_LABEL = 'needs-owner';
 
-/** Resolves `decisions.owner_gate.pending_label` from campaign config, falling back to `needs-owner`. */
-export function ownerGateLabelOf(config: unknown): string {
+/** The configured `decisions.owner_gate.pending_label`, or null when the campaign config names none. */
+export function ownerPendingLabelOf(config: unknown): string | null {
   const block = ownerGateBlock(config);
   const label = block && typeof block === 'object' ? (block as { pending_label?: unknown }).pending_label : undefined;
-  return typeof label === 'string' && label.trim() !== '' ? label.trim() : DEFAULT_OWNER_GATE_LABEL;
+  return typeof label === 'string' && label.trim() !== '' ? label.trim() : null;
 }
+
+/** `ownerPendingLabelOf`, falling back to `needs-owner`. */
+export const ownerGateLabelOf = (config: unknown): string => ownerPendingLabelOf(config) ?? DEFAULT_OWNER_GATE_LABEL;
 
 /**
  * The issue labels that hold an entry for the owner: a configured `decisions.owner_gate.pending_label`
@@ -38,8 +41,8 @@ export function ownerGateLabelOf(config: unknown): string {
  * park label: the campaign never removes it, so an unblocked entry still carrying it must not stay held.
  */
 export function ownerHoldLabelsOf(config: unknown): string[] {
-  const block = ownerGateBlock(config) as { pending_label?: unknown; hold_labels?: unknown } | null | undefined;
-  const named = [block?.pending_label, ...(Array.isArray(block?.hold_labels) ? block.hold_labels : [])];
+  const block = ownerGateBlock(config) as { hold_labels?: unknown } | null | undefined;
+  const named = [ownerPendingLabelOf(config), ...(Array.isArray(block?.hold_labels) ? block.hold_labels : [])];
   return [...new Set(named.flatMap((l) => (typeof l === 'string' && l.trim() !== '' ? [l.trim()] : [])))];
 }
 

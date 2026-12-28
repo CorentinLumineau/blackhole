@@ -108,7 +108,8 @@ unreadable `git ls-remote` fails the run; else `ForgeAdapter.claim(issue, lane)`
 The host lane's own `agent:*` / `in-progress:*` labels (from `catchup.lane`, `--lane <name>`, or the legacy
 claude/blackhole fallback) are not held: they count as own through `ClaimGuard.ownLanes`. An entry nobody works on that waits for the owner (`readyHold` answers `owner`, or its issue carries a label of
 `ownerHoldLabelsOf`, by the queue or by the forge snapshot the claim reads) is listed under `held`: it is not
-claimed, keeps no claim ref and stays in the milestone. Claimed entries gain
+claimed anew and stays in the milestone; a label or claim ref it already had is kept. The next claim run of the
+milestone takes it once it is free. Claimed entries gain
 `initiative` and `milestone_id`, the milestone becomes `in-flight`, each drop is logged in `dropped` and
 `issues` is never edited. The output lists each claimed issue's existing plan, design note and staged
 manifest under `reuse`. `--release` removes that host-lane `in-progress:<lane>` label (`--lane`, `catchup.lane`,
@@ -205,7 +206,7 @@ joins it with the queue. Example, after the first milestone shipped:
 - 2026-12-28 (#3926): an issue that waits for the owner is neither designed into a milestone nor claimed. The labels that
   hold it come from one reader, `ownerHoldLabelsOf` (`decisions.owner_gate.pending_label` plus the new `hold_labels`),
   shared by the wave plan, the design step and the claim; the claim reports such an issue under `held`, apart from
-  `dropped`, so it is claimed normally once the owner answered. `hold_labels` is separate because a repository may mark
+  `dropped`, so the next claim run of the milestone takes it once the owner answered. `hold_labels` is separate because a repository may mark
   issues that wait for a decision with another label than its pull requests carry.
 - 2026-12-28 (#3840): § Design step groups by surface, by owner ruling. Before, one label topic was packed five issues at a
   time whether they shared a file or not, and issues without a topic joined on a shared path only when both were `xs` or `s`

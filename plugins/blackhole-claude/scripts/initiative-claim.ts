@@ -4,6 +4,7 @@ import * as path from 'path';
 import { parseFlags, unknownFlagKeys } from './lib/argv-flags.ts';
 import { readTrustedAuthors, waitsOnForge } from './lib/author-trust.ts';
 import { ownerHoldLabelsOf } from './lib/campaign-status/blocked-classes.ts';
+import { readDecisions } from './lib/campaign-status/record.ts';
 import type { QueueJson } from './lib/campaign-status/types.ts';
 import { acquireClaims, claimHolder, gitClaimStore, releaseClaims, type ClaimStore } from './lib/claim-ref.ts';
 import { claimAdapter, loadClaimConfig, resolveCampaignDir, runClaimCli, UsageError } from './lib/claim-cli.ts';
@@ -13,6 +14,7 @@ import { readJsonFile } from './lib/fs.ts';
 import { gitFailureText, gitSpawnGuard } from './lib/git-network.ts';
 import { hasClaimMarker, otherMarkerHolder, readMarkerAuthors, SESSION_ID, sessionFromEnv } from './lib/claim-marker.ts';
 import { renderBrief } from './lib/initiative-brief.ts';
+import { applyAnsweredHolds } from './lib/owner-hold.ts';
 import { claimHold, readInitiativePlan } from './lib/initiative-plan.ts';
 import { applyClaim, claimMilestone, resolveInitiativeLane, reusableArtifacts } from './lib/initiative-claim.ts';
 import { releaseMilestone } from './lib/lifecycle-repair.ts';
@@ -24,7 +26,7 @@ import { installStateFile } from './lib/state-write-guard.ts';
 // (`lib/claim-ref.ts`; `warning` in the output when the forge takes none), labels the survivors
 // `in-progress:<lane>` under the host lane (`--lane`, `catchup.lane`, else `claude`, treating the host lane's
 // own `agent:*`/`in-progress:*` labels as own), logs each drop and prints one JSON line
-// `{initiative, milestone, claimed, dropped, unsynced, unaccepted?, held?, reuse, brief?}`, `unaccepted` being the issues that wait for the owner to accept them, `held` those that wait for the owner otherwise (a note, or a label of `ownerHoldLabelsOf`) and `brief` the text for its workers' prompts. `--release` gives the milestone back: it removes that
+// `{initiative, milestone, claimed, dropped, unsynced, unaccepted?, held?, reuse, brief?}`, `unaccepted` being the issues that wait for the owner to accept them, `held` those that wait for the owner otherwise (a note, an answered owner hold, or a label of `ownerHoldLabelsOf`) and `brief` the text for its workers' prompts. `--release` gives the milestone back: it removes that
 // `in-progress:<lane>` label from the entries nobody works on, clears their claim fields and sets the milestone `pending` (`releaseMilestone`);
 // an issue with a worker or an open pull request is listed under `kept` and holds the milestone.
 // Both read the per-session claim markers (`lib/claim-marker.ts`) as `--session`, else the harness session id from the env:
@@ -108,7 +110,7 @@ export async function runInitiativeClaim(argv: string[], deps: Deps = {}): Promi
   const unread = (n: number) => (what: string, error: unknown) => console.error(`initiative-claim: ${what} was not read, so #${n} waits for the owner: ${errorLine(error)}`);
   const outcome = await claimMilestone(
     { claim: (i, l, u, lease) => adapter.claim(i, l, u, lease), waits: (n, entry) => waitsOnForge(adapter, n, entry, trusted, unread(n)), remoteBranches: deps.remoteBranches ?? lsRemoteHeads, heldByMarker, ...(store ? { refs: { me, acquire: (issues) => acquireClaims(store, issues, me, Date.now()), release: (issues) => void releaseClaims(store, issues, me, Date.now()) } } : {}) },
-    { ...args, user, hostLane, trusted, holdLabels: ownerHoldLabelsOf(config) },
+    { ...args, user, hostLane, trusted, holdLabels: ownerHoldLabelsOf(config), judged: applyAnsweredHolds(args.issues, readDecisions(campaignDir, true)) },
   );
   const at = new Date().toISOString();
   const refused = install(applyClaim(args, outcome, at), at);
