@@ -204,6 +204,11 @@ joins it with the queue. Example, after the first milestone shipped:
 
 ## Post-acceptance amendments
 
+- 2026-12-28 (#3190): the size checks refuse only a unit of two or more issues, by owner ruling. One issue is no longer
+  refused at the implement step because its plan is large; the overrun, the 12 plan tasks of the amendment below included,
+  stays an advisory at plan time. The splitting rule says that size alone never splits a single concern, and the refusal
+  asked for that split. Keeping the refusal and writing it into the splitting rule was the other option: it protects the
+  reviewer from a very large pull request, but its children cannot be reverted alone.
 - 2026-12-28 (#3926): an issue that waits for the owner is neither designed into a milestone nor claimed. The labels that
   hold it come from one reader, `ownerHoldLabelsOf` (`decisions.owner_gate.pending_label` plus the new `hold_labels`),
   shared by the wave plan, the design step and the claim; the claim reports such an issue under `held`, apart from

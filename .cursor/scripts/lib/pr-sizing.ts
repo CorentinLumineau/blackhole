@@ -176,7 +176,7 @@ export function sizingForInitiative(sizing: PrSizing, initiativeId: string | nul
 
 /**
  * The sizing a unit of `members` issues led by queue `entry` is held to: its initiative's (`sizingForInitiative`), or `sizing` itself
- * when the entry carries no `initiative`. A lone issue keeps the global `max_criteria`, which limits the tasks of its plan.
+ * when the entry carries no `initiative`. A lone issue keeps the global `max_criteria`, which the plan-time advisory counts the tasks of its plan against.
  */
 export function sizingForIssue(sizing: PrSizing, entry: { initiative?: string } | undefined, members: number): PrSizing {
   if (entry?.initiative === undefined) return sizing;
