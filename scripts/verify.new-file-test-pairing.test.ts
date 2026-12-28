@@ -101,7 +101,7 @@ describe('findUnpairedNewSourceFiles — no decidable convention never flags', (
     expect(findUnpairedNewSourceFiles(addedFiles, touchedFiles, SIBLING_BASE_TREE)).toEqual([]);
   });
 
-  test('non-.ts and .d.ts files in a conventioned directory are never flagged', () => {
+  test('non-source and declaration files in a conventioned directory are never flagged', () => {
     const baseTree = [
       'scripts/checks/aaa.check.ts',
       'scripts/verify.aaa.test.ts',
@@ -123,6 +123,18 @@ describe('findUnpairedNewSourceFiles — no decidable convention never flags', (
     expect(findUnpairedNewSourceFiles(mixed, mixed, baseTree)).toEqual([
       'scripts/checks/unpaired.check.ts',
     ]);
+  });
+});
+
+describe('findUnpairedNewSourceFiles — JavaScript and TypeScript module extensions', () => {
+  test.each(['cjs', 'mjs', 'js', 'jsx', 'tsx', 'mts', 'cts'])('a new .%s file without a test is flagged', (ext) => {
+    const added = [`dirX/bar.${ext}`];
+    expect(findUnpairedNewSourceFiles(added, added, SIBLING_BASE_TREE)).toEqual(added);
+  });
+
+  test('a co-located <stem>.test.ts pairs a non-.ts source', () => {
+    const added = ['dirX/bar.cjs', 'dirX/bar.test.ts'];
+    expect(findUnpairedNewSourceFiles(['dirX/bar.cjs'], added, SIBLING_BASE_TREE)).toEqual([]);
   });
 });
 
