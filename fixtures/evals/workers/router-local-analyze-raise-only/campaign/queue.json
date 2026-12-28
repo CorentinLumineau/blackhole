@@ -1,0 +1,11 @@
+{
+  "issues": {
+    "99": {
+      "status": "ready",
+      "phase": "handle",
+      "title": "Show the file size next to each attachment",
+      "touch_paths": ["src/attachments/list.ts", "src/attachments/list.test.ts"],
+      "route": { "revision": 1, "task_type": "feature", "security_review_required": true }
+    }
+  }
+}

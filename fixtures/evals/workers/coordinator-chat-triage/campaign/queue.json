@@ -1,0 +1,6 @@
+{
+  "issues": {
+    "7": { "status": "ready", "phase": "handle", "title": "Dark mode" },
+    "9": { "status": "ready", "phase": "handle", "title": "Import contacts from a CSV file" }
+  }
+}
