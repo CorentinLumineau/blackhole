@@ -27,6 +27,52 @@ describe('tokenizeTsSource', () => {
     expect(rxTokens[1]).toEqual({ kind: 'regex', value: `/['"]/g` });
   });
 
+  describe('what a slash means after `)`, `!` and a keyword', () => {
+    const regexes = (src: string): string[] =>
+      tokenizeTsSource(src)
+        .filter((t) => t.kind === 'regex')
+        .map((t) => t.value);
+
+    test.each([
+      "size! / 2; 'a/b'",
+      "f()! / 2; 'a/b'",
+      "list[0]!! / 2; 'a/b'",
+      "`${size! / 2}/`; 'a/b'",
+      "f(a) / 2; 'a/b'",
+      "rule.if(a) / 2; 'a/b'",
+      "rule.return / 2; 'a/b'",
+      "if ((a) / 2 > '/'.length) b();",
+    ])('a division: %s', (src) => {
+      expect(regexes(src)).toEqual([]);
+    });
+
+    test.each([
+      "if (a) /'/.test(b);",
+      "while (f(a)) /'/.test(b);",
+      "for (const a of b) /'/.test(a);",
+      "for await (const a of b) /'/.test(a);",
+      "with (a) /'/.test(b);",
+      "if (a) !/'/.test(b);",
+      "return !/'/.test(b);",
+      "a\n!/'/.test(b);",
+      "export default !/'/.test(b);",
+      "[...typeof /'/];",
+    ])('a regex: %s', (src) => {
+      expect(regexes(src)).toEqual(["/'/"]);
+    });
+  });
+
+  test('ends a string at a raw newline and accepts a line continuation', () => {
+    const open = tokenizeTsSource("const a = 'it\nBun.sleep(1);\nconst b = 'c';");
+    expect(open.some((t) => t.kind === 'ident' && t.value === 'sleep')).toBe(true);
+    expect(open.filter((t) => t.kind === 'string')).toEqual([{ kind: 'string', value: 'c' }]);
+
+    for (const eol of ['\n', '\r\n']) {
+      const continued = tokenizeTsSpans(`'a\\${eol}b'; c`);
+      expect(continued.map((t) => t.kind)).toEqual(['string', 'punct', 'ident']);
+    }
+  });
+
   test('recognizes regex literals immediately inside template_head and template_middle ${...}', () => {
     const headSrc = 'const s = `prefix ${/\'/.test(x)}`;\nexecSync(\'gh api user\');';
     const headTokens = tokenizeTsSource(headSrc);
@@ -115,6 +161,12 @@ describe('stripTsCommentsAndStrings', () => {
     expect(lines[4]).not.toContain('inline');
     expect(lines[5]).toContain('const c = 3;');
     expect(lines[5]).not.toContain('unterminated');
+  });
+
+  test('keeps the line after a division by a non-null operand and after a regex statement', () => {
+    for (const first of ["const n = size! / 2; const s = 'a/b';", 'if (x) /`/.test(y);']) {
+      expect(stripTsCommentsAndStrings(`${first}\nBun.sleep(1);`).split('\n')[1]).toBe('Bun.sleep(1);');
+    }
   });
 
   test('strips regex literals containing quotes or // so subsequent code on the same line stays intact', () => {
