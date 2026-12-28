@@ -226,7 +226,7 @@ for the lock, the classification (ready, waiting, stuck, blocked) and the state 
   retargeted to `target_branch`, or the assertion refuses it). The caller orders `prs[]`; `mergeNextOrder` can feed it.
 - **Reads stop at the PR it merges**: a step reads the queue in order up to the first `ready` PR that is not the retry of an
   expired block, if the target branch lets it merge. Later PRs get no forge read: they are reported `waiting` (`not read: #N merges first`), or
-  `blocked` or `stuck` with their stored reason, and a stuck timer starts only once a step reads its PR. A held target has the whole queue read.
+  `blocked` or `stuck` with their stored reason. A stuck timer runs only while each step reads its PR: a step that does not read it clears the timer, unless the PR is already `stuck`. A held target has the whole queue read.
 - **PR readiness & stuck timer**: `pr-readiness.ts` checks every configured gate workflow
   (`gate_workflow` plus optional `gate_workflows`) and emits `checks-pending` while any other check run
   outside `merge_ready.ignored_checks` is not `COMPLETED`. A non-gate check or workflow run that failed (`ci-verdict.ts` rules, ignored and
