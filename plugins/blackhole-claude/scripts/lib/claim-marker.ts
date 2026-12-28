@@ -39,7 +39,7 @@ export const readMarkerLeaseMs = ({ claim_marker_lease_hours: hours }: { claim_m
  * A marker counts when its author's association is unknown (null): the forge does not say it, or this account may not read it.
  * Another session may hold that issue, and the lease ends the wait.
  */
-export function otherMarkerHolder(comments: IssueComment[], lane: string, session: string | null, now: number, trusted: ReadonlySet<string> = new Set(), leaseMs: number = MARKER_LIVE_MS): string | null {
+export function otherMarkerHolder(comments: IssueComment[], lane: string, session: string | null, now: number, trusted: ReadonlySet<string>, leaseMs: number): string | null {
   const live = comments.flatMap(({ id, body, createdAt, authorAssociation, authorLogin }) => {
     const [, markedLane, markedSession] = MARKER.exec(body) ?? [];
     const at = Date.parse(createdAt ?? '');
