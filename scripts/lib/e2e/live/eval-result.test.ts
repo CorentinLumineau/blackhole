@@ -49,14 +49,76 @@ describe('parseEvalResult (schemaVersion 1)', () => {
     expect(parseEvalResult(json, 'none').partial).toBe(true);
   });
 
-  test('a null case score or an empty with arm is no result', () => {
+  test('a null case score, missing/non-finite passRate, or an empty with arm is no result', () => {
     const nullScore = fixture();
     nullScore.cases[0].aggregates.score = null;
     expect(parseEvalResult(nullScore, 'none').noResult).toBe(true);
+    const nullPassRate = fixture();
+    nullPassRate.cases[0].aggregates.passRate = null;
+    expect(parseEvalResult(nullPassRate, 'none').noResult).toBe(true);
+    const missingPassRate = fixture();
+    delete missingPassRate.cases[0].aggregates.passRate;
+    expect(parseEvalResult(missingPassRate, 'none').noResult).toBe(true);
+    const nanPassRate = fixture();
+    nanPassRate.cases[0].aggregates.passRate = Number.NaN;
+    expect(parseEvalResult(nanPassRate, 'none').noResult).toBe(true);
     const empty = fixture();
     empty.cases[0].arms.with = [];
     expect(parseEvalResult(empty, 'none').noResult).toBe(true);
     expect(parseEvalResult({ ...fixture(), cases: [] }, 'none').noResult).toBe(true);
+  });
+
+  test('returns null baseline_delta when any with or without arm run is unscored or non-finite', () => {
+    const erroredWithout = parseEvalResult(
+      {
+        schemaVersion: 1,
+        costUsd: 0.5,
+        cases: [
+          {
+            name: 'c',
+            aggregates: { score: 0.8, passRate: 1 },
+            arms: { with: [{ score: 0.8 }], without: [{ score: null, error: 'timeout' }] },
+          },
+        ],
+      },
+      'with-without',
+    );
+    expect(erroredWithout.cases[0].baseline_delta).toBeNull();
+    expect(erroredWithout.noResult).toBe(false);
+
+    for (const badScore of [null, undefined, Number.NaN, Number.POSITIVE_INFINITY, '0.5']) {
+      const badWithout = parseEvalResult(
+        {
+          schemaVersion: 1,
+          costUsd: 0.5,
+          cases: [
+            {
+              name: 'mixed-without',
+              aggregates: { score: 0.8, passRate: 1 },
+              arms: { with: [run(0.8)], without: [run(0.2), { score: badScore, error: 'rate limit' }] },
+            },
+          ],
+        },
+        'with-without',
+      );
+      expect(badWithout.cases[0].baseline_delta).toBeNull();
+
+      const badWith = parseEvalResult(
+        {
+          schemaVersion: 1,
+          costUsd: 0.5,
+          cases: [
+            {
+              name: 'mixed-with',
+              aggregates: { score: 0.8, passRate: 1 },
+              arms: { with: [run(0.8), { score: badScore, error: 'rate limit' }], without: [run(0.2)] },
+            },
+          ],
+        },
+        'with-without',
+      );
+      expect(badWith.cases[0].baseline_delta).toBeNull();
+    }
   });
 
   test('an unknown or missing schemaVersion is not known, and the legacy field names are ignored', () => {
@@ -241,5 +303,37 @@ describe('parseEvalCase', () => {
     expect(parsed.evalCase.baseline_delta).toBeCloseTo(0.5, 10);
     expect(parsed.judgeCost).toBeCloseTo(0.15, 10);
     expect(parsed.missingResult).toBe(true);
+  });
+
+  test('marks missingResult when aggregates.passRate is missing or non-finite', () => {
+    for (const passRate of [undefined, null, Number.NaN, Number.POSITIVE_INFINITY]) {
+      const parsed = parseEvalCase(
+        {
+          name: 'missing-pass-rate',
+          aggregates: { score: 0.9, ...(passRate === undefined ? {} : { passRate }) },
+          arms: { with: [run(0.9)] },
+        },
+        'none',
+      );
+      expect(parsed.evalCase.pass_rate).toBe(0);
+      expect(parsed.missingResult).toBe(true);
+    }
+  });
+
+  test('returns null baseline_delta for unscored arm runs while retaining their judgeCost', () => {
+    const parsed = parseEvalCase(
+      {
+        name: 'unscored-arm',
+        aggregates: { score: 0.8, passRate: 1 },
+        arms: {
+          with: [run(0.8, { judgeCostUsd: 0.1 })],
+          without: [{ score: null, judgeCostUsd: 0.2, error: 'rate limit' }],
+        },
+      },
+      'with-without',
+    );
+    expect(parsed.evalCase.baseline_delta).toBeNull();
+    expect(parsed.judgeCost).toBeCloseTo(0.3, 10);
+    expect(parsed.missingResult).toBe(false);
   });
 });
