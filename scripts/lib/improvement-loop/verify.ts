@@ -78,51 +78,117 @@ export function manifestAt(io: LoopIo, side: Side, id: string): ReturnType<typeo
   }
 }
 
-export function verifyImprovementLoops(io: LoopIo, body: string | null): VerifyResult {
-  const errors = loopIds(io, 'head', LOOPS_DIR, '.json').flatMap((id) => manifestAt(io, 'head', id).errors as string[]);
+const collectAppendedKeptEntries = (io: LoopIo): { kept: KeptEntry[]; errors: string[] } => {
+  const errors: string[] = [];
   const kept: KeptEntry[] = [];
-  for (const id of new Set([...loopIds(io, 'base', LEDGER_DIR, '.jsonl'), ...loopIds(io, 'head', LEDGER_DIR, '.jsonl')])) {
+  const ledgerIds = new Set([...loopIds(io, 'base', LEDGER_DIR, '.jsonl'), ...loopIds(io, 'head', LEDGER_DIR, '.jsonl')]);
+  for (const id of ledgerIds) {
     const file = `${LEDGER_DIR}/${id}.jsonl`;
     const appended = appendedEntries(io.read('base', file), io.read('head', file), id);
     errors.push(...appended.errors);
     kept.push(...appended.entries.filter(isKept));
   }
-  if (body !== null) errors.push(...bodyErrors(body, kept));
+  return { kept, errors };
+};
 
-  const claims = Map.groupBy(kept, (e) => e.loop);
+const loadBaseManifest = (
+  io: LoopIo,
+  id: string,
+  manifests: Map<string, LoopManifest>,
+  errors: string[],
+): LoopManifest | null => {
+  const known = manifests.get(id);
+  if (known) return known;
+  const parsed = manifestAt(io, 'base', id);
+  if (parsed.manifest) manifests.set(id, parsed.manifest);
+  else errors.push(...parsed.errors);
+  return parsed.manifest;
+};
+
+const resolveClaimedManifests = (
+  io: LoopIo,
+  claims: Map<string, KeptEntry[]>,
+): { manifests: Map<string, LoopManifest>; errors: string[] } => {
   const manifests = new Map<string, LoopManifest>();
-  const need = (id: string): LoopManifest | null => {
-    const known = manifests.get(id);
-    if (known) return known;
-    const parsed = manifestAt(io, 'base', id);
-    if (parsed.manifest) manifests.set(id, parsed.manifest);
-    else errors.push(...parsed.errors);
-    return parsed.manifest;
-  };
+  const errors: string[] = [];
   for (const [id, entries] of claims) {
-    const m = need(id);
-    if (!m) continue;
-    errors.push(...entries.flatMap((e) => entryErrors(e, m)));
-    for (const other of m.guard_metrics) need(other);
+    const manifest = loadBaseManifest(io, id, manifests, errors);
+    if (!manifest) continue;
+    errors.push(...entries.flatMap((e) => entryErrors(e, manifest)));
+    for (const guardId of manifest.guard_metrics) loadBaseManifest(io, guardId, manifests, errors);
   }
-  const gamed = claims.size
-    ? findGamedChanges({ nameStatus: io.nameStatus(), diff: io.diff(), metricPaths: [...manifests.values()].flatMap((m) => m.metric_paths) })
-    : [];
-  if (!claims.size || errors.length || gamed.length) return { ok: !errors.length && !gamed.length, errors, gamed, rows: [] };
+  return { manifests, errors };
+};
 
+const measureClaimedLoop = (
+  gate: ReturnType<typeof createGate>,
+  id: string,
+  entries: KeptEntry[],
+  manifest: LoopManifest,
+  guards: LoopManifest[],
+): { row: ResultRow | null; errors: string[] } => {
+  const { pair, failures } = gate(manifest, guards);
+  if (!pair) return { row: null, errors: failures.map((f) => `${id}: ${f}`) };
+  const mismatch = entries.find((e) => e.method_version !== pair.method_version);
+  if (mismatch) failures.push(`claimed with method_version ${mismatch.method_version}, re-measured with ${pair.method_version}`);
+  const first = entries[0];
+  const last = entries[entries.length - 1];
+  const claimed = { before: first.before, after: last.after };
+  if (reachesMinDelta(manifest, pair.before, pair.after) && !reproduces(manifest, claimed, pair)) {
+    failures.push(`claimed ${claimed.before} -> ${claimed.after}, re-measured ${pair.before} -> ${pair.after}`);
+  }
+  const row: ResultRow = {
+    loop: id,
+    before: pair.before,
+    after: pair.after,
+    delta: pair.after - pair.before,
+    verdict: failures.length ? 'fail' : 'pass',
+  };
+  return { row, errors: failures.map((f) => `${id}: ${f}`) };
+};
+
+const measureClaimedLoops = (
+  io: LoopIo,
+  claims: Map<string, KeptEntry[]>,
+  manifests: Map<string, LoopManifest>,
+): { rows: ResultRow[]; errors: string[] } => {
   const gate = createGate(io);
   const rows: ResultRow[] = [];
+  const errors: string[] = [];
   for (const [id, entries] of claims) {
-    const m = manifests.get(id)!;
-    const { pair, failures } = gate(m, m.guard_metrics.map((other) => manifests.get(other)!));
-    if (pair) {
-      const other = entries.find((e) => e.method_version !== pair.method_version);
-      if (other) failures.push(`claimed with method_version ${other.method_version}, re-measured with ${pair.method_version}`);
-      const claimed = { before: entries[0].before, after: entries.at(-1)!.after };
-      if (reachesMinDelta(m, pair.before, pair.after) && !reproduces(m, claimed, pair)) failures.push(`claimed ${claimed.before} -> ${claimed.after}, re-measured ${pair.before} -> ${pair.after}`);
-      rows.push({ loop: id, before: pair.before, after: pair.after, delta: pair.after - pair.before, verdict: failures.length ? 'fail' : 'pass' });
+    const manifest = manifests.get(id);
+    if (!manifest) {
+      errors.push(`${id}: missing resolved manifest`);
+      continue;
     }
-    errors.push(...failures.map((f) => `${id}: ${f}`));
+    const guards = manifest.guard_metrics.flatMap((other) => {
+      const guard = manifests.get(other);
+      return guard ? [guard] : [];
+    });
+    const measured = measureClaimedLoop(gate, id, entries, manifest, guards);
+    if (measured.row) rows.push(measured.row);
+    errors.push(...measured.errors);
   }
-  return { ok: errors.length === 0, errors, gamed, rows };
+  return { rows, errors };
+};
+
+export function verifyImprovementLoops(io: LoopIo, body: string | null): VerifyResult {
+  const headErrors = loopIds(io, 'head', LOOPS_DIR, '.json').flatMap((id) => manifestAt(io, 'head', id).errors as string[]);
+  const { kept, errors: ledgerErrors } = collectAppendedKeptEntries(io);
+  const prBodyErrors = body !== null ? bodyErrors(body, kept) : [];
+  const claims = Map.groupBy(kept, (e) => e.loop);
+  const { manifests, errors: manifestErrors } = resolveClaimedManifests(io, claims);
+  const errors = [...headErrors, ...ledgerErrors, ...prBodyErrors, ...manifestErrors];
+  const gamed = claims.size
+    ? findGamedChanges({
+        nameStatus: io.nameStatus(),
+        diff: io.diff(),
+        metricPaths: [...manifests.values()].flatMap((m) => m.metric_paths),
+      })
+    : [];
+  if (!claims.size || errors.length || gamed.length) {
+    return { ok: !errors.length && !gamed.length, errors, gamed, rows: [] };
+  }
+  const measured = measureClaimedLoops(io, claims, manifests);
+  return { ok: measured.errors.length === 0, errors: measured.errors, gamed, rows: measured.rows };
 }

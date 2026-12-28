@@ -1,5 +1,5 @@
 #!/usr/bin/env bun
-import { parseFlags, requireFlag, unknownFlagKeys } from './lib/argv-flags.ts';
+import { parseFlags, requireFlag, unknownFlagKeys, validateFlagShape } from './lib/argv-flags.ts';
 import { createForgeAdapter } from './lib/forge-adapter/index.ts';
 import type { ForgeAdapter, ForgeType, PrUpdateBranchResult } from './lib/forge-adapter/types.ts';
 import { isForgeType } from './lib/forge-detection.ts';
@@ -26,6 +26,7 @@ export async function runPrUpdateBranch(argv: string[], deps: PrUpdateBranchDeps
     (deps.printErr ?? console.error)(USAGE);
     return 2;
   };
+  if (validateFlagShape(argv, { valueFlags: FLAGS })) return fail();
   const flags = parseFlags(argv);
   if (unknownFlagKeys(flags, FLAGS).length) return fail();
   let pr: number;
@@ -33,16 +34,18 @@ export async function runPrUpdateBranch(argv: string[], deps: PrUpdateBranchDeps
   let repo: string;
   let forge: ForgeType;
   try {
-    pr = Number(requireFlag(flags, 'pr'));
-    sha = requireFlag(flags, 'expected-head-sha');
-    repo = requireFlag(flags, 'repo-slug');
-    const forgeFlag = typeof flags.forge === 'string' ? flags.forge : 'github';
+    const rawPr = requireFlag(flags, 'pr').trim();
+    pr = /^\d+$/.test(rawPr) ? Number(rawPr) : Number.NaN;
+    sha = requireFlag(flags, 'expected-head-sha').trim();
+    repo = requireFlag(flags, 'repo-slug').trim();
+    if (flags.forge === true) return fail();
+    const forgeFlag = flags.forge ?? 'github';
     if (!isForgeType(forgeFlag)) return fail();
     forge = forgeFlag;
   } catch {
     return fail();
   }
-  if (!Number.isInteger(pr) || pr <= 0) return fail();
+  if (!Number.isSafeInteger(pr) || pr <= 0 || !sha || !repo) return fail();
   let result: PrUpdateBranchResult;
   try {
     result = await deps.adapterFor(repo, forge).prUpdateBranch(pr, sha);

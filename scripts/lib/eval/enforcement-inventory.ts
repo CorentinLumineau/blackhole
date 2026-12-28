@@ -42,21 +42,6 @@ export function extractVcodeInventoryRows(repoRoot: string): Omit<InventoryRow, 
   }
   const content = fs.readFileSync(abs, 'utf-8');
   const parsedRows = parseVcodeTableRows(content);
-  const lines = content.split('\n');
-
-  // Map each parsed row to its rule text and 1-indexed line number
-  const rowMeta = new Map<string, { line: number; rule: string }>();
-  for (let i = 0; i < lines.length; i += 1) {
-    const trimmed = lines[i].trim();
-    if (!trimmed.startsWith('|')) continue;
-    const cells = lines[i].split('|').map((c) => c.trim());
-    if (cells.length < 6) continue;
-    const code = cells[1];
-    if (!code.startsWith('V-')) continue;
-    if (!rowMeta.has(code)) {
-      rowMeta.set(code, { line: i + 1, rule: cells[2] });
-    }
-  }
 
   const seen = new Set<string>();
   return parsedRows.map((r) => {
@@ -67,7 +52,6 @@ export function extractVcodeInventoryRows(repoRoot: string): Omit<InventoryRow, 
     if (r.severity !== 'BLOCK' && r.severity !== 'WARN') {
       throw new FixtureError(`${VCODES_PATH}: ${r.code} has severity "${r.severity}", expected BLOCK or WARN`);
     }
-    const meta = rowMeta.get(r.code) ?? { line: 0, rule: '' };
     const codes = expandVcodeTableKey(r.code);
     const tier: 0 | 1 = isScriptEnforcedSite(r.site) ? 0 : 1;
     return {
@@ -75,8 +59,8 @@ export function extractVcodeInventoryRows(repoRoot: string): Omit<InventoryRow, 
       codes: codes.length > 0 ? codes : [r.code],
       class: 'v-code' as const,
       source: VCODES_PATH,
-      line: meta.line,
-      expected: truncate(cleanText(meta.rule)),
+      line: r.line,
+      expected: truncate(cleanText(r.rule)),
       severity: r.severity,
       site: cleanText(r.site),
       tier,

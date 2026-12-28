@@ -10,11 +10,14 @@ import { readJsonFile } from './fs.ts';
 
 export class UsageError extends Error {}
 
-export type ClaimConfig = { repo?: string; forge?: string; claim_labels?: unknown; catchup?: unknown };
+export type ClaimConfig = { repo?: string; forge?: string; claim_labels?: unknown; trusted_authors?: unknown; catchup?: unknown };
 
 /** The `--campaign-dir` flag value (default `.blackhole`) resolved to an absolute path. */
-export const resolveCampaignDir = (flag: string | boolean | undefined): string =>
-  path.resolve(process.cwd(), typeof flag === 'string' ? flag : '.blackhole');
+export const resolveCampaignDir = (flag: string | boolean | undefined): string => {
+  if (flag === undefined) return path.resolve(process.cwd(), '.blackhole');
+  if (typeof flag !== 'string' || !flag.trim()) throw new UsageError('--campaign-dir needs a value');
+  return path.resolve(process.cwd(), flag);
+};
 
 /** `config.json` of the campaign dir (empty when absent) and its validated `claim_labels`. */
 export function loadClaimConfig(campaignDir: string): { config: ClaimConfig; configPath: string; labels: string[] } {

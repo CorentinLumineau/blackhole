@@ -1,4 +1,5 @@
 import { isDeepStrictEqual } from 'node:util';
+import { awaitsAcceptance } from './author-trust.ts';
 import { takenBy } from './campaign-status/queue.ts';
 import type { QueueIssue } from './campaign-status/types.ts';
 import type { Manifest } from './carry-staged-artifacts.ts';
@@ -42,6 +43,7 @@ export type AdoptInput = { queue: Queue | null; issue: number; pr: number; headR
 export function planAdopt({ queue, issue, pr, headRef, prView, now }: AdoptInput): AdoptionPlan {
   const entry = queue ? entryOf(queue, issue) : undefined;
   if (!queue || !entry) return REFUSE(`issue #${issue} is not in queue.json`);
+  if (awaitsAcceptance(entry)) return REFUSE(`issue #${issue} waits for the owner to accept it`);
   const v = (prView ?? {}) as Record<string, unknown>;
   if (v.isCrossRepository !== false) return REFUSE(`PR #${pr} may be cross-repository (isCrossRepository must be false): its head branch is not ours to push to`);
   if (v.state !== 'OPEN') return REFUSE(`PR #${pr} state is ${JSON.stringify(v.state)}, not OPEN`);
@@ -53,7 +55,7 @@ export function planAdopt({ queue, issue, pr, headRef, prView, now }: AdoptInput
   if (existing && existing.pr === pr && existing.head_ref === headRef && entry.pr === pr) return { ok: true, recorded: false };
 
   const next: QueueIssue = { ...takenBy(entry, pr), pr, adopted: { pr, head_ref: headRef, at: now, stage: 'plan' } };
-  if (ADOPTION_NOTE.test(entry.notes ?? '')) next.notes = null;
+  if (ADOPTION_NOTE.test(next.notes ?? '')) next.notes = null;
   return withEntry(queue, issue, next, now);
 }
 

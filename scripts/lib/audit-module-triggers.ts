@@ -4,6 +4,8 @@
 // `src/agents/reviewer.md` stubs stay the reviewer-facing wording; `findAuditModuleTriggerDrift`
 // (audit-modules.check.ts) keeps this table and the module directory from diverging.
 
+import { parseMdFrontmatter } from './build/content.ts';
+import { unquote } from './doc-status-vocabulary.ts';
 import { writeGovernanceActive } from './merge-gate/review-artifact.ts';
 
 export type AuditContext = {
@@ -50,8 +52,11 @@ const changedSource = (c: AuditContext): string[] =>
 const docsGate = (c: AuditContext): boolean => writeGovernanceActive(c.config?.docs_governance);
 const planHasHeading = (c: AuditContext, heading: string): boolean =>
   new RegExp(`^## ${heading}\\b`, 'm').test(c.planText ?? '');
-const planFrontmatterValue = (c: AuditContext, key: string): string | undefined =>
-  new RegExp(`^${key}:\\s*(\\S+)\\s*$`, 'm').exec(/^---\n([\s\S]*?)\n---/.exec(c.planText ?? '')?.[1] ?? '')?.[1];
+const planFrontmatterValue = (c: AuditContext, key: string): string | undefined => {
+  const { frontmatter } = parseMdFrontmatter(c.planText ?? '');
+  const raw = new RegExp(`^${key}:\\s*(\\S+)\\s*$`, 'm').exec(frontmatter)?.[1];
+  return raw === undefined ? undefined : unquote(raw);
+};
 
 export const AUDIT_MODULE_TRIGGERS: Record<string, (c: AuditContext) => boolean> = {
   '08-docs-only-execution-mode.md': (c) =>

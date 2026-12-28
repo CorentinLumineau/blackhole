@@ -115,6 +115,46 @@ class Enforce(unittest.TestCase):
         self.assertEqual(ac.cmd_enforce(gh, "o/r", 3, apply=True), 1)
         self.assertEqual(gh.added, [])
 
+    def test_ignores_cross_repo_closes_while_enforcing_local_and_same_repo(self):
+        gh = FakeGh(
+            issues={
+                3582: ["ready"],
+                3583: ["ready"],
+                10578: ["ready", "in-progress:cursor"],
+            },
+            prs={
+                3: {
+                    "number": 3,
+                    "head": {"ref": "antigravity/issue-3582"},
+                    "body": "Fixes other/repo#10578\nCloses #3582\nResolves O/R#3583",
+                }
+            },
+            labels=["review:pending"],
+        )
+        self.assertEqual(ac.cmd_enforce(gh, "o/r", 3, apply=True), 0)
+        self.assertEqual(
+            gh.added,
+            [
+                (3582, "in-progress:antigravity"),
+                (3583, "in-progress:antigravity"),
+                (3, "review:pending"),
+            ],
+        )
+
+    def test_flags_lane_pr_with_only_cross_repo_closes(self):
+        gh = FakeGh(
+            issues={10578: ["ready"]},
+            prs={
+                8: {
+                    "number": 8,
+                    "head": {"ref": "antigravity/cross-repo"},
+                    "body": "Fixes other/repo#10578",
+                }
+            },
+        )
+        self.assertEqual(ac.cmd_enforce(gh, "o/r", 8, apply=True), 1)
+        self.assertEqual(gh.added, [])
+
 
 class ClaimRelease(unittest.TestCase):
     def test_eligible_skips_foreign_label_and_open_pr(self):
@@ -130,6 +170,28 @@ class ClaimRelease(unittest.TestCase):
         ok, reason = ac.eligible(gh, "o/r", 2, "grokbot")
         self.assertFalse(ok)
         self.assertIn("#9", reason)
+
+    def test_prs_linking_issue_and_eligible_ignore_cross_repo_closes(self):
+        pr_other = {"number": 9, "body": "Fixes other/repo#42", "head": {"ref": "cursor/x"}}
+        pr_same = {"number": 10, "body": "Fixes o/r#42", "head": {"ref": "cursor/x"}}
+        pr_local = {"number": 11, "body": "Closes #42", "head": {"ref": "cursor/x"}}
+
+        self.assertEqual(ac.prs_linking_issue([pr_other], 42, repo="o/r"), [])
+        self.assertEqual(ac.prs_linking_issue([pr_same], 42, repo="o/r"), [10])
+        self.assertEqual(ac.prs_linking_issue([pr_local], 42, repo="o/r"), [11])
+
+        gh_other = FakeGh(issues={42: ["ready"]}, prs={9: pr_other})
+        self.assertEqual(ac.eligible(gh_other, "o/r", 42, "antigravity"), (True, "ok"))
+
+        gh_same = FakeGh(issues={42: ["ready"]}, prs={10: pr_same})
+        ok, reason = ac.eligible(gh_same, "o/r", 42, "antigravity")
+        self.assertFalse(ok)
+        self.assertIn("#10", reason)
+
+        gh_local = FakeGh(issues={42: ["ready"]}, prs={11: pr_local})
+        ok, reason = ac.eligible(gh_local, "o/r", 42, "antigravity")
+        self.assertFalse(ok)
+        self.assertIn("#11", reason)
 
     def test_claim_and_release(self):
         gh = FakeGh(issues={5: ["ready"]})

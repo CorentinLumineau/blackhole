@@ -50,7 +50,17 @@ describe('parseStatusArgs — value flags and subcommand dispatch', () => {
   test('--now requires non-negative integer epoch seconds', () => {
     expect(parseStatusArgs(['--summary', '--now', '0']).now).toBe(0);
     expect(parseStatusArgs(['--summary', '--now', '1700000000']).now).toBe(1700000000);
-    for (const bad of [['--summary', '--now'], ['--summary', '--now', '-1'], ['--summary', '--now', '1.5'], ['--summary', '--now', 'abc']]) {
+    for (const bad of [
+      ['--summary', '--now'],
+      ['--summary', '--now', ''],
+      ['--summary', '--now', '   '],
+      ['--summary', '--now', '-1'],
+      ['--summary', '--now', '1.5'],
+      ['--summary', '--now', 'abc'],
+      ['--summary', '--now', '1e5'],
+      ['--summary', '--now', '0x10'],
+      ['--summary', '--now', '99999999999999999999'],
+    ]) {
       expect(() => parseStatusArgs(bad)).toThrow('--now requires epoch seconds.');
     }
   });
@@ -76,11 +86,12 @@ describe('parseStatusArgs — summary-mode validation', () => {
     [['--out', 'page.html']],
     [['--data', 'd']],
     [['--db-batch', 'b']],
+    [['--versions', 'v']],
     [['--stale-check']],
     [['--record-refresh', 'w.json']],
   ])('--summary rejects combination with %j', (other) => {
     expect(() => parseStatusArgs(['--summary', ...other])).toThrow(
-      '--summary cannot be combined with --html, --out, --data, --db-batch, --stale-check, --record-refresh or config-summary.',
+      '--summary cannot be combined with --html, --out, --data, --db-batch, --versions, --stale-check, --record-refresh or config-summary.',
     );
   });
 
@@ -93,9 +104,17 @@ describe('parseStatusArgs — summary-mode validation', () => {
     expect(() => parseStatusArgs(['--unattended'])).toThrow('--unattended requires --summary.');
     expect(() => parseStatusArgs(['--usage', '{}'])).toThrow('--usage and --now require --summary.');
     expect(() => parseStatusArgs(['--now', '100'])).toThrow('--usage and --now require --summary.');
+    expect(() => parseStatusArgs(['--mode', 'run'])).toThrow('--mode requires --summary.');
     expect(() => parseStatusArgs(['--mode', 'catchup'])).toThrow('--mode requires --summary.');
     expect(() => parseStatusArgs(['--merge-mode', 'immediate'])).toThrow('--merge-mode require --summary --unattended (run mode).');
     expect(() => parseStatusArgs(['--floor', '80'])).toThrow('--floor require --summary --mode catchup, or --unattended in run mode.');
+  });
+
+  test('--summary defaults to run mode when --mode is omitted', () => {
+    const plain = parseStatusArgs(['--summary']);
+    expect(plain).toMatchObject({ mode: 'summary', catchup: null, unattended: false, launchFlags: null });
+    const unattended = parseStatusArgs(['--summary', '--unattended', '--merge-mode', 'immediate']);
+    expect(unattended).toMatchObject({ mode: 'summary', catchup: null, unattended: true, launchFlags: { mergeMode: 'immediate' } });
   });
 
   test('enforces catchup vs run-unattended flag boundaries and resolves --usage-file', () => {
@@ -144,9 +163,17 @@ describe('parseStatusArgs — output-mode validation', () => {
     ];
     for (let i = 0; i < modes.length; i++) {
       for (let j = i + 1; j < modes.length; j++) {
-        const expected = i === 0 && j === 1 ? 'Pass either --json or --html, not both.' : 'Pass only one of --json, --html, --data, --db-batch, --stale-check or --record-refresh.';
+        const expected =
+          i === 0 && j === 1
+            ? 'Pass either --json or --html, not both.'
+            : 'Pass only one of --json, --html, --data, --db-batch, --stale-check, --record-refresh or config-summary.';
         expect(() => parseStatusArgs([...modes[i], ...modes[j]])).toThrow(expected);
       }
+    }
+    for (const mode of modes) {
+      expect(() => parseStatusArgs(['config-summary', ...mode])).toThrow(
+        'Pass only one of --json, --html, --data, --db-batch, --stale-check, --record-refresh or config-summary.',
+      );
     }
   });
 

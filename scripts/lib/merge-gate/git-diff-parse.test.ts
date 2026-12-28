@@ -23,6 +23,13 @@ describe('gitPath', () => {
     expect(gitPath('"price€\\t\\303\\250.txt"')).toBe('price€\tè.txt');
     expect(gitPath('"unknown\\qescape"')).toBe('unknownqescape');
   });
+
+  test('decodes Latin-1 non-ASCII (U+0080..U+00FF) and astral UTF-8 characters in quoted paths', () => {
+    expect(gitPath('"data/café\\t.sql"')).toBe('data/café\t.sql');
+    expect(gitPath('"data/\u0080ÿ\\t.sql"')).toBe('data/\u0080ÿ\t.sql');
+    expect(gitPath('"data/🚀\\t.sql"')).toBe('data/🚀\t.sql');
+    expect(gitPath('"café/\\303\\250/€\\t🚀.txt"')).toBe('café/è/€\t🚀.txt');
+  });
 });
 
 describe('filesFromNameStatus', () => {
@@ -40,6 +47,9 @@ describe('filesFromNameStatus', () => {
       'R100\tsrc/old file.ts\tsrc/new file.ts',
       'R\ta.ts\tb.ts',
       'C095\t"a \\"b\\".ts"\t"tab\\there.ts"',
+      'M\t"data/café\\t.sql"',
+      'A\t"data/🚀\\t.sql"',
+      'R100\t"café/\\303\\250.sql"\t"🚀/\\303\\251.sql"',
       '',
     ].join('\n');
 
@@ -54,6 +64,9 @@ describe('filesFromNameStatus', () => {
       { path: 'src/new file.ts', status: 'R', previousPath: 'src/old file.ts' },
       { path: 'b.ts', status: 'R', previousPath: 'a.ts' },
       { path: 'tab\there.ts', status: 'C', previousPath: 'a "b".ts' },
+      { path: 'data/café\t.sql', status: 'M' },
+      { path: 'data/🚀\t.sql', status: 'A' },
+      { path: '🚀/é.sql', status: 'R', previousPath: 'café/è.sql' },
     ]);
   });
 
@@ -97,17 +110,26 @@ describe('patchesFromUnifiedDiff', () => {
       'similarity index 100%',
       'copy from src/orig.ts',
       'copy to src/dup.ts',
+      'diff --git "a/data/café\\t.sql" "b/data/café\\t.sql"',
+      '@@ -1 +1 @@',
+      '-old',
+      '+new',
+      'diff --git "a/data/🚀\\t.sql" "b/data/🚀\\t.sql"',
+      '@@ -0,0 +1 @@',
+      '+launch',
       '',
     ].join('\n');
 
     const patches = patchesFromUnifiedDiff(diff);
-    expect(patches).toHaveLength(5);
+    expect(patches).toHaveLength(7);
     expect(patches[0]).toMatchObject({ path: 'src/a.ts' });
     expect(patches[0].previousPath).toBeUndefined();
     expect(patches[1]).toMatchObject({ path: 'data/café.sql' });
     expect(patches[2]).toMatchObject({ path: 'x b/y.ts' });
     expect(patches[3]).toMatchObject({ path: 'new b/a.ts', previousPath: 'old b/a.ts' });
     expect(patches[4]).toMatchObject({ path: 'src/dup.ts', previousPath: 'src/orig.ts' });
+    expect(patches[5]).toMatchObject({ path: 'data/café\t.sql' });
+    expect(patches[6]).toMatchObject({ path: 'data/🚀\t.sql' });
   });
 });
 

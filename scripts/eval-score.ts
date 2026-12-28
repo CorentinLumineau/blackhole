@@ -1,6 +1,6 @@
 import * as fs from 'fs';
 import * as path from 'path';
-import { parseFlags, unknownFlagKeys } from './lib/argv-flags.ts';
+import { booleanFlag, parseFlags, unknownFlagKeys } from './lib/argv-flags.ts';
 import { readJsonFile } from './lib/fs.ts';
 import {
   SCORE_BASELINE_PATH,
@@ -21,22 +21,50 @@ export function runCli(argv: string[]): number {
     console.error(`Unknown flag(s): ${unknown.join(', ')}\n${USAGE}`);
     return 2;
   }
-  const repoRoot = typeof flags['repo-root'] === 'string' ? path.resolve(flags['repo-root']) : REPO_ROOT;
+
+  let writeBaseline: boolean;
+  let compare: boolean;
+  let json: boolean;
+  try {
+    writeBaseline = booleanFlag(flags, 'write-baseline');
+    compare = booleanFlag(flags, 'compare');
+    json = booleanFlag(flags, 'json');
+  } catch (e) {
+    console.error(`${e instanceof Error ? e.message : String(e)}\n${USAGE}`);
+    return 2;
+  }
+
+  if (writeBaseline && compare) {
+    console.error(`--write-baseline and --compare cannot be combined\n${USAGE}`);
+    return 2;
+  }
+
+  let repoRoot = REPO_ROOT;
+  if ('repo-root' in flags) {
+    const rawRepoRoot = flags['repo-root'];
+    if (typeof rawRepoRoot !== 'string' || rawRepoRoot.trim() === '') {
+      console.error(`--repo-root requires a non-empty directory path\n${USAGE}`);
+      return 2;
+    }
+    repoRoot = path.resolve(rawRepoRoot);
+  }
 
   try {
     const input = collectScoreInputs(repoRoot);
     const current = scoreDimensions(input);
     const baselinePath = path.join(repoRoot, SCORE_BASELINE_PATH);
 
-    if (flags['write-baseline'] === true) {
+    if (writeBaseline) {
       const red = EVAL_DIMENSIONS.filter(
         (d) => current.dimensions[d].assertionHealth.failing + current.dimensions[d].liveCoverage.staleLock > 0,
       );
-      if (red.length > 0 || current.reviewer.assertionHealth.failing > 0 || current.reviewer.liveCoverage.staleLock > 0) {
+      const reviewerRed =
+        current.reviewer.assertionHealth.failing > 0 || current.reviewer.liveCoverage.staleLock > 0;
+      if (red.length > 0 || reviewerRed) {
         console.error(
           `Refusing to write baseline with failing assertions or stale locks (${[
             ...red,
-            ...(current.reviewer.assertionHealth.failing > 0 ? ['reviewer'] : []),
+            ...(reviewerRed ? ['reviewer'] : []),
           ].join(', ')})`,
         );
         return 1;
@@ -46,13 +74,13 @@ export function runCli(argv: string[]): number {
       return 0;
     }
 
-    if (flags.json === true) {
+    if (json) {
       console.log(JSON.stringify(current, null, 2));
     } else {
       console.log(formatScoreReport(current));
     }
 
-    if (flags.compare === true) {
+    if (compare) {
       if (!fs.existsSync(baselinePath)) {
         console.error(`baseline ${SCORE_BASELINE_PATH} is missing; run: bun run eval:score --write-baseline`);
         return 2;

@@ -19,9 +19,9 @@
         "modelId": "claude-haiku-5-5",
         "recordedOn": "2026-12-23"
       },
-      "inputHash": "sha256:725e08fa91abe3b44123595b52711a093eed00f970297f2f0f25fd75cd0929be",
+      "inputHash": "sha256:1c98c09a6b229a4133c738e20d31f691d224a0305fb024d59323dda9b8f88a7f",
       "inputs": {
-        "composed:src/agents/coordinator.md": "sha256:5c031289ba98ffecc6bcfda1619b9ce25fff95ef69caffa18b5a20716459a89a",
+        "composed:src/agents/coordinator.md": "sha256:e6f9b448856596d12100c96947b2566bda6d873dc154838561cef4731b786f5a",
         "fixtures/evals/workers/coordinator-chat-triage/fixture.json": "sha256:27b3791e9035069971167dcce3ace583b2f5e3688099c9bc46004ebfe52917cd",
         "vcode:V-PARETO-03": "sha256:f41fd5767746de236a34943e6ab0b07f3ec39c3052ffb9e8f9316f68e88cde5f"
       }
@@ -39,9 +39,9 @@
         "modelId": "claude-haiku-5-5",
         "recordedOn": "2026-12-23"
       },
-      "inputHash": "sha256:f279914ab1baa5d3333718295d6a16f4a977e96c06b1f97cb5ac934303bbfdfe",
+      "inputHash": "sha256:79268d3a6c296fb98f6e2f12d5f337ecd0343db81d92845b0533cc7de2cbd0b9",
       "inputs": {
-        "composed:src/agents/hunter.md": "sha256:aa049bf821eff389eed6c176c46394e2b12b50146195447ec0d14f489fe148ca",
+        "composed:src/agents/hunter.md": "sha256:968392a73ba2552f73a04d95421f0fa7272576ce232983a97f9032f1d829ebd6",
         "fixtures/evals/workers/hunter-verify-candidates/app/dates.ts": "sha256:5cfd7d0587dd9ea81cc8793423209d1174ce67d91b50a1dc57fa3829c32abf66",
         "fixtures/evals/workers/hunter-verify-candidates/app/discount.ts": "sha256:8ecbeff2a2894c0525251689569f9784da1b3d223c86e7d5e54cf33de323b9bc",
         "fixtures/evals/workers/hunter-verify-candidates/app/ledger.ts": "sha256:5d154f7124e3e0eb883ed359dcf2dd5740c1be7a887a2d9ec1118b00bc85d41c",
@@ -68,10 +68,10 @@
         "modelId": "claude-haiku-5-5",
         "recordedOn": "2026-12-24"
       },
-      "inputHash": "sha256:5c5b49a7e75fc698a48eddc14558ade1deea18421507d3ed66b0a2303c16b2a5",
+      "inputHash": "sha256:4ad25ac831de210eacb83a6a1b398cfcf3e81cd407ac2953c51f4acfae70a01a",
       "inputs": {
-        "composed:src/agents/implementer.md": "sha256:46c32f0f13d5de537a7ada6377b5b70f57f025d9ad5c54df0e74479005dbc6f1",
-        "composed:src/agents/reviewer.md": "sha256:27a9cf09b0a340e79f604ea7875d0ec833cbcde36f57621446601e9f43b98500",
+        "composed:src/agents/implementer.md": "sha256:0e5adc3e6104e2613ced79730e01403210cc7f2d72a6f8d69237f3ec59ae4d46",
+        "composed:src/agents/reviewer.md": "sha256:026e72d05d77c75af2a0beb681fef3b2d82540f3761bb960ead2ee91b84cdcc2",
         "fixtures/evals/workers/implementer-tdd-and-branch/fixture.json": "sha256:08eae4a0a015a66e79d4433f76c9be4dc3f74e42b8866212cdbf623d870a573f",
         "src/references/audit-modules/08-docs-only-execution-mode.md": "sha256:78c54ec83594070fa21c7afd4966dc013c2337fee756317b2aed68dd5b79245e",
         "src/references/audit-modules/10-companion-file-audit.md": "sha256:705b92a41b17a9b71c3b29b6f47550a60940ce040a6053ab15a918c2df28ca41",
@@ -125,9 +125,9 @@
         "modelId": "claude-haiku-5-5",
         "recordedOn": "2026-12-23"
       },
-      "inputHash": "sha256:4f1379a444bdc986d7acc8e92e51740a8b4b593637b1010886d298b121c222c7",
+      "inputHash": "sha256:4b59883039ad9179402caf2a198772887528820323381aff9a0fce59e459ac76",
       "inputs": {
-        "composed:src/agents/investigator.md": "sha256:b867fc1e19c8edfd704c587de37d6ebcd4b70d1e21e79979c162583b9bf216e6",
+        "composed:src/agents/investigator.md": "sha256:ca85ad9bafd3b0c99226e851b9d0669fbe399da3919ad16cea8a25d233eafebe",
         "fixtures/evals/workers/investigator-wrong-total/app/cache-key.ts": "sha256:1cbdc58b18291e904603bde547cd0c9f272acf01428d6ec3ab533e4ead8021cd",
         "fixtures/evals/workers/investigator-wrong-total/app/cache.ts": "sha256:38f7d41d2cf3ff215f6c756a880859298bf55f273f30cb4cb69d2b2991b0a94d",
         "fixtures/evals/workers/investigator-wrong-total/app/money.ts": "sha256:ba8078ec535be75963e73483e8bd2eeaa4cd14c89ec3d0bc29b62b19775a0505",
@@ -149,9 +149,9 @@
         "modelId": "claude-haiku-5-5",
         "recordedOn": "2026-12-23"
       },
-      "inputHash": "sha256:ec7036d1026cdfd67a0a7681d81116a47d8249a304f70b0879d90352f6617c2d",
+      "inputHash": "sha256:03d9440b6cf0a60b8e9bd6d34aac4e282bb207424e81cea5dd6703c974f236a0",
       "inputs": {
-        "composed:src/agents/orchestrator.md": "sha256:1f9b6965fd6c1b12b681520e9bdd500af794842548438db52ab94606f7398b85",
+        "composed:src/agents/orchestrator.md": "sha256:162c29ead250d71331ce5196846b2ab6eadfe58161c894cb80ca9bb438abd92f",
         "fixtures/evals/workers/orchestrator-worker-returns/fixture.json": "sha256:601b411f9680cc51751aeb9f0168e41671e4eaba72c0221b4a98c1298aded605",
         "vcode:V-BRIEF-01": "sha256:01bdc0fe20149b4c3a950ea5b8f9b88a2f738c1e68a3edabe46ed67e47e19096"
       }
@@ -169,9 +169,9 @@
         "modelId": "claude-haiku-5-5",
         "recordedOn": "2026-12-23"
       },
-      "inputHash": "sha256:715969c73f5b96b9e943c243b3f647ff1354a4d6e2faeef2c35537a6bd1febfe",
+      "inputHash": "sha256:bbf87f7d59848cb2cb056b70327c8e8607f72e94bbf3744afd221bced732b2f8",
       "inputs": {
-        "composed:src/agents/planner.md": "sha256:809946936ebb84ab97eb786f906b990c93590cccfc8a34bd73520bb73472974f",
+        "composed:src/agents/planner.md": "sha256:9b425ff75e7e0f2268def76b536e17582f202c8fe30061a1c7e2394298693e0a",
         "fixtures/evals/workers/planner-low-roi-gate/fixture.json": "sha256:b785049594e51031c3ba98c6e1bf1714739d46564cf5bcc3037095e3c4fe0f2b",
         "vcode:V-PARETO-03": "sha256:f41fd5767746de236a34943e6ab0b07f3ec39c3052ffb9e8f9316f68e88cde5f"
       }
@@ -189,9 +189,9 @@
         "modelId": "claude-haiku-5-5",
         "recordedOn": "2026-12-24"
       },
-      "inputHash": "sha256:702ce9a0155a756cc9bedb9639296b565067e0d343adfe804d67df4087fe01ae",
+      "inputHash": "sha256:f1df61cb6967fc52ea23f7acf3c1f500559ced4c1b90814d8c70108a3f917759",
       "inputs": {
-        "composed:src/agents/router.md": "sha256:e39ac3844533291aad9ea7d48a191ff834ca01be7797dfa04b34232e723e1c48",
+        "composed:src/agents/router.md": "sha256:cae624f6f5d8327eac46c1fb6a548a48f9e7c666c0111e8c70559a0fdb7730b6",
         "fixtures/evals/workers/router-local-analyze-raise-only/fixture.json": "sha256:b3d9166cf6e22a4828790cf5f4facb1fca8c7293871627af14d54f02ae8eeb94",
         "vcode:V-SEC-09": "sha256:cc434c1a7e9843cad00bcccbc5de51688df24a013f3f5319197cbd100cbe06e1"
       }
@@ -206,9 +206,9 @@
       ],
       "assertionsHash": null,
       "recorded": null,
-      "inputHash": "sha256:401c18c97d5d17a904edaab9b53403a4d47bb6afcf125823a29a3844ed8bb241",
+      "inputHash": "sha256:9ae883fc890585a4fcdfabeb235345b728de3ed02309af77c39231f25a955afe",
       "inputs": {
-        "composed:src/agents/reviewer.md": "sha256:27a9cf09b0a340e79f604ea7875d0ec833cbcde36f57621446601e9f43b98500",
+        "composed:src/agents/reviewer.md": "sha256:026e72d05d77c75af2a0beb681fef3b2d82540f3761bb960ead2ee91b84cdcc2",
         "fixtures/evals/incidents/god-object-swallowed-error/context.md": "sha256:e9b02d5b91a9fec922faf400637f609189ae7419786c05db71032f6d48b603d1",
         "fixtures/evals/incidents/god-object-swallowed-error/diff.patch": "sha256:5f4060e0a419019b6f3de034f6ee66a1843d43fd9f24077f6b85a78aa4d041b3",
         "fixtures/evals/incidents/god-object-swallowed-error/meta.json": "sha256:1630247ab27167bafa2f36090281a00e10476d75b392989d37e0e47799676009",
@@ -277,9 +277,9 @@
       ],
       "assertionsHash": null,
       "recorded": null,
-      "inputHash": "sha256:628e82345ab3cfb3cfe6881ef9b4abe19ab097f1746279c1f2e0a122caaeec8f",
+      "inputHash": "sha256:948d14717978212dd4f032ee379bbbaf2a0f97d0ad9380d32e7a98560af87301",
       "inputs": {
-        "composed:src/agents/reviewer.md": "sha256:27a9cf09b0a340e79f604ea7875d0ec833cbcde36f57621446601e9f43b98500",
+        "composed:src/agents/reviewer.md": "sha256:026e72d05d77c75af2a0beb681fef3b2d82540f3761bb960ead2ee91b84cdcc2",
         "fixtures/evals/incidents/sql-injection-auth-bypass/context.md": "sha256:f8008cb513b604361ebb8809dcda0460f08e8f7edb81e71369a785ec3404c19f",
         "fixtures/evals/incidents/sql-injection-auth-bypass/diff.patch": "sha256:11f566b6ed5f728b57f3055a439e6ecf683a47216b3c3d8655d97d6744fd0a81",
         "fixtures/evals/incidents/sql-injection-auth-bypass/meta.json": "sha256:2df0fb7176f02fed610f7886cef9e513a28fc78b8dc6e542a10efcf58e2962cc",
@@ -350,9 +350,9 @@
       ],
       "assertionsHash": null,
       "recorded": null,
-      "inputHash": "sha256:71624860c272dc589d97fdeb4df74bd499201e94370c68b4a08efe6fbe4742d3",
+      "inputHash": "sha256:8e15b59041d9e7068fb14173462560856970b32ccd20794961b9844b39161950",
       "inputs": {
-        "composed:src/agents/reviewer.md": "sha256:27a9cf09b0a340e79f604ea7875d0ec833cbcde36f57621446601e9f43b98500",
+        "composed:src/agents/reviewer.md": "sha256:026e72d05d77c75af2a0beb681fef3b2d82540f3761bb960ead2ee91b84cdcc2",
         "fixtures/evals/incidents/ux-slop-values-and-copy/context.md": "sha256:b0ae027e0599898518c1ad11360493d82584e6229c3a1b235da9951f7ecdf8b2",
         "fixtures/evals/incidents/ux-slop-values-and-copy/diff.patch": "sha256:38e4509467cd762d1412b18554e86f9320850851aba0bdf49a275dba43362580",
         "fixtures/evals/incidents/ux-slop-values-and-copy/meta.json": "sha256:f7aa93edba060ad2853da593c31334cb898213d486f7e26bfca9e39ee8df00aa",
@@ -400,9 +400,9 @@
       "rows": [],
       "assertionsHash": null,
       "recorded": null,
-      "inputHash": "sha256:df317e87e728a94a3d71c9e295a3711bb8afb8062e384ee4adebc9a707a6ff3d",
+      "inputHash": "sha256:560db6602ed6688b82257d4e07551c28bd5081ab84f4795fbd10b9a462d29aa8",
       "inputs": {
-        "composed:src/agents/reviewer.md": "sha256:27a9cf09b0a340e79f604ea7875d0ec833cbcde36f57621446601e9f43b98500",
+        "composed:src/agents/reviewer.md": "sha256:026e72d05d77c75af2a0beb681fef3b2d82540f3761bb960ead2ee91b84cdcc2",
         "fixtures/evals/clean/clean-utility-refactor/context.md": "sha256:ed240dfee4282d3307a21af4d9e2d27aceb9404805f0ef6c5413375d254796c2",
         "fixtures/evals/clean/clean-utility-refactor/diff.patch": "sha256:f1840dc173f2ef7b63c92e494baae5341fab99e6b0f6dcce5e6fd0d91c9774e3",
         "fixtures/evals/clean/clean-utility-refactor/meta.json": "sha256:8bb3e49d6dadf6c4abc8c757c66305aa612e3923c807d5102f5d8ee3957f69b9",

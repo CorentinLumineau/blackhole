@@ -1,4 +1,5 @@
 import { describe, expect, test } from 'bun:test';
+import { DEFAULT_CATCHUP, floorBudget } from '../catchup.ts';
 import type { RateLimits } from '../rate-limit-cache.ts';
 import { DEFAULT_USAGE_BUDGET } from '../usage-budget.ts';
 import { buildBudgetPanel, NOT_PROBED } from './budget.ts';
@@ -158,5 +159,39 @@ describe('the Budget row without a usage limit', () => {
     const row = budgetRow({ ...NOT_PROBED }, { parallel_max: 3 }, DEFAULT_USAGE_BUDGET);
     expect(row.consequence).not.toContain('No usage limit');
     expect(row.options).toBeUndefined();
+  });
+
+  test('catchup pinned floor reports STOP-CAMPAIGN while an unpinned rising floor reports PACE-WAIT (#3814)', () => {
+    const config = { catchup: { weekly_target_pct: 90 } };
+    const limits: RateLimits = { seven_day: { used_percentage: 40, resets_at: NOW + 100 * HOUR } };
+    const budget = floorBudget(DEFAULT_USAGE_BUDGET, DEFAULT_CATCHUP, 40);
+
+    const pinnedPanel = buildBudgetPanel({
+      limits,
+      reason: null,
+      ageSeconds: 0,
+      now: NOW,
+      config,
+      budget,
+      catchup: { floor: 40, preset: DEFAULT_CATCHUP, parallelMax: null, pinned: true },
+    });
+    expect(pinnedPanel.verdict).toBe('STOP-CAMPAIGN');
+    const pinnedRow = budgetRow(pinnedPanel, config, budget);
+    expect(pinnedRow.value).toStartWith('STOP-CAMPAIGN ·');
+    expect(pinnedRow.consequence).toContain('drains and stops');
+
+    for (const pinned of [false, undefined] as const) {
+      const risingPanel = buildBudgetPanel({
+        limits,
+        reason: null,
+        ageSeconds: 0,
+        now: NOW,
+        config,
+        budget,
+        catchup: { floor: 40, preset: DEFAULT_CATCHUP, parallelMax: null, ...(pinned === undefined ? {} : { pinned }) },
+      });
+      expect(risingPanel.verdict).toBe('PACE-WAIT');
+      expect(budgetRow(risingPanel, config, budget).value).toStartWith('PACE-WAIT ·');
+    }
   });
 });

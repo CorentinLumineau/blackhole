@@ -14,6 +14,8 @@ export type StateWriteCheck =
   | { ok: false; kind: 'tracked'; reason: 'behind' | 'fetch_failed'; behind: number | null; message: string };
 
 const STATE_PATH = '.blackhole';
+/** `status-artifact.json` does not count as tracked state: a local-state repo commits that file alone. */
+const STATE_TRACKED_PATHSPECS = [STATE_PATH, `:(exclude)${STATE_PATH}/status-artifact.json`];
 /** Absolute: a repo that only installs the plugin has no `scripts/` of its own. */
 const GUARD_SCRIPT = path.join(import.meta.dirname, '..', 'repo-state-guard.ts');
 
@@ -25,7 +27,7 @@ const git = (cwd: string, args: string[]): { ok: true; out: string } | { ok: fal
 };
 
 export const detectStateKind = (repoPath: string): StateKind => {
-  const tracked = git(repoPath, ['ls-files', '--', STATE_PATH]);
+  const tracked = git(repoPath, ['ls-files', '--', ...STATE_TRACKED_PATHSPECS]);
   return tracked.ok && tracked.out !== '' ? 'tracked' : 'local';
 };
 
@@ -45,9 +47,7 @@ export const stateTrackedInAnyWorktree = (repoPath: string): boolean => {
     .split('\n')
     .filter((line) => line.startsWith('worktree '))
     .some((line) => {
-      const tracked = git(line.slice('worktree '.length), [
-        'ls-files', '--', STATE_PATH, `:(exclude)${STATE_PATH}/status-artifact.json`,
-      ]);
+      const tracked = git(line.slice('worktree '.length), ['ls-files', '--', ...STATE_TRACKED_PATHSPECS]);
       return tracked.ok && tracked.out !== '';
     });
 };

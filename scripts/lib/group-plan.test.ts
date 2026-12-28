@@ -118,4 +118,30 @@ describe('checkGroupPlan', () => {
       'criteria 3 exceeds 2 (max_criteria)',
     ]);
   });
+
+  test('a duplicate member block is rejected as extra-member even when max_issues allows more', () => {
+    const plan =
+      '## Issues\n### #12\n- #12.1: first - test: `a.test.ts`\n### #12\n- #12.1: second - test: `b.test.ts`\n## Group Size\n- loc: 10\n- files: 1\n- domains: 1\n';
+    const findings = checkGroupPlan({ planText: plan, members: [12], sizing: { ...PR_SIZING_DEFAULTS, max_issues: 3 } });
+    expect(findings).toEqual([{ code: 'extra-member', message: 'duplicate ### #12 block' }]);
+  });
+
+  test('a duplicate member block does not inflate figures.issues past max_issues', () => {
+    const plan =
+      '## Issues\n### #12\n- #12.1: first - test: `a.test.ts`\n### #12\n- #12.1: second - test: `b.test.ts`\n## Group Size\n- loc: 10\n- files: 1\n- domains: 1\n';
+    const findings = checkGroupPlan({ planText: plan, members: [12], sizing: { ...PR_SIZING_DEFAULTS, max_issues: 1 } });
+    expect(findings).toEqual([{ code: 'extra-member', message: 'duplicate ### #12 block' }]);
+  });
+
+  test('duplicate non-member and triple duplicate member blocks each report extra-member cleanly', () => {
+    const plan =
+      '## Issues\n### #12\n- #12.1: a - test: `a.test.ts`\n### #12\n- #12.1: b - test: `b.test.ts`\n### #12\n- #12.1: c - test: `c.test.ts`\n### #99\n- #99.1: d - test: `d.test.ts`\n### #99\n- #99.1: e - test: `e.test.ts`\n## Group Size\n- loc: 10\n- files: 1\n- domains: 1\n';
+    const findings = checkGroupPlan({ planText: plan, members: [12], sizing: { ...PR_SIZING_DEFAULTS, max_issues: 2 } });
+    expect(findings).toEqual([
+      { code: 'extra-member', message: 'duplicate ### #12 block' },
+      { code: 'extra-member', message: 'duplicate ### #12 block' },
+      { code: 'extra-member', message: '### #99 is not a member of this group' },
+      { code: 'extra-member', message: 'duplicate ### #99 block' },
+    ]);
+  });
 });

@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'bun:test';
-import { detectForgeFromOrigin, repoPathFromOrigin, resolveForgeType } from './forge-detection.ts';
+import { detectForgeFromOrigin, hostFromOrigin, repoPathFromOrigin, resolveForgeType } from './forge-detection.ts';
 
 describe('detectForgeFromOrigin', () => {
   test('detects GitHub', () => {
@@ -75,5 +75,44 @@ describe('repoPathFromOrigin', () => {
     expect(repoPathFromOrigin('blackhole')).toBeNull();
     expect(repoPathFromOrigin(null)).toBeNull();
     expect(repoPathFromOrigin('')).toBeNull();
+  });
+});
+
+describe('hostFromOrigin', () => {
+  test('parses standard git@ SCP, HTTPS, and SSH URLs', () => {
+    expect(hostFromOrigin('git@github.com:owner/repo.git')).toBe('github.com');
+    expect(hostFromOrigin('https://github.com/owner/repo.git')).toBe('github.com');
+    expect(hostFromOrigin('https://git.dev.example.lan:8443/gitea/owner/repo')).toBe('git.dev.example.lan:8443');
+    expect(hostFromOrigin('ssh://user@host:2222/owner/repo.git')).toBe('host:2222');
+  });
+
+  test('parses non-git@ SCP SSH URLs and userless SCP URLs', () => {
+    expect(hostFromOrigin('gitea@gitea.example.com:owner/repo.git')).toBe('gitea.example.com');
+    expect(hostFromOrigin('forgejo@code.example.org:org/repo')).toBe('code.example.org');
+    expect(hostFromOrigin('host.example.com:owner/repo.git')).toBe('host.example.com');
+  });
+
+  test('trims surrounding whitespace', () => {
+    expect(hostFromOrigin('  gitea@gitea.example.com:owner/repo.git  ')).toBe('gitea.example.com');
+    expect(hostFromOrigin('  https://github.com/owner/repo.git\n')).toBe('github.com');
+  });
+
+  test('returns null for file:// URLs, local paths, Windows paths, and malformed/empty inputs', () => {
+    expect(hostFromOrigin('file:///srv/git/repo.git')).toBeNull();
+    expect(hostFromOrigin('file://localhost/srv/git/repo.git')).toBeNull();
+    expect(hostFromOrigin('file:/srv/git/repo.git')).toBeNull();
+    expect(hostFromOrigin('git@')).toBeNull();
+    expect(hostFromOrigin('user@')).toBeNull();
+    expect(hostFromOrigin('git@:owner/repo')).toBeNull();
+    expect(hostFromOrigin(':owner/repo')).toBeNull();
+    expect(hostFromOrigin('@github.com:owner/repo')).toBeNull();
+    expect(hostFromOrigin('git@github.com:')).toBeNull();
+    expect(hostFromOrigin('/srv/git/repo.git')).toBeNull();
+    expect(hostFromOrigin('C:\\foo\\bar')).toBeNull();
+    expect(hostFromOrigin('C:/foo/bar')).toBeNull();
+    expect(hostFromOrigin('')).toBeNull();
+    expect(hostFromOrigin('   ')).toBeNull();
+    expect(hostFromOrigin(null)).toBeNull();
+    expect(hostFromOrigin(undefined)).toBeNull();
   });
 });

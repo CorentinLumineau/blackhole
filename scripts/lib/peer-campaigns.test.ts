@@ -6,6 +6,7 @@ import {
   isSessionId,
   joinTarget,
   livePeers,
+  liveResumedSessionsFromPs,
   ownerGoneAt,
   parseRecord,
   supersededSessions,
@@ -214,6 +215,46 @@ describe('goneSessions', () => {
     const r = there({ host_pid: 300 });
     expect(detectPeers([entry(r)], { ...self, gone: [r.session] }, NOW).verdict).toBe('solo');
   });
+
+  test('a record with a dead pid and fresh heartbeat stays live when the same session id is running under another pid (#3377)', () => {
+    const r = there({ host_pid: 300, heartbeat_at: minutesAgo(12) });
+    const sessionAlive = (s: string) => s === r.session;
+    expect(goneSessions([r], self.host, self.session, alive, sessionAlive)).toEqual([]);
+    const detected = detectPeers([entry(r)], { ...self, gone: goneSessions([r], self.host, self.session, alive, sessionAlive) }, NOW);
+    expect(detected.verdict).toBe('peers');
+    expect(detected.peers).toHaveLength(1);
+    expect(detected.peers[0]?.session).toBe(r.session);
+    // An expired heartbeat still lapses even if the session id is running.
+    const expired = there({ host_pid: 300, heartbeat_at: minutesAgo(45) });
+    expect(livePeers([expired], { ...self, gone: goneSessions([expired], self.host, self.session, alive, sessionAlive) }, NOW)).toEqual([]);
+    // Without a live process for that session id, #3148 still drops it at once.
+    expect(goneSessions([r], self.host, self.session, alive, () => false)).toEqual([r.session]);
+  });
+});
+
+describe('liveResumedSessionsFromPs', () => {
+  test('parses --resume, --session-id and claude -r from non-zombie processes and skips excludePid, leading-dash flags and non-host -r flags', () => {
+    const ps = [
+      '  100 Ss   claude --resume a1b2c3d4-0000-4000-8000-000000000001 --verbose',
+      '  101 S    /usr/local/bin/claude --resume=sess_eq',
+      '  102 S    node /opt/bin/claude -r sess_short_r',
+      '  103 S    custom-host --session-id "sess_quoted"',
+      '  104 Z+   claude --resume sess_zombie',
+      '  105 S    claude --resume sess_self_excluded',
+      '  106 S    grep -r sess_grep_false_positive /path/to/claude',
+      '  107 S    rm -r sess_rm_false_positive',
+      '  108 S    claude --resume ../unsafe',
+      '  109 S    claude --resume --verbose',
+      '  110 S    env FOO=1 BAR=2 claude -r sess_env_claude',
+    ].join('\n');
+    expect([...liveResumedSessionsFromPs(ps, 105)].sort()).toEqual([
+      'a1b2c3d4-0000-4000-8000-000000000001',
+      'sess_env_claude',
+      'sess_eq',
+      'sess_quoted',
+      'sess_short_r',
+    ]);
+  });
 });
 
 describe('supersededSessions', () => {
@@ -257,6 +298,14 @@ describe('supersededSessions', () => {
     expect(supersededSessions([record({ host_pid: 300 })], me, alive)).toEqual([]);
     expect(supersededSessions([here({ host: 'other-box', host_pid: 300 })], me, alive)).toEqual([]);
     expect(supersededSessions([here({ session: self.session, host_pid: 300 })], me, alive)).toEqual([]);
+  });
+
+  test('a same-worktree record with a dead pid is not superseded while its session id is running under another pid (#3377)', () => {
+    const r = here({ host_pid: 300 });
+    expect(supersededSessions([r], me, alive, (s) => s === r.session)).toEqual([]);
+    expect(supersededSessions([r], me, alive, () => false)).toEqual([r.session]);
+    // Same host process (/clear) is still superseded.
+    expect(supersededSessions([here({ host_pid: 100 })], me, alive, () => true)).toEqual([r.session]);
   });
 });
 
@@ -514,5 +563,13 @@ describe('ownerGoneAt', () => {
     expect(gone([ran({ host_pid: null })])).toBe(false);
     expect(gone([ran({ started_at: '2026-12-01T10:30:00.000Z', heartbeat_at: '2026-12-01T10:40:00.000Z' })])).toBe(false);
     expect(gone([ran({ started_at: '2026-12-01T01:00:00.000Z', heartbeat_at: '2026-12-01T02:00:00.000Z' })])).toBe(false);
+  });
+
+  test('is false when a dead-pid record belongs to a session resumed under another pid (#3377)', () => {
+    const r = ran({ session: 'resumed-owner', host_pid: 11 });
+    expect(ownerGoneAt([r], 'box', () => false, (s) => s === 'resumed-owner')(at)).toBe(false);
+    expect(ownerGoneAt([r], 'box', () => false, () => false)(at)).toBe(true);
+    const otherDead = ran({ session: 'actually-dead', host_pid: 12 });
+    expect(ownerGoneAt([r, otherDead], 'box', () => false, (s) => s === 'resumed-owner')(at)).toBe(false);
   });
 });

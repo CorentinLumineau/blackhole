@@ -1,5 +1,6 @@
 import { describe, expect, test } from 'bun:test';
 import { MAX_REVIEW_ITERATIONS } from '../review-aggregate.ts';
+import { asHeld, TEXT_CHANGED, withoutHold } from './author-trust.ts';
 import { blockedReturnDecisions } from './campaign-status/owner-gate.ts';
 import { drainStep } from './pareto-order.ts';
 import { exhaustedNote, planRecordCiFix } from './record-ci-fix.ts';
@@ -69,6 +70,15 @@ describe('planRecordCiFix', () => {
     expect(p.ledger.findings).toHaveLength(1);
   });
 
+  test('at the round limit an entry that waits for acceptance keeps that wait, and the limit shows once it is accepted', () => {
+    const waiting = asHeld({ status: 'blocked', phase: 'review', pr: 12, review_iteration: MAX_REVIEW_ITERATIONS, notes: 'awaiting-user: scope' }, TEXT_CHANGED);
+    const entry = recorded({ queue: { refreshed_at: 'x', issues: { '7': waiting } } }).queue.issues['7'];
+    expect(entry).toMatchObject({ status: 'blocked', notes: TEXT_CHANGED, awaiting_acceptance: true });
+    expect(blockedReturnDecisions({ '7': entry }, [], now)[0].options[0].label).toBe('Leave it waiting');
+    expect(withoutHold(entry)).toMatchObject({ status: 'blocked', notes: `${exhaustedNote(12, MAX_REVIEW_ITERATIONS)}; awaiting-user: scope` });
+    expect(plan({ queue: { refreshed_at: 'x', issues: { '7': { ...waiting, review_iteration: 0 } } } })).toMatchObject({ ok: false });
+  });
+
   test('exhausted rounds are a question on the list of the owner', () => {
     const p = recorded({ queue: queue({ review_iteration: MAX_REVIEW_ITERATIONS, status: 'in-flight' }) });
     const [card] = blockedReturnDecisions(p.queue.issues, [], now);
@@ -82,6 +92,14 @@ describe('planRecordCiFix', () => {
     const base = queue().issues['7'];
     return { refreshed_at: 'x', issues: Object.fromEntries(['6', '7', '8'].map((n) => [n, { ...base, ...(n === '6' ? { pr: 11 } : {}), ...over[n] }])) };
   };
+
+  test('a round takes the hand-over note off an issue that waits for acceptance too, so that its acceptance does not hold the fix', () => {
+    const waiting = asHeld({ status: 'ready', phase: 'review', pr: 12, notes: 'delivered-at-LGTM (leave-open)' }, TEXT_CHANGED) as Record<string, unknown>;
+    const { '7': fixed, '8': held } = recorded({ queue: several({ '8': waiting }) }).queue.issues;
+    expect(fixed).toMatchObject({ status: 'ready', notes: 'ci-red' });
+    expect(held).toMatchObject({ status: 'blocked', notes: TEXT_CHANGED, awaiting_acceptance: true });
+    expect(withoutHold(held)).toMatchObject({ status: 'ready', notes: null });
+  });
 
   test('a round counts for every open issue of the pull request, from the highest count, and once per head', () => {
     const q = several({ '8': { review_iteration: 1 } });

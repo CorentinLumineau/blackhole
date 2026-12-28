@@ -4,14 +4,16 @@ import * as fs from 'fs';
 import * as os from 'os';
 import * as path from 'path';
 import { probeIssue, runClaim, UsageError, type GitRunner } from './claim.ts';
+import { textDigest } from './lib/author-trust.ts';
 import { claimHolder } from './lib/claim-ref.ts';
 import { claimRecord, memoryStore } from './lib/claim-ref-fake.ts';
-import type { ForgeAdapter } from './lib/forge-adapter/types.ts';
+import type { ForgeAdapter, ForgePr } from './lib/forge-adapter/types.ts';
 
 let dir: string;
 const writeConfig = (extra: Record<string, unknown> = {}): void => fs.writeFileSync(path.join(dir, 'config.json'), JSON.stringify({ repo: 'o/r', forge: 'github', ...extra }));
 beforeEach(() => {
   dir = fs.mkdtempSync(path.join(os.tmpdir(), 'claim-'));
+  writeQueue({});
 });
 afterEach(() => fs.rmSync(dir, { recursive: true, force: true }));
 
@@ -25,11 +27,72 @@ const fakeAdapter = (verdict: Record<string, unknown> = { verdict: 'CLAIMED' }) 
   return { adapter, calls };
 };
 const args = (...extra: string[]) => ['--campaign-dir', dir, ...extra];
-const writeQueue = (issues: Record<string, unknown>): void => fs.writeFileSync(path.join(dir, 'queue.json'), JSON.stringify({ issues }));
+/** The issues these tests claim, as a sync left them; a claim of any other reads its author on the forge first. */
+const QUEUED = Object.fromEntries([1, 3, 10, 11, 12, 13, 50, 55, 77, 88, 999].map((n) => [String(n), {}]));
+const writeQueue = (issues: Record<string, unknown>): void => fs.writeFileSync(path.join(dir, 'queue.json'), JSON.stringify({ issues: { ...QUEUED, ...issues } }));
 const noGit: GitRunner = () => null;
 const refsGit = (...lines: string[]): GitRunner => (_cwd, a) => (a[0] === 'for-each-ref' ? lines.join('\n') : null);
 
 describe('runClaim', () => {
+  test('an issue the owner has not accepted is HELD, alone or in a group, with or without a lane, and nothing is asked or written', async () => {
+    writeQueue({ '11': { status: 'ready' }, '12': { status: 'blocked', awaiting_acceptance: true } });
+    for (const config of [{}, { repo: undefined }, { catchup: { lane: 'acct-a' } }]) {
+      writeConfig(config);
+      for (const asked of ['12', '11,12']) {
+        const f = fakeAdapter();
+        expect(await runClaim(args('--claim', asked), { adapter: f.adapter, git: noGit })).toMatchObject({ verdict: 'HELD', held_by: 'awaiting-acceptance', issue: 12 });
+        expect(f.calls).toEqual([]);
+      }
+    }
+    const f = fakeAdapter();
+    expect(await runClaim(args('--release', '12'), { adapter: f.adapter, git: noGit })).toMatchObject({ verdict: 'RELEASED' });
+  });
+
+  test.each([
+    ['the owner', { authorAssociation: 'OWNER' }, 'CLAIMED'],
+    ['a listed bot', { author: { login: 'helper[bot]' }, authorAssociation: 'NONE' }, 'CLAIMED'],
+    ['an outside account', { authorAssociation: 'NONE' }, 'HELD'],
+    ['an outside account, accepted by label', { authorAssociation: 'NONE', labels: [{ name: 'ready' }], lastEdit: '2026-11-17T11:00:00Z' }, 'CLAIMED'],
+    ['an outside account, edited after the label', { authorAssociation: 'NONE', labels: [{ name: 'ready' }], lastEdit: '2026-11-17T13:00:00Z' }, 'HELD'],
+    ['an outside account, whose text changed and was accepted after it was read', { authorAssociation: 'NONE', labels: [{ name: 'ready' }], lastEdit: '2026-11-17T11:00:00Z', acceptedBody: 'other' }, 'HELD'],
+    ['a member, by a read of the access', { author: { login: 'dev' } }, 'CLAIMED'],
+    ['an account whose access cannot be read', { author: { login: 'down' } }, 'HELD'],
+    ['an unknown author', { author: undefined }, 'HELD'],
+  ])('an issue with no queue entry, by %s, is judged on the forge', async (_name, row, verdict) => {
+    writeConfig({ catchup: { lane: 'acct-a' }, trusted_authors: ['helper[bot]'] });
+    const f = fakeAdapter();
+    const { lastEdit, acceptedBody = '', ...shown } = row as { lastEdit?: string; acceptedBody?: string };
+    const adapter = Object.assign(f.adapter, {
+      issueView: async (number: number) => ({ number, title: 't', body: '', labels: [], milestone: null, state: 'OPEN' as const, author: { login: 'someone' }, ...shown }),
+      issueComments: async () => [],
+      textTimes: async () => ({ title: 't', body: acceptedBody, edited: lastEdit ?? null, labelled: '2026-11-17T12:00:00Z' }),
+      associationReader: () => async ({ login }: { login: string }) => {
+        if (login === 'down') throw new Error('HTTP 500');
+        return login === 'dev' ? 'MEMBER' : 'NONE';
+      },
+    });
+    const errors = spyOn(console, 'error').mockImplementation(() => {});
+    try {
+      expect(await runClaim(args('--claim', '70'), { adapter, git: noGit })).toMatchObject({ verdict, issue: 70, ...(verdict === 'HELD' ? { held_by: 'awaiting-acceptance' } : {}) });
+    } finally {
+      errors.mockRestore();
+    }
+    expect(f.calls).toHaveLength(verdict === 'HELD' ? 0 : 1);
+    if (verdict === 'CLAIMED') expect(f.calls[0][4]).toMatchObject({ guard: { trusted: new Set(['helper[bot]']) } });
+  });
+
+  test('an accepted entry whose text was edited since is HELD, before anything is written', async () => {
+    writeConfig({ catchup: { lane: 'acct-a' } });
+    const row = { number: 70, title: 't', body: 'As CSV.', labels: [], milestone: null, state: 'OPEN' as const, author: { login: 'someone' }, authorAssociation: 'NONE' };
+    writeQueue({ '70': { status: 'ready', accepted_text: textDigest(row) } });
+    for (const [body, verdict] of [['As CSV.', 'CLAIMED'], ['As PDF.', 'HELD']]) {
+      const f = fakeAdapter();
+      const adapter = Object.assign(f.adapter, { issueView: async () => ({ ...row, body }), issueComments: async () => [] });
+      expect(await runClaim(args('--claim', '70'), { adapter, git: noGit })).toMatchObject({ verdict, issue: 70 });
+      expect(f.calls).toHaveLength(verdict === 'HELD' ? 0 : 1);
+    }
+  });
+
   test('no lane and no repo prints SKIP, probed false, and never calls the forge', async () => {
     writeConfig({ repo: undefined });
     const f = fakeAdapter();
@@ -350,6 +413,17 @@ describe('runClaim', () => {
     await expect(runClaim(args(...extra), { adapter: fakeAdapter().adapter, git: noGit })).rejects.toBeInstanceOf(UsageError);
   });
 
+  test.each([
+    [['--claim', '1', '--campaign-dir', '']],
+    [['--claim', '1', '--campaign-dir', '   ']],
+    [['--claim', '1', '--campaign-dir']],
+  ])('empty or valueless --campaign-dir %p rejects with UsageError before touching the forge', async (argv) => {
+    const f = fakeAdapter();
+    await expect(runClaim(argv, { adapter: f.adapter, git: noGit })).rejects.toThrow(UsageError);
+    await expect(runClaim(argv, { adapter: f.adapter, git: noGit })).rejects.toThrow('--campaign-dir needs a value');
+    expect(f.calls).toEqual([]);
+  });
+
   test('a forge read failure with no lane rejects, so nothing is dispatched', async () => {
     writeConfig();
     const adapter = { claim: async () => { throw new Error('gh down'); } } as unknown as ForgeAdapter;
@@ -415,7 +489,7 @@ describe('runClaim', () => {
   test('at cap, fixing an existing PR and priority:P0 issues remain allowed', async () => {
     writeConfig({ catchup: { lane: 'antigravity' }, wave_scheduling: { max_open_agent_prs: 1 } });
     writeQueue({ '10': { pr: 200 } });
-    const openPrs = [
+    const openPrs: ForgePr[] = [
       { number: 200, title: 'Existing', body: 'Closes #10', headRefName: 'antigravity/issue-10', state: 'OPEN' as const, mergedAt: null },
     ];
     const adapter = {
@@ -433,6 +507,13 @@ describe('runClaim', () => {
     expect(await runClaim(args('--claim', '10'), { adapter, git: noGit })).toMatchObject({ verdict: 'CLAIMED', issue: 10 });
     // priority:P0 is exempt
     expect(await runClaim(args('--claim', '77'), { adapter, git: noGit })).toMatchObject({ verdict: 'CLAIMED', issue: 77 });
+    // A fork pull request that names the issue is not the campaign's own work, unless its author is trusted.
+    const fork = { number: 300, title: 'Other', body: 'Closes #88', headRefName: 'patch-1', headRepoIsFork: true, author: { login: 'someone' }, authorAssociation: 'NONE', state: 'OPEN' as const, mergedAt: null };
+    openPrs.push(fork);
+    expect(await runClaim(args('--claim', '88'), { adapter, git: noGit })).toMatchObject({ verdict: 'CAP-REACHED', issue: 88 });
+    openPrs[1] = { ...fork, authorAssociation: 'MEMBER' };
+    expect(await runClaim(args('--claim', '88'), { adapter, git: noGit })).toMatchObject({ verdict: 'CLAIMED', issue: 88 });
+    openPrs.pop();
     // Regular new work is refused
     expect(await runClaim(args('--claim', '88'), { adapter, git: noGit })).toMatchObject({ verdict: 'CAP-REACHED', issue: 88, cap: 1 });
     // Release stays allowed
@@ -512,6 +593,18 @@ describe('claim CLI exit codes', () => {
     const r = run('--campaign-dir', dir, '--claim', '3');
     expect(r.status).toBe(1);
     expect(r.stderr).toContain('no "repo"');
+  });
+
+  test.each([
+    [['--claim', '3', '--campaign-dir', '']],
+    [['--claim', '3', '--campaign-dir', '   ']],
+    [['--claim', '3', '--campaign-dir']],
+  ])('empty or valueless --campaign-dir %p exits 2', (argv) => {
+    const r = run(...argv);
+    expect(r.status).toBe(2);
+    expect(r.stderr).toContain('--campaign-dir needs a value');
+    expect(r.stderr).toContain('usage: claim.ts');
+    expect(r.stdout).toBe('');
   });
 });
 

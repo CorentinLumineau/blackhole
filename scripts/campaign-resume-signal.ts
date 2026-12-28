@@ -1,313 +1,40 @@
-import * as fs from 'fs';
 import * as path from 'path';
-import { createHash } from 'crypto';
-import { parseCheckpointFrontmatter } from './lib/campaign-status/checkpoint.ts';
-import { groupIssuesByPhase } from './lib/campaign-status/queue.ts';
-import { waitReason } from './lib/campaign-status/blocked-classes.ts';
-import type { QueueJson } from './lib/campaign-status/types.ts';
-import {
-  extractWorkerJson,
-  resolveRole,
-  validateWorker,
-  type HookInput,
-  type Role,
-} from './validate-worker-json';
-import { checkpointItems, checkpointWorkers } from './lib/campaign-status/dashboard.ts';
+import type { HookInput } from './validate-worker-json';
 import { STATUS_COMMAND } from './lib/campaign-status/cli.ts';
-import { readJsonFile, writeJsonAtomic } from './lib/fs.ts';
+import { readJsonFile } from './lib/fs.ts';
 import { parseFlags } from './lib/argv-flags.ts';
+import { evaluateResumeHook } from './lib/resume-signal/evaluate.ts';
 
-export type CampaignAgent =
-  | 'orchestrator'
-  | 'router'
-  | 'planner'
-  | 'implementer'
-  | 'reviewer'
-  | 'investigator'
-  | 'hunter'
-  | 'auditor';
+export type { CampaignAgent } from './lib/resume-signal/barrier.ts';
+export type {
+  ResumeHookResult,
+  ResumeReason,
+  ResumeRequest,
+} from './lib/resume-signal/request-store.ts';
 
-export type ResumeReason = 'orchestrator_turn_complete' | 'stale_barrier';
+export {
+  checkpointInFlightWorkersNonEmpty,
+  checkpointReadySetNonEmpty,
+  detectStaleBarrier,
+  hasWorkRemaining,
+  resolveCampaignAgent,
+  workerArtifactsSatisfyGate,
+} from './lib/resume-signal/barrier.ts';
 
-export type ResumeRequest = {
-  version: 1;
-  requested_at: string;
-  reason: ResumeReason;
-  target: 'coordinator';
-  dedupe_key: string;
-  coalesce_until: string;
-  stopping_agent: string;
-  queue_refreshed_at: string;
-  orchestrator_turn_id: number | null;
-};
+export {
+  buildDedupeKey,
+  buildResumeRequest,
+  mergeResumeRequest,
+  readResumeRequest,
+  writeResumeRequestAtomic,
+} from './lib/resume-signal/request-store.ts';
 
-export type ResumeHookResult = {
-  action: 'none' | 'file_only' | 'file_and_doorbell';
-  resumeRequest?: ResumeRequest;
-};
-
-const CAMPAIGN_AGENTS = new Set<CampaignAgent>([
-  'orchestrator',
-  'router',
-  'planner',
-  'implementer',
-  'reviewer',
-  'investigator',
-  'hunter',
-  'auditor',
-]);
-
-const WORKER_AGENTS = new Set<CampaignAgent>([
-  'router',
-  'planner',
-  'implementer',
-  'reviewer',
-  'investigator',
-  'hunter',
-  'auditor',
-]);
-
-const AGENT_FROM_TYPE: Record<string, CampaignAgent> = {
-  orchestrator: 'orchestrator',
-  router: 'router',
-  planner: 'planner',
-  implementer: 'implementer',
-  reviewer: 'reviewer',
-  investigator: 'investigator',
-  hunter: 'hunter',
-  auditor: 'auditor',
-  'blackhole:orchestrator': 'orchestrator',
-  'blackhole:router': 'router',
-  'blackhole:planner': 'planner',
-  'blackhole:implementer': 'implementer',
-  'blackhole:reviewer': 'reviewer',
-  'blackhole:investigator': 'investigator',
-  'blackhole:hunter': 'hunter',
-  'blackhole:auditor': 'auditor',
-};
-
-const AGENT_PATTERN =
-  /\b(?:blackhole:)?(orchestrator|router|planner|implementer|reviewer|investigator|hunter|auditor)\b/i;
-
-const COALESCE_MS = 5_000;
+export { evaluateResumeHook } from './lib/resume-signal/evaluate.ts';
 
 export const DOORBELL_MESSAGE = `Blackhole: pending resume-request.json. Run coordinator turn flow — ${STATUS_COMMAND} (full dashboard), then resume orchestrator with interrupt:false if an issue can still progress without the owner. Ack resume-request.json after resume.`;
 
-export function resolveCampaignAgent(input: HookInput): CampaignAgent | null {
-  if (input.subagent_type && input.subagent_type in AGENT_FROM_TYPE) {
-    return AGENT_FROM_TYPE[input.subagent_type];
-  }
-
-  const haystack = [input.description, input.task].filter(Boolean).join(' ');
-  const match = haystack.match(AGENT_PATTERN);
-  if (match) {
-    return match[1].toLowerCase() as CampaignAgent;
-  }
-
-  return null;
-}
-
-export function checkpointReadySetNonEmpty(checkpointBody: string): boolean {
-  return checkpointItems(checkpointBody, 'Ready set').some((line) => /\d/.test(line));
-}
-
-export function checkpointInFlightWorkersNonEmpty(checkpointBody: string): boolean {
-  return checkpointWorkers(checkpointBody).length > 0;
-}
-
-export function hasWorkRemaining(queue: QueueJson, checkpointBody = ''): boolean {
-  const issues = queue.issues ?? {};
-  const { ready, inFlight } = groupIssuesByPhase(issues);
-  // No label is read: the default owner label is also the park label, which outlives the park.
-  if ([...ready, ...inFlight].some(({ issue }) => !waitReason(issue, issues, null).owner)) return true;
-  if (checkpointReadySetNonEmpty(checkpointBody)) return true;
-  if (checkpointInFlightWorkersNonEmpty(checkpointBody)) return true;
-  return false;
-}
-
-export function workerArtifactsSatisfyGate(input: HookInput, role: Role): boolean {
-  try {
-    const summary = input.summary ?? '';
-    const workerJson = extractWorkerJson(summary);
-    return validateWorker(role, workerJson).length === 0;
-  } catch (error) {
-    // Issue #864: this used to swallow silently. A worker summary that fails to parse is a real
-    // gate failure (the stale-barrier resume never fires), not a routine "no artifacts yet" —
-    // log it so the campaign has a trail when the doorbell unexpectedly stays quiet.
-    console.error(
-      `resume hook: worker artifact gate check failed — ${error instanceof Error ? error.message : String(error)}`,
-    );
-    return false;
-  }
-}
-
-export function detectStaleBarrier(
-  input: HookInput,
-  agent: CampaignAgent,
-  checkpointBody: string,
-): boolean {
-  if (!WORKER_AGENTS.has(agent)) return false;
-  if (!checkpointInFlightWorkersNonEmpty(checkpointBody)) return false;
-
-  const role = resolveRole(input);
-  if (!role) return false;
-  return workerArtifactsSatisfyGate(input, role);
-}
-
-export function buildDedupeKey(
-  reason: ResumeReason,
-  orchestratorTurnId: number | null,
-  queue: QueueJson,
-): string {
-  if (reason === 'orchestrator_turn_complete') {
-    return `turn-${orchestratorTurnId ?? 0}`;
-  }
-
-  const issueNums = Object.keys(queue.issues ?? {})
-    .map(Number)
-    .sort((a, b) => a - b);
-  const hash = createHash('sha256').update(issueNums.join(',')).digest('hex').slice(0, 8);
-  return `stale-wave-${orchestratorTurnId ?? 0}-${hash}`;
-}
-
-export function readResumeRequest(filePath: string): ResumeRequest | null {
-  if (!fs.existsSync(filePath)) return null;
-  try {
-    const parsed = readJsonFile(filePath, filePath) as ResumeRequest;
-    if (parsed.version !== 1) return null;
-    return parsed;
-  } catch (error) {
-    // Issue #864: a corrupt resume-request.json used to be indistinguishable from "no existing
-    // request" — mergeResumeRequest would then treat this write as the first one, silently
-    // discarding whatever coalescing state the corrupt file held. Log it so the loss is visible.
-    console.error(
-      `resume hook: existing resume-request.json unreadable at ${filePath} — ${error instanceof Error ? error.message : String(error)}`,
-    );
-    return null;
-  }
-}
-
-export function mergeResumeRequest(
-  existing: ResumeRequest | null,
-  next: ResumeRequest,
-  now: Date,
-): ResumeRequest {
-  if (
-    existing &&
-    existing.dedupe_key === next.dedupe_key &&
-    new Date(existing.coalesce_until).getTime() > now.getTime()
-  ) {
-    return {
-      ...existing,
-      requested_at: next.requested_at,
-      coalesce_until: next.coalesce_until,
-      stopping_agent: next.stopping_agent,
-      queue_refreshed_at: next.queue_refreshed_at,
-      orchestrator_turn_id: next.orchestrator_turn_id,
-      reason: next.reason,
-    };
-  }
-  return next;
-}
-
-export function writeResumeRequestAtomic(campaignDir: string, record: ResumeRequest): void {
-  writeJsonAtomic(path.join(campaignDir, 'resume-request.json'), record);
-}
-
-export function buildResumeRequest(opts: {
-  reason: ResumeReason;
-  stoppingAgent: CampaignAgent;
-  queue: QueueJson;
-  orchestratorTurnId: number | null;
-  now?: Date;
-}): ResumeRequest {
-  const now = opts.now ?? new Date();
-  const coalesceUntil = new Date(now.getTime() + COALESCE_MS);
-  return {
-    version: 1,
-    requested_at: now.toISOString(),
-    reason: opts.reason,
-    target: 'coordinator',
-    dedupe_key: buildDedupeKey(opts.reason, opts.orchestratorTurnId, opts.queue),
-    coalesce_until: coalesceUntil.toISOString(),
-    stopping_agent: opts.stoppingAgent,
-    queue_refreshed_at: opts.queue.refreshed_at ?? now.toISOString(),
-    orchestrator_turn_id: opts.orchestratorTurnId,
-  };
-}
-
-export function evaluateResumeHook(
-  input: HookInput,
-  campaignDir: string,
-  now: Date = new Date(),
-): ResumeHookResult {
-  if (input.status === 'error' || input.status === 'aborted') {
-    return { action: 'none' };
-  }
-
-  const agent = resolveCampaignAgent(input);
-  if (!agent || !CAMPAIGN_AGENTS.has(agent)) {
-    return { action: 'none' };
-  }
-
-  const queuePath = path.join(campaignDir, 'queue.json');
-  if (!fs.existsSync(queuePath)) {
-    return { action: 'none' };
-  }
-
-  let queue: QueueJson;
-  try {
-    queue = readJsonFile(queuePath, queuePath) as QueueJson;
-  } catch (error) {
-    // Issue #864: a corrupt queue.json used to drop the resume doorbell with no trace — the
-    // campaign's own failure scenario ("a corrupt queue drops the resume doorbell with no log").
-    // `action: 'none'` here is legitimately correct (there is no readable queue to resume
-    // against), but it must never be silent.
-    console.error(
-      `resume hook: queue.json unreadable at ${queuePath} — ${error instanceof Error ? error.message : String(error)}`,
-    );
-    return { action: 'none' };
-  }
-
-  const checkpointPath = path.join(campaignDir, 'campaign-checkpoint.md');
-  let checkpointBody = '';
-  if (fs.existsSync(checkpointPath)) {
-    checkpointBody = fs.readFileSync(checkpointPath, 'utf-8');
-  }
-  const checkpoint = parseCheckpointFrontmatter(checkpointBody);
-  const orchestratorTurnId = checkpoint.orchestrator_turn_id ?? null;
-
-  const staleBarrier =
-    WORKER_AGENTS.has(agent) && detectStaleBarrier(input, agent, checkpointBody);
-
-  if (!hasWorkRemaining(queue, checkpointBody) && !staleBarrier) {
-    return { action: 'none' };
-  }
-
-  const reason: ResumeReason =
-    agent === 'orchestrator' ? 'orchestrator_turn_complete' : 'stale_barrier';
-
-  if (reason === 'stale_barrier' && !staleBarrier) {
-    return { action: 'none' };
-  }
-
-  const resumeRequest = buildResumeRequest({
-    reason,
-    stoppingAgent: agent,
-    queue,
-    orchestratorTurnId,
-    now,
-  });
-
-  const existing = readResumeRequest(path.join(campaignDir, 'resume-request.json'));
-  const merged = mergeResumeRequest(existing, resumeRequest, now);
-  writeResumeRequestAtomic(campaignDir, merged);
-
-  if (agent === 'orchestrator') {
-    return { action: 'file_and_doorbell', resumeRequest: merged };
-  }
-
-  return { action: 'file_only', resumeRequest: merged };
+function formatError(error: unknown): string {
+  return error instanceof Error ? error.message : String(error);
 }
 
 async function readStdin(): Promise<string> {
@@ -324,9 +51,7 @@ async function runHook(campaignDir: string): Promise<number> {
     try {
       raw = await readStdin();
     } catch (error) {
-      console.error(
-        `resume hook stdin read failed: ${error instanceof Error ? error.message : String(error)}`,
-      );
+      console.error(`resume hook stdin read failed: ${formatError(error)}`);
       return 0;
     }
 
@@ -338,9 +63,7 @@ async function runHook(campaignDir: string): Promise<number> {
     try {
       input = JSON.parse(raw) as HookInput;
     } catch (error) {
-      console.error(
-        `resume hook stdin JSON parse failed: ${error instanceof Error ? error.message : String(error)}`,
-      );
+      console.error(`resume hook stdin JSON parse failed: ${formatError(error)}`);
       return 0;
     }
 
@@ -351,7 +74,7 @@ async function runHook(campaignDir: string): Promise<number> {
 
     return 0;
   } catch (error) {
-    console.error(`resume hook error: ${error instanceof Error ? error.message : String(error)}`);
+    console.error(`resume hook error: ${formatError(error)}`);
     return 0;
   }
 }

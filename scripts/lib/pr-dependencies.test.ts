@@ -2,7 +2,7 @@ import { describe, expect, test } from 'bun:test';
 import { DEFAULT_GH_CONCURRENCY, getGhConcurrencyLimit } from './forge-adapter/cli.ts';
 import { unmetDependencies } from './campaign-status/queue.ts';
 import type { DependencyRef } from './forge-adapter/types.ts';
-import { PRE_PR_READ_BUDGET, planPrDependencies, syncPrDependencies, type PlanInput, type PrDepsIssue } from './pr-dependencies.ts';
+import { PRE_PR_READ_BUDGET, forgeDeclaredCrossRepo, planPrDependencies, syncPrDependencies, type PlanInput, type PrDepsIssue } from './pr-dependencies.ts';
 
 const REPO = 'acme/app';
 const ref = (number: number, kind: 'pr' | 'issue' = 'issue', repo = REPO): DependencyRef => ({ repo, number, kind });
@@ -69,6 +69,13 @@ describe('native blocked_by only where a stack cannot express the dependency', (
     expect(p.blockedBy).toEqual([ref(185, 'pr', 'other/lib')]);
     expect(p.forgeDeps).toEqual({ synced: ['other/lib#185'], body_cross: ['other/lib#185'] });
     expect(p.dependsOn).toEqual([]);
+  });
+
+  test('where the owner has not accepted the body, the cross-repo edges stay as they are', () => {
+    const forge_deps = { synced: ['other/lib#185'], body_cross: ['other/lib#185'] };
+    const input = base({ '4': open(104, { forge_deps }) }, { reads: { '4': { ...onMain, blockedBy: [nat(185, 'pr', 'other/lib')] } }, crossRepoBody: { '4': null } });
+    expect(planOf(input, 4)).toMatchObject({ blockedBy: [{ repo: 'other/lib', number: 185 }], write: false, forgeDeps: forge_deps });
+    expect(planOf({ ...input, crossRepoBody: {} }, 4)).toMatchObject({ blockedBy: [], write: true });
   });
 
   test('GitLab blocks merge requests: an open-PR dependency is its MR, an issue with no PR stays an issue', () => {
@@ -141,6 +148,73 @@ describe('two-way, idempotent sync', () => {
   test('only open-PR issues whose forge state was read are planned', () => {
     const reads = { '1': onMain, '2': onMain, '4': onMain, '5': onMain };
     expect(planPrDependencies(base({}, { reads })).map((p) => p.issue)).toEqual([1, 2, 4]);
+  });
+});
+
+describe('byPr prefers unsatisfied issues and skips satisfied stackedOn', () => {
+  test('a closed or merged higher-numbered sibling sharing a PR does not overwrite a live open issue in byPr', () => {
+    const input = base(
+      {
+        '1': open(101),
+        '2': { status: 'closed', pr: 101 },
+        '4': open(104, { depends_on: [1] }),
+      },
+      {
+        reads: { '4': { blockedBy: [], baseRefName: 'blackhole/issue-1' } },
+      },
+    );
+    const p = planOf(input, 4);
+    expect(p).toMatchObject({
+      stackedOn: 1,
+      dependsOn: [1],
+      forgeDeps: { synced: ['#1'], body_cross: [] },
+      blockedBy: [],
+      write: false,
+      restack: null,
+    });
+  });
+
+  test('a live open issue overwrites an earlier closed/merged sibling sharing the same PR in byPr', () => {
+    const input = base(
+      {
+        '1': { status: 'merged', pr: 101 },
+        '2': open(101),
+        '4': open(104, { depends_on: [2] }),
+      },
+      {
+        reads: { '4': { blockedBy: [], baseRefName: 'blackhole/issue-1' } },
+      },
+    );
+    const p = planOf(input, 4);
+    expect(p).toMatchObject({
+      stackedOn: 2,
+      dependsOn: [2],
+      forgeDeps: { synced: ['#2'], body_cross: [] },
+      blockedBy: [],
+      write: false,
+      restack: null,
+    });
+  });
+
+  test('when only a satisfied issue owns the parent PR, stackedOn is not added to forgeSame or dependsOn', () => {
+    const input = base(
+      {
+        '1': { status: 'closed', pr: 101 },
+        '4': open(104),
+      },
+      {
+        reads: { '4': { blockedBy: [], baseRefName: 'blackhole/issue-1' } },
+      },
+    );
+    const p = planOf(input, 4);
+    expect(p).toMatchObject({
+      stackedOn: 1,
+      dependsOn: [],
+      forgeDeps: { synced: [], body_cross: [] },
+      blockedBy: [],
+      write: false,
+      restack: null,
+    });
   });
 });
 
@@ -271,6 +345,14 @@ describe('syncPrDependencies (fake adapter)', () => {
     expect(r.rows.find((x) => x.issue === 2)).toMatchObject({ blocked_by: ['acme/app#5', 'other/lib#185'], write: true, applied: false, native: true });
   });
 
+  test('the body of an issue the owner has not accepted, or that changed since, states no dependency', async () => {
+    for (const waits of [{ awaiting_acceptance: true }, { accepted_text: 'another text' }]) {
+      const { issues } = queue();
+      const r = await syncPrDependencies(fakeAdapter().adapter, { issues: { ...issues, '2': { ...issues['2'], ...waits } } }, { apply: false, repo: REPO, queuePath: 'q.json' });
+      expect(r.rows.find((x) => x.issue === 2)).toMatchObject({ blocked_by: ['acme/app#5'] });
+    }
+  });
+
   test('apply writes on the issue target, then a second sync from the new queue writes nothing', async () => {
     const f = fakeAdapter();
     const first = await syncPrDependencies(f.adapter, queue(), { apply: true, repo: REPO, queuePath: 'q.json', now: 't' });
@@ -348,6 +430,74 @@ describe('an issue with no PR yet is mirrored natively (pr: null)', () => {
     expect(p.unresolved).toEqual([nat(99)]);
     expect(p.blockedBy).toEqual([nat(99)]);
     expect(p.write).toBe(false);
+  });
+
+  test('a queue-owned out-of-queue dependency is idempotent across two syncs while a forge-only out-of-queue edge stays unresolved', () => {
+    const first = planOf(base({ '6': noPr({ depends_on: [99] }) }, { reads: { '6': read() } }), 6);
+    expect(first).toMatchObject({
+      pr: null,
+      dependsOn: [99],
+      forgeDeps: { synced: ['#99'], body_cross: [] },
+      blockedBy: [ref(99)],
+      write: true,
+      unresolved: [],
+    });
+
+    const second = planOf(
+      base({ '6': noPr({ depends_on: first.dependsOn, forge_deps: first.forgeDeps }) }, { reads: { '6': read(nat(99)) } }),
+      6,
+    );
+    expect(second).toMatchObject({
+      pr: null,
+      dependsOn: [99],
+      forgeDeps: { synced: ['#99'], body_cross: [] },
+      blockedBy: [ref(99)],
+      write: false,
+      unresolved: [],
+    });
+
+    const withForgeOnly = planOf(
+      base({ '6': noPr({ depends_on: first.dependsOn, forge_deps: first.forgeDeps }) }, { reads: { '6': read(nat(99), nat(88)) } }),
+      6,
+    );
+    expect(withForgeOnly).toMatchObject({
+      pr: null,
+      dependsOn: [99],
+      forgeDeps: { synced: ['#99'], body_cross: [] },
+      blockedBy: [ref(99), nat(88)],
+      write: false,
+      unresolved: [nat(88)],
+    });
+  });
+
+  test('removing a previously synced out-of-queue dependency from the queue drops it from dependsOn and blockedBy', () => {
+    const p = planOf(
+      base({ '6': noPr({ depends_on: [], forge_deps: { synced: ['#99'], body_cross: [] } }) }, { reads: { '6': read(nat(99)) } }),
+      6,
+    );
+    expect(p).toMatchObject({
+      pr: null,
+      dependsOn: [],
+      forgeDeps: { synced: [], body_cross: [] },
+      blockedBy: [],
+      write: true,
+      unresolved: [],
+    });
+  });
+
+  test('removing a previously synced out-of-queue dependency on the forge drops it from dependsOn', () => {
+    const p = planOf(
+      base({ '6': noPr({ depends_on: [99], forge_deps: { synced: ['#99'], body_cross: [] } }) }, { reads: { '6': read() } }),
+      6,
+    );
+    expect(p).toMatchObject({
+      pr: null,
+      dependsOn: [],
+      forgeDeps: { synced: [], body_cross: [] },
+      blockedBy: [],
+      write: false,
+      unresolved: [],
+    });
   });
 
   test('GitLab has no pre-PR native edge: no plan', () => {
@@ -596,5 +746,129 @@ describe('syncPrDependencies bounded concurrency and fail-fast', () => {
     expect(r.sub_issue_rows).toHaveLength(12);
     expect(peak).toBe(DEFAULT_GH_CONCURRENCY);
     expect(elapsed).toBeLessThan(600);
+  });
+});
+
+describe('cross-repo queue keys are skipped', () => {
+  test('planPrDependencies ignores cross-repo keys in byPr and the planning loop', () => {
+    const input = base(
+      {
+        'blackhole#1162': open(101, { depends_on: [2] }),
+        'blackhole#1163': { status: 'ready', depends_on: [1] },
+        '4': open(104),
+      },
+      {
+        reads: {
+          'blackhole#1162': onMain,
+          'blackhole#1163': { blockedBy: [] },
+          '4': { blockedBy: [], baseRefName: 'blackhole/issue-1' },
+        },
+      },
+    );
+    const plans = planPrDependencies(input);
+    expect(plans.map((p) => p.issue)).toEqual([4]);
+    expect(plans.every((p) => !Number.isNaN(p.issue))).toBe(true);
+    // byPr must still map PR 101 to issue 1 (not NaN from blackhole#1162).
+    expect(plans[0]).toMatchObject({ issue: 4, stackedOn: 1, dependsOn: [1] });
+  });
+
+  test('forgeDeclaredCrossRepo ignores cross-repo queue keys instead of inserting NaN', () => {
+    const declared = forgeDeclaredCrossRepo({
+      'blackhole#1162': open(101, { forge_deps: { synced: ['other/lib#185'], body_cross: [] } }),
+      '4': open(104, { forge_deps: { synced: ['#1', 'other/cli#7'], body_cross: [] } }),
+    });
+    expect([...declared]).toEqual([[4, [{ repo: 'other/cli', number: 7 }]]]);
+    expect(declared.has(Number.NaN)).toBe(false);
+  });
+
+  test('syncPrDependencies skips cross-repo pre-PR and open-PR entries on GitHub without NaN calls or TypeError', async () => {
+    const readTargets: Array<{ issue: number; pr: number | null }> = [];
+    const adapter = {
+      forge: 'github',
+      repo: REPO,
+      prList: async () => [
+        { number: 101, headRefName: 'blackhole/issue-1', baseRefName: 'main', state: 'OPEN' },
+      ],
+      issueList: async () => [],
+      getDependencies: async (target: { issue: number; pr: number | null }) => {
+        readTargets.push(target);
+        return { native: true, blockedBy: [] };
+      },
+      setDependencies: async (_t: unknown, refs: DependencyRef[]) => ({ native: true, blockedBy: refs }),
+      getSubIssues: async () => ({ supported: true, children: [] }),
+    } as never;
+
+    const crossPrePr: PrDepsIssue = { status: 'ready', depends_on: [1] };
+    const crossOpenPr: PrDepsIssue = open(101, { depends_on: [1] });
+    const queue = {
+      issues: {
+        '1': open(101),
+        '2': { status: 'ready', depends_on: [1] },
+        'blackhole#1162': crossPrePr,
+        'blackhole#1163': crossOpenPr,
+      },
+    };
+
+    const result = await syncPrDependencies(adapter, queue, { apply: true, repo: REPO, queuePath: 'q.json', now: 'T1' });
+    expect(result.errors).toEqual([]);
+    expect(readTargets.every((t) => !Number.isNaN(t.issue))).toBe(true);
+    expect(readTargets).toEqual([
+      { issue: 1, pr: 101 },
+      { issue: 2, pr: null },
+    ]);
+    expect(result.rows.map((r) => r.issue)).toEqual([1, 2]);
+    expect(Object.keys(result.queue!.issues!)).not.toContain('NaN');
+    expect(result.queue!.issues!['blackhole#1162']).toEqual(crossPrePr);
+    expect(result.queue!.issues!['blackhole#1163']).toEqual(crossOpenPr);
+  });
+
+  test('syncPrDependencies skips cross-repo pre-PR entries on non-native forges without throwing TypeError', async () => {
+    const adapter = {
+      forge: 'gitea',
+      repo: REPO,
+      prList: async () => [],
+      issueList: async () => [],
+      getDependencies: async () => ({ native: false, blockedBy: [] }),
+      setDependencies: async (_t: unknown, refs: DependencyRef[]) => ({ native: false, blockedBy: refs }),
+      getSubIssues: async () => ({ supported: false, children: [] }),
+    } as never;
+
+    const queue = {
+      issues: {
+        '1': { status: 'ready' },
+        'blackhole#1162': { status: 'ready', depends_on: [1] },
+      },
+    };
+
+    const result = await syncPrDependencies(adapter, queue, { apply: true, repo: REPO, queuePath: 'q.json', now: 'T1' });
+    expect(result.errors).toEqual([]);
+    expect(result.rows).toEqual([]);
+    expect(Object.keys(result.queue!.issues!)).not.toContain('NaN');
+  });
+
+  test('syncPrDependencies skips cross-repo pre-PR entries on GitLab without throwing TypeError', async () => {
+    const adapter = {
+      forge: 'gitlab',
+      repo: REPO,
+      prList: async () => [],
+      issueList: async () => [],
+      getDependencies: async () => ({ native: true, blockedBy: [] }),
+      setDependencies: async (_t: unknown, refs: DependencyRef[]) => ({ native: true, blockedBy: refs }),
+      getSubIssues: async () => ({ supported: false, children: [] }),
+    } as never;
+
+    const queue = {
+      issues: {
+        '1': { status: 'ready' },
+        '2': { status: 'ready', depends_on: [1] },
+        'blackhole#1162': { status: 'ready', depends_on: [1] },
+      },
+    };
+
+    const result = await syncPrDependencies(adapter, queue, { apply: false, repo: REPO, queuePath: 'q.json', now: 'T1' });
+    expect(result.errors).toEqual([]);
+    expect(result.skipped).toEqual([
+      { kind: 'pre-pr-dependency', issue: 2, reason: 'unsupported: gitlab has no pre-PR native edge' },
+    ]);
   });
 });

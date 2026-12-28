@@ -1,4 +1,5 @@
 import { isGeneratedBuildPath } from './build/paths.ts';
+import { isSameRepoKey } from './campaign-status/queue.ts';
 import { ROOT_DOC_INDEX_PATH } from './doc-index-generate.ts';
 import type { GitResult, OpenPrSnapshot, SnapshotPr } from './open-pr-snapshot.ts';
 import { guardNativeMember } from './native-member-guard.ts';
@@ -271,7 +272,7 @@ export type StackEdgeFields = { pr?: number | null; stacked_on?: number | null; 
 export const effectiveParent = (issues: Record<string, StackEdgeFields>, issue: StackEdgeFields): number | null => {
   if (issue.stacked_on != null) return issue.stacked_on;
   if (issue.stacked_on_pr == null) return null;
-  const hit = Object.entries(issues).find(([, v]) => v.pr === issue.stacked_on_pr);
+  const hit = Object.entries(issues).find(([k, v]) => isSameRepoKey(k) && v.pr === issue.stacked_on_pr);
   return hit ? Number(hit[0]) : null;
 };
 

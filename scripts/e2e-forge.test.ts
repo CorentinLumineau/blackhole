@@ -80,6 +80,62 @@ describe('runForgeCall --body-file', () => {
       fs.rmSync(dir, { recursive: true, force: true });
     }
   });
+
+  test('returns status 1 instead of throwing EISDIR when --body-file points to a directory', () => {
+    const dir = makeTempDir('e2e-forge-body-dir');
+    try {
+      const statePath = path.join(dir, 'forge.json');
+      const logPath = path.join(dir, 'log.jsonl');
+      fs.writeFileSync(statePath, JSON.stringify({ repo: 'a/b', issues: [{ number: 1, title: 't' }], prs: [] }));
+      const dot = runForgeCall({ statePath, logPath, argv: ['pr', 'create', '--title', 'T', '--head', 'feat', '--body-file', '.'] });
+      expect(dot).toMatchObject({ status: 1, stderr: 'read .: is a directory\n' });
+      const sub = runForgeCall({ statePath, logPath, sandbox: dir, argv: ['pr', 'create', '--title', 'T', '--head', 'feat', '-F', dir] });
+      expect(sub).toMatchObject({ status: 1, stderr: `read ${dir}: is a directory\n` });
+      expect(JSON.parse(fs.readFileSync(statePath, 'utf8')).prs).toHaveLength(0);
+    } finally {
+      fs.rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  test('does not misparse -F or --body-file when passed as another flag value or after --', () => {
+    const dir = makeTempDir('e2e-forge-body-flag-val');
+    try {
+      const statePath = path.join(dir, 'forge.json');
+      const logPath = path.join(dir, 'log.jsonl');
+      const body = path.join(dir, 'body.md');
+      fs.writeFileSync(body, 'Closes #1\n');
+      fs.writeFileSync(statePath, JSON.stringify({ repo: 'a/b', issues: [{ number: 1, title: 't' }], prs: [] }));
+
+      const titleDashF = runForgeCall({ statePath, logPath, argv: ['pr', 'create', '--title', '-F', '--head', 'feat', '--body', 'Closes #1'] });
+      expect(titleDashF.status).toBe(0);
+      expect(JSON.parse(fs.readFileSync(statePath, 'utf8')).prs[0]).toMatchObject({ title: '-F', body: 'Closes #1' });
+
+      const bodyFlagName = runForgeCall({ statePath, logPath, argv: ['pr', 'create', '--title', 'T', '--body', '--body-file', '--head', 'feat2'] });
+      expect(bodyFlagName.status).toBe(0);
+      expect(JSON.parse(fs.readFileSync(statePath, 'utf8')).prs[1]).toMatchObject({ title: 'T', body: '--body-file' });
+
+      const editFlagVals = runForgeCall({ statePath, logPath, argv: ['pr', 'edit', '2', '--title', '-F', '--body', '--body-file'] });
+      expect(editFlagVals.status).toBe(0);
+      expect(JSON.parse(fs.readFileSync(statePath, 'utf8')).prs[0]).toMatchObject({ title: '-F', body: '--body-file' });
+
+      const afterEndOfOpts = runForgeCall({ statePath, logPath, argv: ['pr', 'create', '--title', 'T', '--', '--body-file', dir] });
+      expect(afterEndOfOpts.status).toBe(97);
+
+      const validAfterFlagVal = runForgeCall({ statePath, logPath, argv: ['pr', 'create', '--title', '-F', '--head', 'feat3', '--body-file', body] });
+      expect(validAfterFlagVal.status).toBe(0);
+      expect(JSON.parse(fs.readFileSync(statePath, 'utf8')).prs[2]).toMatchObject({ title: '-F', body: 'Closes #1\n' });
+
+      const validShortAfterFlagVal = runForgeCall({ statePath, logPath, argv: ['pr', 'create', '--title', '--body-file', '--head', 'feat4', '-F', body] });
+      expect(validShortAfterFlagVal.status).toBe(0);
+      expect(JSON.parse(fs.readFileSync(statePath, 'utf8')).prs[3]).toMatchObject({ title: '--body-file', body: 'Closes #1\n' });
+
+      const equalsForm = runForgeCall({ statePath, logPath, argv: ['pr', 'create', '--title', 'T', '--head', 'feat5', `--body-file=${body}`] });
+      expect(equalsForm.status).toBe(0);
+      expect(JSON.parse(fs.readFileSync(statePath, 'utf8')).prs[4]).toMatchObject({ title: 'T', body: 'Closes #1\n' });
+    } finally {
+      fs.rmSync(dir, { recursive: true, force: true });
+    }
+  });
 });
 
 describe.skipIf(process.platform === 'win32')('runForgeCall --body-file in a recorded run', () => {

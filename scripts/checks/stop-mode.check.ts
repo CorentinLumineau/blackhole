@@ -1,6 +1,7 @@
 import * as fs from 'fs';
 import * as path from 'path';
 import { read, root, type CheckResult } from './check-utils.ts';
+import { walkMdFilesAbs } from '../lib/check-common.ts';
 import { headingSectionsOnce } from '../lib/markdown-headings.ts';
 
 // Issue #478 — stop mode: drain default + --abandon tier (#476 leg A).
@@ -128,7 +129,6 @@ export const findUsageRuntimeViolations = (runtime: string): string[] =>
     return section === null ? [`orchestrator-runtime.md missing the ${name}`] : findUnlistedForbiddenMentions(section, name);
   });
 
-
 // Every spawn site (Pattern B `orchestrator-runtime.md` § Spawn, Pattern C
 // `claude-code-native.md`, Pattern P `project-thread-mode.md`, or any other prose block) that runs
 // the pace gate must run the usage gate in the same block, so the round's target is the minimum
@@ -143,6 +143,13 @@ export const findSpawnSitesMissingUsageGate = (files: { path: string; content: s
 };
 
 const SPAWN_SITE_DIRS = ['src/references', 'src/agents'];
+const readFrom = (repoRoot: string, rel: string) => (repoRoot === root ? read(rel) : fs.readFileSync(path.join(repoRoot, rel), 'utf-8'));
+
+/** Every `.md` file of the spawn-site directories, repo-relative (POSIX), in sorted order. */
+export const spawnSiteFiles = (repoRoot: string = root): { path: string; content: string }[] =>
+  SPAWN_SITE_DIRS.flatMap((dir) => walkMdFilesAbs(path.join(repoRoot, dir)).map((abs) => path.relative(repoRoot, abs).replace(/\\/g, '/')))
+    .sort()
+    .map((rel) => ({ path: rel, content: readFrom(repoRoot, rel) }));
 // The three pattern spawn sites must each cite the usage gate, so a deleted citation cannot pass
 // the block rule above by also deleting the pace-gate one.
 const PATTERN_SPAWN_SITES = ['src/references/orchestrator-runtime.md', 'src/references/claude-code-native.md', 'src/references/project-thread-mode.md', 'src/references/phase-catchup.md'];
@@ -190,27 +197,19 @@ export const checkStopModeWiring = (): CheckResult => {
     errors.push('phase-stop.md emits `flushed` without citing issue #492');
   }
 
-  if (errors.length) return { id: 'V-STOP-02', ok: false, detail: errors.join('; ') };
-  return { id: 'V-STOP-02', ok: true };
+  return errors.length ? { id: 'V-STOP-02', ok: false, detail: errors.join('; ') } : { id: 'V-STOP-02', ok: true };
 };
 
 // V-STOP-03: the usage gate is wired into every spawn round and its stop is a drain-and-wake pause.
-export const checkUsageGateWiring = (): CheckResult => {
-  const files = SPAWN_SITE_DIRS.flatMap((dir) =>
-    fs
-      .readdirSync(path.join(root, dir))
-      .filter((name) => name.endsWith('.md'))
-      .map((name) => ({ path: `${dir}/${name}`, content: read(`${dir}/${name}`) })),
-  );
-  const errors = findSpawnSitesMissingUsageGate(files);
+export const checkUsageGateWiring = (repoRoot: string = root): CheckResult => {
+  const errors = findSpawnSitesMissingUsageGate(spawnSiteFiles(repoRoot));
   for (const site of PATTERN_SPAWN_SITES) {
-    if (!read(site).includes('usage-budget.ts')) errors.push(`${site} does not cite usage-budget.ts`);
+    if (!readFrom(repoRoot, site).includes('usage-budget.ts')) errors.push(`${site} does not cite usage-budget.ts`);
   }
-  if (!read('src/references/phase-catchup.md').includes('--floor')) errors.push('phase-catchup.md does not cite --floor');
-  errors.push(...findUsageStopViolations(read('src/references/phase-stop.md')));
-  errors.push(...findUsageRuntimeViolations(read('src/references/orchestrator-runtime.md')));
-  if (errors.length) return { id: 'V-STOP-03', ok: false, detail: errors.join('; ') };
-  return { id: 'V-STOP-03', ok: true };
+  if (!readFrom(repoRoot, 'src/references/phase-catchup.md').includes('--floor')) errors.push('phase-catchup.md does not cite --floor');
+  errors.push(...findUsageStopViolations(readFrom(repoRoot, 'src/references/phase-stop.md')));
+  errors.push(...findUsageRuntimeViolations(readFrom(repoRoot, 'src/references/orchestrator-runtime.md')));
+  return errors.length ? { id: 'V-STOP-03', ok: false, detail: errors.join('; ') } : { id: 'V-STOP-03', ok: true };
 };
 
 // ADR-007 T5/R2': domain entrypoint — see agents.check.ts's runChecks doc comment for the shared

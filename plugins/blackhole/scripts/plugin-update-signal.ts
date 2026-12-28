@@ -2,7 +2,7 @@ import * as fs from 'fs';
 import * as os from 'os';
 import * as path from 'path';
 import { spawnSync } from 'child_process';
-import { parseFlags } from './lib/argv-flags.ts';
+import { parseFlags, unknownFlagKeys } from './lib/argv-flags.ts';
 import {
   readHostPluginState,
   readPluginUpdateSnapshot,
@@ -97,10 +97,46 @@ export const writePluginUpdateSignalAtomic = (campaignDir: string, signal: Plugi
   writePluginUpdateSnapshot(campaignDir, signal);
 };
 
+const KNOWN_FLAGS = ['campaign-dir', 'plugin-root', 'remote'];
+const USAGE = 'Usage: bun run scripts/plugin-update-signal.ts [--campaign-dir <dir>] [--plugin-root <dir>] [--remote <url>]';
+
+export class UsageError extends Error {
+  constructor(message: string) {
+    super(message);
+    this.name = 'UsageError';
+  }
+}
+
+const validateCliArgv = (argv: string[]): void => {
+  const flags = parseFlags(argv);
+  const unknown = unknownFlagKeys(flags, KNOWN_FLAGS);
+  if (unknown.length > 0) {
+    throw new UsageError(`unknown flag(s): ${unknown.map((key) => `--${key}`).join(', ')}`);
+  }
+  for (let i = 0; i < argv.length; i++) {
+    const arg = argv[i]!;
+    if (arg === '--' || !arg.startsWith('--')) {
+      throw new UsageError(`unexpected argument: ${arg}`);
+    }
+    if (argv[i + 1] !== undefined && !argv[i + 1]!.startsWith('--')) i++;
+  }
+};
+
+export const resolveCampaignDir = (argv: string[]): string => {
+  const value = parseFlags(argv)['campaign-dir'];
+  if (value === undefined) return path.resolve('.blackhole');
+  if (typeof value !== 'string' || !value.trim()) {
+    throw new UsageError('--campaign-dir requires a directory path');
+  }
+  return path.resolve(value);
+};
+
 export const resolvePluginRepoRoot = (argv: string[], ownRoot: string): string => {
   const value = parseFlags(argv)['plugin-root'];
   if (value === undefined) return ownRoot;
-  if (typeof value !== 'string') throw new Error('--plugin-root requires a directory path');
+  if (typeof value !== 'string' || !value.trim()) {
+    throw new UsageError('--plugin-root requires a directory path');
+  }
   const resolved = path.resolve(value);
   if (!fs.existsSync(resolved) || !fs.statSync(resolved).isDirectory()) {
     throw new Error(`--plugin-root is not an existing directory: ${resolved}`);
@@ -110,13 +146,11 @@ export const resolvePluginRepoRoot = (argv: string[], ownRoot: string): string =
 
 export const resolveRemoteOverride = (argv: string[], env: NodeJS.ProcessEnv = process.env): string | undefined => {
   const value = parseFlags(argv)['remote'];
-  if (value === true) throw new Error('--remote requires a git remote URL or path');
-  if (typeof value === 'string') {
-    const trimmed = value.trim();
-    if (!trimmed) throw new Error('--remote requires a git remote URL or path');
-    return trimmed;
+  if (value === undefined) return normalizeRemote(env.BLACKHOLE_PLUGIN_REPO_URL);
+  if (typeof value !== 'string' || !value.trim()) {
+    throw new UsageError('--remote requires a git remote URL or path');
   }
-  return normalizeRemote(env.BLACKHOLE_PLUGIN_REPO_URL);
+  return value.trim();
 };
 
 export const runPluginUpdateSignal = (
@@ -152,17 +186,24 @@ export const readPluginUpdateDetail = (campaignDir: string): string | null => {
 };
 
 function main(): void {
+  const argv = process.argv.slice(2);
+  let campaignDir: string;
   let pluginRepoRoot: string;
   let remote: string | undefined;
   try {
-    pluginRepoRoot = resolvePluginRepoRoot(process.argv.slice(2), root);
-    remote = resolveRemoteOverride(process.argv.slice(2));
+    validateCliArgv(argv);
+    campaignDir = resolveCampaignDir(argv);
+    pluginRepoRoot = resolvePluginRepoRoot(argv, root);
+    remote = resolveRemoteOverride(argv);
   } catch (err) {
-    console.error((err as Error).message);
+    const message = (err as Error).message;
+    if (err instanceof UsageError) {
+      console.error(`${message}\n${USAGE}`);
+      process.exit(2);
+    }
+    console.error(message);
     process.exit(1);
   }
-  const flags = parseFlags(process.argv.slice(2));
-  const campaignDir = path.resolve(typeof flags['campaign-dir'] === 'string' ? flags['campaign-dir'] : '.blackhole');
   const signal = runPluginUpdateSignal(campaignDir, pluginRepoRoot, { remote });
   console.log(formatPluginUpdateCliOutput(signal));
 }

@@ -130,6 +130,24 @@ describe('appendConstraintBulletIfAbsent (direct import)', () => {
     expect(dup.content).toBe(added.content);
   });
 
+  test('appends distinct uncited bullets and deduplicates identical uncited bullets by trimmed text', () => {
+    const doc = '# Architecture\n\n## Active Constraints\n- First uncited rule\n';
+
+    const distinct = appendConstraintBulletIfAbsent(doc, '- Second uncited rule');
+    expect(distinct.appended).toBe(true);
+    expect(distinct.content).toBe(
+      '# Architecture\n\n## Active Constraints\n- Second uncited rule\n- First uncited rule\n',
+    );
+
+    const exactDup = appendConstraintBulletIfAbsent(distinct.content, '- First uncited rule');
+    expect(exactDup.appended).toBe(false);
+    expect(exactDup.content).toBe(distinct.content);
+
+    const whitespaceDup = appendConstraintBulletIfAbsent(distinct.content, '  - Second uncited rule  ');
+    expect(whitespaceDup.appended).toBe(false);
+    expect(whitespaceDup.content).toBe(distinct.content);
+  });
+
   test('preserves CRLF line endings when inserting into an existing section', () => {
     const doc = '# Architecture\r\n\r\n## Active Constraints\r\n- First rule (ADR-001)\r\n';
     const added = appendConstraintBulletIfAbsent(doc, '- Second rule (ADR-002)');

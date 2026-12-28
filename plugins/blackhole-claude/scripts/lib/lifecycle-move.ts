@@ -1,3 +1,4 @@
+import { awaitsAcceptance, underHold } from './author-trust.ts';
 import type { Initiative, QueueIssue, QueueJson } from './campaign-status/types.ts';
 import { terminalOf } from './lifecycle.ts';
 import { resumed } from './stop-rules.ts';
@@ -7,7 +8,8 @@ export type Move =
   | { kind: 'milestone'; initiative: string; milestone: string; to: string }
   | { kind: 'initiative'; initiative: string; to: string; reason?: string };
 
-export type Moved = { queue: QueueJson; moved: string; from: string };
+/** `waits`: the issue waits for the owner to accept it, so the new state lies under that wait and shows once it ends. */
+export type Moved = { queue: QueueJson; moved: string; from: string; waits?: true };
 
 /**
  * The queue with one entry in its new state and the fields that follow from it: work that leaves `in-flight` loses its
@@ -24,9 +26,16 @@ export function moveEntry(queue: QueueJson, move: Move, at: string): Moved {
     if (move.phase !== undefined) set.phase = move.phase;
     if (terminalOf('issue').includes(move.to)) set.phase = 'done';
     if (move.notes !== undefined) set.notes = move.notes;
-    Object.assign(entry, set);
-    if (move.to !== 'in-flight') delete entry.dispatch;
-    return { queue: { ...next, refreshed_at: at }, moved: `#${move.issue}`, from };
+    const change = (e: QueueIssue): QueueIssue => {
+      const changed = { ...e, ...set };
+      if (move.to !== 'in-flight') delete changed.dispatch;
+      return changed;
+    };
+    // The start of work is not put under a wait for acceptance: the write guard has to see it with the mark, to refuse it.
+    const started = awaitsAcceptance(entry) ? { ...entry, awaiting_acceptance: true as const } : entry;
+    const after = move.to === 'in-flight' ? change(started) : underHold(entry, change);
+    next.issues![String(move.issue)] = after;
+    return { queue: { ...next, refreshed_at: at }, moved: `#${move.issue}`, from, ...(after.status === 'blocked' && awaitsAcceptance(after) ? { waits: true as const } : {}) };
   }
   const ini = next.initiatives?.[move.initiative];
   if (!ini) throw new Error(`initiative ${move.initiative} is not in the queue`);

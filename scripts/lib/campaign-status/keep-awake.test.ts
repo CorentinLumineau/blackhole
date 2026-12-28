@@ -228,6 +228,20 @@ describe('takeHold', () => {
     expect(takeHold(dir, true, host.deps, NOW_ISO)).toStartWith('Keep-awake: not held — could not record pid 500, inhibitor stopped: ');
     expect(host.calls).toEqual(['spawn caffeinate -i', 'kill 500']);
   });
+
+  test('a record that cannot be written does not throw when stopping the inhibitor also fails', () => {
+    const dir = campaignDir();
+    fs.mkdirSync(`${holdPath(dir)}.tmp`, { recursive: true }); // a directory where the atomic write's .tmp goes: the write fails
+    const host = fakeHost('darwin', ['caffeinate']);
+    host.deps.kill = (pid) => {
+      host.calls.push(`kill ${pid}`);
+      throw new Error('ESRCH');
+    };
+    const line = takeHold(dir, true, host.deps, NOW_ISO);
+    expect(line).toMatch(/^Keep-awake: not held — could not record pid 500, could not stop inhibitor \(ESRCH\): .+\.$/);
+    expect(host.calls).toEqual(['spawn caffeinate -i', 'kill 500']);
+    expect(readHold(dir)).toBeNull();
+  });
 });
 
 describe('startInhibitor', () => {

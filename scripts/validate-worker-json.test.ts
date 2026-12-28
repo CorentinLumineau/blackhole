@@ -20,6 +20,13 @@ import { formatReformulationComment } from './lib/reformulation-surface.ts';
 const root = path.resolve(import.meta.dirname, '..');
 const fixturesDir = path.join(root, 'fixtures/worker-json');
 
+/** What a plan or design critic returns under the `planner` role, and the exit code its validation gives. */
+const CRITIC_RETURNS: Array<[string, unknown, number]> = [
+  ['a plan critic return', { findings: [] }, 0],
+  ['a design critic return', { per_option_scores: { A: { fit: 4 } }, findings: [], adr_citations: [] }, 0],
+  ['a malformed plan critic return', { findings: [{ lens: 'style' }] }, 1],
+];
+
 const readFixture = (name: string) =>
   JSON.parse(fs.readFileSync(path.join(fixturesDir, name), 'utf-8'));
 
@@ -1220,12 +1227,13 @@ describe('validate-worker-json hook CLI', () => {
     expect(result.stderr.trim()).toBe('');
   });
 
-  test.each<[string, unknown, number]>([
-    ['a plan critic return', { findings: [] }, 0],
-    ['a design critic return', { per_option_scores: { A: { fit: 4 } }, findings: [], adr_citations: [] }, 0],
-    ['a malformed plan critic return', { findings: [{ lens: 'style' }] }, 1],
-  ])('planner stop with %s', async (_, critic, exitCode) => {
+  test.each(CRITIC_RETURNS)('planner stop with %s', async (_, critic, exitCode) => {
     const result = await runValidateWorkerCli(['--hook'], plannerHookInput(fencedJsonSummary(critic as Record<string, unknown>)));
+    expect(result.exitCode).toBe(exitCode);
+  });
+
+  test.each(CRITIC_RETURNS)('--role planner --json with %s', async (_, critic, exitCode) => {
+    const result = await runValidateWorkerCli(['--role', 'planner', '--json', JSON.stringify(critic)]);
     expect(result.exitCode).toBe(exitCode);
   });
 
@@ -1480,6 +1488,16 @@ describe('recover-transcript CLI mode', () => {
     expect(result.exitCode).toBe(0);
     expect(JSON.parse(result.stdout.trim())).toEqual(routerJson);
     expect(result.stderr.trim()).toBe('');
+  });
+
+  test.each(CRITIC_RETURNS)('a planner transcript ending with %s', async (_, critic, exitCode) => {
+    const text = '```json\n' + JSON.stringify(critic) + '\n```';
+    const transcriptPath = writeTranscript('critic.jsonl', [jsonlLine({ type: 'assistant', message: { content: [{ type: 'text', text }] } })]);
+
+    const result = await runValidateWorkerCli(['--recover-transcript', transcriptPath, '--role', 'planner']);
+
+    expect(result.exitCode).toBe(exitCode);
+    if (exitCode === 0) expect(JSON.parse(result.stdout.trim())).toEqual(critic);
   });
 
   test('transcript path does not exist exits 1 with non-empty stderr', async () => {
@@ -1987,7 +2005,7 @@ describe('validate-worker-json --receipt (V-WAVE-02)', () => {
     });
 
     test('reverifyDispatch only judges returns that claim completion or name a PR', () => {
-      for (const payload of [null, [], 'x', { status: 'blocked' }]) expect(reverifyDispatch(dir, 77, payload)).toEqual([]);
+      for (const payload of [null, [], 'x', { status: 'blocked' }, { status: 'blocked', pr_number: null }]) expect(reverifyDispatch(dir, 77, payload)).toEqual([]);
       for (const payload of [{ status: 'complete' }, { status: 'partial', pr_number: 4 }]) {
         const errors = reverifyDispatch(dir, 77, payload);
         expect(errors.length).toBeGreaterThan(0);

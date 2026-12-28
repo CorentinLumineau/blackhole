@@ -4,6 +4,10 @@ import { isDeepStrictEqual } from 'node:util';
 import { readJsonFile } from '../fs.ts';
 import { VCODES_PATH } from './enforcement-inventory.ts';
 import {
+  type DiscoveredFixture,
+  discoverEvalFixtures,
+} from './fixture-discovery.ts';
+import {
   assertionsHashOf,
   loadReviewerMeta,
   loadWorkerSpec,
@@ -23,7 +27,6 @@ import {
   scanAuditModules,
 } from './lock-inputs.ts';
 import {
-  type FixtureKind,
   type FixtureLock,
   type FixtureLockEntry,
   type FixtureManifest,
@@ -32,6 +35,7 @@ import {
   toPosixPath,
 } from './types.ts';
 
+export { type DiscoveredFixture } from './fixture-discovery.ts';
 export { type AuditModuleMeta, type LockBuildCache, createLockBuildCache } from './lock-inputs.ts';
 
 export const LOCK_FILE = 'fixtures.lock.json';
@@ -46,46 +50,8 @@ export const ALWAYS_ON_GLOBS = [
 
 export const lockPath = (evalsRoot: string): string => path.join(evalsRoot, LOCK_FILE);
 
-export interface DiscoveredFixture {
-  id: string;
-  kind: FixtureKind;
-  dir: string;
-}
-
 export function discoverFixtures(evalsRoot: string): DiscoveredFixture[] {
-  const found: DiscoveredFixture[] = [];
-  if (!fs.existsSync(evalsRoot)) return found;
-
-  const workersDir = path.join(evalsRoot, 'workers');
-  if (fs.existsSync(workersDir)) {
-    for (const name of fs.readdirSync(workersDir).sort()) {
-      const dir = path.join(workersDir, name);
-      if (
-        fs.statSync(dir).isDirectory() &&
-        fs.existsSync(path.join(dir, 'fixture.json')) &&
-        (fs.existsSync(path.join(dir, 'transcript.jsonl')) || fs.existsSync(path.join(dir, 'manifest.json')))
-      ) {
-        found.push({ id: name, kind: 'worker', dir });
-      }
-    }
-  }
-
-  for (const sub of ['incidents', 'clean']) {
-    const subDir = path.join(evalsRoot, sub);
-    if (!fs.existsSync(subDir)) continue;
-    for (const name of fs.readdirSync(subDir).sort()) {
-      const dir = path.join(subDir, name);
-      if (
-        fs.statSync(dir).isDirectory() &&
-        fs.existsSync(path.join(dir, 'meta.json')) &&
-        fs.existsSync(path.join(dir, 'transcript.jsonl'))
-      ) {
-        found.push({ id: name, kind: 'reviewer', dir });
-      }
-    }
-  }
-
-  return found;
+  return discoverEvalFixtures(evalsRoot, 'recorded');
 }
 
 interface EntryInputsResult {
@@ -374,7 +340,10 @@ export function redeclare(repoRoot: string, evalsRoot: string, id: string): Fixt
   const fx = discoverFixtures(evalsRoot).find((f) => f.id === id);
   if (!fx) throw new FixtureError(`no fixture "${id}" under ${evalsRoot}`);
   const now = buildEntry(repoRoot, fx);
-  const changed = Object.keys(promptInputs(now.inputs)).filter((k) => old.inputs[k] !== now.inputs[k]);
+  const oldPrompt = promptInputs(old.inputs);
+  const nowPrompt = promptInputs(now.inputs);
+  const allPromptKeys = new Set([...Object.keys(oldPrompt), ...Object.keys(nowPrompt)]);
+  const changed = [...allPromptKeys].filter((k) => oldPrompt[k] !== nowPrompt[k]).sort();
   if (changed.length > 0) {
     throw new FixtureError(
       `fixture ${id}: inputs changed (${changed.join(', ')}); re-record with: bun run eval:record --only ${id}`,

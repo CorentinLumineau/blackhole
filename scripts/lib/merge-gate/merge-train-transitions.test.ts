@@ -69,6 +69,60 @@ describe('merge-train-transitions classifyPr precedence & edge cases', () => {
       reason: 'checks-failed:lint',
     });
   });
+
+  test('blocks a stale owner approval when only the approved label is present (gated: false)', () => {
+    expect(
+      classifyPr(
+        readiness({ labels: ['owner-approved'], owner_approved_fresh: false, blocking_reasons: ['owner-approval-stale'] }),
+        { gate_absent_since: null },
+        { ...ctx, gated: false },
+      ),
+    ).toEqual({
+      class: 'blocked',
+      reason: 'owner-approval-stale',
+      gate_absent_since: null,
+    });
+  });
+
+  test.each(['owner-approval-stale', 'owner-approval-missing', 'owner-approval-unreadable'])(
+    'blocks %s regardless of labels or gated state',
+    (reason) => {
+      for (const [labels, gated] of [
+        [[], false],
+        [['owner-approved'], false],
+        [['needs-owner'], true],
+      ] as const) {
+        expect(
+          classifyPr(
+            readiness({ labels: [...labels], owner_approved_fresh: false, blocking_reasons: [reason] }),
+            { gate_absent_since: null },
+            { ...ctx, gated },
+          ),
+        ).toEqual({
+          class: 'blocked',
+          reason,
+          gate_absent_since: null,
+        });
+      }
+    },
+  );
+
+  test('preserves owner-approval-not-fresh when gated without a blocking reason and allows fresh approved label', () => {
+    expect(
+      classifyPr(readiness({ labels: ['needs-owner'], owner_approved_fresh: false, blocking_reasons: [] }), { gate_absent_since: null }, { ...ctx, gated: true }),
+    ).toEqual({
+      class: 'blocked',
+      reason: 'owner-approval-not-fresh',
+      gate_absent_since: null,
+    });
+    expect(
+      classifyPr(readiness({ labels: ['owner-approved'], owner_approved_fresh: true, blocking_reasons: [] }), { gate_absent_since: null }, { ...ctx, gated: false }),
+    ).toEqual({
+      class: 'ready',
+      reason: 'gate passed',
+      gate_absent_since: null,
+    });
+  });
 });
 
 describe('merge-train-transitions retry & release helpers', () => {

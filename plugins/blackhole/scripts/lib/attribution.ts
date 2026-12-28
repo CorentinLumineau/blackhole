@@ -4,7 +4,8 @@
 
 const ATTRIBUTION_LINE = [/^(?:🤖\s*)?Generated with \[?Claude Code\b/i, /^Co-Authored-By:\s*Claude\b/i, /^Claude-Session:/i];
 
-const FENCE = /^(`{3,}|~{3,})/;
+const FENCE_OPEN = /^(`{3,}(?=[^`]*$)|~{3,})/;
+const FENCE_CLOSE = /^(`{3,}|~{3,})$/;
 
 /** The lines of `text` that are an AI attribution line, trimmed, in order. Only a line that starts with one counts. With
  *  `skipFences` (a markdown body), a closed fenced code block is skipped so a body that documents the rule does not trip
@@ -15,12 +16,21 @@ export const attributionLines = (text: string, opts: { skipFences?: boolean } = 
   let fenced: string[] | null = null;
   let fence = '';
   for (const line of text.split('\n').map((l) => l.trim())) {
-    const marker = skipFences ? FENCE.exec(line)?.[1] : undefined;
-    if (marker && fenced === null) {
-      fenced = [];
-      fence = marker;
-    } else if (marker && marker.startsWith(fence)) fenced = null;
-    else if (ATTRIBUTION_LINE.some((re) => re.test(line))) (fenced ?? found).push(line);
+    if (skipFences && fenced === null) {
+      const open = FENCE_OPEN.exec(line)?.[1];
+      if (open) {
+        fenced = [];
+        fence = open;
+        continue;
+      }
+    } else if (skipFences && fenced !== null) {
+      const close = FENCE_CLOSE.exec(line)?.[1];
+      if (close && close[0] === fence[0] && close.length >= fence.length) {
+        fenced = null;
+        continue;
+      }
+    }
+    if (ATTRIBUTION_LINE.some((re) => re.test(line))) (fenced ?? found).push(line);
   }
   return fenced ? [...found, ...fenced] : found;
 };

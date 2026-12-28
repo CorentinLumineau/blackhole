@@ -17,7 +17,7 @@ const C_ESCAPES: Record<string, string> = { a: '\x07', b: '\b', t: '\t', n: '\n'
 /** Git writes a path with a quote, a control character or a non-ASCII byte as a C string (`core.quotePath`). */
 export const gitPath = (raw: string): string => {
   if (!/^".*"$/.test(raw)) return raw;
-  const bytes = raw.slice(1, -1).replace(/\\([0-7]{3}|.)|[^\x00-\xff]/g, (all, esc?: string) => {
+  const bytes = raw.slice(1, -1).replace(/\\([0-7]{3}|.)|[^\x00-\x7f]/gu, (all, esc?: string) => {
     if (esc === undefined) return Buffer.from(all, 'utf-8').toString('latin1');
     return esc.length === 3 ? String.fromCharCode(parseInt(esc, 8)) : (C_ESCAPES[esc] ?? esc);
   });

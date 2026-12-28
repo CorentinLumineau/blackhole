@@ -308,6 +308,57 @@ describe('checkBrokenSymlinksRow', () => {
     const check = checkBrokenSymlinksRow(['/nonexistent/plugins', '/nonexistent/skills']);
     expect(check.status).toBe('PASS');
   });
+
+  test('PARTIAL without throwing when a scan target is a regular file (ENOTDIR)', () => {
+    withTempDir('install-verify-broken-', (base) => {
+      const regularFile = path.join(base, 'not-a-dir');
+      fs.writeFileSync(regularFile, 'plain file\n');
+
+      const check = checkBrokenSymlinksRow([regularFile]);
+      expect(check.platform).toBe('Broken symlinks');
+      expect(check.status).toBe('PARTIAL');
+      expect(check.detail).toContain(regularFile);
+    });
+  });
+
+  test.skipIf(!supportsSymlinks())(
+    'continues scanning subsequent directories after an ENOTDIR scan target',
+    () => {
+      withTempDir('install-verify-broken-', (base) => {
+        const regularFile = path.join(base, 'not-a-dir');
+        fs.writeFileSync(regularFile, 'plain file\n');
+        const pluginsDir = path.join(base, 'plugins');
+        fs.mkdirSync(pluginsDir, { recursive: true });
+        fs.symlinkSync(path.join(base, 'missing'), path.join(pluginsDir, 'blackhole'));
+
+        const check = checkBrokenSymlinksRow([regularFile, pluginsDir]);
+        expect(check.status).toBe('FAIL');
+        expect(check.detail).toContain(path.join(pluginsDir, 'blackhole'));
+        expect(check.detail).toContain(regularFile);
+      });
+    },
+  );
+
+  // POSIX-only: chmod 0o000 does not enforce unreadable directory permissions on Windows.
+  test.skipIf(IS_WINDOWS || (typeof process.getuid === 'function' && process.getuid() === 0))(
+    'PARTIAL without throwing when a scan directory is unreadable (EACCES)',
+    () => {
+      withTempDir('install-verify-broken-', (base) => {
+        const unreadableDir = path.join(base, 'unreadable-skills');
+        fs.mkdirSync(unreadableDir, { recursive: true });
+        fs.chmodSync(unreadableDir, 0o000);
+
+        try {
+          const check = checkBrokenSymlinksRow([unreadableDir]);
+          expect(check.platform).toBe('Broken symlinks');
+          expect(check.status).toBe('PARTIAL');
+          expect(check.detail).toContain(unreadableDir);
+        } finally {
+          fs.chmodSync(unreadableDir, 0o755);
+        }
+      });
+    },
+  );
 });
 
 describe('exitCodeFromInstallChecks', () => {
@@ -338,6 +389,49 @@ describe('runInstallChecks', () => {
       expect(exitCodeFromInstallChecks(checks)).toBe(checks.some((c) => c.status === 'FAIL') ? 1 : 0);
     });
   });
+
+  test('completes and surfaces ~/.agents/skills/ FAIL when ~/.agents/skills is a regular file (ENOTDIR)', () => {
+    withTempDir('install-verify-all-', (dir) => {
+      const agentsRoot = path.join(dir, '.agents');
+      fs.mkdirSync(agentsRoot, { recursive: true });
+      const skillsPath = path.join(agentsRoot, 'skills');
+      fs.writeFileSync(skillsPath, 'not a directory\n');
+
+      const checks = runInstallChecks(dir, dir);
+      expect(checks).toHaveLength(7);
+      const skillsRow = checks.find((c) => c.platform === '~/.agents/skills/');
+      const symlinksRow = checks.find((c) => c.platform === 'Broken symlinks');
+      expect(skillsRow?.status).toBe('FAIL');
+      expect(symlinksRow?.status).toBe('PARTIAL');
+      expect(symlinksRow?.detail).toContain(skillsPath);
+      expect(exitCodeFromInstallChecks(checks)).toBe(1);
+    });
+  });
+
+  // POSIX-only: chmod 0o000 does not enforce unreadable directory permissions on Windows.
+  test.skipIf(IS_WINDOWS || (typeof process.getuid === 'function' && process.getuid() === 0))(
+    'completes and surfaces ~/.agents/skills/ FAIL when ~/.agents/skills is unreadable (EACCES)',
+    () => {
+      withTempDir('install-verify-all-', (dir) => {
+        const skillsDir = path.join(dir, '.agents', 'skills');
+        fs.mkdirSync(skillsDir, { recursive: true });
+        fs.chmodSync(skillsDir, 0o000);
+
+        try {
+          const checks = runInstallChecks(dir, dir);
+          expect(checks).toHaveLength(7);
+          const skillsRow = checks.find((c) => c.platform === '~/.agents/skills/');
+          const symlinksRow = checks.find((c) => c.platform === 'Broken symlinks');
+          expect(skillsRow?.status).toBe('FAIL');
+          expect(symlinksRow?.status).toBe('PARTIAL');
+          expect(symlinksRow?.detail).toContain(skillsDir);
+          expect(exitCodeFromInstallChecks(checks)).toBe(1);
+        } finally {
+          fs.chmodSync(skillsDir, 0o755);
+        }
+      });
+    },
+  );
 });
 
 describe('install-verify CLI', () => {

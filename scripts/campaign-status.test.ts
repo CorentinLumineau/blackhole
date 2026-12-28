@@ -698,6 +698,32 @@ describe('renderConfigSummary', () => {
       }),
     ).toContain(expected);
   });
+
+  // Issue #3806: Incident mode must use strict incidentArmed() so non-boolean enabled values
+  // cannot report "**Incident mode:** enabled" while parallelMaxOf() leaves the override inactive.
+  test.each([
+    ['string "false"', 'false'],
+    ['string "true"', 'true'],
+    ['number 1', 1],
+  ])('treats non-boolean incident_mode.enabled (%s) as disabled, matching Parallel max', (_label, enabled) => {
+    const out = renderConfigSummary({
+      parallel_max: 6,
+      incident_mode: { enabled: enabled as unknown as boolean },
+    });
+
+    expect(out).toContain('**Parallel max:** 6');
+    expect(out).toContain('**Incident mode:** disabled');
+  });
+
+  test('renders incident_mode.enabled === true as enabled alongside the incident Parallel max override', () => {
+    const out = renderConfigSummary({
+      parallel_max: 6,
+      incident_mode: { enabled: true },
+    });
+
+    expect(out).toContain('**Parallel max:** 1');
+    expect(out).toContain('**Incident mode:** enabled');
+  });
 });
 
 describe('fetchForgeCounts', () => {
@@ -1386,6 +1412,35 @@ describe('status --summary (the launch summary)', () => {
     expect(row(capped, 'pacing').value).toContain('override: --parallel-max');
     expect(fs.readFileSync(path.join(dir, 'config.json')).equals(configBefore)).toBe(true);
   });
+
+  test('--mode catchup --floor pins the floor so the Budget row reports STOP-CAMPAIGN, matching usage-budget.ts --pinned-floor (#3814)', () => {
+    const dir = tempCampaign({ catchup: { weekly_target_pct: 90 } });
+    const nowS = 1_800_000_000;
+    const usageFile = path.join(dir, 'usage-pinned-floor.json');
+    fs.writeFileSync(usageFile, JSON.stringify({
+      plan: 'max',
+      read_at: nowS,
+      windows: [{ name: 'seven_day', used_pct: 40, resets_at: nowS + 100 * 3600 }],
+    }));
+
+    const pinned = summaryJson(dir, '--mode', 'catchup', '--floor', '40', '--usage-file', usageFile, '--now', String(nowS));
+    expect(row(pinned, 'budget').value).toStartWith('STOP-CAMPAIGN ·');
+    expect(row(pinned, 'budget').value).not.toContain('PACE-WAIT');
+    expect(row(pinned, 'budget').consequence).toContain('drains and stops');
+
+    const gate = Bun.spawnSync({
+      cmd: ['bun', 'run', 'scripts/usage-budget.ts', '--floor', '40', '--pinned-floor', '--config', path.join(dir, 'config.json'), '--usage-file', usageFile, '--now', String(nowS)],
+      cwd: root,
+      env: hermeticEnv(),
+      stdout: 'pipe',
+      stderr: 'pipe',
+    });
+    expect(gate.exitCode).toBe(0);
+    expect(JSON.parse(gate.stdout.toString()).verdict).toBe('STOP-CAMPAIGN');
+
+    const rising = summaryJson(dir, '--mode', 'catchup', '--usage-file', usageFile, '--now', String(nowS));
+    expect(row(rising, 'budget').value).toStartWith('PACE-WAIT ·');
+  });
   const NOW_S = '1763026200';
   const runContext = (host: string, questions: string) => ({ context: { host: { value: host } }, route: { question_channel: questions } });
 
@@ -1784,6 +1839,39 @@ describe('usage-caps subcommand', () => {
       expect(JSON.parse(proc.stdout.toString()).weekly).toEqual({ target_at_reset: null });
     } finally {
       fs.rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  test('reconciles existing weekly stop lines when raising or clearing --target-at-reset (#3813)', () => {
+    const raised = campaignWith({ usage_budget: { enabled: true, weekly: { no_new_starts_at: 78, stop_campaign_at: 80 } } });
+    const partial = campaignWith({ usage_budget: { enabled: true, weekly: { no_new_starts_at: 78, stop_campaign_at: 95 } } });
+    const equalCleared = campaignWith({ usage_budget: { enabled: true, weekly: { no_new_starts_at: 85, stop_campaign_at: 85, target_at_reset: 85 } } });
+    const preservedHigh = campaignWith({ usage_budget: { enabled: true, weekly: { no_new_starts_at: 92, stop_campaign_at: 95 } } });
+    const preservedSplit = campaignWith({ usage_budget: { enabled: true, weekly: { no_new_starts_at: 78, stop_campaign_at: 85, target_at_reset: 75 } } });
+    try {
+      const r1 = run(raised, '--enabled', 'true', '--target-at-reset', '90');
+      expect(r1.exitCode).toBe(0);
+      expect(JSON.parse(r1.stdout.toString()).weekly).toEqual({ no_new_starts_at: 90, stop_campaign_at: 90, target_at_reset: 90 });
+
+      const r2 = run(partial, '--enabled', 'true', '--target-at-reset', '90');
+      expect(r2.exitCode).toBe(0);
+      expect(JSON.parse(r2.stdout.toString()).weekly).toEqual({ no_new_starts_at: 90, stop_campaign_at: 95, target_at_reset: 90 });
+
+      const r3 = run(equalCleared, '--enabled', 'true', '--target-at-reset', 'none');
+      expect(r3.exitCode).toBe(0);
+      expect(JSON.parse(r3.stdout.toString()).weekly).toEqual({ target_at_reset: null });
+
+      const r4 = run(preservedHigh, '--enabled', 'true', '--target-at-reset', '85');
+      expect(r4.exitCode).toBe(0);
+      expect(JSON.parse(r4.stdout.toString()).weekly).toEqual({ no_new_starts_at: 92, stop_campaign_at: 95, target_at_reset: 85 });
+
+      const r5 = run(preservedSplit, '--enabled', 'true', '--target-at-reset', 'none');
+      expect(r5.exitCode).toBe(0);
+      expect(JSON.parse(r5.stdout.toString()).weekly).toEqual({ no_new_starts_at: 78, stop_campaign_at: 85, target_at_reset: null });
+    } finally {
+      for (const dir of [raised, partial, equalCleared, preservedHigh, preservedSplit]) {
+        fs.rmSync(dir, { recursive: true, force: true });
+      }
     }
   });
 

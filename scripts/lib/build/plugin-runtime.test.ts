@@ -3,19 +3,20 @@ import { spawnSync } from 'child_process';
 import * as fs from 'fs';
 import * as path from 'path';
 import { runGit, withTempDir } from '../test-fixtures.ts';
+import { isRewritableFile } from './bundled-templates.ts';
 import {
   CURSOR_HOOK_SCRIPT_ENTRYPOINTS,
   CURSOR_PLUGIN_ROOT_NOTE,
   CURSOR_PLUGIN_ROOT_SHELL_EXPR,
+} from './cursor-plugin-runtime.ts';
+import {
   DEFAULT_PLUGIN_ROOT_SHELL_EXPR,
   finalizePluginRuntimeBundle,
-  isRewritableFile,
-  pluginRuntimeErrors,
   rewriteDirScriptInvocations,
   rewriteScriptInvocationsWithExpr,
-  skillsRootInvocationErrors,
-  unrewrittenInvocationErrorsForDir,
 } from './plugin-runtime.ts';
+import { pluginRuntimeErrors, unrewrittenInvocationErrorsForDir } from './plugin-runtime-checks.ts';
+import { skillsRootInvocationErrors } from './skills-plugin-runtime.ts';
 
 describe('isRewritableFile', () => {
   test('matches .md, .mdc, and .yaml files and ignores others', () => {
@@ -33,6 +34,10 @@ describe('rewriteScriptInvocationsWithExpr', () => {
       'bun scripts/usage.ts',
       'bun run scripts/run-context.ts --tools agent',
       'bun run --cwd <repo> scripts/lib/companion-file-sync.ts',
+      'bun run --cwd=/repo scripts/a.ts',
+      'bun run --cwd="<dir>" scripts/b.ts',
+      'bun run --cwd=<abs> scripts/c.ts',
+      'bun run --cwd=`pwd` scripts/d.ts',
       'bash scripts/detect-frontend.sh',
     ].join('\n');
     const out = rewriteScriptInvocationsWithExpr(input, CURSOR_PLUGIN_ROOT_SHELL_EXPR);
@@ -40,6 +45,10 @@ describe('rewriteScriptInvocationsWithExpr', () => {
       `bun ${CURSOR_PLUGIN_ROOT_SHELL_EXPR}/scripts/usage.ts`,
       `bun run ${CURSOR_PLUGIN_ROOT_SHELL_EXPR}/scripts/run-context.ts --tools agent`,
       `bun run --cwd <repo> ${CURSOR_PLUGIN_ROOT_SHELL_EXPR}/scripts/lib/companion-file-sync.ts`,
+      `bun run --cwd=/repo ${CURSOR_PLUGIN_ROOT_SHELL_EXPR}/scripts/a.ts`,
+      `bun run --cwd="<dir>" ${CURSOR_PLUGIN_ROOT_SHELL_EXPR}/scripts/b.ts`,
+      `bun run --cwd=<abs> ${CURSOR_PLUGIN_ROOT_SHELL_EXPR}/scripts/c.ts`,
+      `bun run --cwd=\`pwd\` ${CURSOR_PLUGIN_ROOT_SHELL_EXPR}/scripts/d.ts`,
       `bash ${CURSOR_PLUGIN_ROOT_SHELL_EXPR}/scripts/detect-frontend.sh`,
     ].join('\n'));
     // Idempotent on second pass

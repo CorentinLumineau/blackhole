@@ -1,6 +1,8 @@
 import { afterEach, beforeEach, describe, expect, test } from 'bun:test';
 import * as fs from 'fs';
 import * as path from 'path';
+import { asHeld, TEXT_CHANGED } from './author-trust.ts';
+import type { QueueIssue } from './campaign-status/types.ts';
 import { makeTempDir } from './fs.ts';
 import { planDemoteGroup, planRecordGroup, planSplitMember } from './record-group.ts';
 import { groupError, validateStateWrite } from './state-write-guard.ts';
@@ -54,6 +56,14 @@ describe('planRecordGroup', () => {
     const plan = planRecordGroup({ queue: queueOf(11, 12), receipt: receiptOf(units), campaignDir, now });
     expect(plan).toMatchObject({ ok: true, written: false, grouped: [] });
     expect(plan.ok && plan.queue.issues['11']).toEqual(ready);
+  });
+
+  test('a unit whose members collapse to a singleton after deduplication writes no 1-member group', () => {
+    const dupSingleton: Unit = { id: 'acme#11', step: 'implement', members: [11, 11] };
+    const plan = planRecordGroup({ queue: queueOf(11, 12), receipt: receiptOf([dupSingleton]), campaignDir, now });
+    expect(plan).toMatchObject({ ok: true, written: false, grouped: [] });
+    expect(plan.ok && plan.queue.issues['11']).toEqual(ready);
+    expect(plan.ok ? groupError(plan.queue.issues) : 'failed').toBeNull();
   });
 
   test('a receipt unit naming a demoted member is refused, so a stale receipt cannot regroup it', () => {
@@ -261,6 +271,23 @@ describe('planSplitMember', () => {
     Object.assign(queue.issues['11']!, own);
     const plan = split(queue, 12);
     expect(plan.ok && plan.queue.issues['11']).toMatchObject({ status: 'blocked', notes: `${ciLimit}${beside}` });
+  });
+
+  test('a member that waits for acceptance still waits after the split, and the limit under its wait goes to the lead', () => {
+    const queue = groupOf(11, 12);
+    queue.issues['12'] = { ...asHeld({ ...queue.issues['12'], status: 'blocked', notes: ciLimit } as QueueIssue, TEXT_CHANGED) };
+    const plan = split(queue, 12);
+    if (!plan.ok) throw new Error(plan.reason);
+    expect(plan.queue.issues['12']).toEqual({ title: 'Issue 12', status: 'blocked', notes: TEXT_CHANGED, awaiting_acceptance: true, phase: 'plan', pr: null, worktree: null, group_demoted: true });
+    expect(plan.queue.issues['11']).toMatchObject({ status: 'blocked', notes: ciLimit });
+  });
+
+  test('a lead that waits for acceptance takes the limit under its wait', () => {
+    const queue = groupOf(11, 12);
+    Object.assign(queue.issues['12']!, { status: 'blocked', notes: ciLimit });
+    queue.issues['11'] = { ...asHeld({ ...queue.issues['11'], notes: null } as QueueIssue, TEXT_CHANGED) };
+    const plan = split(queue, 12);
+    expect(plan.ok && plan.queue.issues['11']).toMatchObject({ status: 'blocked', notes: TEXT_CHANGED, awaiting_acceptance: true, held_from: { status: 'blocked', notes: ciLimit } });
   });
 
   test('a lead that is finished is left alone: another open issue of the pull request takes the limit', () => {

@@ -3,6 +3,7 @@ import * as childProcess from 'child_process';
 import * as fs from 'fs';
 import * as path from 'path';
 import { spawnSync } from 'child_process';
+import { asHeld, INGEST_NOTE, OUTSIDE_AUTHOR } from './author-trust.ts';
 import { FORGE_CLI_MAX_BUFFER } from './forge-adapter/spawn.ts';
 import { GIT_NETWORK_TIMEOUT_MS } from './git-network.ts';
 import { installStateFile, validateStateWrite } from './state-write-guard.ts';
@@ -412,6 +413,72 @@ describe('state branch store (ADR-049)', () => {
     });
   });
 
+  const mergedEntry = (base: object, local: object, remote: object) =>
+    (mergeQueueJson({ issues: { '1': base } }, { issues: { '1': local } }, { issues: { '1': remote } }).issues as Record<string, Record<string, unknown>>)['1'];
+
+  test('an entry one clone dispatched while the other began to wait for acceptance waits, whichever side is local', () => {
+    const base = { status: 'ready', phase: 'implement', notes: null };
+    const dispatched = { ...base, status: 'in-flight', dispatch: { receipt_id: 'r', role: 'implementer', step: 'implement', at: 'x' } };
+    const waiting = asHeld(base, OUTSIDE_AUTHOR);
+    for (const [local, remote] of [[dispatched, waiting], [waiting, dispatched]]) {
+      expect(mergedEntry(base, local, remote)).toMatchObject({ status: 'blocked', awaiting_acceptance: true, notes: OUTSIDE_AUTHOR });
+      expect(mergedEntry(base, local, remote).dispatch).toBeUndefined();
+    }
+  });
+
+  test.each([null, INGEST_NOTE, 'ci-red'])('a block one clone wrote on running work (note %p) lies under the wait the other began, with its status', (notes) => {
+    const base = { status: 'in-flight', phase: 'review', pr: 7, notes };
+    const blocked = { ...base, status: 'blocked', notes: 'awaiting-user: which one?' };
+    const waiting = asHeld(base, OUTSIDE_AUTHOR);
+    for (const [local, remote] of [[blocked, waiting], [waiting, blocked]]) {
+      expect(mergedEntry(base, local, remote)).toMatchObject({ status: 'blocked', notes: OUTSIDE_AUTHOR, held_from: { status: 'blocked', notes: blocked.notes } });
+    }
+    expect(mergedEntry(base, { ...base, pr: 8 }, waiting)).toEqual({ ...waiting, pr: 8 });
+  });
+
+  test('an acceptance on one side ends the wait and gives back the wait that lay under it', () => {
+    const gated = { status: 'blocked', phase: 'plan', notes: 'awaiting-user: which one?' };
+    for (const under of [{ status: 'ready', phase: 'plan', notes: null }, gated]) {
+      const waiting = asHeld(under, OUTSIDE_AUTHOR);
+      const accepted = { ...under, accepted_text: 'd' };
+      for (const [local, remote] of [[waiting, accepted], [accepted, waiting]]) expect(mergedEntry(waiting, local, remote)).toEqual(accepted);
+    }
+    // One clone laid the hold over the owner's gate while the other answered that gate.
+    const answered = { ...gated, status: 'ready', notes: null };
+    for (const [local, remote] of [[asHeld(gated, OUTSIDE_AUTHOR), answered], [answered, asHeld(gated, OUTSIDE_AUTHOR)]]) {
+      expect(mergedEntry(gated, local, remote)).toMatchObject({ status: 'blocked', awaiting_acceptance: true, notes: OUTSIDE_AUTHOR });
+    }
+  });
+
+  test('the note one clone wrote survives the hold the other laid over the ingest note', () => {
+    const fresh = { status: 'ready', phase: 'handle', notes: INGEST_NOTE };
+    const gated = { status: 'blocked', phase: 'plan', notes: 'awaiting-user: which one?' };
+    const waiting = asHeld(fresh, OUTSIDE_AUTHOR);
+    for (const [local, remote] of [[waiting, gated], [gated, waiting]]) {
+      expect(mergedEntry(fresh, local, remote)).toMatchObject({ status: 'blocked', notes: OUTSIDE_AUTHOR, held_from: { status: 'blocked', notes: gated.notes } });
+    }
+  });
+
+  test('an entry one clone finished while the other holds it stays finished and keeps the mark', () => {
+    const waiting = asHeld({ status: 'ready', phase: 'handle', notes: null }, OUTSIDE_AUTHOR);
+    const done = asHeld({ status: 'closed', phase: 'done', notes: null }, OUTSIDE_AUTHOR);
+    for (const [local, remote] of [[waiting, done], [done, waiting]]) expect(mergedEntry(waiting, local, remote)).toMatchObject({ status: 'closed', phase: 'done', awaiting_acceptance: true });
+  });
+
+  test('an entry both clones added waits when either one holds it, and the write guard takes it', () => {
+    const accepted = { status: 'ready', phase: 'handle', notes: null, accepted_text: 'd' };
+    const waiting = asHeld({ status: 'ready', phase: 'handle', notes: null }, OUTSIDE_AUTHOR);
+    for (const [local, remote] of [[accepted, waiting], [waiting, accepted]]) {
+      const merged = mergeQueueJson({ issues: {} }, { issues: { '1': local } }, { issues: { '1': remote } });
+      expect((merged.issues as Record<string, unknown>)['1']).toMatchObject({ status: 'blocked', awaiting_acceptance: true, notes: OUTSIDE_AUTHOR });
+      withTempDir('state-merge-', (dir) => {
+        const tmpPath = path.join(dir, 'queue.json.tmp');
+        fs.writeFileSync(tmpPath, JSON.stringify(merged));
+        expect(validateStateWrite({ tmpPath, livePath: path.join(dir, 'queue.json'), entityKey: 'issues' })).toEqual({ ok: true });
+      });
+    }
+  });
+
   test('queue merge honours a deletion on only one side and keeps an edit made against a deletion', () => {
     const base = { issues: { '1': { status: 'ready' }, '2': { status: 'ready' }, '3': { status: 'ready' } } };
     const localDeleted = { issues: { '2': { status: 'ready' }, '3': { status: 'ready' } } };
@@ -629,6 +696,48 @@ describe('state branch store (ADR-049)', () => {
       const resumed = merge(paused, plan('active', 'in-flight', { resumed_at: '2026-12-01T00:00:00Z' }), paused);
       expect(resumed.status).toBe('active');
       expect(resumed.pause_reason).toBeUndefined();
+    });
+
+    test('two copies claiming different milestones of one initiative keep both claims and their milestone fields (#3723)', () => {
+      const m1 = (over: object = {}) => ({ id: 'M1', issues: [1], status: 'pending', ...over });
+      const m2 = (over: object = {}) => ({ id: 'M2', issues: [2, 3], status: 'pending', ...over });
+      const ini = (milestones: object[]) => ({ topic: 't', status: 'active', milestones });
+      const base = ini([m1(), m2()]);
+      const claimed1 = ini([m1({ status: 'in-flight', pr: 11 }), m2()]);
+      const claimed2 = ini([m1(), m2({ status: 'in-flight', pr: 22, dropped: [{ issue: 3, reason: 'closed', at: '2026-12-01T00:00:00Z' }] })]);
+      const expected = [m1({ status: 'in-flight', pr: 11 }), m2({ status: 'in-flight', pr: 22, dropped: [{ issue: 3, reason: 'closed', at: '2026-12-01T00:00:00Z' }] })];
+      expect(merge(base, claimed1, claimed2).milestones).toEqual(expected);
+      expect(merge(base, claimed2, claimed1).milestones).toEqual(expected);
+    });
+
+    test('a milestone that ended before both copies changed the initiative is not reopened by a stale copy', () => {
+      const ini = (m1: string, m2: string) => ({ topic: 't', status: 'active', milestones: [{ id: 'M1', issues: [1], status: m1 }, { id: 'M2', issues: [2], status: m2 }] });
+      for (const ended of ['merged', 'closed']) {
+        const base = ini(ended, 'pending');
+        const claimed = ini(ended, 'in-flight');
+        for (const stale of [ini('pending', 'pending'), ini('in-flight', 'pending')]) {
+          expect(merge(base, claimed, stale).milestones).toEqual(claimed.milestones);
+          expect(merge(base, stale, claimed).milestones).toEqual(claimed.milestones);
+        }
+      }
+    });
+
+    test('two depends_on edits that close a cycle together leave the local milestones whole', () => {
+      const ini = (m1: object, m2: object) => ({ topic: 't', status: 'active', milestones: [{ id: 'M1', issues: [1], status: 'pending', ...m1 }, { id: 'M2', issues: [2], status: 'pending', ...m2 }] });
+      const base = ini({}, {});
+      const m1Waits = ini({ depends_on: ['M2'] }, {});
+      const m2Waits = ini({}, { depends_on: ['M1'] });
+      expect(merge(base, m1Waits, m2Waits).milestones).toEqual(m1Waits.milestones);
+      expect(merge(base, m2Waits, m1Waits).milestones).toEqual(m2Waits.milestones);
+      expect(merge(base, m1Waits, ini({}, { status: 'in-flight' })).milestones).toEqual(ini({ depends_on: ['M2'] }, { status: 'in-flight' }).milestones);
+    });
+
+    test('a redesigned milestone plan wins whole over an in-flight claim on the old plan (#3723)', () => {
+      const ini = (milestones: object[]) => ({ topic: 't', status: 'active', milestones });
+      const base = ini([{ id: 'M1', issues: [1], status: 'pending' }, { id: 'M2', issues: [2], status: 'pending' }]);
+      const redesigned = ini([{ id: 'M1', issues: [1], status: 'pending' }, { id: 'M2', issues: [2], status: 'pending' }, { id: 'M3', issues: [3], status: 'pending' }]);
+      const claimed2 = ini([{ id: 'M1', issues: [1], status: 'pending' }, { id: 'M2', issues: [2], status: 'in-flight' }]);
+      expect(merge(base, redesigned, claimed2).milestones).toEqual(redesigned.milestones);
     });
 
     test('one that only one copy has is kept, unless the other removed it', () => {

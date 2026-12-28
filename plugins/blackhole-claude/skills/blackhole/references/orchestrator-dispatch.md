@@ -341,7 +341,7 @@ one `unharnessed-worker.ts` child.
    `docs_governance.enabled` resolves `true`, run
    `bun run --cwd "$BLACKHOLE_PLUGIN_ROOT" "${BLACKHOLE_PLUGIN_ROOT:-${CLAUDE_PLUGIN_ROOT:?blackhole plugin root unset, see blackhole#1269}}"/scripts/stage-document.ts plan --issue <N> --campaign-dir <abs .blackhole>` right after.
 
-A critic that failed or returned no list is `{"critic_status": "not_run", "findings": [], "reason": "<why>"}`: recorded, never blocking, and
+A critic that failed, returned no list or returned `not_read` is `{"critic_status": "not_run", "findings": [], "reason": "<why>"}`: recorded, never blocking, and
 never read as a clean audit.
 
 ## Design-Approval Resume Dispatch (ADR-012 E2.3)
@@ -461,6 +461,7 @@ lease that is not the entry's own (`branch:<ref>`); the branch leg reads the ref
 | `CLAIMED`, `ALREADY-OWN`, `RECLAIMED` (a stale claim taken over), `SKIP` (no lane, `probed: true` and the probe clear, or `probed: false` with no `repo` to read) | dispatch |
 | `HELD` (a live claim of another campaign or lane), `CLOSED` | do not dispatch: `status: blocked`, `notes: another lane: in-progress:<held_by>` (the form `forge-sync` writes). With `state_store: branch` write nothing: the queue is shared, so leave the entry and skip it this wave (`wave-plan` holds a claimed issue from its ref) |
 | `HELD` with `held_by` `open-pr` or `branch:<ref>` | do not dispatch: `status: blocked`, `notes: open PR: <held_by>` |
+| `HELD` with `held_by` `awaiting-acceptance` | do not dispatch and write nothing: the issue waits for the owner (`trusted-authors.md`) |
 | `CAP-REACHED` (open agent PRs at `wave_scheduling.max_open_agent_prs`, default 6, without the drafts an answered owner decision holds) | do not dispatch: keep `ready`; finish or close an open agent PR first (`priority:P0` and fixes to existing open PRs are exempt) |
 | exit 1 (forge failure) | do not dispatch this turn; retry next turn |
 
@@ -495,7 +496,7 @@ An initiative milestone is claimed once, at its plan start (`phase-plan.md` § I
 `bun run "${BLACKHOLE_PLUGIN_ROOT:-${CLAUDE_PLUGIN_ROOT:?blackhole plugin root unset, see blackhole#1269}}"/scripts/initiative-claim.ts --initiative <id> --milestone <M> --campaign-dir .blackhole [--lane <name>]`, which
 wins the claim refs of every issue nobody else holds in one write and labels them `in-progress:<lane>` under the host lane (`--lane`, `catchup.lane`, or `claude` by default); it
 replaces the per-issue claim of § Lane claim and release for those issues. Dispatch the plan, implement and review steps
-only for issues the output lists as `claimed`. Release with
+only for issues the output lists as `claimed`; one under `unaccepted` waits for the owner and stays in the milestone. Release with
 `bun run "${BLACKHOLE_PLUGIN_ROOT:-${CLAUDE_PLUGIN_ROOT:?blackhole plugin root unset, see blackhole#1269}}"/scripts/initiative-claim.ts --initiative <id> --milestone <M> --release --campaign-dir .blackhole [--lane <name>]`
 when the milestone's PR merges or the milestone is abandoned. It also sets the milestone back to `pending` (or to its end
 status when no issue is left) and clears the claim fields of its issues. An issue it lists under `kept` has a worker or an

@@ -6,9 +6,9 @@ import type { GhCommit, GhFile } from './fake-forge-json.ts';
 // Shared state types, row factories, and pure response/state helpers for the e2e fake forge.
 
 /** Keys `mapRestIssue` reads; the fake's rows carry exactly these (contract-tested against a recorded real row). */
-export const ISSUE_ROW_KEYS = ['number', 'title', 'body', 'labels', 'milestone', 'state', 'updated_at', 'assignees'] as const;
+export const ISSUE_ROW_KEYS = ['number', 'title', 'body', 'labels', 'milestone', 'state', 'updated_at', 'assignees', 'user', 'author_association'] as const;
 /** Keys `mapRestPr` reads. A row of the pull list has no `mergeable`: GitHub computes it for the single read only. */
-export const PR_ROW_KEYS = ['number', 'title', 'body', 'head', 'base', 'draft', 'created_at', 'updated_at', 'state', 'merged_at', 'labels', 'mergeable'] as const;
+export const PR_ROW_KEYS = ['number', 'title', 'body', 'head', 'base', 'draft', 'created_at', 'updated_at', 'state', 'merged_at', 'labels', 'mergeable', 'user', 'author_association'] as const;
 
 export type FakeReview = {
   id: number;
@@ -96,6 +96,12 @@ const paddedBody = (body: string | null | undefined, pad?: number): string => {
 /** A deterministic 40-hex head sha, so a rerun opens the same PR. */
 export const shaOf = (seed: string): string => createHash('sha1').update(seed).digest('hex');
 
+/** A row that names no author was filed by the repo's owner; a scenario about another author says so. */
+const authorOf = ({ user, author_association }: Pick<RestIssueRow, 'user' | 'author_association'>): Pick<RestIssueRow, 'user' | 'author_association'> => ({
+  user: user === undefined ? { login: 'e2e' } : user,
+  author_association: author_association === undefined ? 'OWNER' : author_association,
+});
+
 export const issueRow = (partial: ForgeState['issues'][number]): RestIssueRow => ({
   number: partial.number,
   title: partial.title,
@@ -105,6 +111,7 @@ export const issueRow = (partial: ForgeState['issues'][number]): RestIssueRow =>
   state: partial.state ?? 'open',
   updated_at: partial.updated_at ?? FIXED_TIME,
   assignees: partial.assignees ?? [],
+  ...authorOf(partial),
 });
 
 export const prRow = (partial: ForgeState['prs'][number], repo: string): RestPrRow & Required<Pick<RestPrRow, 'base'>> => ({
@@ -120,6 +127,7 @@ export const prRow = (partial: ForgeState['prs'][number], repo: string): RestPrR
   merged_at: partial.merged_at ?? null,
   labels: (partial.labels ?? []).map((l) => (typeof l === 'string' ? { name: l } : l)),
   mergeable: partial.mergeable ?? null,
+  ...authorOf(partial),
 });
 
 /** A pull request the forge still follows: neither closed nor merged. */

@@ -117,6 +117,9 @@ const parseQueueHeader = (q: Record<string, unknown>): { repo: string; merge_com
 const parseExitCodes = (q: Record<string, unknown>): { drift_exit_code: number; transient_exit_code: number | null } => {
   const drift = q.drift_exit_code ?? DEFAULT_DRIFT_EXIT_CODE;
   if (!isExitCode(drift)) throw new Error('queue file drift_exit_code must be an integer in 1..255');
+  if (drift === GATE_TIMEOUT_EXIT_CODE) {
+    throw new Error(`queue file drift_exit_code (${drift}) must not collide with gate timeout (${GATE_TIMEOUT_EXIT_CODE})`);
+  }
   const transient = q.transient_exit_code ?? null;
   if (transient === null) return { drift_exit_code: drift, transient_exit_code: null };
   if (!isExitCode(transient)) throw new Error('queue file transient_exit_code must be an integer in 1..255 or null');

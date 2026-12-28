@@ -26,7 +26,7 @@ const queue = (children: object) => ({
   },
 });
 const forge = (closed: number[] = []): ForgeIssue[] =>
-  [10, 11, 12].map((number) => ({ number, title: `t${number}`, body: 'Pareto: gain=8 effort=2 priority=72', labels: [], milestone: null, state: closed.includes(number) ? 'CLOSED' : 'OPEN' }));
+  [10, 11, 12].map((number) => ({ number, title: `t${number}`, body: 'Pareto: gain=8 effort=2 priority=72', labels: [], milestone: null, authorAssociation: 'OWNER', state: closed.includes(number) ? 'CLOSED' : 'OPEN' }));
 const offered = (q: object, closed: number[] = []) => {
   const synced = syncQueue({ queue: q as never, issues: forge(closed), prs: [], scope: {}, config: {}, now: '2026-12-01T00:00:00Z' }).queue.issues;
   return planWave({ campaigns: [{ repo: 'r', issues: synced }], parallelMax: 4 } as unknown as WaveInput).units.map((u) => u.issue);
