@@ -85,6 +85,28 @@ describe('hasPostAcceptanceAmendmentSection / hasPostAcceptanceAmendmentCitingIs
   test('no section at all does not match', () => {
     expect(hasPostAcceptanceAmendmentCitingIssue(UNAMENDED_ADR, '#712')).toBe(false);
   });
+
+  test('prefix-match discriminator: #7120 does not satisfy a check for #712', () => {
+    const adrCiting7120 = `---\ntype: adr\nstatus: accepted\n---\n\n# ADR-007: Fixture\n\n## Post-acceptance amendments\n\n- 2026-09-02 — #7120 reverses R3′, splitting orchestrator.md.\n`;
+    expect(hasPostAcceptanceAmendmentCitingIssue(adrCiting7120, '#712')).toBe(false);
+    expect(hasPostAcceptanceAmendmentCitingIssue(adrCiting7120, '712')).toBe(false);
+    expect(hasPostAcceptanceAmendmentCitingIssue(adrCiting7120, '#7120')).toBe(true);
+    expect(hasPostAcceptanceAmendmentCitingIssue(adrCiting7120, '7120')).toBe(true);
+  });
+
+  test('matches #712 followed by punctuation or end of text in both #712 and 712 forms', () => {
+    for (const citation of ['#712', '(#712)', '#712.', '#712:']) {
+      const adr = `---\ntype: adr\nstatus: accepted\n---\n\n# ADR-007: Fixture\n\n## Post-acceptance amendments\n\n- 2026-09-02 — ${citation}\n`;
+      expect(hasPostAcceptanceAmendmentCitingIssue(adr, '#712')).toBe(true);
+      expect(hasPostAcceptanceAmendmentCitingIssue(adr, '712')).toBe(true);
+    }
+  });
+
+  test('empty, blank, or bare-# issueRef does not match', () => {
+    expect(hasPostAcceptanceAmendmentCitingIssue(AMENDED_ADR, '')).toBe(false);
+    expect(hasPostAcceptanceAmendmentCitingIssue(AMENDED_ADR, '   ')).toBe(false);
+    expect(hasPostAcceptanceAmendmentCitingIssue(AMENDED_ADR, '#')).toBe(false);
+  });
 });
 
 describe('findDeclaredSupersessionViolations (leg 1)', () => {
