@@ -19,11 +19,11 @@ describe('mutate', () => {
     expect((effects as { summary: { forgeWrites: unknown[] } }).summary.forgeWrites).toEqual([]);
   });
 
-  it('keeps lines that are not JSON while rewriting the result', () => {
-    const jsonl = `raw line\n${JSON.stringify({ type: 'result', result: '{"status":1}' })}\n`;
+  it('keeps lines that are not JSON objects while rewriting the result', () => {
+    const jsonl = `raw line\nnull\n[1,2]\n${JSON.stringify({ type: 'result', result: '{"status":1}' })}\n`;
     const out = mutate('validWorkerJson', { jsonl }).jsonl.split('\n').filter(Boolean);
-    expect(out[0]).toBe('raw line');
-    expect(JSON.parse(out[1]).result).toBe('not json at all');
+    expect(out.slice(0, 3)).toEqual(['raw line', 'null', '[1,2]']);
+    expect(JSON.parse(out[3]).result).toBe('not json at all');
   });
 });
 

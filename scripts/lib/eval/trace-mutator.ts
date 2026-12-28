@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import { ASSERTIONS, type AssertionContext, type AssertionDef } from './assertions.ts';
+import { parseJsonlObject } from './jsonl.ts';
 import type { EffectsDocument } from './types.ts';
 
 export const MUTATOR_ARGS: Record<string, unknown[]> = {
@@ -21,13 +22,7 @@ const parseRecords = (jsonl: string): Array<JsonRecord | string> =>
   jsonl
     .split('\n')
     .filter((l) => l.trim())
-    .map((l) => {
-      try {
-        return JSON.parse(l) as JsonRecord;
-      } catch {
-        return l;
-      }
-    });
+    .map((l) => parseJsonlObject(l) ?? l);
 
 const dumpRecords = (records: Array<JsonRecord | string>): string =>
   `${records.map((r) => (typeof r === 'string' ? r : JSON.stringify(r))).join('\n')}\n`;

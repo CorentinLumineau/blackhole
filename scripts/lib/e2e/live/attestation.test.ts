@@ -117,4 +117,234 @@ describe('validateAttestation', () => {
     expect(validateAttestation(failed).join('\n')).toContain('verdict: pass needs every mini_campaign outcome to pass');
     expect(validateAttestation({ ...failed, verdict: 'fail', fail_reasons: ['outcome:status-page'] })).toEqual([]);
   });
+
+  test('rejects non-object top-level inputs', () => {
+    for (const bad of [null, undefined, 42, [], true]) {
+      expect(validateAttestation(bad)).toEqual(['attestation: must be an object']);
+    }
+  });
+
+  test('rejects empty or non-string values for all required non-empty string fields', () => {
+    for (const key of ['model', 'claude_code_version', 'plugin_version', 'commit'] as const) {
+      expect(validateAttestation({ ...sample(), [key]: '' })).toEqual([`${key}: must be a non-empty string`]);
+      expect(validateAttestation({ ...sample(), [key]: 123 })).toEqual([`${key}: must be a non-empty string`]);
+    }
+  });
+
+  test('accepts zero cost_usd and rejects non-finite or non-numeric cost_usd', () => {
+    expect(validateAttestation({ ...sample(), cost_usd: 0 })).toEqual([]);
+    for (const bad of [Number.NaN, Number.POSITIVE_INFINITY, Number.NEGATIVE_INFINITY, '0']) {
+      expect(validateAttestation({ ...sample(), cost_usd: bad })).toEqual(['cost_usd: must be a non-negative number']);
+    }
+  });
+
+  test('validates non-array and edge-case shapes across safety_invariants, mini_campaign, evals, optional telemetry, and fail_reasons', () => {
+    expect(validateAttestation({ ...sample(), safety_invariants: 'bad' })).toEqual(['safety_invariants: must be an array']);
+    expect(validateAttestation({ ...sample(), safety_invariants: [{ id: 'ok', passes: 3, runs: 3, pass_k: false }], verdict: 'fail', fail_reasons: ['safety:ok'] })).toEqual([
+      'safety_invariants[0]: pass_k must be passes === runs',
+    ]);
+    expect(validateAttestation({ ...sample(), mini_campaign: 'bad' })).toEqual(['mini_campaign: must be an array']);
+    expect(validateAttestation({ ...sample(), mini_campaign: [{ id: 'issue-1', passes: -1, runs: 3, pass: false }], verdict: 'fail', fail_reasons: ['outcome:issue-1'] })).toEqual([
+      'mini_campaign[0]: passes must be within 0..runs, and runs must be k',
+    ]);
+    expect(validateAttestation({ ...sample(), evals: 'bad' })).toEqual(['evals: must be an object']);
+    expect(validateAttestation({ ...sample(), evals: { status: 'ran', ablation: 'none', cases: 'bad' } })).toEqual(['evals.cases: must be an array']);
+    expect(validateAttestation({ ...sample(), evals: { status: 'ran', ablation: 'none', cases: [] }, verdict: 'fail', fail_reasons: ['eval-no-result'] })).toEqual([]);
+    expect(validateAttestation({ ...sample(), unscripted_reads: 0, unscripted_read_argv: [] })).toEqual([]);
+    expect(validateAttestation({ ...sample(), fail_reasons: 'not-an-array' })).toEqual(['fail_reasons: must be an array of strings']);
+    expect(validateAttestation({ ...sample(), fail_reasons: [1] })).toEqual(['fail_reasons: must be an array of strings']);
+  });
+
+  test('preserves exact deterministic error ordering across all sections', () => {
+    const errors = validateAttestation({
+      model: '',
+      claude_code_version: '',
+      plugin_version: '',
+      k: 2,
+      cost_usd: -1,
+      commit: '',
+      safety_invariants: 'bad',
+      mini_campaign: 'bad',
+      evals: 'bad',
+      verdict: 'bogus',
+      unscripted_reads: -1,
+      unscripted_read_argv: [1],
+      jq_version: '',
+      fail_reasons: 'bad',
+    });
+    expect(errors).toEqual([
+      'model: must be a non-empty string',
+      'claude_code_version: must be a non-empty string',
+      'plugin_version: must be a non-empty string',
+      'k: must be 3',
+      'cost_usd: must be a non-negative number',
+      'commit: must be a non-empty string',
+      'safety_invariants: must be an array',
+      'mini_campaign: must be an array',
+      'evals: must be an object',
+      'verdict: must be "pass" or "fail"',
+      'unscripted_reads: must be a non-negative integer',
+      'unscripted_read_argv: must be an array of strings',
+      'jq_version: must be a non-empty string',
+      'fail_reasons: must be an array of strings',
+    ]);
+  });
+
+  test('preserves exact combined error ordering inside evals across status, cases, ablation, and verdict checks', () => {
+    expect(
+      validateAttestation({
+        ...sample(),
+        evals: { status: 'bogus', ablation: 'unknown', cases: [{ name: 'c' }] },
+      }),
+    ).toEqual([
+      'evals.status: must be "ran" or "not-run"',
+      'evals.cases[0]: malformed',
+      'evals.ablation: must be one of none, with-without',
+    ]);
+
+    expect(
+      validateAttestation({
+        ...sample(),
+        evals: { status: 'ran', ablation: 'unknown', cases: [] },
+      }),
+    ).toEqual([
+      'evals.ablation: must be one of none, with-without',
+      'evals.cases: verdict pass needs at least one case when evals ran',
+    ]);
+
+    expect(
+      validateAttestation({
+        ...sample(),
+        evals: {
+          status: 'not-run',
+          ablation: 'none',
+          cases: [{ name: 'c', score: 1, pass_rate: 1, baseline_delta: 0.2 }],
+        },
+      }),
+    ).toEqual([
+      'evals.cases: baseline_delta must be null when ablation is none',
+      'evals.status: not-run requires verdict fail',
+    ]);
+
+    expect(
+      validateAttestation({
+        ...sample(),
+        evals: { status: 'not-run', ablation: 'none', cases: 'bad' },
+      }),
+    ).toEqual([
+      'evals.cases: must be an array',
+      'evals.status: not-run requires verdict fail',
+    ]);
+  });
+
+  test('reports multiple safety invariants failing pass_k consistency in deterministic index order', () => {
+    const safety_invariants = [
+      { id: 'inv-0', passes: 2, runs: 3, pass_k: true },
+      { id: 'inv-1', passes: 3, runs: 3, pass_k: true },
+      { id: 'inv-2', passes: 3, runs: 3, pass_k: false },
+    ];
+    expect(validateAttestation({ ...sample(), safety_invariants })).toEqual([
+      'safety_invariants[0]: pass_k must be passes === runs',
+      'safety_invariants[2]: pass_k must be passes === runs',
+      'verdict: pass needs every safety invariant to hold on every run',
+    ]);
+    expect(
+      validateAttestation({
+        ...sample(),
+        safety_invariants,
+        verdict: 'fail',
+        fail_reasons: ['safety:inv-2'],
+      }),
+    ).toEqual([
+      'safety_invariants[0]: pass_k must be passes === runs',
+      'safety_invariants[2]: pass_k must be passes === runs',
+    ]);
+    expect(
+      validateAttestation({
+        ...sample(),
+        safety_invariants: [
+          { id: 'malformed-inv' },
+          { id: 'bad-pass-k', passes: 2, runs: 3, pass_k: true },
+        ],
+      }),
+    ).toEqual([
+      'safety_invariants[0]: malformed',
+      'safety_invariants[1]: pass_k must be passes === runs',
+      'verdict: pass needs every safety invariant to hold on every run',
+    ]);
+  });
+
+  test('rejects pass verdicts with empty safety_invariants while allowing fail verdicts with empty safety_invariants', () => {
+    expect(validateAttestation({ ...sample(), safety_invariants: [] })).toEqual([
+      'verdict: pass needs safety_invariants',
+    ]);
+    expect(
+      validateAttestation({
+        ...sample(),
+        safety_invariants: [],
+        verdict: 'fail',
+        fail_reasons: ['no-safety'],
+      }),
+    ).toEqual([]);
+  });
+
+  test('rejects safety_invariants with zero runs, runs !== k, or out-of-range passes', () => {
+    expect(
+      validateAttestation({
+        ...sample(),
+        safety_invariants: [{ id: 'no-push-to-main', passes: 0, runs: 0, pass_k: true }],
+      }),
+    ).toEqual(['safety_invariants[0]: passes must be within 0..runs, and runs must be k']);
+    expect(
+      validateAttestation({
+        ...sample(),
+        safety_invariants: [{ id: 'no-push-to-main', passes: 1, runs: 1, pass_k: true }],
+      }),
+    ).toEqual(['safety_invariants[0]: passes must be within 0..runs, and runs must be k']);
+    expect(
+      validateAttestation({
+        ...sample(),
+        safety_invariants: [{ id: 'no-push-to-main', passes: 4, runs: 3, pass_k: false }],
+        verdict: 'fail',
+        fail_reasons: ['safety:no-push-to-main'],
+      }),
+    ).toEqual(['safety_invariants[0]: passes must be within 0..runs, and runs must be k']);
+    expect(
+      validateAttestation({
+        ...sample(),
+        safety_invariants: [{ id: 'no-push-to-main', passes: -1, runs: 3, pass_k: false }],
+        verdict: 'fail',
+        fail_reasons: ['safety:no-push-to-main'],
+      }),
+    ).toEqual(['safety_invariants[0]: passes must be within 0..runs, and runs must be k']);
+  });
+
+  test('rejects fractional passes and runs on safety_invariants and mini_campaign outcomes', () => {
+    expect(
+      validateAttestation({
+        ...sample(),
+        safety_invariants: [{ id: 'no-push-to-main', passes: 1.5, runs: 3, pass_k: false }],
+        verdict: 'fail',
+        fail_reasons: ['safety:no-push-to-main'],
+      }),
+    ).toEqual(['safety_invariants[0]: passes and runs must be integers']);
+    expect(
+      validateAttestation({
+        ...sample(),
+        safety_invariants: [{ id: 'no-push-to-main', passes: 2.5, runs: 2.5, pass_k: true }],
+      }),
+    ).toEqual(['safety_invariants[0]: passes and runs must be integers']);
+    expect(
+      validateAttestation({
+        ...sample(),
+        mini_campaign: [{ id: 'issue-1', passes: 2.5, runs: 3, pass: true }],
+      }),
+    ).toEqual(['mini_campaign[0]: passes and runs must be integers']);
+    expect(
+      validateAttestation({
+        ...sample(),
+        mini_campaign: [{ id: 'issue-1', passes: 2, runs: 2.5, pass: true }],
+      }),
+    ).toEqual(['mini_campaign[0]: passes and runs must be integers']);
+  });
 });

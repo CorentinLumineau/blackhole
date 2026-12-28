@@ -102,9 +102,15 @@ export const ledgerRowsFor = (findings: AuditFinding[], ret: Pick<AuditorReturn,
   return mapToLedgerRows(findings.filter((f) => fresh.has(f.id)), { issue_ref: ret.issue, pr_ref: ret.pr?.number ?? null, phase: 'hunt', now });
 };
 
+const assertPositiveRun = (run: number): void => {
+  if (!Number.isSafeInteger(run) || run < 1) throw new Error(`audit run number must be a positive integer, got ${String(run)}`);
+};
+
 /** `documentation/audits/<dimension>/run-<N>/` from the contract's pattern. */
-export const reportDir = (contract: AuditContract, dimension: string, run: number): string =>
-  contract.report_path_pattern.replace('<dimension>', dimension).replace('<N>', String(run));
+export const reportDir = (contract: AuditContract, dimension: string, run: number): string => {
+  assertPositiveRun(run);
+  return contract.report_path_pattern.replace('<dimension>', dimension).replace('<N>', String(run));
+};
 
 export type RunAuditInput = {
   issue: AuditRouteIssue;
@@ -132,6 +138,7 @@ const reportDocument = (c: AuditContract, t: AuditTarget, now: Date, body: strin
  * write happens.
  */
 export const runAudit = async (input: RunAuditInput, ops: AuditOps, contract: AuditContract = loadContract()): Promise<AuditorReturn> => {
+  assertPositiveRun(input.run);
   const validated = validateFindingsEnvelope(input.envelope, contract);
   if (!validated.ok) throw new Error(`findings envelope rejected: ${validated.errors.join('; ')}`);
   const target = resolveAuditTarget(input.issue, input.configRepo, contract);

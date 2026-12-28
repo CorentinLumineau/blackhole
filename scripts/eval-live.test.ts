@@ -173,3 +173,43 @@ describe('#3278 eval-live verifies the plugin build once before the trial loop',
     expect(recordCalls).toEqual([]);
   });
 });
+
+describe('#3787 eval-live runCli rejects valueless, blank, and positional arguments', () => {
+  const unexpectedRunner = (seen: ClaudeRunRequest[]) => (req: ClaudeRunRequest) => {
+    seen.push(req);
+    throw new Error('runner must not be called for invalid CLI arguments');
+  };
+
+  it.each([
+    ['valueless --fixtures at end', ['--fixtures'], '--fixtures requires a value'],
+    ['valueless --k at end', ['--k'], '--k requires a value'],
+    ['valueless --repo-root at end', ['--repo-root'], '--repo-root requires a value'],
+    ['valueless --effort at end', ['--effort'], '--effort requires a value'],
+    ['valueless --fixtures before --k', ['--fixtures', '--k', '1'], '--fixtures requires a value'],
+    ['valueless --k before --fixtures', ['--k', '--fixtures', ROUTER], '--k requires a value'],
+    ['valueless --repo-root before --fixtures', ['--repo-root', '--fixtures', ROUTER], '--repo-root requires a value'],
+    ['valueless --effort before --fixtures', ['--effort', '--fixtures', ROUTER], '--effort requires a value'],
+    ['repeated valueless --k before valid --k', ['--k', '--k', '1', '--fixtures', ROUTER], '--k requires a value'],
+    ['blank --repo-root', ['--repo-root', '', '--fixtures', ROUTER], '--repo-root requires a non-empty value'],
+    ['whitespace --repo-root', ['--repo-root', '   ', '--fixtures', ROUTER], '--repo-root requires a non-empty value'],
+    ['blank --fixtures', ['--fixtures', ''], '--fixtures requires at least one non-empty fixture id'],
+    ['whitespace --fixtures', ['--fixtures', '   '], '--fixtures requires at least one non-empty fixture id'],
+    ['comma-only --fixtures', ['--fixtures', ' , '], '--fixtures requires at least one non-empty fixture id'],
+    ['standalone --', ['--'], 'Unexpected argument: --'],
+    ['trailing --', ['--fixtures', ROUTER, '--'], 'Unexpected argument: --'],
+    ['-- followed by positional', ['--fixtures', ROUTER, '--', 'extra'], 'Unexpected argument: --'],
+    ['bare positional argument', ['extra'], 'Unexpected argument: extra'],
+    ['trailing positional argument', ['--fixtures', ROUTER, 'extra'], 'Unexpected argument: extra'],
+  ])('exits 2 without running trials for %s', async (_label, argv, expectedError) => {
+    const seen: ClaudeRunRequest[] = [];
+    const err = spyOn(console, 'error').mockImplementation(() => {});
+    try {
+      const code = await runCli(argv, { runner: unexpectedRunner(seen), skipAuthCheck: true });
+      expect(code).toBe(2);
+      expect(seen).toEqual([]);
+      expect(String(err.mock.calls[0]?.[0])).toContain(expectedError);
+    } finally {
+      err.mockRestore();
+    }
+  });
+});

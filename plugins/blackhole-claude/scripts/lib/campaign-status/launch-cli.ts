@@ -118,7 +118,7 @@ function readCatchup(config: Record<string, unknown>, host: ReturnType<typeof re
       config,
       source: reading.source,
       budget,
-      catchup: { floor: floorPct ?? 100, preset, parallelMax: flags.parallelMax },
+      catchup: { floor: floorPct ?? 100, preset, parallelMax: flags.parallelMax, pinned: flags.floorPct !== null },
     });
     const overridden = (['floorPct', 'weeklyTarget', 'fiveHourTarget', 'noSpawnAt', 'stopWorkersAt', 'lane', 'parallelMax'] as const)
       .filter((k) => flags[k] !== null)

@@ -83,8 +83,10 @@ const logLines = (log: string): string[] => log.split(/\r?\n/).map(stripLogPrefi
 function preamble(lines: string[]): { header: number; end: number } {
   const first = lines.findIndex((l) => l.trim() !== '');
   if (first < 0 || !RUN_LINE.test(lines[first])) return { header: -1, end: 0 };
-  const endGroup = lines.findIndex((l, i) => i > first && END_GROUP.test(l));
-  if (endGroup >= 0) return { header: first, end: endGroup + 1 };
+  if (lines[first].startsWith('##[group]')) {
+    const endGroup = lines.findIndex((l, i) => i > first && END_GROUP.test(l));
+    if (endGroup >= 0) return { header: first, end: endGroup + 1 };
+  }
   let i = first + 1;
   while (i < lines.length && ECHOED_SETTING.test(lines[i])) i++;
   return { header: first, end: i };

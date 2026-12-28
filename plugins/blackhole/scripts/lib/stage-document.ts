@@ -8,6 +8,7 @@ import { resolveDocContract } from './doc-contract.ts';
 import { unquote } from './doc-status-vocabulary.ts';
 import { readJsonFile } from './fs.ts';
 import { parseMemberCriteria } from './member-criteria.ts';
+import { planPackageRoot } from './plan-touch-paths.ts';
 import { appendManifestEntry } from './stage-manifest.ts';
 
 /**
@@ -117,9 +118,8 @@ export function issueTitle(campaignDir: string, issue: number, given?: string): 
 /** Stages `plans/issue-<N>.md`. A plan of a sub-package that keeps its own `documentation/` goes there. */
 export function stagePlan(ctx: Context, title: string): Staged {
   const content = read(path.join(ctx.campaignDir, 'plans', `issue-${ctx.issue}.md`));
-  const fields = parseFrontmatterFields(parseMdFrontmatter(content).frontmatter);
-  const root = unquote(fields.package_root ?? '').replace(/^\.?\/+|\/+$/g, '');
-  const own = root !== '' && root !== 'null' && fs.existsSync(path.join(ctx.repoRoot, root, 'documentation'));
+  const root = planPackageRoot(content);
+  const own = root !== '' && fs.existsSync(path.join(ctx.repoRoot, root, 'documentation'));
   const target_path = own ? `${root}/${planTargetPath(title, ctx.issue)}` : planTargetPath(title, ctx.issue);
   if (!isCarryTargetAllowed(target_path, own ? root : undefined)) throw new Error(`package_root ${JSON.stringify(root)} is not a directory a document can land in`);
   const durable = withLifecycle(content, ctx.repoRoot, ctx.now.slice(0, 10), { type: 'plan', summary: title, review_trigger: `on issue-close #${ctx.issue}`, extra: { issue: `"#${ctx.issue}"` } });

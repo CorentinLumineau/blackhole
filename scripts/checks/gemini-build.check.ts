@@ -1,6 +1,6 @@
 import * as fs from 'fs';
 import * as path from 'path';
-import { root, read, type CheckResult } from './check-utils.ts';
+import { root, type CheckResult } from './check-utils.ts';
 import {
   AGENTS_BUILD_ROOT,
   AGENTS_BUILD_AGENT_DIR,
@@ -13,7 +13,7 @@ import {
   antigravityPluginRuntimeErrors,
 } from '../lib/build/antigravity-plugin-runtime.ts';
 import { distributionTreeErrors, validatePluginTreeShape } from '../tree-shape.ts';
-import { listFiles, leakedPlatformConditionalMarkers, runFullBuildOnce, walkMdFiles } from '../lib/check-common.ts';
+import { leakedPlatformConditionalMarkers, runFullBuildOnce, walkMdFilesAbs } from '../lib/check-common.ts';
 
 // ADR-007 T5/R2' — gemini-build.check.ts: Gemini/Antigravity workspace compile outputs and
 // distribution bundle shape — matches verify.gemini-build.test.ts.
@@ -41,16 +41,19 @@ export const evaluateAntigravityRules = (destRoot: string, treePrefix: string): 
 };
 
 // V-GEMINI-01: Gemini/Antigravity compile outputs are complete and platform-clean
-const checkGeminiBuild = (): CheckResult => {
-  if (process.env.VERIFY_SKIP_BUILD !== '1') {
+export const checkGeminiBuild = (repoRoot: string = root): CheckResult => {
+  if (repoRoot === root && process.env.VERIFY_SKIP_BUILD !== '1') {
     const build = runFullBuildOnce();
     if (!build.ok) {
       return { id: 'V-GEMINI-01', ok: false, detail: `build failed: ${build.output}` };
     }
   }
 
-  const workspaceAgents = listFiles(path.join(AGENTS_BUILD_ROOT, 'agents'));
-  const agentFiles = workspaceAgents.filter((f) => AGENT_MD_FILES.has(f));
+  const buildRoot = path.join(repoRoot, AGENTS_BUILD_ROOT);
+  const agentsDir = path.join(buildRoot, 'agents');
+  const agentFiles = fs.existsSync(agentsDir)
+    ? fs.readdirSync(agentsDir).filter((f) => AGENT_MD_FILES.has(f))
+    : [];
   const errors: string[] = [];
   // Expected count derives from AGENT_MD_FILES (build.ts's AGENT_NAMES-derived SSOT), never a
   // hardcoded literal — the next agent addition must not re-trip this check (issue #199).
@@ -60,26 +63,30 @@ const checkGeminiBuild = (): CheckResult => {
 
   errors.push(
     ...validatePluginTreeShape(
-      path.join(root, AGENTS_BUILD_ROOT),
-      path.join(root, '.gemini-plugin', 'plugin.json'),
+      buildRoot,
+      path.join(repoRoot, '.gemini-plugin', 'plugin.json'),
       { treePrefix: `${AGENTS_BUILD_AGENT_DIR}/`, manifest: '.gemini-plugin/plugin.json' },
       RULES_LIST,
     ),
-    ...evaluateAntigravityRules(path.join(root, AGENTS_BUILD_ROOT), `${AGENTS_BUILD_AGENT_DIR}/`),
+    ...evaluateAntigravityRules(buildRoot, `${AGENTS_BUILD_AGENT_DIR}/`),
   );
 
-  for (const rel of walkMdFiles(AGENTS_BUILD_ROOT)) {
-    const content = read(rel);
+  for (const abs of walkMdFilesAbs(buildRoot)) {
+    const content = fs.readFileSync(abs, 'utf-8');
     const leaked = leakedPlatformConditionalMarkers(content, 'gemini');
     if (leaked.length) {
+      const rel = path.relative(repoRoot, abs).split(path.sep).join('/');
       errors.push(`${rel}: contains raw platform conditional (${leaked.join(', ')})`);
     }
   }
 
-  const protocol = read(path.join(AGENTS_BUILD_ROOT, 'rules', 'blackhole-protocol.md'));
-  const entryMatch = protocol.match(/## Entry\n([\s\S]*?)\n## Five phases/);
-  if (!entryMatch || !/Multitask|coordinator/i.test(entryMatch[1])) {
-    errors.push('blackhole-protocol.md Entry section missing Multitask/gemini content');
+  const protocolPath = path.join(buildRoot, 'rules', 'blackhole-protocol.md');
+  if (fs.existsSync(protocolPath)) {
+    const protocol = fs.readFileSync(protocolPath, 'utf-8');
+    const entryMatch = protocol.match(/## Entry\n([\s\S]*?)\n## Five phases/);
+    if (!entryMatch || !/Multitask|coordinator/i.test(entryMatch[1])) {
+      errors.push('blackhole-protocol.md Entry section missing Multitask/gemini content');
+    }
   }
 
   if (errors.length) return { id: 'V-GEMINI-01', ok: false, detail: errors.join('; ') };

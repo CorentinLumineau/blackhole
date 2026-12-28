@@ -100,7 +100,13 @@ export function checkGroupPlan(input: { planText: string; members: number[]; siz
       add('missing-member', `issue ${tag(member)} is a group member but has no ### ${tag(member)} block`);
     }
   }
+  const seen = new Set<number>();
   for (const block of blocks) {
+    if (seen.has(block.member)) {
+      add('extra-member', `duplicate ### ${tag(block.member)} block`);
+      continue;
+    }
+    seen.add(block.member);
     if (!members.includes(block.member)) {
       add('extra-member', `### ${tag(block.member)} is not a member of this group`);
     }
@@ -119,7 +125,7 @@ export function checkGroupPlan(input: { planText: string; members: number[]; siz
     loc: written.loc,
     files: written.files,
     domains: written.domains,
-    issues: blocks.length,
+    issues: seen.size,
     criteria: blocks.reduce((sum, b) => sum + b.criteria.length, 0),
   };
   for (const key of SIZE_KEYS) {

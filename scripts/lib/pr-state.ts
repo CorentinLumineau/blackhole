@@ -58,17 +58,29 @@ export function supersededBy(pr: ForgePr, issues: Issues, lane?: string | null):
 export const isSupersededAndQuiet = (pr: ForgePr, view: PrView): boolean =>
   prStateOf(pr, view) === 'superseded' && isClaimStale({ updatedAt: pr.updatedAt, activityAt: pr.createdAt, now: view.now, leaseHours: DEFAULT_CLAIM_LEASE_HOURS });
 
+const prVerdict = (entries: QueueIssue[]) => {
+  const facts = entries.flatMap((e) => (e.pr_facts?.verdict ? [e.pr_facts.verdict] : []));
+  if (facts.length) return facts.find((v) => v !== 'LGTM') ?? 'LGTM';
+  const dated = entries.filter((e) => e.last_review);
+  if (!dated.length) return null;
+  const maxAt = Math.max(...dated.map((e) => Date.parse(e.last_review!.at) || 0));
+  const latest = dated.filter((e) => (Date.parse(e.last_review!.at) || 0) === maxAt);
+  const verdicts = latest.map(reviewVerdict).filter((v): v is NonNullable<typeof v> => v !== null);
+  return verdicts.find((v) => v !== 'LGTM') ?? verdicts[0] ?? null;
+};
+
 /** The state of `pr`. A hold wins over all but the end, so nothing that waits on a person is ever read as abandoned. */
 export function prStateOf(pr: ForgePr, view: PrView): PrState {
   if (pr.state === 'MERGED') return 'merged';
   if (pr.state === 'CLOSED') return 'closed';
   if (view.held.has(pr.number)) return 'held';
   if (supersededBy(pr, view.issues, view.lane) !== null) return 'superseded';
-  const entry = liveEntriesOf(pr, view.issues)[0];
-  if (entry?.dispatch) return entry.dispatch.step === 'review' ? 'in-review' : 'open';
+  const entries = liveEntriesOf(pr, view.issues);
+  const dispatches = entries.flatMap((e) => (e.dispatch ? [e.dispatch] : []));
+  if (dispatches.length) return dispatches.some((d) => d.step === 'review') ? 'in-review' : 'open';
   if (isClaimStale({ updatedAt: pr.updatedAt, activityAt: pr.createdAt, now: view.now, leaseHours: STALE_PR_HOURS })) return 'stale';
-  if (pr.mergeable === false || /\bci-red\b/.test(entry?.notes ?? '')) return 'checks-failing';
-  const verdict = entry ? reviewVerdict(entry) : null;
+  if (pr.mergeable === false || entries.some((e) => /\bci-red\b/.test(e.notes ?? ''))) return 'checks-failing';
+  const verdict = prVerdict(entries);
   if (verdict === 'LGTM') return 'mergeable';
   return verdict === null ? 'open' : 'changes-requested';
 }

@@ -56,8 +56,9 @@ export const planRecordGroup = ({ queue, receipt, campaignDir, now }: RecordGrou
 
   let written = changed.length > 0;
   for (const unit of receipt.units) {
-    if (!Array.isArray(unit.members) || unit.members.length < 2) continue;
+    if (!Array.isArray(unit.members)) continue;
     const members = ascending(unit.members);
+    if (members.length < 2) continue;
     const lead = members[0];
     if (!keyed(unit.id, lead)) return { ok: false, reason: `receipt unit ${unit.id} is not keyed on its lead #${lead}` };
     const fields = { group_id: `grp-${lead}`, group_lead: lead, group_members: members };

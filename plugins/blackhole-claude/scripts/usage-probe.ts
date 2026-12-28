@@ -67,8 +67,9 @@ export const eventsToRateLimits = (raw: string, now: number): { limits: RateLimi
     if (!isObject(windows)) continue;
     for (const name of WINDOWS) {
       const w = windows[name];
-      if (w === undefined) continue;
-      const { utilization, resetsAt } = w as { utilization?: unknown; resetsAt?: unknown };
+      if (w === null || w === undefined) continue;
+      if (!isObject(w)) throw new Error(`${name} must be an object`);
+      const { utilization, resetsAt } = w;
       if (typeof utilization !== 'number' || !(utilization >= 0 && utilization <= 1)) {
         throw new Error(`${name}.utilization must be a number 0-1`);
       }

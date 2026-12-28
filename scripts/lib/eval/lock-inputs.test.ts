@@ -227,4 +227,72 @@ describe('hashFile & composeAgentDoc', () => {
     expect(composed).not.toContain('{{INCLUDE:');
     expect(cache.composedAgents.get('src/agents/reviewer.md')).toBe(composed);
   });
+
+  it('expands {{INCLUDE:<dir>/*}} markers for declared sites under an external repoRoot (#3529)', () => {
+    withTempRepo((dir) => {
+      writeFile(
+        dir,
+        `${INLINED_AUDITS_DIR}/02-ux.md`,
+        '---\nsection: UX Audit\nvcodes: [V-UX-01]\n---\n### UX Audit\nFlag placeholder copy (V-UX-01).\n',
+      );
+      writeFile(
+        dir,
+        `${INLINED_AUDITS_DIR}/01-security.md`,
+        '---\nsection: Security Audit\nvcodes: [V-SEC-01]\n---\n### Security Audit\nReject raw SQL (V-SEC-01).\n',
+      );
+      writeFile(
+        dir,
+        'src/agents/reviewer.md',
+        '# Reviewer\n\n## Audits\n{{INCLUDE:references/audits/*}}\n',
+      );
+
+      const composed = composeAgentDoc(dir, 'src/agents/reviewer.md');
+      expect(composed).not.toContain('{{INCLUDE:');
+      expect(composed).not.toContain('vcodes: [V-SEC-01]');
+      expect(composed).toContain('### Security Audit\nReject raw SQL (V-SEC-01).');
+      expect(composed).toContain('### UX Audit\nFlag placeholder copy (V-UX-01).');
+      expect(composed.indexOf('### Security Audit')).toBeLessThan(composed.indexOf('### UX Audit'));
+
+      // Downstream scoped section extraction sees the inlined h3 sections and detects edits
+      const owning = owningModulesForRow('V-SEC-01', scanAuditModules(dir));
+      const scopedBefore = extractScopedComposedSections(composed, ['V-SEC-01'], owning);
+      expect(scopedBefore).toContain('### Security Audit');
+      expect(scopedBefore).toContain('Reject raw SQL (V-SEC-01).');
+      expect(scopedBefore).not.toContain('### UX Audit');
+
+      writeFile(
+        dir,
+        `${INLINED_AUDITS_DIR}/01-security.md`,
+        '---\nsection: Security Audit\nvcodes: [V-SEC-01]\n---\n### Security Audit\nReject raw SQL and string interpolation (V-SEC-01).\n',
+      );
+      const composedAfter = composeAgentDoc(dir, 'src/agents/reviewer.md');
+      const scopedAfter = extractScopedComposedSections(composedAfter, ['V-SEC-01'], owning);
+      expect(scopedAfter).not.toBe(scopedBefore);
+      expect(scopedAfter).toContain('string interpolation');
+
+      // Relative repoRoot path also resolves and expands identically
+      const relRepoRoot = path.relative(process.cwd(), dir);
+      expect(composeAgentDoc(relRepoRoot, 'src/agents/reviewer.md')).toBe(composedAfter);
+    });
+  });
+
+  it('keeps the declared-site gate and fail-loud missing-dir behavior for external repoRoots (#3529)', () => {
+    withTempRepo((dir) => {
+      writeFile(
+        dir,
+        `${INLINED_AUDITS_DIR}/01-security.md`,
+        '### Security Audit\nReject raw SQL (V-SEC-01).\n',
+      );
+      // Undeclared site must NOT expand even when the target directory exists
+      const rawWorker = '# Worker\n{{INCLUDE:references/audits/*}}\n';
+      writeFile(dir, 'src/agents/worker.md', rawWorker);
+      expect(composeAgentDoc(dir, 'src/agents/worker.md')).toBe(rawWorker);
+
+      // Declared site pointing at a missing include directory must throw loudly with external-root-relative path
+      writeFile(dir, 'src/agents/reviewer.md', '# Reviewer\n{{INCLUDE:references/missing-dir/*}}\n');
+      expect(() => composeAgentDoc(dir, 'src/agents/reviewer.md')).toThrow(
+        /in src\/agents\/reviewer\.md names a directory that does not exist or has zero \.md files: references\/missing-dir/,
+      );
+    });
+  });
 });

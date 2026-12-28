@@ -88,6 +88,20 @@ describe('parseRequireFieldKeys', () => {
     const keys = parseRequireFieldKeys(ROUTER_SNIPPET);
     expect(keys.has('status')).toBe(false);
   });
+
+  test('extracts route-level requireEnumField keys alongside requireField keys', () => {
+    const snippet = `
+export function validateRoute(route: unknown, path: string): string[] {
+  const errors: string[] = [];
+  requireField(errors, route, 'needs_split', isBoolean, 'boolean');
+  requireEnumField(errors, route, 'task_type', TASK_TYPES);
+  requireEnumField(errors, route, 'plan_mode', PLAN_MODES);
+  return errors;
+}
+`;
+    const keys = parseRequireFieldKeys(snippet);
+    expect(keys).toEqual(new Set(['needs_split', 'task_type', 'plan_mode']));
+  });
 });
 
 describe('parseRouteTypeKeys', () => {

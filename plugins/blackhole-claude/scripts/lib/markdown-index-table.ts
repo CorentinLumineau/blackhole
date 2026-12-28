@@ -297,13 +297,14 @@ export const readIndexColumns = (
 // ADR-style header (mercure `ADR | Title | Status | Date`, invest adds `Traceability`) is keyed
 // by the linked filename, or by the bare `ADR-NNN` id when the cell has no link, and its status
 // is the cell's leading word lowercased, past any `*`/`_`/backtick emphasis
-// (`**Superseded by ADR-003**` reads `superseded`).
+// (`**Superseded by ADR-003**` reads `superseded`). Both schemas unwrap markdown links via
+// canonicalIndexPath (handling filenames containing `)`) and strip leading path prefixes via
+// path.posix.basename so link-wrapped and bare rows key identically.
 export const parseDecisionsIndexStatusMap = (indexContent: string): Map<string, string> => {
   const rows = new Map<string, string>();
   if (isAdrIndexHeader(indexContent)) {
     for (const { key, value } of readIndexColumns(indexContent, 'adr', 'status')) {
-      const link = key.match(/^\[[^\]]*\]\(([^)]*)\)$/);
-      const target = link ? path.basename(link[1]) : key;
+      const target = path.posix.basename(canonicalIndexPath(key));
       const id = target.match(/^ADR-\d+(?:-[^\s]*\.md)?/)?.[0];
       if (!id) continue;
       rows.set(id, (value.match(/^[\s*_`]*([A-Za-z]+)/)?.[1] ?? value).toLowerCase());
@@ -311,8 +312,9 @@ export const parseDecisionsIndexStatusMap = (indexContent: string): Map<string, 
     return rows;
   }
   for (const { key, value } of readIndexColumns(indexContent, 'path', 'status')) {
-    if (!key.startsWith('ADR-')) continue;
-    rows.set(key, value);
+    const normalized = path.posix.basename(canonicalIndexPath(key));
+    if (!normalized.startsWith('ADR-')) continue;
+    rows.set(normalized, value);
   }
   return rows;
 };

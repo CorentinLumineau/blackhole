@@ -1,11 +1,12 @@
 import * as fs from 'fs';
 import { walkFilesAbs } from './fs.ts';
 
-// `bun scripts/x.ts`, `bun run scripts/x.ts`, or `bun run --cwd <dir> scripts/x.ts`. The `--cwd`
-// pin names the tree the script operates on (cwd-pin-guard.check.ts) and is kept as written; only
-// the script path moves to the plugin root. `<dir>` takes the same shapes cwd-pin-guard.check.ts accepts.
+// `bun scripts/x.ts`, `bun run scripts/x.ts`, or `bun run --cwd <dir> scripts/x.ts` (also
+// `--cwd=<dir>`). The `--cwd` pin names the tree the script operates on (cwd-pin-guard.check.ts)
+// and is kept as written; only the script path moves to the plugin root. `<dir>` takes the same
+// shapes cwd-pin-guard.check.ts accepts.
 export const INVOCATION_RE =
-  /\bbun(\s+run(?:\s+--cwd\s+(?:<[^>]*>|`[^`]*`|"[^"]*"|\S+))?)?\s+scripts\/([\w./-]+\.ts)/g;
+  /\bbun(\s+run(?:\s+--cwd(?:=|\s+)(?:<[^>]*>|`[^`]*`|"[^"]*"|\S+))?)?\s+scripts\/([\w./-]+\.ts)/g;
 
 // `bash scripts/x.sh`: the shell-script form of the same invocation. Only this exact form counts, so
 // a bare citation of a script and a consumer-owned `./scripts/setup.sh` are never shipped or rewritten.

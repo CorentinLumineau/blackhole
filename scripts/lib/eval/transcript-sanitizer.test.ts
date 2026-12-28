@@ -153,9 +153,13 @@ describe('canary refusals and record reduction', () => {
     expect(() => assertCanaries('say "hi" now', '', ['say "hi"'])).toThrow('did not survive transcript sanitization');
   });
 
-  it('keeps only numeric usage fields, and drops noise, empty and unknown records', () => {
+  it('keeps only numeric usage fields, and drops noise, empty, non-object and unknown records', () => {
     const lines = [
       'not json',
+      'null',
+      '[1, 2]',
+      '42',
+      '"bare string"',
       JSON.stringify({ type: 'assistant', message: { content: ['x', { type: 'thinking' }] } }),
       JSON.stringify({ type: 'user', message: { content: 'prompt' } }),
       JSON.stringify({ type: 'other' }),

@@ -3,13 +3,23 @@
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
-HOOK="$ROOT/.git/hooks/pre-commit"
-
-if git -C "$ROOT" config --get core.hooksPath >/dev/null &&
-  ! [[ "$(git -C "$ROOT" rev-parse --path-format=absolute --git-path hooks)" -ef "$ROOT/.git/hooks" ]]; then
-  echo "install-hook: refused: core.hooksPath is set to another directory, so git would ignore $HOOK" >&2
+# A copy without a repository of its own would resolve to the repository around it and overwrite that one's hook.
+if ! [[ "$(git -C "$ROOT" rev-parse --show-toplevel)" -ef "$ROOT" ]]; then
+  echo "install-hook: refused: $ROOT is not the top level of a git repository" >&2
   exit 1
 fi
+COMMON_HOOKS="$(git -C "$ROOT" rev-parse --path-format=absolute --git-common-dir)/hooks"
+HOOK="$COMMON_HOOKS/pre-commit"
+
+if git -C "$ROOT" config --get core.hooksPath >/dev/null; then
+  RESOLVED_HOOKS="$(git -C "$ROOT" rev-parse --path-format=absolute --git-path hooks 2>/dev/null || true)"
+  if ! [[ "$RESOLVED_HOOKS" -ef "$COMMON_HOOKS" || ( -n "$RESOLVED_HOOKS" && "${RESOLVED_HOOKS%/}" == "${COMMON_HOOKS%/}" ) ]]; then
+    echo "install-hook: refused: core.hooksPath is set to another directory, so git would ignore $HOOK" >&2
+    exit 1
+  fi
+fi
+
+mkdir -p "$COMMON_HOOKS"
 
 cat > "$HOOK" << 'EOF'
 #!/usr/bin/env bash

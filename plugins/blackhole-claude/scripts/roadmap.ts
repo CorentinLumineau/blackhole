@@ -1,6 +1,6 @@
 import * as fs from 'fs';
 import * as path from 'path';
-import { parseFlags, unknownFlagKeys } from './lib/argv-flags.ts';
+import { booleanFlag, parseFlags, unknownFlagKeys } from './lib/argv-flags.ts';
 import type { QueueJson } from './lib/campaign-status/types.ts';
 import { readDecisions } from './lib/campaign-status/record.ts';
 import { readJsonFile } from './lib/fs.ts';
@@ -14,16 +14,25 @@ import { resolveRoadmapTarget, syncRoadmap, type RoadmapConfig } from './lib/roa
 
 const USAGE = 'Usage: bun run scripts/roadmap.ts [--campaign-dir <dir>] [--repo-root <dir>] [--date <YYYY-MM-DD>] [--include-security-text]';
 
+function usage(message: string): never {
+  console.error(`${message}\n${USAGE}`);
+  process.exit(2);
+}
+
 function main(): void {
   const flags = parseFlags(process.argv.slice(2));
   const unknown = unknownFlagKeys(flags, ['campaign-dir', 'repo-root', 'date', 'include-security-text']);
-  const date = typeof flags.date === 'string' ? flags.date : new Date().toISOString().slice(0, 10);
-  if (unknown.length || !/^\d{4}-\d{2}-\d{2}$/.test(date)) {
-    console.error(`${unknown.length ? `Unknown flag(s): ${unknown.join(', ')}` : `Invalid --date: ${date}`}\n${USAGE}`);
-    process.exit(2);
-  }
-  const repoRoot = path.resolve(typeof flags['repo-root'] === 'string' ? flags['repo-root'] : process.cwd());
-  const dir = path.resolve(repoRoot, typeof flags['campaign-dir'] === 'string' ? flags['campaign-dir'] : '.blackhole');
+  if (unknown.length) usage(`Unknown flag(s): ${unknown.join(', ')}`);
+  const includeSecurityText = booleanFlag(flags, 'include-security-text', usage);
+  const textFlag = (name: string): string | undefined => {
+    const value = flags[name];
+    if (value === true || value?.trim() === '') usage(`--${name} needs a value`);
+    return value;
+  };
+  const date = textFlag('date') ?? new Date().toISOString().slice(0, 10);
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(date)) usage(`Invalid --date: ${date}`);
+  const repoRoot = path.resolve(textFlag('repo-root') ?? process.cwd());
+  const dir = path.resolve(repoRoot, textFlag('campaign-dir') ?? '.blackhole');
   const queuePath = path.join(dir, 'queue.json');
   const configPath = path.join(dir, 'config.json');
   try {
@@ -33,7 +42,7 @@ function main(): void {
     if (!idle && !fs.existsSync(queuePath)) throw new Error(`no queue at ${queuePath}`);
     const raw = idle ? undefined : (readJsonFile(queuePath, queuePath) as QueueJson);
     const queue = raw && withAnsweredHolds(raw, readDecisions(dir, true), campaignLoops(dir, raw));
-    console.log(JSON.stringify(syncRoadmap({ queue, config, repoRoot, date, includeSecurityText: flags['include-security-text'] !== undefined })));
+    console.log(JSON.stringify(syncRoadmap({ queue, config, repoRoot, date, includeSecurityText })));
   } catch (error) {
     console.error(`roadmap: ${error instanceof Error ? error.message : String(error)}`);
     process.exit(1);

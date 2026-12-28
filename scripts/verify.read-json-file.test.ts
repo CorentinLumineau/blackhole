@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'bun:test';
-import { findBareJsonParseBypasses, runChecks } from './checks/read-json-file.check.ts';
+import { findBareJsonParseBypasses, runChecks, stripCommentsAndStrings } from './checks/read-json-file.check.ts';
 
 // Regression guard for issue #867 (leg 1): every bare `JSON.parse(fs.readFileSync(...))` call
 // site across `scripts/**` bypasses `scripts/lib/fs.ts`'s shared `readJsonFile` helper
@@ -37,6 +37,59 @@ describe('findBareJsonParseBypasses', () => {
       '};',
     ].join('\n');
     expect(findBareJsonParseBypasses(stringLiteral, 'fixture.ts')).toEqual([]);
+  });
+
+  test('does not flag a bare-parse inside a multiline block comment and preserves line numbers after it', () => {
+    const src = [
+      '/*',
+      "  JSON.parse(fs.readFileSync(p, 'utf-8'));",
+      '*/',
+      "const v = JSON.parse(fs.readFileSync(p, 'utf-8'));",
+    ].join('\n');
+    expect(findBareJsonParseBypasses(src, 'fixture.ts')).toEqual(['fixture.ts:4']);
+  });
+
+  test('flags bare-parse after a regex literal containing quotes or // and inside template ${...} expressions', () => {
+    const src = [
+      `const r = /"\\/\\//; const a = JSON.parse(fs.readFileSync(p, 'utf-8'));`,
+      'const b = `${JSON.parse(fs.readFileSync(q, "utf-8"))}`;',
+    ].join('\n');
+    expect(findBareJsonParseBypasses(src, 'fixture.ts')).toEqual(['fixture.ts:1', 'fixture.ts:2']);
+    expect(stripCommentsAndStrings('const r = /"\\/\\//; JSON.parse(x); // tail')).toContain('JSON.parse(x)');
+  });
+
+  test('flags multi-line JSON.parse(fs.readFileSync(...)) at the JSON.parse line', () => {
+    const src = [
+      'const load = (p: string) =>',
+      '  JSON.parse(',
+      "    fs.readFileSync(p, 'utf-8'),",
+      '  );',
+    ].join('\n');
+    expect(findBareJsonParseBypasses(src, 'fixture.ts')).toEqual(['fixture.ts:2']);
+  });
+
+  test('flags multi-line JSON.parse(readFileSync(...)) without fs. prefix', () => {
+    const src = [
+      'JSON.parse(',
+      "  readFileSync(p, 'utf-8'),",
+      ');',
+    ].join('\n');
+    expect(findBareJsonParseBypasses(src, 'fixture.ts')).toEqual(['fixture.ts:1']);
+  });
+
+  test('flags multi-line JSON.parse with an intervening comment before fs.readFileSync', () => {
+    const src = [
+      'const data = JSON.parse(',
+      '  // comment between JSON.parse and readFileSync',
+      '  fs.readFileSync(p),',
+      ');',
+    ].join('\n');
+    expect(findBareJsonParseBypasses(src, 'fixture.ts')).toEqual(['fixture.ts:1']);
+  });
+
+  test('deduplicates multiple bare-parse matches on the same line', () => {
+    const src = "const pair = [JSON.parse(fs.readFileSync(a, 'utf-8')), JSON.parse(readFileSync(b, 'utf-8'))];";
+    expect(findBareJsonParseBypasses(src, 'fixture.ts')).toEqual(['fixture.ts:1']);
   });
 });
 

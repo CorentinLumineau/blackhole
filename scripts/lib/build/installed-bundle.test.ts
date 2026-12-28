@@ -6,7 +6,8 @@ import { withTempDir } from '../test-fixtures.ts';
 import { evaluateCursorRuntime } from '../../checks/cursor-runtime.check.ts';
 import { AGENT_NAMES } from './facts.ts';
 import { antigravityPluginRuntimeErrors } from './antigravity-plugin-runtime.ts';
-import { pluginRuntimeErrors, skillsRootInvocationErrors } from './plugin-runtime.ts';
+import { pluginRuntimeErrors } from './plugin-runtime-checks.ts';
+import { skillsRootInvocationErrors } from './skills-plugin-runtime.ts';
 import {
   buildAntigravity, buildClaude, buildSkillsInstall, installCursor, runInConsumer,
 } from './installed-bundle-fixtures.ts';

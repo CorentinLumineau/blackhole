@@ -9,10 +9,12 @@ import {
   PASS_TIMEOUT_MS,
   SERIAL_TEST_FILES,
   TEST_TIMEOUT_MS,
+  UNSHARDED_PARALLEL_TIMEOUT_MS,
   buildParallelCommand,
   buildSerialCommand,
   descendantPids,
   parsePositiveInt,
+  passTimeoutMs,
   readRecordedExit,
   resolveWorkers,
   runTestCi,
@@ -110,8 +112,20 @@ describe('command builders', () => {
   });
 });
 
+describe('passTimeoutMs (#3771)', () => {
+  test('gives unsharded parallel passes margin below the 25-minute job timeout while keeping sharded and serial passes at 10 minutes', () => {
+    expect(PASS_TIMEOUT_MS).toBe(600_000);
+    expect(UNSHARDED_PARALLEL_TIMEOUT_MS).toBeGreaterThan(PASS_TIMEOUT_MS);
+    expect(UNSHARDED_PARALLEL_TIMEOUT_MS).toBeLessThan(25 * 60_000);
+    expect(passTimeoutMs('parallel')).toBe(UNSHARDED_PARALLEL_TIMEOUT_MS);
+    expect(passTimeoutMs('parallel', '1/2')).toBe(PASS_TIMEOUT_MS);
+    expect(passTimeoutMs('parallel', '2/2')).toBe(PASS_TIMEOUT_MS);
+    expect(passTimeoutMs('serial')).toBe(PASS_TIMEOUT_MS);
+  });
+});
+
 describe('runTestCi', () => {
-  test('runs parallel pass first and serial pass second, each bounded by PASS_TIMEOUT_MS, returning 0 when both pass', async () => {
+  test('runs unsharded parallel pass with UNSHARDED_PARALLEL_TIMEOUT_MS and serial pass with PASS_TIMEOUT_MS, returning 0 when both pass', async () => {
     const calls: string[][] = [];
     const bounds: number[] = [];
     const logs: string[] = [];
@@ -127,9 +141,25 @@ describe('runTestCi', () => {
     });
     expect(code).toBe(0);
     expect(calls).toEqual([buildParallelCommand(2), buildSerialCommand()]);
-    expect(bounds).toEqual([PASS_TIMEOUT_MS, PASS_TIMEOUT_MS]);
+    expect(bounds).toEqual([UNSHARDED_PARALLEL_TIMEOUT_MS, PASS_TIMEOUT_MS]);
     expect(logs[0]).toContain('pass 1/2 (parallel=2)');
     expect(logs[1]).toContain('pass 2/2 (serial)');
+  });
+
+  test('propagates PASS_TIMEOUT_EXIT (124) when a pass stalls and skips the serial pass', async () => {
+    const calls: string[][] = [];
+    const code = await runTestCi(['--workers', '3'], {
+      env: {},
+      spawn: (cmd) => {
+        calls.push(cmd);
+        return PASS_TIMEOUT_EXIT;
+      },
+      log: () => {},
+      error: () => {},
+    });
+    expect(code).toBe(PASS_TIMEOUT_EXIT);
+    expect(PASS_TIMEOUT_EXIT).toBe(124);
+    expect(calls).toEqual([buildParallelCommand(3)]);
   });
 
   test('fails fast when parallel pass exits non-zero and does not invoke serial pass', async () => {
@@ -169,14 +199,25 @@ describe('runTestCi', () => {
   });
 
   test.each([
-    [['--pass', 'parallel', '--shard', '2/3'], [buildParallelCommand(DEFAULT_WORKERS, SERIAL_TEST_FILES, TEST_TIMEOUT_MS, '2/3')]],
-    [['--pass', 'parallel'], [buildParallelCommand(DEFAULT_WORKERS)]],
-    [['--pass', 'serial'], [buildSerialCommand()]],
-  ])('%j runs only that pass', async (argv, expected) => {
+    [['--pass', 'parallel', '--shard', '2/3'], [buildParallelCommand(DEFAULT_WORKERS, SERIAL_TEST_FILES, TEST_TIMEOUT_MS, '2/3')], [PASS_TIMEOUT_MS]],
+    [['--pass', 'parallel'], [buildParallelCommand(DEFAULT_WORKERS)], [UNSHARDED_PARALLEL_TIMEOUT_MS]],
+    [['--pass', 'serial'], [buildSerialCommand()], [PASS_TIMEOUT_MS]],
+  ])('%j runs only that pass with its expected timeout bound', async (argv, expected, expectedBounds) => {
     const calls: string[][] = [];
-    const code = await runTestCi(argv, { env: {}, spawn: (cmd) => (calls.push(cmd), 0), log: () => {}, error: () => {} });
+    const bounds: number[] = [];
+    const code = await runTestCi(argv, {
+      env: {},
+      spawn: (cmd, timeoutMs) => {
+        calls.push(cmd);
+        bounds.push(timeoutMs);
+        return 0;
+      },
+      log: () => {},
+      error: () => {},
+    });
     expect(code).toBe(0);
     expect(calls).toEqual(expected);
+    expect(bounds).toEqual(expectedBounds);
   });
 
   // A shard that also ran, or silently dropped, the serial pass would leave files run twice or never.

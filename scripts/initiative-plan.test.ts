@@ -3,6 +3,7 @@ import * as fs from 'fs';
 import * as path from 'path';
 import { runInitiativePlan } from './initiative-plan.ts';
 import type { QueueJson } from './lib/campaign-status/types.ts';
+import { UsageError } from './lib/claim-cli.ts';
 import { planFileError, type PlanFile, type PlanMilestone } from './lib/initiative-plan.ts';
 import { withTempDir } from './lib/test-fixtures.ts';
 
@@ -208,11 +209,58 @@ describe('taking milestones from the plan file', () => {
   test.each([
     ['a name that leaves the folder', ['--initiative', '../x', '--repo-root', '<root>'], /kebab-case/],
     ['a malformed issue list', ['--initiative', 'tidal-pool', '--repo-root', '<root>', '--issues', 'drain'], /takes <milestone>/],
+    ['an empty issue list', ['--initiative', 'tidal-pool', '--repo-root', '<root>', '--issues', ''], /takes <milestone>/],
     ['issues for an unknown milestone', ['--initiative', 'tidal-pool', '--repo-root', '<root>', '--issues', 'dive=4'], /no milestone dive/],
     ['a record flag without a milestone', ['--initiative', 'tidal-pool', '--repo-root', '<root>', '--pr', '4'], /does not go without --milestone/],
   ])('%s is an error', (_label, args, message) => {
     withRepo({ plan: planOf() }, ({ root }) => {
       expect(() => runInitiativePlan([...args.map((a) => a.replace('<root>', root)), '--campaign-dir', path.join(root, '.blackhole')])).toThrow(message);
+    });
+  });
+
+  test.each([
+    ['followed by another flag', ['--issues', '--apply']],
+    ['trailing at end of argv', ['--issues']],
+    ['repeated with trailing valueless --issues', ['--issues', 'opening=20', '--issues']],
+    ['repeated with valueless --issues before --apply', ['--issues', 'opening=20', '--issues', '--apply']],
+    ['valueless --issues before a valid repeated --issues', ['--issues', '--apply', '--issues', 'opening=20']],
+    ['immediately before end-of-options --', ['--issues', '--', 'opening=20']],
+  ])('valueless --issues (%s) throws UsageError without mutating queue.json', (_label, args) => {
+    withRepo({ plan: planOf() }, ({ take, queue }) => {
+      const before = queue();
+      expect(() => take(...args)).toThrow(UsageError);
+      expect(() => take(...args)).toThrow(/--issues needs a value/);
+      expect(queue()).toEqual(before);
+    });
+  });
+
+  test('valueless --issues still throws UsageError when the repo has no plan file', () => {
+    withRepo({}, ({ take }) => {
+      expect(() => take('--issues', '--apply')).toThrow(UsageError);
+    });
+  });
+
+  test('end-of-options -- stops --issues parsing', () => {
+    withRepo({ plan: planOf() }, ({ take }) => {
+      expect(take('--', '--issues').milestones.map((m: Json) => m.id)).toEqual(['drain', 'refill']);
+      expect(take('--issues', 'opening=20', '--', '--issues').milestones.map((m: Json) => m.id)).toEqual(['drain', 'refill', 'opening']);
+    });
+  });
+
+  test('CLI exits 2 on valueless --issues without mutating queue.json', () => {
+    withRepo({ plan: planOf() }, ({ root, queue }) => {
+      const before = queue();
+      const proc = Bun.spawnSync([
+        process.execPath,
+        path.join(import.meta.dir, 'initiative-plan.ts'),
+        '--initiative', 'tidal-pool',
+        '--repo-root', root,
+        '--campaign-dir', path.join(root, '.blackhole'),
+        '--issues', '--apply',
+      ]);
+      expect(proc.exitCode).toBe(2);
+      expect(proc.stderr.toString()).toMatch(/--issues needs a value/);
+      expect(queue()).toEqual(before);
     });
   });
 });

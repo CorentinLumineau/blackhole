@@ -704,7 +704,9 @@ describe('GiteaForgeAdapter claim and release', () => {
       if (method === 'POST' && endpoint === 'repos/owner/repo/labels') return { data: created.at(-1), headers: '' };
       const labels = [...LABELS, ...created];
       if (endpoint.includes('/labels?')) return { data: labels, headers: `X-Total-Count: ${labels.length}\n` };
-      return { data: reply(method, endpoint), headers: '' };
+      const data = reply(method, endpoint);
+      const headers = method === 'GET' && endpoint.includes('/comments?') && Array.isArray(data) ? `X-Total-Count: ${data.length}\n` : '';
+      return { data, headers };
     }) as never);
   };
   afterEach(() => apiSpy?.mockRestore());
@@ -812,7 +814,7 @@ describe('GiteaForgeAdapter claim and release', () => {
         { id: 3, body: '', createdAt: '2026-11-13T00:00:00Z', authorAssociation: 'COLLABORATOR' },
         { id: 4, body: 'text', createdAt: '2026-11-14T00:00:00Z', authorAssociation: 'OWNER' },
       ]);
-      expect(apiCalls[0]).toEqual({ method: 'GET', endpoint: 'repos/owner/repo/issues/78/comments?limit=100', body: undefined });
+      expect(apiCalls[0]).toEqual({ method: 'GET', endpoint: 'repos/owner/repo/issues/78/comments?page=1&limit=50', body: undefined });
     });
 
     test('asks once per distinct author, however many comments they wrote', async () => {
@@ -890,6 +892,102 @@ describe('GiteaForgeAdapter claim and release', () => {
       mock$((m, e) => (m === 'GET' ? [comment(7, 'boss', '<!-- blackhole:state wave=1 -->')] : {}));
       expect(await adapter.upsertStateComment(7, '<!-- blackhole:state ', 'x\n<!-- blackhole:state wave=2 -->')).toBe('updated');
       expect(permissionCalls()).toEqual([]);
+    });
+
+    test('pages until X-Total-Count comments are read, even when the server caps pages below the requested limit', async () => {
+      const pageOf = (endpoint: string) => Number(/page=(\d+)/.exec(endpoint)?.[1]);
+      const spy = gtApi((_m, endpoint) => {
+        const who = /collaborators\/([^/]+)\/permission/.exec(endpoint)?.[1];
+        if (who) return { stdout: { permission: permissions[who] } };
+        const page = pageOf(endpoint);
+        return {
+          stdout: page === 1 ? [comment(1, 'guest', 'first'), comment(2, 'dev', 'second')] : page === 2 ? [comment(3, 'boss', 'third')] : [],
+          stderr: 'X-Total-Count: 3\n',
+        };
+      });
+      try {
+        expect(await adapter.issueComments(78)).toEqual([
+          { id: 1, body: 'first', createdAt: '2026-11-11T00:00:00Z', authorAssociation: 'NONE' },
+          { id: 2, body: 'second', createdAt: '2026-11-12T00:00:00Z', authorAssociation: 'COLLABORATOR' },
+          { id: 3, body: 'third', createdAt: '2026-11-13T00:00:00Z', authorAssociation: 'OWNER' },
+        ]);
+        expect(spy.mock.calls.filter((c) => String(c[1]).includes('/comments'))).toEqual([
+          ['GET', 'repos/owner/repo/issues/78/comments?page=1&limit=50'],
+          ['GET', 'repos/owner/repo/issues/78/comments?page=2&limit=50'],
+        ]);
+      } finally {
+        spy.mockRestore();
+      }
+    });
+
+    test('walks past a server-capped short page until an empty page when no X-Total-Count header is sent', async () => {
+      const pageOf = (endpoint: string) => Number(/page=(\d+)/.exec(endpoint)?.[1]);
+      const spy = gtApi((_m, endpoint) => {
+        const who = /collaborators\/([^/]+)\/permission/.exec(endpoint)?.[1];
+        if (who) return { stdout: { permission: permissions[who] } };
+        const page = pageOf(endpoint);
+        return {
+          stdout: page === 1 ? [comment(1, 'guest', 'first'), comment(2, 'dev', 'second')] : page === 2 ? [comment(3, 'boss', 'third')] : [],
+        };
+      });
+      try {
+        expect((await adapter.issueComments(78)).map((c) => c.id)).toEqual([1, 2, 3]);
+        expect(spy.mock.calls.filter((c) => String(c[1]).includes('/comments'))).toHaveLength(3);
+      } finally {
+        spy.mockRestore();
+      }
+    });
+
+    test('fails when a comment page comes back empty before X-Total-Count', async () => {
+      const pageOf = (endpoint: string) => Number(/page=(\d+)/.exec(endpoint)?.[1]);
+      const spy = gtApi((_m, endpoint) => ({
+        stdout: pageOf(endpoint) === 1 ? [comment(1, 'guest', 'first'), comment(2, 'dev', 'second')] : [],
+        stderr: 'X-Total-Count: 5\n',
+      }));
+      try {
+        await expect(adapter.issueComments(78)).rejects.toThrow(/total/);
+      } finally {
+        spy.mockRestore();
+      }
+    });
+
+    test('upsertStateComment finds an existing state comment on page 2 and PATCHes it instead of posting a duplicate', async () => {
+      const pageOf = (endpoint: string) => Number(/page=(\d+)/.exec(endpoint)?.[1]);
+      const spy = gtApi((method, endpoint) => {
+        if (method === 'GET' && endpoint.includes('/issues/78/comments')) {
+          const page = pageOf(endpoint);
+          return {
+            stdout:
+              page === 1
+                ? [comment(1, 'guest', 'chat 1'), comment(2, 'dev', 'chat 2')]
+                : page === 2
+                  ? [comment(303, 'boss', '<!-- blackhole:state wave=1 -->')]
+                  : [],
+            stderr: 'X-Total-Count: 3\n',
+          };
+        }
+        return { stdout: {} };
+      });
+      try {
+        expect(await adapter.upsertStateComment(78, '<!-- blackhole:state ', 'next\n<!-- blackhole:state wave=2 -->')).toBe('updated');
+        expect(spy.mock.calls).toEqual([
+          ['GET', 'repos/owner/repo/issues/78/comments?page=1&limit=50'],
+          ['GET', 'repos/owner/repo/issues/78/comments?page=2&limit=50'],
+          ['PATCH', 'repos/owner/repo/issues/comments/303', { body: 'next\n<!-- blackhole:state wave=2 -->' }],
+        ]);
+      } finally {
+        spy.mockRestore();
+      }
+    });
+
+    test('throws at the page cap when comment pages never end', async () => {
+      const spy = gtApi(() => ({ stdout: [comment(1, 'boss', 'chat')], stderr: 'X-Total-Count: 10000\n' }));
+      try {
+        await expect(adapter.issueComments(78)).rejects.toThrow(/issue #78 comment list passed 100 pages/);
+        expect(spy.mock.calls).toHaveLength(100);
+      } finally {
+        spy.mockRestore();
+      }
     });
   });
 });

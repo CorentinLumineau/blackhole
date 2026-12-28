@@ -90,8 +90,8 @@ export const NOT_PROBED: BudgetPanel = {
 
 const targetOf = (config: Record<string, unknown>): number | null => resolveBudgetSettings(config).budget?.weekly.target_at_reset ?? null;
 
-/** Catchup floor, preset overrides, and optional per-invocation worker cap for `verdictFor`. */
-export type CatchupBudgetInput = { floor: number; preset: CatchupConfig; parallelMax: number | null };
+/** Catchup floor, preset overrides, optional per-invocation worker cap, and pinned-floor flag for `verdictFor`. */
+export type CatchupBudgetInput = { floor: number; preset: CatchupConfig; parallelMax: number | null; pinned?: boolean };
 
 /** The verdict the usage-budget CLI returns for this reading: `unavailable` when the budget is off or its config is invalid. */
 function verdictFor(
@@ -107,7 +107,7 @@ function verdictFor(
     const base = settings.invalid === null ? settings.budget : DEFAULT_USAGE_BUDGET;
     const budget = override ?? floorBudget(base, catchup.preset, catchup.floor);
     return {
-      verdict: workersAtFloor(limits, now, base, catchup.parallelMax, catchup.floor, catchup.preset, {}, reason),
+      verdict: workersAtFloor(limits, now, base, catchup.parallelMax, catchup.floor, catchup.preset, {}, reason, catchup.pinned === true),
       budget,
     };
   }
@@ -219,28 +219,40 @@ export function buildBudgetPanel(input: {
 export function readBudgetPanel(config: Record<string, unknown>, host: Host, now: number = Math.floor(Date.now() / 1000), historyPath: string | null = null, budget?: UsageBudgetConfig, env: NodeJS.ProcessEnv = process.env): BudgetPanel {
   const account = accountKey(env);
   let reading;
+  let readAt: number | null = null;
   let cachePath: string | null = null;
   try {
     const source = usageSourceFor(host, config, { historyPath, env });
     reading = source.read(now);
+    readAt = source.report(now).read_at;
     cachePath = source.cachePath;
   } catch (error) {
     return { ...NOT_PROBED, reason: withoutHome(`usage source config invalid: ${error instanceof Error ? error.message : String(error)}`) };
   }
+  const mtimeAge = (): number | null => {
+    if (!cachePath) return null;
+    try {
+      return Math.max(0, Math.round(now - fs.statSync(cachePath).mtimeMs / 1000));
+    } catch {
+      return null;
+    }
+  };
   let ageSeconds: number | null = null;
-  try {
-    if (cachePath) ageSeconds = Math.max(0, Math.round(now - fs.statSync(cachePath).mtimeMs / 1000));
-  } catch {
-    // No cache: the source already gave the reason.
-  }
   // Past max age the gate treats the cache as not probed; the page still shows its last reading, unrestricted by age.
   let stale: { limits: RateLimits; ageSeconds: number } | null = null;
-  if (!reading.limits && cachePath && ageSeconds !== null && ageSeconds > DEFAULT_PACE_GATE.maxAgeSeconds) {
-    const last = readRateLimits(cachePath, now, Number.POSITIVE_INFINITY).limits;
-    // Another account's last reading is not this campaign's, stale or not.
-    const ours = last && !foreignCacheReason(last, historyPath, now, account) ? last : null;
-    const kept = ours ? restrictWindows(ours, resolveUsageWindows(config)).limits : null;
-    if (kept) stale = { limits: kept, ageSeconds };
+  if (reading.limits) {
+    ageSeconds = readAt !== null ? Math.max(0, Math.round(now - readAt)) : mtimeAge();
+  } else if (cachePath) {
+    const last = readRateLimits(cachePath, now, Number.POSITIVE_INFINITY);
+    if (last.limits) {
+      ageSeconds = last.observedAt !== null ? Math.max(0, Math.round(now - last.observedAt)) : mtimeAge();
+      if (ageSeconds !== null && ageSeconds > DEFAULT_PACE_GATE.maxAgeSeconds) {
+        // Another account's last reading is not this campaign's, stale or not.
+        const ours = !foreignCacheReason(last.limits, historyPath, now, account) ? last.limits : null;
+        const kept = ours ? restrictWindows(ours, resolveUsageWindows(config)).limits : null;
+        if (kept) stale = { limits: kept, ageSeconds };
+      }
+    }
   }
   const history = historyPath ? readingsFor(readUsageHistory(historyPath), account) : [];
   return buildBudgetPanel({ limits: reading.limits, reason: reading.reason, ageSeconds, now, config, source: reading.source, budget, stale, history });

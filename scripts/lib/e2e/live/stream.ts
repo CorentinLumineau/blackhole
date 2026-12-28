@@ -82,6 +82,20 @@ export function findResult(events: StreamEvent[]): StreamEvent | undefined {
   return [...events].reverse().find((e) => e.type === 'result');
 }
 
+const BUDGET_ERROR = /budget/i;
+
+/** The stream's final result reports a spent budget. */
+export const hitBudget = (events: StreamEvent[]): boolean => {
+  const result = findResult(events);
+  return result !== undefined && (BUDGET_ERROR.test(String(result.subtype ?? '')) || (result.is_error === true && BUDGET_ERROR.test(String(result.result ?? ''))));
+};
+
+/** Total cost reported by the stream's final result, or 0 when absent. */
+export const streamCost = (events: StreamEvent[]): number => {
+  const cost = findResult(events)?.total_cost_usd;
+  return typeof cost === 'number' ? cost : 0;
+};
+
 /** The `system/init` event, when the stream has one. */
 const initEvent = (events: StreamEvent[]): StreamEvent | undefined => events.find((e) => e.type === 'system' && e.subtype === 'init');
 

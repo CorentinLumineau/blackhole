@@ -48,6 +48,49 @@ describe('recordProbe', () => {
       expect(recordProbe(old, { ok: true, url: URL }, NOW).next.last_probe?.at).toBe(NOW);
     }
   });
+
+  test('agrees with statusPageRow at the 10-minute whole-second boundary (#3738)', () => {
+    // 599,200 ms elapsed, but 10 whole minutes after second truncation -> stale in both.
+    const staleNow = '2026-11-17T10:00:00.100Z';
+    const staleArtifact = { ...ARTIFACT, last_probe: { at: '2026-11-17T09:50:00.900Z', ok: true, url: URL } };
+    const staleRow = statusPageRow({ enabled: true, publishExpected: true, artifact: staleArtifact, templateVersion: 4, nowIso: staleNow });
+    expect(staleRow.probe_needed).toEqual({ url: URL });
+    const recorded = recordProbe(staleArtifact, { ok: true, url: URL }, staleNow);
+    expect(recorded.changed).toBe(true);
+    expect(recorded.next.last_probe?.at).toBe(staleNow);
+    const refreshedRow = statusPageRow({ enabled: true, publishExpected: true, artifact: recorded.next, templateVersion: 4, nowIso: staleNow });
+    expect(refreshedRow.probe_needed).toBeUndefined();
+    expect(refreshedRow.value).toBe(`${URL} · reachable (probed 0 min ago) · template v4`);
+  });
+
+  test('agrees with statusPageRow on reverse and same-second sub-second boundaries', () => {
+    // 599,800 ms elapsed, 9m59s whole seconds -> fresh in both.
+    const reverseNow = '2026-11-17T09:59:59.900Z';
+    const reverseArtifact = { ...ARTIFACT, last_probe: { at: '2026-11-17T09:50:00.100Z', ok: true, url: URL } };
+    const reverseRow = statusPageRow({ enabled: true, publishExpected: true, artifact: reverseArtifact, templateVersion: 4, nowIso: reverseNow });
+    expect(reverseRow.probe_needed).toBeUndefined();
+    expect(reverseRow.value).toBe(`${URL} · reachable (probed 9 min ago) · template v4`);
+    expect(recordProbe(reverseArtifact, { ok: true, url: URL }, reverseNow)).toEqual({ changed: false, next: reverseArtifact });
+
+    // Same whole second with probe milliseconds ahead of summary clock -> fresh in both.
+    const sameSecArtifact = { ...ARTIFACT, last_probe: { at: '2026-11-17T10:00:00.400Z', ok: true, url: URL } };
+    const sameSecRow = statusPageRow({ enabled: true, publishExpected: true, artifact: sameSecArtifact, templateVersion: 4, nowIso: NOW });
+    expect(sameSecRow.probe_needed).toBeUndefined();
+    expect(recordProbe(sameSecArtifact, { ok: true, url: URL }, NOW)).toEqual({ changed: false, next: sameSecArtifact });
+  });
+
+  test('explicit last_probe: null and malformed last_probe.at do not throw and record a fresh probe', () => {
+    const nullArtifact = { ...ARTIFACT, last_probe: null };
+    const nullResult = recordProbe(nullArtifact, { ok: true, url: URL }, NOW);
+    expect(nullResult.changed).toBe(true);
+    expect(nullResult.next.last_probe).toEqual({ at: NOW, ok: true, url: URL });
+    expect(statusPageRow({ enabled: true, publishExpected: true, artifact: nullArtifact, templateVersion: 4, nowIso: NOW }).probe_needed).toEqual({ url: URL });
+
+    const invalidAtArtifact = { ...ARTIFACT, last_probe: { at: 'not-a-timestamp', ok: true, url: URL } };
+    const invalidResult = recordProbe(invalidAtArtifact, { ok: true, url: URL }, NOW);
+    expect(invalidResult.changed).toBe(true);
+    expect(invalidResult.next.last_probe).toEqual({ at: NOW, ok: true, url: URL });
+  });
 });
 
 describe('status-probe.ts record CLI', () => {
@@ -107,4 +150,20 @@ describe('status-probe.ts record CLI', () => {
     expect(run(dir).exitCode).toBe(2);
     expect(read(dir)).toEqual(ARTIFACT);
   });
+
+  for (const [args, badFlag] of [
+    [['--ok', '--fail', '404 not found'], '--fail'],
+    [['--ok', 'false', '--fail'], '--ok'],
+    [['--ok', 'true'], '--ok'],
+    [['--fail', '500'], '--fail'],
+  ] as const) {
+    test(`rejects valued boolean switch (${args.join(' ')}) with exit 2 and leaves status-artifact.json untouched (#3760)`, () => {
+      const body = JSON.stringify(ARTIFACT);
+      const dir = campaign(body);
+      const proc = run(dir, ...args);
+      expect(proc.exitCode).toBe(2);
+      expect(proc.stderr.toString()).toContain(`${badFlag} takes no value`);
+      expect(fs.readFileSync(path.join(dir, 'status-artifact.json'), 'utf-8')).toBe(body);
+    });
+  }
 });

@@ -3,6 +3,7 @@ import * as fs from 'fs';
 import * as path from 'path';
 import {
   checkConfigRegistration,
+  collectEmptyObjectKeys,
   findUnregisteredConfigKeys,
   flattenConfigKeys,
   isConfigTracked,
@@ -46,6 +47,11 @@ describe('flattenConfigKeys', () => {
     expect(flat).toContain('repo');
     expect(flat).toContain('docs_governance.enabled');
   });
+
+  test('emits the key for empty plain objects instead of dropping them', () => {
+    expect(flattenConfigKeys({ repo: 'o/r', stray_block: {} })).toEqual(['repo', 'stray_block']);
+    expect(flattenConfigKeys({ parent: { empty_child: {} } })).toEqual(['parent.empty_child']);
+  });
 });
 
 describe('findUnregisteredConfigKeys (V-CONFIG-02)', () => {
@@ -59,6 +65,28 @@ describe('findUnregisteredConfigKeys (V-CONFIG-02)', () => {
     const templateKeys = parseConfigTemplateKeys(TEMPLATE_SNIPPET);
     const configKeys = flattenConfigKeys({ repo: 'o/r' });
     expect(findUnregisteredConfigKeys(configKeys, templateKeys)).toEqual([]);
+  });
+
+  test('flags unregistered empty-object blocks instead of letting them bypass V-CONFIG-02', () => {
+    const templateKeys = parseConfigTemplateKeys(TEMPLATE_SNIPPET);
+    const configKeys = flattenConfigKeys({
+      repo: 'o/r',
+      stray_block: {},
+      parent: { empty_child: {} },
+    });
+    expect(findUnregisteredConfigKeys(configKeys, templateKeys)).toEqual([
+      'stray_block',
+      'parent.empty_child',
+    ]);
+  });
+
+  test('an empty block is registered when the template lists a key under it, a scalar there is not', () => {
+    const templateKeys = parseConfigTemplateKeys(TEMPLATE_SNIPPET);
+    const find = (config: Record<string, unknown>) =>
+      findUnregisteredConfigKeys(flattenConfigKeys(config), templateKeys, [], collectEmptyObjectKeys(config));
+    expect(find({ docs_governance: {} })).toEqual([]);
+    expect(find({ docs_governance: true })).toEqual(['docs_governance']);
+    expect(find({ stray_block: {}, parent: { empty_child: {} } })).toEqual(['stray_block', 'parent.empty_child']);
   });
 
   test('a sub-key not named in the parent row marker still fails', () => {
@@ -160,6 +188,22 @@ describe('checkConfigRegistration tracked vs untracked local config (#3306)', ()
       expect(result.detail).toContain('stray_tracked_key');
       expect(formatVerifyResultLine(result)).toStartWith('  ✗ V-CONFIG-02');
       expect(exitCodeFromVerifyResults([result])).toBe(1);
+    });
+  });
+
+  test('an empty block in a git-tracked config passes when the live template documents keys under it, and fails otherwise', () => {
+    withTempDir('config-reg-empty-block-', (repoDir) => {
+      runGit(repoDir, ['init', '-q']);
+      const config = path.join(repoDir, '.blackhole', 'config.json');
+      fs.mkdirSync(path.dirname(config), { recursive: true });
+      fs.writeFileSync(config, JSON.stringify({ repo: 'o/r', merge_ready: {} }), 'utf-8');
+      runGit(repoDir, ['add', '.blackhole/config.json']);
+      expect(checkConfigRegistration(repoDir)).toEqual({ id: 'V-CONFIG-02', ok: true });
+
+      fs.writeFileSync(config, JSON.stringify({ repo: 'o/r', stray_block: {} }), 'utf-8');
+      const result = checkConfigRegistration(repoDir);
+      expect(result.ok).toBe(false);
+      expect(result.detail).toContain('stray_block');
     });
   });
 
