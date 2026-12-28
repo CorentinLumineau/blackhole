@@ -455,6 +455,7 @@
 | plans/plan-kaizen-findbarejsonparsebypasses-splits-by-line-before-matching-missing-multi-li.md | [Kaizen] findBareJsonParseBypasses splits by line before matching, missing multi-line JSON.parse(fs.readFileSync(...)) calls | plan | archived | on issue-close #3853 |
 | plans/plan-kaizen-findinlineatomicjsonwritebypasses-misses-path-join-first-args-and-same-li.md | [Kaizen] findInlineAtomicJsonWriteBypasses misses path.join(...) first args and same-line writeFileSync/renameSync pairs | plan | archived | on issue-close #3850 |
 | plans/plan-kaizen-findlineruleviolations-matches-hardcoded-tmp-re-into-trailing-comments-an.md | [Kaizen] findLineRuleViolations matches HARDCODED_TMP_RE into trailing comments and lets commented cleanup bypass no-uncleaned-tempdir | plan | archived | on issue-close #3852 |
+| plans/plan-kaizen-flattenconfigkeys-drops-empty-object-keys-letting-unregistered-config-blo.md | [Kaizen] flattenConfigKeys drops empty-object keys ({}), letting unregistered config blocks bypass V-CONFIG-02 | plan | archived | on issue-close #3878 |
 | plans/plan-kaizen-haspostacceptanceamendmentcitingissue-uses-substring-includes-allowing-71.md | [Kaizen] hasPostAcceptanceAmendmentCitingIssue uses substring includes(), allowing #7120 to satisfy a supersession check for #712 | plan | archived | on issue-close #3849 |
 | plans/plan-kaizen-loop-silent-catches.md | [Kaizen] loop silent-catches | plan | archived | on issue-close #2810 |
 | plans/plan-kaizen-n-1-git-update-ref-subprocesses-per-open-pr-in-originpullheads-plus-uncac.md | The fake forge reads the heads and writes the refs of all open pull requests with a fixed number of git processes | plan | archived | on issue-close #3277 |
@@ -924,6 +925,7 @@
 | reviews/review-kaizen-findbarejsonparsebypasses-splits-by-line-before-matching-missing-multi-li.md | Review artifact for issue #3853 (LGTM) | review | current | on file change |
 | reviews/review-kaizen-findinlineatomicjsonwritebypasses-misses-path-join-first-args-and-same-li.md | Review artifact for issue #3850 (LGTM) | review | current | on file change |
 | reviews/review-kaizen-findlineruleviolations-matches-hardcoded-tmp-re-into-trailing-comments-an.md | Review artifact for issue #3852 (LGTM) | review | current | on file change |
+| reviews/review-kaizen-flattenconfigkeys-drops-empty-object-keys-letting-unregistered-config-blo.md | Review artifact for issue #3878 (LGTM) | review | current | on file change |
 | reviews/review-kaizen-guardfor-re-reads-queue-json-and-re-spawns-git-for-each-ref-per-issue-in.md | Review artifact for issue #3251 (LGTM) | review | current | on file change |
 | reviews/review-kaizen-haspostacceptanceamendmentcitingissue-uses-substring-includes-allowing-71.md | Review artifact for issue #3849 (LGTM) | review | current | on file change |
 | reviews/review-kaizen-liveops-createissue-in-audit-route-ts-spawns-gh-label-create-force-on-eve.md | Review artifact for issue #3263 (LGTM) | review | current | on file change |
