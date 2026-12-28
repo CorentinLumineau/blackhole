@@ -1,5 +1,6 @@
 import { describe, expect, test } from 'bun:test';
 import * as fs from 'fs';
+import * as os from 'os';
 import * as path from 'path';
 import { root } from './checks/check-utils.ts';
 import {
@@ -402,12 +403,33 @@ describe('findUncodedSeverityFindings (leg F)', () => {
     expect(errors[0]).toContain('99-warn.md');
   });
 
-  test('red — a blank no_vcodes_reason does not exempt an uncoded severity module', () => {
-    const errors = findUncodedSeverityFindings([
-      { file: '08-docs.md', vcodes: [], body: 'Mismatch — severity `BLOCK`.', noVcodesReason: '   ' },
-    ]);
-    expect(errors).toHaveLength(1);
+  test.each(['a BLOCK-severity finding', 'a WARN-level finding', 'a BLOCK-tier finding'])('red — "%s" asks for a severity too', (wording) => {
+    expect(findUncodedSeverityFindings([{ file: '08-docs.md', vcodes: [], body: `Raise ${wording}.` }])).toHaveLength(1);
   });
+
+  test.each(['NON-BLOCK', 'BLOCKED', 'WARN-ish', 'BLOCK-levels'])('green — "%s" is no severity', (word) => {
+    expect(findUncodedSeverityFindings([{ file: '13-recheck.md', vcodes: [], body: `A ${word} item.` }])).toEqual([]);
+  });
+
+  const findingsForReason = (reasonLine: string): string[] => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'audit-modules-'));
+    try {
+      fs.writeFileSync(path.join(dir, '08-docs.md'), `---\nsection: Docs\nvcodes: []\n${reasonLine}\n---\nMismatch — severity \`BLOCK\`.\n`);
+      return findUncodedSeverityFindings(loadAuditModules(dir));
+    } finally {
+      fs.rmSync(dir, { recursive: true, force: true });
+    }
+  };
+
+  test.each(['no_vcodes_reason:', 'no_vcodes_reason: ""', "no_vcodes_reason: ''", 'no_vcodes_reason: "  "', 'no_vcodes_reason: # todo', 'no_vcodes_reason: "" # todo'])(
+    'red — the empty reason `%s` in a module file does not exempt it',
+    (line) => expect(findingsForReason(line)).toHaveLength(1),
+  );
+
+  test.each(['no_vcodes_reason: filters other modules', 'no_vcodes_reason: "filters other modules" # note'])(
+    'green — the stated reason `%s` in a module file exempts it',
+    (line) => expect(findingsForReason(line)).toEqual([]),
+  );
 
   test('red — declaring both vcodes and a stale no_vcodes_reason fails', () => {
     const errors = findUncodedSeverityFindings([
