@@ -189,6 +189,14 @@ describe('wave-plan plan', () => {
     expect(plan.units.map((u: { id: string }) => u.id)).toEqual(['o/a#2', 'o/b#1', 'o/a#1']);
   });
 
+  test('two --campaign-dir are each judged on their own campaign files', () => {
+    const governed = campaign(heavy, { repo: 'o/a', docs_governance: { enabled: true }, parallel_max: 4 });
+    const plain = campaign(heavy, { repo: 'o/b', docs_governance: { enabled: false }, parallel_max: 4 });
+    const plan = JSON.parse(run('plan', '--campaign-dir', governed, '--campaign-dir', plain, ...GATES).out);
+    expect(plan.held).toMatchObject([{ id: 'o/a#1', reason: 'dispatch-refused' }]);
+    expect(plan.units.map((u: { id: string }) => u.id)).toEqual(['o/b#1']);
+  });
+
   test('--write creates wave-plan.json beside the first queue and leaves no .tmp', () => {
     const dir = campaign(light);
     const r = run('plan', '--write', '--campaign-dir', dir);

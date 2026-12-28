@@ -495,6 +495,7 @@
 | plans/plan-kaizen-v-eval-03-drops-failure-reason-for-failing-clean-reviewer-fixtures-empty.md | [Kaizen] V-EVAL-03 drops failure reason for failing clean reviewer fixtures (empty detail after colon) | plan | archived | on issue-close #3870 |
 | plans/plan-kaizen-v-tools-01-fails-open-for-any-agent-file-missing-from-agent-tool-policy-d.md | [Kaizen] V-TOOLS-01 fails open for any agent file missing from AGENT_TOOL_POLICY_DENY_MATRIX | plan | archived | on issue-close #3873 |
 | plans/plan-kaizen-validateentries-throws-uncaught-typeerror-when-a-manifest-entries-element.md | [Kaizen] validateEntries throws uncaught TypeError when a manifest entries element is a primitive instead of skipping it | plan | archived | on issue-close #3846 |
+| plans/plan-kaizen-verdictfor-in-wave-plan-ts-re-reads-campaign-json-state-per-candidate-iss.md | [Kaizen] verdictFor in wave-plan.ts re-reads campaign JSON state per candidate issue | plan | archived | on issue-close #3261 |
 | plans/plan-kaizen-worker-json-validators-name-the-object-a-missing-field-belongs-to.md | Worker-JSON validators name the object a missing or wrong field belongs to | plan | archived | on issue-close #3170 |
 | plans/plan-keep-awake-identify-reads-out-of-range-pid-as-gone.md | keep-awake identify maps a ps out-of-range pid rejection to gone, fixing the macOS-only test failure | plan | current | on issue-close #1674 |
 | plans/plan-label-of-a-stopped-session-keeps-an-issue-out-of-the-wave-for-24-hours-after-its.md | Label of a stopped session keeps an issue out of the wave for 24 hours after its claim ref is free | plan | archived | on issue-close #2992 |
@@ -990,6 +991,7 @@
 | reviews/review-kaizen-v-eval-03-drops-failure-reason-for-failing-clean-reviewer-fixtures-empty.md | Review artifact for issue #3870 (LGTM) | review | current | on file change |
 | reviews/review-kaizen-v-tools-01-fails-open-for-any-agent-file-missing-from-agent-tool-policy-d.md | Review artifact for issue #3873 (LGTM) | review | current | on file change |
 | reviews/review-kaizen-validateentries-throws-uncaught-typeerror-when-a-manifest-entries-element.md | Review artifact for issue #3846 (LGTM) | review | current | on file change |
+| reviews/review-kaizen-verdictfor-in-wave-plan-ts-re-reads-campaign-json-state-per-candidate-iss.md | Review artifact for issue #3261 (LGTM) | review | current | on file change |
 | reviews/review-kaizen-worker-json-validators-name-the-object-a-missing-field-belongs-to.md | Review artifact for issue #3170 (LGTM) | review | current | on file change |
 | reviews/review-marketplace-json-path-fix.md | Review of the marketplace.json path fix | review | current | on release |
 | reviews/review-merge-gate-civerdict-reads-a-superseded-cancelled-run-as-failing-although-a-late.md | Review artifact for issue #1381 (LGTM) | review | current | on file change |
