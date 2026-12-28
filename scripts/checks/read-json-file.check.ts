@@ -1,7 +1,7 @@
 import * as fs from 'fs';
 import * as path from 'path';
 import { root, type CheckResult } from './check-utils.ts';
-import { lineNumberAt } from '../lib/check-common.ts';
+import { isSourceFile, lineNumberAt } from '../lib/check-common.ts';
 import { walkFilesAbs } from '../lib/fs.ts';
 import { stripTsCommentsAndStrings } from '../lib/ts-tokens.ts';
 
@@ -48,7 +48,7 @@ export const findBareJsonParseBypasses = (content: string, label: string): strin
 
 const checkReadJsonFile = (): CheckResult => {
   const violations = walkFilesAbs(scriptsDir)
-    .filter((f) => f.endsWith('.ts') && !f.endsWith('.test.ts'))
+    .filter((f) => isSourceFile(f))
     .map((f) => path.relative(root, f).split(path.sep).join('/'))
     .filter((rel) => rel !== EXEMPT_REL_PATH)
     .flatMap((rel) => findBareJsonParseBypasses(fs.readFileSync(path.join(root, rel), 'utf-8'), rel));

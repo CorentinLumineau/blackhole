@@ -11,7 +11,7 @@
 // exercises it (`SCRIPT_TIER_ROUTES`) and keeps its own row: a T1 route is covered by the unit test file it
 // names (`test`, default `<id>.test.ts`), never by another file that merely shares its prefix.
 
-import { expandVcodeTableKey } from '../check-common.ts';
+import { expandVcodeTableKey, isSourceFile } from '../check-common.ts';
 
 export const UNIT_KINDS = ['script', 'vcode', 'hook', 'transition', 'behaviour'] as const;
 export type UnitKind = (typeof UNIT_KINDS)[number];
@@ -104,7 +104,7 @@ export const reviewerVcodeIds = (table: string): string[] => [
 
 // Script entrypoints: top-level `scripts/*.ts` that are not tests.
 export const scriptIds = (fileNames: string[]): string[] =>
-  fileNames.filter((f) => f.endsWith('.ts') && !f.endsWith('.test.ts')).map((f) => f.slice(0, -3)).sort();
+  fileNames.filter((f) => isSourceFile(f)).map((f) => f.slice(0, -3)).sort();
 
 // Behaviour ids are the first cell of the `| id | ...` rows of e2e/behaviours.md.
 export const behaviourIds = (catalog: string): string[] =>

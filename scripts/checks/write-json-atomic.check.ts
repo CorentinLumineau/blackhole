@@ -1,6 +1,7 @@
 import * as fs from 'fs';
 import * as path from 'path';
 import { root, type CheckResult } from './check-utils.ts';
+import { isSourceFile } from '../lib/check-common.ts';
 import { walkFilesAbs } from '../lib/fs.ts';
 import { scanTopLevelPunct, stripTsCommentsAndStrings, tokenizeTsSource } from '../lib/ts-tokens.ts';
 
@@ -85,7 +86,7 @@ export const findInlineAtomicJsonWriteBypasses = (content: string, label: string
 
 const checkWriteJsonAtomic = (): CheckResult => {
   const violations = walkFilesAbs(scriptsDir)
-    .filter((f) => f.endsWith('.ts') && !f.endsWith('.test.ts'))
+    .filter((f) => isSourceFile(f))
     .map((f) => path.relative(root, f).split(path.sep).join('/'))
     .filter((rel) => !EXEMPT_REL_PATHS.has(rel))
     .flatMap((rel) => findInlineAtomicJsonWriteBypasses(fs.readFileSync(path.join(root, rel), 'utf-8'), rel));
