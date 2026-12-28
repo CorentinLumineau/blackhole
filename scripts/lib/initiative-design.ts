@@ -1,6 +1,7 @@
 import { DONE_STATUSES } from './campaign-status/queue.ts';
 import type { Initiative, InitiativeMilestone, QueueIssue, QueueJson } from './campaign-status/types.ts';
 import { checkGroupPlan } from './group-plan.ts';
+import { LANE_LABEL_PREFIX } from './lane.ts';
 import { drainStep, readyHold } from './pareto-order.ts';
 import type { PrSizing } from './pr-sizing.ts';
 import { domainsOf, unitLoc } from './unit-size.ts';
@@ -24,7 +25,6 @@ export type DesignedMilestone = InitiativeMilestone & {
 };
 export type InitiativeProposal = { candidates: number[]; milestones: DesignedMilestone[]; excluded: Exclusion[]; cycles: string[] };
 
-const LANE_LABEL = /^(?:in-progress:|agent:)/;
 const isDone = (i: QueueIssue | undefined): boolean => DONE_STATUSES.includes(i?.status ?? '');
 const byNumber = (a: number, b: number): number => a - b;
 
@@ -45,7 +45,7 @@ export function withoutEndedDrainClaims(queue: QueueJson): Issues {
 function exclusionOf(issue: QueueIssue): ExcludeReason | null {
   if (issue.initiative !== undefined || issue.milestone_id !== undefined) return 'has-initiative';
   if (typeof issue.pr === 'number') return 'has-pr';
-  if (issue.dispatch || issue.park_kind || (issue.labels ?? []).some((l) => LANE_LABEL.test(l))) return 'claimed';
+  if (issue.dispatch || issue.park_kind || (issue.labels ?? []).some((l) => l.startsWith(LANE_LABEL_PREFIX))) return 'claimed';
   if (drainStep(issue) !== null || readyHold(issue) !== null) return 'held';
   return null;
 }
