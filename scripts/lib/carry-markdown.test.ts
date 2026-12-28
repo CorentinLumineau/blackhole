@@ -217,6 +217,10 @@ describe('a staged fragment with more than one bullet', () => {
     ['top-level rules that are nested there', '- Hooks must not:\n  - write\n  - push', '- write\n- push'],
     ['a last word in parentheses that is no citation', '- Run lint (always)\n- Second', '- Never log secrets (always)\n- Second'],
     ['the same bullets with another one between them', '- First\n- Other\n- Second', '- First\n- Second'],
+    ['a parent with another list sign between them', '- Hooks must not:\n* Workers must not:\n  - write', '- Hooks must not:\n  - write'],
+    ['a heading between them', '- Hooks must not:\n\n### Workers\n\n  - write', '- Hooks must not:\n  - write'],
+    ['a line of text between them', '- Hooks must not:\nWorkers must not:\n  - write', '- Hooks must not:\n  - write'],
+    ['a fence between them', '- First\n```\ncode\n```\n- Second', '- First\n- Second'],
   ])('is added when the section only looks like it (%s)', (_name, section, staged) => {
     expect(carried(section, staged)).toBe(false);
   });
