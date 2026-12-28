@@ -477,6 +477,7 @@
 | plans/plan-kaizen-parsecitationcell-corrupts-file-path-on-multi-level-n-m-with-parenthetica.md | [Kaizen] parseCitationCell corrupts file path on multi-level §N.M with parenthetical and misparses spaced § N | plan | archived | on issue-close #3880 |
 | plans/plan-kaizen-parsesectionlinecounts-overwrites-earlier-sections-on-duplicate-headings.md | [Kaizen] parseSectionLineCounts overwrites earlier sections on duplicate headings, bypassing V-CONTENTGATE-01/02 | plan | archived | on issue-close #3874 |
 | plans/plan-kaizen-parsevcodetablerows-splits-on-raw-instead-of-splitunescapedpipes-corrupti.md | [Kaizen] parseVcodeTableRows splits on raw '\|' instead of splitUnescapedPipes, corrupting severity and site when a rule contains '\\\|' | plan | archived | on issue-close #3848 |
+| plans/plan-kaizen-pass-ownergatelabelof-config-in-forge-sync-blockedrecheck-and-blockedentr.md | Blocked recheck of forge-sync reads the configured owner-gate label | plan | archived | on issue-close #3617 |
 | plans/plan-kaizen-planfrontmattervalue-fails-on-crlf-line-endings-and-yaml-quoted-scalars-s.md | [Kaizen] planFrontmatterValue fails on CRLF line endings and YAML-quoted scalars, silently dropping required audit modules | plan | archived | on issue-close #3845 |
 | plans/plan-kaizen-probehosttools-records-non-zero-claude-version-stdout-as-claudecodeversio.md | [Kaizen] probeHostTools records non-zero claude --version stdout as claudeCodeVersion instead of "unknown" | plan | archived | on issue-close #3817 |
 | plans/plan-kaizen-prune-ignored-directories-and-avoid-redundant-monorepo-re-traversal-in-sc.md | [Kaizen] Prune ignored directories and avoid redundant monorepo re-traversal in scripts/detect-frontend.sh | plan | archived | on issue-close #3302 |
@@ -977,6 +978,7 @@
 | reviews/review-kaizen-parsecitationcell-corrupts-file-path-on-multi-level-n-m-with-parenthetica.md | Review artifact for issue #3880 (LGTM) | review | current | on file change |
 | reviews/review-kaizen-parsesectionlinecounts-overwrites-earlier-sections-on-duplicate-headings.md | Review artifact for issue #3874 (LGTM) | review | current | on file change |
 | reviews/review-kaizen-parsevcodetablerows-splits-on-raw-instead-of-splitunescapedpipes-corrupti.md | Review artifact for issue #3848 (LGTM) | review | current | on file change |
+| reviews/review-kaizen-pass-ownergatelabelof-config-in-forge-sync-blockedrecheck-and-blockedentr.md | Review artifact for issue #3617 (LGTM) | review | current | on file change |
 | reviews/review-kaizen-planfrontmattervalue-fails-on-crlf-line-endings-and-yaml-quoted-scalars-s.md | Review artifact for issue #3845 (LGTM) | review | current | on file change |
 | reviews/review-kaizen-probehosttools-records-non-zero-claude-version-stdout-as-claudecodeversio.md | Review artifact for issue #3817 (LGTM) | review | current | on file change |
 | reviews/review-kaizen-prune-ignored-directories-and-avoid-redundant-monorepo-re-traversal-in-sc.md | Review artifact for issue #3302 (LGTM) | review | current | on file change |
