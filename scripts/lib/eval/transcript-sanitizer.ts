@@ -1,5 +1,6 @@
 import * as os from 'os';
 import * as path from 'path';
+import { iterJsonlObjects } from './jsonl.ts';
 import { textLength, textMarkdown } from './transcript-parser.ts';
 
 const DEFAULT_REPO_ROOT = path.resolve(import.meta.dirname, '..', '..', '..');
@@ -230,14 +231,7 @@ export function sanitizeTranscript(rawJsonl: string, options: SanitizeOptions = 
   const keepUsage = options.keepUsage === true;
 
   const out: string[] = [];
-  for (const line of rawJsonl.split('\n')) {
-    if (!line.trim()) continue;
-    let obj: Record<string, unknown>;
-    try {
-      obj = JSON.parse(line) as Record<string, unknown>;
-    } catch {
-      continue;
-    }
+  for (const obj of iterJsonlObjects(rawJsonl)) {
     const reduced = reduceRecord(obj, { keepReport, keepProse, keepUsage });
     if (!reduced) continue;
     out.push(JSON.stringify(scrubValue(reduced, { home, scratch, user, repo, canaries })));

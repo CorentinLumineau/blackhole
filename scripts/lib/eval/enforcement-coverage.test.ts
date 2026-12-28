@@ -293,6 +293,55 @@ describe('row citation to a fixture directory', () => {
     writeLock();
     expect(checkEnforcementCoverage(repo).failures).toEqual([`V-AAA-01: reviewer fixture "${R}" failed replay (V-AAA-01)`]);
   });
+
+  it('reports a reviewer fixture absent from the lock even when replay passes', () => {
+    const R = `${EVALS}/incidents/r1`;
+    setup({ 'V-AAA-01': { tests: [dirCitation(R)] } });
+    reviewer('r1', ['V-AAA-01'], [{ vcode: 'V-AAA-01', severity: 'BLOCK', file: 'a.ts', line: 1, summary: 'ok' }]);
+    const res = checkEnforcementCoverage(repo);
+    expect(res.ok).toBe(false);
+    expect(res.provenBehavioural).toBe(1);
+    expect(res.failures).toEqual([`V-AAA-01: fixture "${R}" is not in ${EVALS}/fixtures.lock.json`]);
+  });
+
+  it('reports a reviewer replay error when the transcript is unreadable', () => {
+    const R = `${EVALS}/incidents/r1`;
+    setup({ 'V-AAA-01': { tests: [dirCitation(R)] } });
+    reviewer('r1', ['V-AAA-01'], []);
+    writeLock();
+    fs.rmSync(path.join(repo, R, 'transcript.jsonl'));
+    const failures = checkEnforcementCoverage(repo).failures;
+    expect(failures).toHaveLength(1);
+    expect(failures[0]).toStartWith(`V-AAA-01: reviewer fixture "${R}" failed replay (`);
+  });
+
+  it('still validates a worker fixture when the citation carries kind registration', () => {
+    setup({ 'V-AAA-01': { tests: [dirCitation(W, 'registration')] } });
+    workerFixture('w1');
+    manifestFor('w1');
+    writeLock();
+    const res = checkEnforcementCoverage(repo);
+    expect(res.ok).toBe(false);
+    expect(res.provenBehavioural).toBe(0);
+    expect(res.provenRegistration).toBe(1);
+    expect(res.failures).toEqual([`V-AAA-01: fixture citation "${W}" must carry kind "behavioural"`]);
+  });
+
+  it('counts a row with mixed registration and behavioural citations once as provenBehavioural', () => {
+    write('impl.ts', 'export const ok = true;\n');
+    write('a.test.ts', "import './impl';\nit('V-AAA-01', () => { x(); });\n");
+    setup({
+      'V-AAA-01': {
+        tests: [
+          unit('a.test.ts', 'V-AAA-01', { kind: 'registration' }),
+          unit('a.test.ts', 'V-AAA-01', { kind: 'behavioural', executes: 'impl.ts' }),
+        ],
+      },
+    });
+    const res = checkEnforcementCoverage(repo);
+    expect(res.failures).toEqual([]);
+    expect(res).toMatchObject({ ok: true, rows: 1, provenBehavioural: 1, provenRegistration: 0 });
+  });
 });
 
 describe('inventory, exemptions and budgets', () => {
@@ -311,11 +360,27 @@ describe('inventory, exemptions and budgets', () => {
     expect(res).toMatchObject({ ok: false, rows: 0, budget: 0 });
   });
 
+  it('reports a missing inventory while still validating rows when the budget exists', () => {
+    setup({ 'V-AAA-01': exempt('pending-fixture', { milestone: 'wave-1' }) }, { pendingFixture: 1 });
+    fs.rmSync(path.join(repo, INVENTORY_JSON_PATH));
+    const res = checkEnforcementCoverage(repo);
+    expect(res.failures).toHaveLength(1);
+    expect(res.failures[0]).toStartWith(`${INVENTORY_JSON_PATH} is missing; regenerate with:`);
+    expect(res).toMatchObject({ ok: false, rows: 1, pendingExempt: 1, permanentExempt: 0 });
+  });
+
   it('names added, removed and changed rows when the committed inventory drifts', () => {
     setup({ 'V-AAA-01': exempt('judgment-only'), 'V-BBB-01': exempt('judgment-only') }, { budget: 2 });
     write(VCODES_PATH, ['| Code | Rule | Severity | Enforcement site |', '|---|---|---|---|', '| V-AAA-01 | rule | WARN | `prose` |', '| V-CCC-01 | rule | BLOCK | `prose` |', ''].join('\n'));
     const [first] = checkEnforcementCoverage(repo).failures;
     expect(first).toStartWith(`${INVENTORY_JSON_PATH} is out of date (added: V-CCC-01; removed: V-BBB-01; changed: V-AAA-01); run:`);
+  });
+
+  it('formats single-category inventory drift without extraneous separators', () => {
+    setup({ 'V-AAA-01': exempt('judgment-only') }, { budget: 1 });
+    write(VCODES_PATH, ['| Code | Rule | Severity | Enforcement site |', '|---|---|---|---|', '| V-AAA-01 | updated rule | BLOCK | `prose` |', ''].join('\n'));
+    const [first] = checkEnforcementCoverage(repo).failures;
+    expect(first).toStartWith(`${INVENTORY_JSON_PATH} is out of date (changed: V-AAA-01); run:`);
   });
 
   it('counts pending and permanent exemptions and rejects malformed ones', () => {
@@ -341,18 +406,62 @@ describe('inventory, exemptions and budgets', () => {
     expect(res.failures).toHaveLength(5);
   });
 
+  it('accepts valid pending-fixture exemptions and rejects whitespace-only milestones', () => {
+    setup(
+      {
+        'V-AAA-01': exempt('pending-fixture', { milestone: 'eval-wave-2' }),
+        'V-BBB-01': exempt('pending-fixture', { milestone: '   ' }),
+      },
+      { pendingFixture: 2 },
+    );
+    const res = checkEnforcementCoverage(repo);
+    expect(res.failures).toEqual(['V-BBB-01: pending-fixture exemption requires a milestone']);
+    expect(res).toMatchObject({ ok: false, pendingExempt: 2, permanentExempt: 0 });
+  });
+
+  it('ignores class-strength citations when classifying row proof vs exemption', () => {
+    setup(
+      {
+        'V-AAA-01': {
+          tests: [{ path: 'a.test.ts', strength: 'class', kind: 'registration' }],
+          exemption: { reason: 'host-enforced', note: 'enforced by harness' },
+        },
+        'V-BBB-01': {
+          tests: [{ path: 'a.test.ts', strength: 'class', kind: 'registration' }],
+        },
+      },
+      { budget: 1 },
+    );
+    const res = checkEnforcementCoverage(repo);
+    expect(res).toMatchObject({ ok: false, permanentExempt: 1, unmapped: 1, provenRegistration: 0 });
+    expect(res.failures).toHaveLength(1);
+    expect(res.failures[0]).toStartWith('V-BBB-01: unmapped');
+  });
+
   it.each([
     [{ budget: 0 }, 'permanent exemptions (1) exceed budget (0)'],
     [{ budget: 2 }, 'permanent exemptions (1) are below budget (2) — ratchet budget down in'],
     [{ budget: 1, pendingFixture: -1 }, 'pending-fixture rows (0) exceed budget (-1)'],
     [{ budget: 1, pendingFixture: 1 }, 'pending-fixture rows (0) are below budget (1) — ratchet pendingFixture down in'],
     [{ budget: 1, minRows: 0 }, 'minRows must be a positive integer'],
+    [{ budget: 1, minRows: -3 }, 'minRows must be a positive integer'],
+    [{ budget: 1, minRows: 1.5 }, 'minRows must be a positive integer'],
     [{ budget: 1, minRows: 5 }, 'inventory row count 1 dropped below minRows floor 5'],
   ])('ratchets the budget %o', (budget, message) => {
     setup({ 'V-AAA-01': exempt('judgment-only') }, budget);
     const failures = checkEnforcementCoverage(repo).failures;
     expect(failures).toHaveLength(1);
     expect(failures[0]).toContain(message);
+  });
+
+  it('reports minRows, permanent budget, and pending budget failures in order', () => {
+    setup({ 'V-AAA-01': exempt('judgment-only') }, { minRows: 3, budget: 0, pendingFixture: 2 });
+    const failures = checkEnforcementCoverage(repo).failures;
+    expect(failures).toEqual([
+      'inventory row count 1 dropped below minRows floor 3',
+      'permanent exemptions (1) exceed budget (0)',
+      `pending-fixture rows (0) are below budget (2) — ratchet pendingFixture down in ${EXEMPTION_BUDGET_PATH}`,
+    ]);
   });
 });
 

@@ -2,7 +2,13 @@ import { describe, expect, test } from 'bun:test';
 import * as fs from 'fs';
 import * as path from 'path';
 import { withTempDir } from '../test-fixtures.ts';
-import { stripBlackholeGuardHooks, stripBlackholeGuardHooksFrom } from './claude-native-settings.ts';
+import {
+  RETIRED_GUARD_FINGERPRINTS,
+  isRetiredGuardCommand,
+  isRetiredGuardEntry,
+  stripBlackholeGuardHooks,
+  stripBlackholeGuardHooksFrom,
+} from './claude-native-settings.ts';
 
 // ADR-065: the build removes the guard registrations earlier builds merged into
 // `.claude/settings.json`. A bug here is data loss on the maintainer's own machine, so the contract
@@ -18,6 +24,41 @@ const foreign = { matcher: 'Bash', hooks: [{ type: 'command', command: 'echo mai
 
 const readSettings = (dir: string): Record<string, unknown> =>
   JSON.parse(fs.readFileSync(path.join(dir, 'settings.json'), 'utf-8'));
+
+describe('RETIRED_GUARD_FINGERPRINTS & guard predicates', () => {
+  test('exports the exact list of 6 retired ADR-065 guard basenames', () => {
+    expect(RETIRED_GUARD_FINGERPRINTS).toEqual([
+      'validate-bash-command.js',
+      'validate-file-changes.js',
+      'shell-invocation-scan.js',
+      'git-main-clone-guard.js',
+      'worktree-removal-guard.js',
+      'bash-write-target-guard.js',
+    ]);
+  });
+
+  test('isRetiredGuardCommand matches every retired guard script and rejects foreign or non-string commands', () => {
+    for (const script of RETIRED_GUARD_FINGERPRINTS) {
+      expect(isRetiredGuardCommand(`bun run "$CLAUDE_PROJECT_DIR/.claude/hooks/${script}"`)).toBe(true);
+    }
+    expect(isRetiredGuardCommand('echo maintainer-hook')).toBe(false);
+    expect(isRetiredGuardCommand('bun run "$CLAUDE_PROJECT_DIR/.claude/hooks/custom-guard.js"')).toBe(false);
+    expect(isRetiredGuardCommand(undefined)).toBe(false);
+    expect(isRetiredGuardCommand(null)).toBe(false);
+    expect(isRetiredGuardCommand(42)).toBe(false);
+  });
+
+  test('isRetiredGuardEntry detects retired guards regardless of matcher and ignores malformed or foreign entries', () => {
+    for (const script of RETIRED_GUARD_FINGERPRINTS) {
+      expect(isRetiredGuardEntry(guard('CustomMatcher', script))).toBe(true);
+    }
+    expect(isRetiredGuardEntry({ matcher: 'Bash', hooks: [{ command: 'echo ok' }, { command: 'node bash-write-target-guard.js' }] })).toBe(true);
+    expect(isRetiredGuardEntry(foreign)).toBe(false);
+    expect(isRetiredGuardEntry({ matcher: 'Bash' })).toBe(false);
+    expect(isRetiredGuardEntry({ matcher: 'Bash', hooks: 'not-an-array' })).toBe(false);
+    expect(isRetiredGuardEntry({ matcher: 'Bash', hooks: [null, { command: 123 }] })).toBe(false);
+  });
+});
 
 describe('stripBlackholeGuardHooksFrom — pure removal', () => {
   test('a file that carried only the two guards ends with no hooks key', () => {

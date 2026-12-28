@@ -128,18 +128,39 @@ export function runQueueMigration(
   return { ...report, applied: true };
 }
 
+const KNOWN_FLAGS = ['campaign-dir', 'apply'];
+
 /** Parses the CLI flags; an error string means print usage and exit 2. */
 export function parseCliArgs(argv: string[], cwd: string = process.cwd()): { campaignDir: string; apply: boolean } | { error: string } {
   const flags = parseFlags(argv);
-  const unknown = unknownFlagKeys(flags, ['campaign-dir', 'apply']);
+  const unknown = unknownFlagKeys(flags, KNOWN_FLAGS);
   if (unknown.length) return { error: `Unknown flag(s): ${unknown.join(', ')}` };
-  const dir = flags['campaign-dir'];
-  if (dir === true) return { error: '--campaign-dir needs a value' };
-  try {
-    return { campaignDir: path.resolve(cwd, dir ?? '.blackhole'), apply: booleanFlag(flags, 'apply') };
-  } catch (error) {
-    return { error: (error as Error).message };
+
+  for (let i = 0; i < argv.length; i += 1) {
+    const arg = argv[i]!;
+    if (arg === '--' || !arg.startsWith('--')) return { error: `Unexpected argument: ${arg}` };
+    const key = arg.slice(2);
+    if (key === 'campaign-dir') {
+      const next = argv[i + 1];
+      if (next === undefined || next.startsWith('--') || next.trim() === '') {
+        return { error: '--campaign-dir needs a value' };
+      }
+      i += 1;
+    } else if (key === 'apply') {
+      const next = argv[i + 1];
+      if (next !== undefined && !next.startsWith('--')) {
+        return { error: '--apply takes no value' };
+      }
+    } else {
+      return { error: `Unknown flag(s): ${key}` };
+    }
   }
+
+  const dir = Object.hasOwn(flags, 'campaign-dir') ? flags['campaign-dir'] : undefined;
+  if (dir === true || (typeof dir === 'string' && dir.trim() === '')) {
+    return { error: '--campaign-dir needs a value' };
+  }
+  return { campaignDir: path.resolve(cwd, dir ?? '.blackhole'), apply: booleanFlag(flags, 'apply') };
 }
 
 if (import.meta.main) {

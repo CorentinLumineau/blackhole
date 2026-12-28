@@ -1,14 +1,16 @@
-import { afterEach, beforeEach, describe, expect, test } from 'bun:test';
+import { afterEach, beforeEach, describe, expect, spyOn, test } from 'bun:test';
 import { spawnSync } from 'child_process';
 import * as fs from 'fs';
 import * as path from 'path';
 import { makeTempDir } from './lib/fs.ts';
+import { main, USAGE } from './plan-critic.ts';
 
 let dir: string;
+const scriptPath = path.join(import.meta.dir, 'plan-critic.ts');
 const PLAN = '---\nissue: #7\ntrack: standard\n---\n\n# Plan\n';
 const file = (name: string) => path.join(dir, name);
 const run = (...args: string[]) => {
-  const res = spawnSync('bun', ['run', path.join(import.meta.dir, 'plan-critic.ts'), ...args], { encoding: 'utf-8' });
+  const res = spawnSync('bun', ['run', scriptPath, ...args], { encoding: 'utf-8' });
   return { code: res.status, out: res.stdout.trim(), err: res.stderr };
 };
 const record = (critic: unknown) => {
@@ -66,13 +68,56 @@ describe('plan-critic.ts', () => {
   test.each([
     [['audit'], 'due or record'],
     [['due', '--campaign-dir', 'rel', '--issue', '7'], 'absolute'],
+    [['due', '--campaign-dir', '', '--issue', '7'], 'absolute'],
+    [['due', '--campaign-dir', '   ', '--issue', '7'], 'absolute'],
+    [['due', '--campaign-dir', '--issue', '7'], 'absolute'],
     [['due', '--campaign-dir', '/x', '--issue', 'seven'], 'positive issue number'],
+    [['due', '--campaign-dir', '/x', '--issue', ''], 'positive issue number'],
+    [['due', '--campaign-dir', '/x', '--issue', '9999999999999999999999'], 'positive issue number'],
+    [['due', '--campaign-dir', '/x', '--issue'], 'positive issue number'],
     [['due', '--campaign-dir', '/x', '--issue', '7', '--critic-file', 'f'], '--critic-file'],
     [['record', '--campaign-dir', '/x', '--issue', '7'], '--critic-file'],
+    [['record', '--campaign-dir', '/x', '--issue', '7', '--critic-file'], '--critic-file'],
+    [['record', '--campaign-dir', '/x', '--issue', '7', '--critic-file', ''], '--critic-file'],
+    [['record', '--campaign-dir', '/x', '--issue', '7', '--critic-file', '   '], '--critic-file'],
   ])('bad usage %j exits 2', (args, words) => {
     const res = run(...args);
     expect(res.code).toBe(2);
     expect(res.err).toContain(words);
+  });
+
+  test('empty or whitespace --critic-file against an existing plan exits 2 and writes nothing', () => {
+    for (const badPath of ['', '   ']) {
+      const res = run('record', '--campaign-dir', dir, '--issue', '7', '--critic-file', badPath);
+      expect(res.code).toBe(2);
+      expect(res.out).toBe('');
+      expect(res.err).toContain('--critic-file');
+      expect(res.err).toContain(USAGE);
+    }
+    expect(fs.readFileSync(file('plans/issue-7.md'), 'utf-8')).toBe(PLAN);
+    expect(fs.existsSync(file('findings-ledger.json'))).toBe(false);
+  });
+
+  test('importing plan-critic.ts has no side effects and main() returns exit codes directly', () => {
+    const imported = spawnSync(
+      process.execPath,
+      ['-e', `const mod = await import(${JSON.stringify(scriptPath)}); console.log(typeof mod.main);`],
+      { encoding: 'utf-8' },
+    );
+    expect(imported.status).toBe(0);
+    expect(imported.stdout.trim()).toBe('function');
+    expect(imported.stderr).toBe('');
+
+    const logSpy = spyOn(console, 'log').mockImplementation(() => {});
+    const errSpy = spyOn(console, 'error').mockImplementation(() => {});
+    try {
+      expect(main(['record', '--campaign-dir', dir, '--issue', '7', '--critic-file', ''])).toBe(2);
+      expect(main(['due', '--campaign-dir', dir, '--issue', '8'])).toBe(1);
+      expect(main(['due', '--campaign-dir', dir, '--issue', '7'])).toBe(0);
+    } finally {
+      logSpy.mockRestore();
+      errSpy.mockRestore();
+    }
   });
 
   test('a missing plan is refused', () => {

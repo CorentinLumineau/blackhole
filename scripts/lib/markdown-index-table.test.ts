@@ -138,6 +138,45 @@ describe('markdown-index-table direct unit coverage', () => {
     ).toBeUndefined();
   });
 
+  test('parseDecisionsIndexStatusMap unwraps markdown links, path prefixes, and filenames with ) in both schemas', () => {
+    const pathIndex = [
+      '| path | summary | type | status | review_trigger |',
+      '|------|---------|------|--------|----------------|',
+      '| [ADR-001-auth.md](ADR-001-auth.md) | Auth | adr | accepted | on change |',
+      '| [ADR-002-sync.md](./ADR-002-sync.md) | Sync | adr | superseded | on change |',
+      '| [ADR-003-cache.md](decisions/ADR-003-cache.md) | Cache | adr | deprecated | on change |',
+      '| ./ADR-004-bare.md | Bare relative | adr | accepted | on change |',
+      '| [ADR-005-auth(v2).md](./ADR-005-auth(v2).md) | Auth v2 | adr | Accepted | on change |',
+      '| [README.md](./README.md) | Overview | index | current | on change |',
+    ].join('\n');
+
+    const pathStatusMap = parseDecisionsIndexStatusMap(pathIndex);
+    expect(pathStatusMap).toEqual(
+      new Map([
+        ['ADR-001-auth.md', 'accepted'],
+        ['ADR-002-sync.md', 'superseded'],
+        ['ADR-003-cache.md', 'deprecated'],
+        ['ADR-004-bare.md', 'accepted'],
+        ['ADR-005-auth(v2).md', 'Accepted'],
+      ]),
+    );
+
+    const adrIndexWithParens = [
+      '| ADR | Title | Status | Date |',
+      '|-----|-------|--------|------|',
+      '| [ADR-001](./ADR-001-auth(v2).md) | Auth v2 | Accepted | 2026-01-01 |',
+      '| [ADR-002](decisions/ADR-002-sync(beta).md) | Sync beta | **Superseded by ADR-003** | 2026-01-02 |',
+    ].join('\n');
+
+    const adrStatusMap = parseDecisionsIndexStatusMap(adrIndexWithParens);
+    expect(adrStatusMap).toEqual(
+      new Map([
+        ['ADR-001-auth(v2).md', 'accepted'],
+        ['ADR-002-sync(beta).md', 'superseded'],
+      ]),
+    );
+  });
+
   test('appendAdrIndexRowIfAbsent renders, sorts, deduplicates, and rejects unclassifiable fragments', () => {
     const adrIndex = [
       '| ADR | Title | Status | Date |',

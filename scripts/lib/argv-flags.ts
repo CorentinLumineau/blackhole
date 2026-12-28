@@ -10,12 +10,13 @@
 export type Flags = Record<string, string | true>;
 
 // The `!next.startsWith('--')` check is the load-bearing fix: a flag immediately followed by
-// another flag name (e.g. `--entity-key --live <path>`) binds as boolean `true` instead of
-// silently swallowing the next flag's name as a string value.
+// another flag name (e.g. `--entity-key --live <path>`) or the POSIX `--` end-of-options
+// marker binds as boolean `true` instead of silently swallowing it as a string value.
 export const parseFlags = (argv: string[]): Flags => {
   const flags: Flags = {};
   for (let i = 0; i < argv.length; i++) {
     const arg = argv[i];
+    if (arg === '--') break;
     if (!arg.startsWith('--')) continue;
     const key = arg.slice(2);
     const next = argv[i + 1];
@@ -54,6 +55,7 @@ export const unknownFlagKeys = (flags: Flags, knownKeys: string[]): string[] => 
 export const flagValues = (argv: string[], name: string): string[] => {
   const out: string[] = [];
   for (let i = 0; i < argv.length - 1; i++) {
+    if (argv[i] === '--') break;
     if (argv[i] === `--${name}` && !argv[i + 1].startsWith('--')) out.push(argv[++i]);
   }
   return out;

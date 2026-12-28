@@ -2,6 +2,7 @@ import { parseCrossRepoDepsFromBody, type CrossRepoDep } from '../forge-deps.ts'
 import { scriptCommand } from './script-command.ts';
 import { mapWithConcurrency } from './bounded-concurrency.ts';
 import { parseCampaignWorkerBranch } from './campaign-branch.ts';
+import { isSameRepoKey } from './campaign-status/queue.ts';
 import { DEFAULT_GH_CONCURRENCY, getGhConcurrencyLimit } from './forge-adapter/cli.ts';
 import { dedupeRefs, refKey } from './forge-adapter/dependencies.ts';
 import type { DependencyRef, ForgeAdapter, ForgeType } from './forge-adapter/types.ts';
@@ -93,7 +94,14 @@ const merge3 = (queue: Set<string>, forge: Set<string>, last: Set<string> | null
 export function planPrDependencies(input: PlanInput): PrDepsPlan[] {
   const { repo, forge, issues } = input;
   const sharedNumbers = forge !== 'gitlab';
-  const byPr = new Map(Object.entries(issues).filter(([, v]) => v.pr != null).map(([k, v]) => [v.pr as number, Number(k)]));
+  const satisfied = (n: number) => SATISFIED.has(issues[String(n)]?.status ?? '');
+  const byPr = new Map<number, number>();
+  for (const [k, v] of Object.entries(issues)) {
+    if (!isSameRepoKey(k) || v.pr == null) continue;
+    const issueNum = Number(k);
+    const prev = byPr.get(v.pr);
+    if (prev === undefined || !satisfied(issueNum)) byPr.set(v.pr, issueNum);
+  }
   const nonForkPrByNumber = new Map<number, OpenPrHead>();
   const nonForkPrsByHead = new Map<string, OpenPrHead[]>();
   for (const p of input.openPrs) {
@@ -103,7 +111,6 @@ export function planPrDependencies(input: PlanInput): PrDepsPlan[] {
     if (list) list.push(p);
     else nonForkPrsByHead.set(p.headRefName, [p]);
   }
-  const satisfied = (n: number) => SATISFIED.has(issues[String(n)]?.status ?? '');
 
   /**
    * The queue issue a same-repo forge ref names; null when it names none for certain. On GitHub and
@@ -136,16 +143,17 @@ export function planPrDependencies(input: PlanInput): PrDepsPlan[] {
    * nothing to mirror and nothing recorded.
    */
   const planPrePr = (n: number, me: PrDepsIssue, read: PrForgeRead): PrDepsPlan | null => {
+    const deps = me.depends_on ?? [];
+    const queueSame = new Set(deps.filter((d) => !satisfied(d)).map(issueKey));
+    const last = me.forge_deps ? new Set(me.forge_deps.synced.filter((k) => isIssueKey(k) && !satisfied(keyIssue(k)))) : null;
     const forgeSame = new Set<string>();
     const unresolved: DependencyRef[] = [];
     for (const r of read.blockedBy) {
       const dep = r.repo === repo ? resolve(r) : null;
-      if (dep == null || issues[String(dep)] === undefined) unresolved.push(r);
-      else if (dep !== n && !satisfied(dep)) forgeSame.add(issueKey(dep));
+      const key = dep != null ? issueKey(dep) : null;
+      if (dep == null || (issues[String(dep)] === undefined && !queueSame.has(key!) && !last?.has(key!))) unresolved.push(r);
+      else if (dep !== n && !satisfied(dep)) forgeSame.add(key!);
     }
-    const deps = me.depends_on ?? [];
-    const queueSame = new Set(deps.filter((d) => !satisfied(d)).map(issueKey));
-    const last = me.forge_deps ? new Set(me.forge_deps.synced.filter((k) => isIssueKey(k) && !satisfied(keyIssue(k)))) : null;
     const merged = [...merge3(queueSame, forgeSame, last)].map(keyIssue).sort((a, b) => a - b);
     const blockedBy = dedupeRefs([...merged.map((d): DependencyRef => ({ repo, number: d, kind: 'issue' })), ...unresolved], forge);
     if (!blockedBy.length && !read.blockedBy.length && !me.forge_deps?.synced.length) return null;
@@ -165,7 +173,7 @@ export function planPrDependencies(input: PlanInput): PrDepsPlan[] {
   };
 
   const plans: PrDepsPlan[] = [];
-  for (const [key, me] of Object.entries(issues).sort(([a], [b]) => Number(a) - Number(b))) {
+  for (const [key, me] of Object.entries(issues).filter(([k]) => isSameRepoKey(k)).sort(([a], [b]) => Number(a) - Number(b))) {
     const read = input.reads[key];
     if (!read) continue;
     const n = Number(key);
@@ -198,7 +206,7 @@ export function planPrDependencies(input: PlanInput): PrDepsPlan[] {
     const basePr = read.baseRefName !== undefined ? nonForkPrsByHead.get(read.baseRefName)?.find((p) => p.number !== me.pr) : undefined;
     const baseIssue = basePr ? (byPr.get(basePr.number) ?? null) : null;
     const stackedOn = baseIssue != null && baseIssue !== n ? baseIssue : null;
-    if (stackedOn != null) forgeSame.add(issueKey(stackedOn));
+    if (stackedOn != null && !satisfied(stackedOn)) forgeSame.add(issueKey(stackedOn));
     // A parent's PR closed unmerged, or missed by the listing, removes no edge while the base still names the parent's
     // branch; a merged parent does, even with its issue left open. Without a PR on that branch it is not stacked on it.
     const named = !basePr && read.baseRefName !== undefined ? parseCampaignWorkerBranch(read.baseRefName)?.issue : undefined;
@@ -263,6 +271,7 @@ const CROSS_KEY = /^([^#!\s]+\/[^#!\s]+)[#!](\d+)$/;
 export function forgeDeclaredCrossRepo(issues: Record<string, PrDepsIssue>): Map<number, CrossRepoDep[]> {
   const out = new Map<number, CrossRepoDep[]>();
   for (const [key, issue] of Object.entries(issues)) {
+    if (!isSameRepoKey(key)) continue;
     const deps = (issue.forge_deps?.synced ?? []).flatMap((k) => {
       const m = k.match(CROSS_KEY);
       return m ? [{ repo: m[1]!, number: Number(m[2]) }] : [];
@@ -310,7 +319,7 @@ const isForbidden = (error: unknown): boolean => /\bHTTP\s*403\b/.test(message(e
 /** Live pre-PR issues with a queue edge or a recorded forge view, in read order: oldest `read_at` first (never read first), then number, so none is starved. */
 const prePrCandidates = (issues: Record<string, PrDepsIssue>): number[] =>
   Object.entries(issues)
-    .filter(([, v]) => isPrePr(v) && ((v.depends_on?.length ?? 0) > 0 || (v.forge_deps?.synced.length ?? 0) > 0))
+    .filter(([k, v]) => isSameRepoKey(k) && isPrePr(v) && ((v.depends_on?.length ?? 0) > 0 || (v.forge_deps?.synced.length ?? 0) > 0))
     .map(([k, v]) => ({ n: Number(k), at: v.forge_deps?.read_at ?? '' }))
     .sort((a, b) => (a.at < b.at ? -1 : a.at > b.at ? 1 : a.n - b.n))
     .map((c) => c.n);
@@ -348,6 +357,7 @@ export async function syncPrDependencies(
   const native: Record<string, boolean> = {};
   const openPrTargets: Array<{ key: string; issue: number; pr: (typeof openPrs)[number] }> = [];
   for (const [key, issue] of Object.entries(issues)) {
+    if (!isSameRepoKey(key)) continue;
     const pr = issue.pr != null ? openPrByNumber.get(issue.pr) : undefined;
     if (!isOpenPr(issue) || !pr) continue;
     openPrTargets.push({ key, issue: Number(key), pr });

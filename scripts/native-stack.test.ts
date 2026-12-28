@@ -54,6 +54,30 @@ describe('CLI', () => {
     expect(run(['guard', '--action', 'merge', '--pr', '1']).exitCode).toBe(2);
   });
 
+  test('2: relative or empty --repo-root is a usage error instead of failing open', () => {
+    for (const repoRoot of ['', 'relative/dir', '.']) {
+      const r = run(['guard', '--action', 'merge', '--pr', '5', '--repo-slug', 'o/r', '--repo-root', repoRoot]);
+      expect(r.exitCode).toBe(2);
+      expect(r.stderr.toString()).toContain('Usage:');
+    }
+    const combined = run(['guard', '--action', 'merge', '--pr', '5', '--repo-slug', '', '--repo-root', 'relative/dir']);
+    expect(combined.exitCode).toBe(2);
+  });
+
+  test('2: empty or malformed --repo-slug is a usage error regardless of stack API state', () => {
+    for (const repoSlug of ['', 'owner', 'owner/', '/repo', 'a/b/c', 'owner/my repo', ' owner/repo']) {
+      const r = run(['guard', '--action', 'merge', '--pr', '5', '--repo-slug', repoSlug, '--repo-root', '/x']);
+      expect(r.exitCode).toBe(2);
+      expect(r.stderr.toString()).toContain('Usage:');
+    }
+    withTempDir('native-stack-cli-', (root) => {
+      fs.mkdirSync(path.join(root, '.blackhole'));
+      fs.writeFileSync(path.join(root, '.blackhole', 'run-context.json'), JSON.stringify({ stack_api: { status: 'available', reason: null } }));
+      const r = run(['guard', '--action', 'merge', '--pr', '1', '--repo-slug', 'not-a-slug', '--repo-root', root]);
+      expect(r.exitCode).toBe(2);
+    });
+  });
+
   test('0: without a recorded available stack API the guard allows and reads nothing', () => {
     withTempDir('native-stack-cli-', (root) => {
       fs.mkdirSync(path.join(root, '.blackhole'));

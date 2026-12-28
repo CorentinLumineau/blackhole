@@ -74,18 +74,78 @@ describe('adopt', () => {
   });
 });
 
+describe('module import safety', () => {
+  test('importing scripts/record-adoption.ts has no CLI side effects and exports main', async () => {
+    const mod = await import('./record-adoption.ts');
+    expect(typeof mod.main).toBe('function');
+    expect(typeof mod.parseCliArgs).toBe('function');
+  });
+});
+
 describe('usage', () => {
   test.each([
     ['no subcommand', []],
     ['unknown subcommand', ['nope', '--campaign-dir', '/x', '--issue', '7']],
+    ['prototype subcommand toString', ['toString']],
+    ['prototype subcommand constructor', ['constructor', '--campaign-dir', '/x', '--issue', '7']],
+    ['prototype subcommand __proto__', ['__proto__']],
+    ['prototype subcommand valueOf', ['valueOf']],
     ['relative campaign dir', ['attempt', '--campaign-dir', 'rel', '--issue', '7', '--outcome', 'failed']],
+    ['empty campaign dir', ['attempt', '--campaign-dir', '', '--issue', '7', '--outcome', 'failed']],
+    ['whitespace campaign dir', ['attempt', '--campaign-dir', '   ', '--issue', '7', '--outcome', 'failed']],
     ['bad issue', ['attempt', '--campaign-dir', '/x', '--issue', 'abc', '--outcome', 'failed']],
+    ['overflow issue', ['attempt', '--campaign-dir', '/x', '--issue', '999999999999999999999999', '--outcome', 'failed']],
+    ['valueless repeated issue', ['attempt', '--campaign-dir', '/x', '--issue', '--issue', '7', '--outcome', 'failed']],
     ['bad outcome', ['attempt', '--campaign-dir', '/x', '--issue', '7', '--outcome', 'maybe']],
+    ['valueless outcome', ['attempt', '--campaign-dir', '/x', '--issue', '7', '--outcome']],
+    ['empty outcome', ['attempt', '--campaign-dir', '/x', '--issue', '7', '--outcome', '  ']],
     ['unknown flag', ['attempt', '--campaign-dir', '/x', '--issue', '7', '--outcome', 'failed', '--bogus', '1']],
+    ['valueless unknown flag', ['attempt', '--campaign-dir', '/x', '--issue', '7', '--outcome', 'failed', '--bogus']],
+    ['prototype flag __proto__', ['attempt', '--campaign-dir', '/x', '--issue', '7', '--outcome', 'failed', '--__proto__', '1']],
+    ['stray positional before flags', ['attempt', 'stray', '--campaign-dir', '/x', '--issue', '7', '--outcome', 'failed']],
+    ['stray positional after flags', ['attempt', '--campaign-dir', '/x', '--issue', '7', '--outcome', 'failed', 'stray']],
+    ['single-dash stray flag', ['attempt', '--campaign-dir', '/x', '--issue', '7', '--outcome', 'failed', '-f']],
+    ['end-of-options marker', ['attempt', '--campaign-dir', '/x', '--issue', '7', '--outcome', 'failed', '--']],
+    ['end-of-options with trailing flag', ['attempt', '--campaign-dir', '/x', '--issue', '7', '--outcome', 'failed', '--', '--bogus', '1']],
+    ['adopt missing pr', ['adopt', '--campaign-dir', '/x', '--issue', '7', '--head-ref', 'branch', '--pr-file', '/p']],
+    ['adopt valueless pr', ['adopt', '--campaign-dir', '/x', '--issue', '7', '--pr', '--head-ref', 'branch', '--pr-file', '/p']],
+    ['adopt empty head-ref', ['adopt', '--campaign-dir', '/x', '--issue', '7', '--pr', '70', '--head-ref', '  ', '--pr-file', '/p']],
+    ['adopt empty pr-file', ['adopt', '--campaign-dir', '/x', '--issue', '7', '--pr', '70', '--head-ref', 'branch', '--pr-file', '']],
+    ['adopt valueless pr-file', ['adopt', '--campaign-dir', '/x', '--issue', '7', '--pr', '70', '--head-ref', 'branch', '--pr-file']],
     ['advance to plan', ['advance', '--campaign-dir', '/x', '--issue', '7', '--to', 'plan', '--manifest', '/m']],
+    ['advance empty manifest', ['advance', '--campaign-dir', '/x', '--issue', '7', '--to', 'carry', '--manifest', '   ']],
+    ['advance carry with --diff-file value', ['advance', '--campaign-dir', '/x', '--issue', '7', '--to', 'carry', '--manifest', '/m', '--diff-file', '/d']],
+    ['advance carry with valueless --diff-file', ['advance', '--campaign-dir', '/x', '--issue', '7', '--to', 'carry', '--manifest', '/m', '--diff-file']],
     ['advance done without diff', ['advance', '--campaign-dir', '/x', '--issue', '7', '--to', 'done', '--manifest', '/m']],
+    ['advance done with valueless diff', ['advance', '--campaign-dir', '/x', '--issue', '7', '--to', 'done', '--manifest', '/m', '--diff-file']],
+    ['advance done with empty diff', ['advance', '--campaign-dir', '/x', '--issue', '7', '--to', 'done', '--manifest', '/m', '--diff-file', '  ']],
   ])('exits 2 on %s', async (_name, args) => {
-    expect((await run(args)).code).toBe(2);
+    const r = await run(args);
+    expect(r.code).toBe(2);
+    expect(r.stderr).toContain('record-adoption:');
+    expect(r.stderr).toContain('usage:');
+  });
+
+  test('validates subcommand flags before reading corrupt queue.json or missing/corrupt manifest and pr-file', async () => {
+    write('queue.json', '{not valid json');
+    const badManifest = write('bad-manifest.json', '{not valid json');
+    const missingFile = path.join(dir, 'does-not-exist.json');
+
+    const cases: Array<[string, string[]]> = [
+      ['adopt bad --pr before reading queue/pr-file', ['adopt', '--campaign-dir', dir, '--issue', '7', '--pr', '0', '--head-ref', 'branch', '--pr-file', missingFile]],
+      ['adopt empty --head-ref before reading queue/pr-file', ['adopt', '--campaign-dir', dir, '--issue', '7', '--pr', '70', '--head-ref', '   ', '--pr-file', missingFile]],
+      ['adopt missing --pr-file before reading queue', ['adopt', '--campaign-dir', dir, '--issue', '7', '--pr', '70', '--head-ref', 'branch']],
+      ['advance done missing --diff-file before reading queue/manifest', ['advance', '--campaign-dir', dir, '--issue', '7', '--to', 'done', '--manifest', badManifest]],
+      ['advance done empty --diff-file before reading missing manifest', ['advance', '--campaign-dir', dir, '--issue', '7', '--to', 'done', '--manifest', missingFile, '--diff-file', '']],
+      ['advance carry with --diff-file before reading queue/manifest', ['advance', '--campaign-dir', dir, '--issue', '7', '--to', 'carry', '--manifest', badManifest, '--diff-file', missingFile]],
+      ['attempt bad --outcome before reading queue', ['attempt', '--campaign-dir', dir, '--issue', '7', '--outcome', 'unknown']],
+    ];
+
+    for (const [label, args] of cases) {
+      const r = await run(args);
+      expect(r.code, label).toBe(2);
+      expect(r.stderr, label).toContain('usage:');
+    }
   });
 });
 

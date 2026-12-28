@@ -2,11 +2,23 @@ import { describe, expect, test } from 'bun:test';
 import * as fs from 'fs';
 import * as path from 'path';
 import {
+  checkGeminiBuild,
   evaluateAntigravityRules,
   evaluateDistributionBundle,
 } from './checks/gemini-build.check.ts';
+import { finalizeAntigravityWorkspaceSkill } from './lib/build/antigravity-plugin-runtime.ts';
+import { buildGeminiPluginManifest } from './lib/build/manifests.ts';
+import { AGENTS_BUILD_AGENT_DIR, AGENTS_BUILD_ROOT, AGENTS_BUILD_VCODES } from './lib/build/paths.ts';
+import { compileGeminiTree, writeGeminiManifest } from './lib/build/trees.ts';
 import { leakedPlatformConditionalMarkers } from './lib/check-common.ts';
 import { populateGeminiDistributionTree, withTempDir } from './lib/test-fixtures.ts';
+
+const populateGeminiWorkspaceTree = (repoRoot: string): void => {
+  const buildRoot = path.join(repoRoot, AGENTS_BUILD_ROOT);
+  compileGeminiTree(buildRoot, AGENTS_BUILD_AGENT_DIR, AGENTS_BUILD_VCODES);
+  finalizeAntigravityWorkspaceSkill(buildRoot);
+  writeGeminiManifest(path.join(repoRoot, '.gemini-plugin', 'plugin.json'), buildGeminiPluginManifest('1.0.0'));
+};
 
 describe('evaluateDistributionBundle', () => {
   test('passes (empty error list) on a correctly-built tree', () => {
@@ -169,5 +181,52 @@ describe('leakedPlatformConditionalMarkers (V-GEMINI-01 gap — #327)', () => {
 
   test('returns [] for content with no unresolved markers', () => {
     expect(leakedPlatformConditionalMarkers('plain content, no markers', 'gemini')).toEqual([]);
+  });
+});
+
+// Regression for issue #3877: checkGeminiBuild previously called read() unconditionally on
+// .agents/build/rules/blackhole-protocol.md, throwing an unhandled ENOENT instead of returning a
+// structured failed V-GEMINI-01 CheckResult with accumulated diagnostics.
+describe('checkGeminiBuild (V-GEMINI-01)', () => {
+  test('passes on a correctly-built Gemini workspace tree', () => {
+    withTempDir('blackhole-verify-gemini-build', (repoRoot) => {
+      populateGeminiWorkspaceTree(repoRoot);
+      expect(checkGeminiBuild(repoRoot)).toEqual({ id: 'V-GEMINI-01', ok: true });
+    });
+  });
+
+  test('returns a failed V-GEMINI-01 CheckResult without throwing ENOENT when blackhole-protocol.md is missing', () => {
+    withTempDir('blackhole-verify-gemini-build', (repoRoot) => {
+      populateGeminiWorkspaceTree(repoRoot);
+      fs.unlinkSync(path.join(repoRoot, AGENTS_BUILD_ROOT, 'rules', 'blackhole-protocol.md'));
+      const result = checkGeminiBuild(repoRoot);
+      expect(result.id).toBe('V-GEMINI-01');
+      expect(result.ok).toBe(false);
+      expect(result.detail).toContain('missing .agents/build/rules/blackhole-protocol.md');
+    });
+  });
+
+  test('returns a failed V-GEMINI-01 CheckResult without throwing ENOENT when .agents/build is absent', () => {
+    withTempDir('blackhole-verify-gemini-build', (repoRoot) => {
+      const result = checkGeminiBuild(repoRoot);
+      expect(result.id).toBe('V-GEMINI-01');
+      expect(result.ok).toBe(false);
+      expect(result.detail).toContain('missing .agents/build/rules/blackhole-protocol.md');
+    });
+  });
+
+  test('reports Entry section failure when blackhole-protocol.md lacks Multitask/coordinator content', () => {
+    withTempDir('blackhole-verify-gemini-build', (repoRoot) => {
+      populateGeminiWorkspaceTree(repoRoot);
+      fs.writeFileSync(
+        path.join(repoRoot, AGENTS_BUILD_ROOT, 'rules', 'blackhole-protocol.md'),
+        '# Protocol\n\n## Entry\nSingle-mode only.\n## Five phases\nDone.\n',
+        'utf-8',
+      );
+      const result = checkGeminiBuild(repoRoot);
+      expect(result.id).toBe('V-GEMINI-01');
+      expect(result.ok).toBe(false);
+      expect(result.detail).toContain('blackhole-protocol.md Entry section missing Multitask/gemini content');
+    });
   });
 });

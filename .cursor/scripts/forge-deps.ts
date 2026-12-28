@@ -1,14 +1,14 @@
+import { parseFlags, unknownFlagKeys } from './lib/argv-flags.ts';
+import {
+  DEP_LINE_RE,
+  FORGE_DEP_LINE_RE,
+  placeDependencyLines,
+  splitDependencyLines,
+} from './lib/dep-lines.ts';
 import type { PrLanding, PrLandingState } from './lib/forge-adapter/pr-landing.ts';
 import type { ForgeType } from './lib/forge-adapter/types.ts';
 
-/**
- * What may follow the number of a dependency line: a note in parentheses and a full stop. Any other text makes the line
- * prose, such as `After #12, the docs are out of date`.
- */
-const LINE_END = String.raw`(?:\s+merges)?(?:\s*(?<note>\([^()]*(?:\([^()]*\)[^()]*)*\)))?\.?\s*$`;
-const depLine = (target: string): RegExp => new RegExp(String.raw`^(?:blocked by|depends on|after)\s+${target}${LINE_END}`, 'i');
-
-const DEP_LINE_RE = depLine(String.raw`#(\d+)`);
+export { FORGE_DEP_LINE_RE, placeDependencyLines, splitDependencyLines } from './lib/dep-lines.ts';
 
 const EPIC_PARENT_RE = /^part of\s+#(\d+)\.?\s*$/i;
 
@@ -41,18 +41,6 @@ export function parseDependsFromBody(body: string): number[] {
 
   return deps;
 }
-
-const OWNER_NAME_LINE = depLine(String.raw`(?:([A-Za-z0-9][\w.-]*\/[\w.-]+))?(#)(\d+)`);
-/**
- * A dependency line per forge, with the keywords of `DEP_LINE_RE`: the repo (absent for the own one), the sigil, the
- * number, and the group `note`. GitHub and Gitea name another repo as exactly `owner/name`; a GitLab project path may nest groups, and `!N` is
- * a merge request.
- */
-export const FORGE_DEP_LINE_RE: Record<ForgeType, RegExp> = {
-  github: OWNER_NAME_LINE,
-  gitea: OWNER_NAME_LINE,
-  gitlab: depLine(String.raw`(?:([A-Za-z0-9][\w.-]*(?:\/[\w.-]+)+))?([#!])(\d+)`),
-};
 
 /** A dependency on pull request `number` of `repo` (`owner/repo`) on the campaign's forge. */
 export type CrossRepoDep = { repo: string; number: number };
@@ -147,46 +135,8 @@ function isSettledDepLine(line: string): boolean {
   return /^Blocked by #\d+$/.test(line.trim()) || DEP_LINE_RE.exec(line.trim())?.groups?.note !== undefined;
 }
 
-/**
- * Splits `lines` for a write-back: `kept` is every line but the dependency lines, plus the first line with a note per
- * wanted dependency; `noted` names those, which need no canonical line. `keyOf` identifies the dependency of a match.
- */
-export function splitDependencyLines(
-  lines: string[],
-  re: RegExp,
-  keyOf: (match: RegExpMatchArray) => string,
-  wanted: ReadonlySet<string>,
-): { kept: string[]; noted: Set<string> } {
-  const noted = new Set<string>();
-  const kept = lines.filter((line) => {
-    const match = line.trim().match(re);
-    if (!match) return true;
-    const key = keyOf(match);
-    if (match.groups?.note === undefined || !wanted.has(key) || noted.has(key)) return false;
-    noted.add(key);
-    return true;
-  });
-  return { kept, noted };
-}
-
 function formatDepLine(issueNum: number): string {
   return `Blocked by #${issueNum}`;
-}
-
-function findDependenciesSection(lines: string[]): { start: number; end: number } | null {
-  for (let i = 0; i < lines.length; i++) {
-    if (/^##\s+dependencies\s*$/i.test(lines[i].trim())) {
-      let end = lines.length;
-      for (let j = i + 1; j < lines.length; j++) {
-        if (/^##\s+/.test(lines[j])) {
-          end = j;
-          break;
-        }
-      }
-      return { start: i, end };
-    }
-  }
-  return null;
 }
 
 export function mergeDependsIntoBody(body: string, dependsOn: number[]): string {
@@ -206,46 +156,6 @@ export function mergeDependsIntoBody(body: string, dependsOn: number[]): string 
   return placeDependencyLines(kept, targetDeps.filter((d) => !noted.has(String(d))).map(formatDepLine));
 }
 
-/**
- * Puts `depLines` at the top of the body's `## Dependencies` section (appending the section when
- * there is none) and returns the body. `nonDepLines` is the body already stripped of the lines
- * the caller owns; everything else, prose inside the section included, is kept in order.
- */
-export function placeDependencyLines(nonDepLines: string[], depLines: string[]): string {
-  if (depLines.length === 0) {
-    return trimTrailingBlankLines(nonDepLines).join('\n');
-  }
-
-  const section = findDependenciesSection(nonDepLines);
-
-  if (section) {
-    const before = nonDepLines.slice(0, section.start + 1);
-    // Everything strictly between the header and the next section that isn't
-    // a dependency line (already filtered out above) — freeform prose,
-    // blank lines, etc. This must be preserved, not discarded (V-FIX-01: the
-    // prior slice-and-replace approach silently dropped non-dep content).
-    const preserved = nonDepLines.slice(section.start + 1, section.end);
-    const after = nonDepLines.slice(section.end);
-    const result = [...before, ...depLines, ...preserved, ...after];
-    return trimTrailingBlankLines(result).join('\n');
-  }
-
-  const result = [...nonDepLines];
-  if (result.length > 0 && result[result.length - 1] !== '') {
-    result.push('');
-  }
-  result.push('## Dependencies', ...depLines);
-  return trimTrailingBlankLines(result).join('\n');
-}
-
-function trimTrailingBlankLines(lines: string[]): string[] {
-  const out = [...lines];
-  while (out.length > 0 && out[out.length - 1] === '') {
-    out.pop();
-  }
-  return out;
-}
-
 function readStdin(): Promise<string> {
   return new Promise((resolve, reject) => {
     const chunks: Buffer[] = [];
@@ -255,29 +165,75 @@ function readStdin(): Promise<string> {
   });
 }
 
-function parseDepsArg(raw: string): number[] {
-  if (!raw) return [];
-  return raw
-    .split(',')
-    .map((s) => s.trim())
-    .filter(Boolean)
-    .map(Number)
-    .filter((n) => !Number.isNaN(n));
+const USAGE = 'Usage: bun scripts/forge-deps.ts merge-body --deps 11,12 < body.md';
+const POSITIVE_ISSUE_RE = /^[1-9]\d*$/;
+
+export function parseDepsArg(raw: string): number[] {
+  if (raw === '') return [];
+  const deps: number[] = [];
+  for (const part of raw.split(',')) {
+    const token = part.trim();
+    if (!POSITIVE_ISSUE_RE.test(token)) {
+      throw new Error(`forge-deps: invalid issue number in --deps: ${JSON.stringify(part)}`);
+    }
+    const n = Number(token);
+    if (!Number.isSafeInteger(n)) {
+      throw new Error(`forge-deps: issue number out of safe integer range in --deps: ${token}`);
+    }
+    deps.push(n);
+  }
+  return deps;
+}
+
+export function parseMergeBodyArgs(argv: string[]): number[] {
+  const flags = parseFlags(argv);
+  const unknown = unknownFlagKeys(flags, ['deps']);
+  if (unknown.length > 0) {
+    throw new Error(`forge-deps: unknown flag(s): ${unknown.map((k) => `--${k}`).join(', ')}`);
+  }
+
+  let depsCount = 0;
+  for (let i = 0; i < argv.length; i++) {
+    const arg = argv[i];
+    if (arg === '--') {
+      throw new Error('forge-deps: unexpected argument: --');
+    }
+    if (arg === '--deps') {
+      depsCount++;
+      if (depsCount > 1) {
+        throw new Error('forge-deps: duplicate flag: --deps');
+      }
+      const next = argv[i + 1];
+      if (next !== undefined && !next.startsWith('--')) {
+        i++;
+      }
+      continue;
+    }
+    throw new Error(`forge-deps: unexpected positional argument: ${arg}`);
+  }
+
+  if (flags.deps === undefined) {
+    throw new Error('forge-deps: missing required flag --deps');
+  }
+  if (typeof flags.deps !== 'string') {
+    throw new Error('forge-deps: --deps requires a value');
+  }
+
+  return parseDepsArg(flags.deps);
 }
 
 if (import.meta.main) {
   const cmd = process.argv[2];
 
   if (cmd === 'merge-body') {
-    let depsArg = '';
-    for (let i = 3; i < process.argv.length; i++) {
-      if (process.argv[i] === '--deps' && process.argv[i + 1]) {
-        depsArg = process.argv[i + 1];
-        break;
-      }
+    let deps: number[];
+    try {
+      deps = parseMergeBodyArgs(process.argv.slice(3));
+    } catch (error) {
+      console.error(`${(error as Error).message}\n${USAGE}`);
+      process.exit(2);
     }
 
-    const deps = parseDepsArg(depsArg);
     const body = await readStdin();
     const merged = mergeDependsIntoBody(body, deps);
     process.stdout.write(merged);
@@ -285,7 +241,7 @@ if (import.meta.main) {
       process.stdout.write('\n');
     }
   } else {
-    console.error('Usage: bun scripts/forge-deps.ts merge-body --deps 11,12 < body.md');
+    console.error(USAGE);
     process.exit(1);
   }
 }

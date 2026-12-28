@@ -83,17 +83,20 @@ export function resolveForgeType(input: ResolveForgeInput): ResolveForgeOutcome 
   };
 }
 
+const SCP_ORIGIN_RE = /^(?:[^@/:\s]+@)?([^@/:\s]+):(?![/\\])(.+)$/;
+
 export function hostFromOrigin(url: string | null | undefined): string | null {
-  if (!url) return null;
-  try {
-    if (url.startsWith('git@')) {
-      const hostPart = url.split(':')[0]?.replace('git@', '');
-      return hostPart ?? null;
+  const trimmed = url?.trim();
+  if (!trimmed || /^file:/i.test(trimmed)) return null;
+  if (trimmed.includes('://')) {
+    try {
+      return new URL(trimmed).host || null;
+    } catch {
+      return null;
     }
-    return new URL(url).host;
-  } catch {
-    return null;
   }
+  const scp = SCP_ORIGIN_RE.exec(trimmed);
+  return scp ? scp[1] : null;
 }
 
 /**
@@ -106,7 +109,7 @@ export function repoPathFromOrigin(url: string | null | undefined): { host: stri
   if (!trimmed) return null;
   const parsed = trimmed.includes('://')
     ? /^(?!file:)[a-z][a-z0-9+.-]*:\/\/(?:[^@/]*@)?([^/]+)\/(.+)$/i.exec(trimmed)
-    : /^(?:[^@/:]*@)?([^/:]+):(?!\/)(.+)$/.exec(trimmed);
+    : SCP_ORIGIN_RE.exec(trimmed);
   if (!parsed) return null;
   const path = parsed[2].split('/').filter(Boolean).join('/');
   return path.includes('/') ? { host: parsed[1], path } : null;

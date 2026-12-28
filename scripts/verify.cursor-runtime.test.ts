@@ -8,7 +8,7 @@ import {
 } from './checks/cursor-runtime.check.ts';
 import { runChecks as runCursorBuildChecks } from './checks/cursor-build.check.ts';
 import { root } from './lib/build/paths.ts';
-import { finalizeCursorBundle } from './lib/build/plugin-runtime.ts';
+import { finalizeCursorBundle } from './lib/build/cursor-plugin-runtime.ts';
 import { withTempDir } from './lib/test-fixtures.ts';
 
 describe('evaluateCursorHookTemplates', () => {

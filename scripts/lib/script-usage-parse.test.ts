@@ -73,8 +73,6 @@ describe('UNPARSEABLE_USAGE_SCRIPTS', () => {
         'compute-body-hash',
         'doc-health-signal',
         'doctor',
-        'generate-doc-index',
-        'plugin-update-signal',
         'release-trailers',
         'stack-parent',
       ],

@@ -1,4 +1,4 @@
-import { FORGE_DEP_LINE_RE, placeDependencyLines, splitDependencyLines } from '../../forge-deps.ts';
+import { FORGE_DEP_LINE_RE, placeDependencyLines, splitDependencyLines } from '../dep-lines.ts';
 import type { DependencyRef, DependencyTarget, ForgeDependencies, ForgeType } from './types.ts';
 
 // The one get/set flow behind every backend's `getDependencies`/`setDependencies` (ADR-027): a

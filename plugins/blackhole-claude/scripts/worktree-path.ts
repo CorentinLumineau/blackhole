@@ -19,7 +19,7 @@ import { gitCommonDir, realDeps, type RegistryDeps } from './peer-campaigns.ts';
 // With `--branch` and `--base` it prints how to open that worktree instead, one JSON line `{path, branch, from, args}` (`worktreeStart`): an earlier
 // worker's worktree or branch is continued, never started over; `--fresh` starts over under the next free branch name. `args` is what to pass to `git`.
 // Exit 0: the path is free, empty, or a worktree of this clone; 1: it belongs to another clone or
-// is a non-empty non-git directory, or this campaign dir is not in a git repo; 2: usage error.
+// is a file or a non-empty non-git directory, or this campaign dir is not in a git repo; 2: usage error.
 
 const USAGE = 'Usage: bun run scripts/worktree-path.ts --issue <n> [--branch <name> --base <ref> [--fresh]] [--campaign-dir <dir>]';
 
@@ -78,8 +78,11 @@ export function run(argv: string[], tmp: string = os.tmpdir()): Result {
   const root = resolveWorktreeRoot(config, campaignDir, tmp, mainWorktreeTop(base, realDeps.git));
   const wt = path.join(root, `wt-${issue}`);
 
+  if (fs.existsSync(wt) && !fs.statSync(wt).isDirectory()) return { code: 1, err: `worktree-path: ${wt} exists and is not a directory; refusing to use it` };
   if (fs.existsSync(wt) && fs.readdirSync(wt).length > 0) {
-    const theirs = gitCommonDir(wt, realDeps.git);
+    // Git walks up from a plain directory to the repo around it, so only a path that is its own top level is a checkout.
+    const top = realDeps.git(wt, ['rev-parse', '--show-toplevel']);
+    const theirs = top.status === 0 && realOrSelf(top.stdout) === realOrSelf(wt) ? gitCommonDir(wt, realDeps.git) : null;
     if (theirs === null) return { code: 1, err: `worktree-path: ${wt} exists and is not a git checkout; refusing to use it` };
     if (realOrSelf(theirs) !== realOrSelf(mine)) {
       return {

@@ -3,6 +3,7 @@
 // `--verified-sha <sha>` is the newest green main run, asserted green by the caller (not checked here).
 import { execFileSync } from 'child_process';
 import * as path from 'path';
+import { booleanFlag, parseFlags, unknownFlagKeys } from './lib/argv-flags.ts';
 import { parseLatestVTagList } from './release-cadence.ts';
 import {
   FIRST_PARENT_LOG_FORMAT,
@@ -16,6 +17,66 @@ import { readJsonFile } from './lib/fs.ts';
 import { isAncestor } from './lib/stack-merge.ts';
 
 const root = path.resolve(import.meta.dirname, '..');
+
+const KNOWN_FLAGS = ['force', 'json', 'verified-sha'];
+const USAGE = 'Usage: bun run scripts/release-policy.ts [--force] [--json] [--verified-sha <sha>]';
+
+export type ReleasePolicyCliOptions = {
+  force: boolean;
+  json: boolean;
+  verifiedSha: string | null;
+};
+
+function failUsage(message: string): never {
+  console.error(`release-policy: ${message}\n${USAGE}`);
+  process.exit(2);
+}
+
+export function parseCliArgs(
+  argv: string[],
+  onError: (message: string) => never = failUsage,
+): ReleasePolicyCliOptions {
+  const flags = parseFlags(argv);
+  const unknown = unknownFlagKeys(flags, KNOWN_FLAGS);
+  if (unknown.length > 0) {
+    onError(`unknown flag(s): ${unknown.map((key) => `--${key}`).join(', ')}`);
+  }
+
+  const force = booleanFlag(flags, 'force', onError);
+  const json = booleanFlag(flags, 'json', onError);
+
+  const rawVerifiedSha = flags['verified-sha'];
+  let verifiedSha: string | null = null;
+  if (rawVerifiedSha !== undefined) {
+    if (typeof rawVerifiedSha !== 'string' || rawVerifiedSha.trim() === '') {
+      onError('--verified-sha requires a non-empty value');
+    }
+    const trimmed = rawVerifiedSha.trim();
+    if (trimmed.startsWith('-')) {
+      onError('--verified-sha must be a commit SHA (cannot start with "-")');
+    }
+    verifiedSha = trimmed;
+  }
+
+  for (let i = 0; i < argv.length; i += 1) {
+    const arg = argv[i]!;
+    if (arg === '--' || !arg.startsWith('--')) {
+      onError(`unexpected argument: ${arg}`);
+    }
+    if (arg === '--verified-sha') {
+      const next = argv[i + 1];
+      if (next === undefined || next.startsWith('--') || next.trim() === '') {
+        onError('--verified-sha requires a non-empty value');
+      }
+      if (next.trim().startsWith('-')) {
+        onError('--verified-sha must be a commit SHA (cannot start with "-")');
+      }
+      i += 1;
+    }
+  }
+
+  return { force, json, verifiedSha };
+}
 
 export type GitRunner = (args: string[]) => string;
 
@@ -73,19 +134,15 @@ export function reportPolicy(
   return { ...decision, tag, nextVersion };
 }
 
-if (import.meta.main) {
+export function main(argv: string[] = process.argv.slice(2)): void {
+  const { force, json, verifiedSha } = parseCliArgs(argv);
   const pkg = readJsonFile(path.join(root, 'package.json'), 'package.json') as { version: string };
-  const verifiedIdx = process.argv.indexOf('--verified-sha');
-  const report = reportPolicy(
-    defaultGit,
-    pkg.version,
-    new Date(),
-    process.argv.includes('--force'),
-    verifiedIdx >= 0 ? (process.argv[verifiedIdx + 1] ?? null) : null,
-  );
+  const report = reportPolicy(defaultGit, pkg.version, new Date(), force, verifiedSha);
   console.log(
-    process.argv.includes('--json')
+    json
       ? JSON.stringify(report, null, 2)
       : `${report.class}: ${report.reason} (${report.cut ? 'cut' : 'no cut'})`,
   );
 }
+
+if (import.meta.main) main();

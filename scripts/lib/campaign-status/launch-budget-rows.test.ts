@@ -1,0 +1,162 @@
+import { describe, expect, test } from 'bun:test';
+import type { RateLimits } from '../rate-limit-cache.ts';
+import { DEFAULT_USAGE_BUDGET } from '../usage-budget.ts';
+import { buildBudgetPanel, NOT_PROBED } from './budget.ts';
+import { budgetRow } from './launch-budget-rows.ts';
+import { gateCards, MAX_CONSEQUENCE_CHARS } from './launch-summary.ts';
+import type { BudgetPanel } from './types.ts';
+
+const NOW = Date.parse('2026-11-13T09:30:00.000Z') / 1000;
+const HOUR = 3600;
+
+const panel = (config: Record<string, unknown>, limits: RateLimits | null): BudgetPanel =>
+  limits ? buildBudgetPanel({ limits, reason: null, ageSeconds: 0, now: NOW, config }) : { ...NOT_PROBED, reason: 'no --usage given' };
+
+describe('the Budget row', () => {
+  const on = (extra: Record<string, unknown> = {}) => ({ parallel_max: 3, usage_budget: { enabled: true, ...extra } });
+  const usage = (five: number, week: number): RateLimits => ({
+    five_hour: { used_percentage: five, resets_at: NOW + 2 * HOUR },
+    seven_day: { used_percentage: week, resets_at: NOW + 48 * HOUR },
+  });
+  const cases: Array<{ name: string; config: Record<string, unknown>; usage: RateLimits | null; value: string[]; consequence: RegExp }> = [
+    { name: 'pacing off', config: { parallel_max: 3 }, usage: usage(40, 50), value: ['pacing off', '3 workers (parallel_max)'], consequence: /pacing is off/ },
+    { name: 'GO', config: on(), usage: usage(10, 20), value: ['GO', 'workers allowed'], consequence: /starts? now/ },
+    { name: 'NO-SPAWN', config: on(), usage: usage(86, 20), value: ['NO-SPAWN', '0 workers allowed'], consequence: /No new worker/ },
+    { name: 'STOP-WORKERS (reset time shown)', config: on(), usage: usage(91, 20), value: ['STOP-WORKERS', '0 workers allowed'], consequence: /Fri 13 Nov 11:30 UTC/ },
+    { name: 'NO-NEW-STARTS', config: on(), usage: usage(10, 79), value: ['NO-NEW-STARTS'], consequence: /No new chain/ },
+    { name: 'STOP-CAMPAIGN', config: on(), usage: usage(10, 81), value: ['STOP-CAMPAIGN'], consequence: /drains and stops/ },
+    { name: 'usage null: not probed, parallel_max', config: on(), usage: null, value: ['not probed', '3 workers (parallel_max)'], consequence: /usage not probed.*up to 3 workers \(parallel_max\)/ },
+    { name: 'invalid usage_budget: unavailable, never a throw', config: { parallel_max: 3, usage_budget: { enabled: 'yes' } }, usage: usage(10, 20), value: ['unavailable', '3 workers (parallel_max)'], consequence: /invalid/ },
+  ];
+  for (const c of cases) {
+    test(c.name, () => {
+      const row = budgetRow(panel(c.config, c.usage), c.config);
+      for (const part of c.value) expect(row.value).toContain(part);
+      // The four stop thresholds are always carried.
+      expect(row.value).toContain('stops 5h 85/90%');
+      expect(row.value).toContain('weekly 78/80%');
+      if (c.usage) {
+        expect(row.value).toContain(`5h ${c.usage.five_hour?.used_percentage}%`);
+        expect(row.value).toContain(`weekly ${c.usage.seven_day?.used_percentage}%`);
+      }
+      expect(row.consequence).toMatch(c.consequence);
+      expect(row.consequence.length).toBeLessThanOrEqual(MAX_CONSEQUENCE_CHARS);
+    });
+  }
+
+  test('a run-context worker cap lowers the workers the row shows, and says why', () => {
+    const off = { parallel_max: 3 };
+    expect(budgetRow(NOT_PROBED, off, undefined, null, 1).value).toContain('1 worker (worktree cap; parallel_max 3)');
+    const go = budgetRow(panel(on(), usage(10, 20)), on(), undefined, null, 1);
+    expect(go.value).toContain('1 worker allowed (worktree cap)');
+    expect(budgetRow(NOT_PROBED, off).value).toContain('3 workers (parallel_max)');
+  });
+
+  test('a weekly-only plan drops the 5-hour stop from the GO line and the row', () => {
+    const weeklyOnly = panel(on(), { seven_day: { used_percentage: 20, resets_at: NOW + 48 * HOUR } });
+    expect(weeklyOnly.windows).toEqual(['seven_day']);
+    const row = budgetRow(weeklyOnly, on());
+    expect(row.value).toStartWith('GO · weekly 20%');
+    expect(row.value).toContain('stops weekly 78/80%');
+    expect(row.value).not.toContain('5h');
+    expect(row.consequence).toMatch(/starts? now; the campaign stops at weekly 80%\.$/);
+    expect(row.consequence).not.toContain('spawning stops at 5h');
+    // With both windows the 5-hour stop stays on the line.
+    expect(budgetRow(panel(on(), usage(10, 20)), on()).consequence).toContain('spawning stops at 5h 85%');
+  });
+
+  test('a configured weekly-only plan reads weekly-only before any reading, and keeps the not-probed reason', () => {
+    const config = on({ windows: ['seven_day'] });
+    const row = budgetRow({ ...NOT_PROBED, reason: 'cursor: no readable usage source' }, config);
+    expect(row.value).toContain('not probed: cursor: no readable usage source');
+    expect(row.value).toContain('stops weekly 78/80%');
+    expect(row.value).not.toContain('5h');
+  });
+
+  test('PACE-WAIT names the wait for the weekly target', () => {
+    const config = on({ weekly: { target_at_reset: 50 } });
+    const b = panel(config, { five_hour: { used_percentage: 10, resets_at: NOW + HOUR }, seven_day: { used_percentage: 20, resets_at: NOW + 160 * HOUR } });
+    expect(b.verdict).toBe('PACE-WAIT');
+    const row = budgetRow(b, config);
+    expect(row.value).toContain('target 50% at weekly reset');
+    expect(row.consequence).toBe('The campaign waits until a worker fits the pace that lands on the weekly target at the reset.');
+  });
+
+  test('a flat weekly reading says there is no weekly trend yet', () => {
+    const row = budgetRow(panel(on(), usage(10, 0)), on());
+    expect(row.value).toContain('no weekly trend yet');
+    expect(row.value).not.toContain('forecast ');
+  });
+
+  test('a weekly window gives a forecast; without one the row says so', () => {
+    // 50% used with 3.5 of 7 days left: 0.6%/h, the 80% stop about 50h out.
+    const week = { used_percentage: 50, resets_at: NOW + 84 * HOUR };
+    const withForecast = budgetRow(panel(on(), { five_hour: { used_percentage: 10, resets_at: NOW + HOUR }, seven_day: week }), on());
+    expect(withForecast.value).toContain('forecast 0.6%/h, weekly stop Sun 15 Nov 11:54 UTC');
+    const noWeek = budgetRow(panel(on(), { five_hour: { used_percentage: 10, resets_at: NOW + HOUR } }), on());
+    expect(noWeek.value).toContain('no forecast yet');
+  });
+});
+
+describe('the Budget row without a usage limit', () => {
+  const usage: RateLimits = { five_hour: { used_percentage: 10, resets_at: NOW + 2 * HOUR }, seven_day: { used_percentage: 20, resets_at: NOW + 48 * HOUR } };
+  const budgetCard = (config: Record<string, unknown>, limits: RateLimits | null) => {
+    const row = budgetRow(panel(config, limits), config);
+    const q = gateCards([row], { printOnly: false })[0].questions[0];
+    return { row, q };
+  };
+  const limitless = [
+    { name: 'pacing off', config: { parallel_max: 3 }, limits: usage, reason: /pacing is off/ },
+    { name: 'invalid usage_budget', config: { parallel_max: 3, usage_budget: { enabled: 'yes' } }, limits: usage, reason: /usage_budget is invalid/ },
+    { name: 'enabled but not probed', config: { parallel_max: 3, usage_budget: { enabled: true } }, limits: null, reason: /usage not probed/ },
+  ];
+  for (const c of limitless) {
+    test(`${c.name}: the consequence opens with "No usage limit:" and keeps the reason and worker count`, () => {
+      const { row, q } = budgetCard(c.config, c.limits);
+      expect(row.consequence).toStartWith('No usage limit:');
+      expect(row.consequence).toMatch(c.reason);
+      expect(row.consequence).toMatch(/up to 3 workers \(parallel_max\)/);
+      expect(row.consequence.length).toBeLessThanOrEqual(MAX_CONSEQUENCE_CHARS);
+      expect(q.question).toStartWith('Budget: No usage limit:');
+    });
+    test(`${c.name}: Set usage caps comes first and Run with no limit is a labelled choice, never Accept`, () => {
+      const { q } = budgetCard(c.config, c.limits);
+      expect(q.options.map((o) => o.label)).toEqual(['Set usage caps', 'Run with no limit']);
+      for (const o of q.options) expect(o.description.length).toBeGreaterThan(0);
+    });
+  }
+  test('a probed reading with no current window enforces nothing and reads as no limit', () => {
+    const config = { parallel_max: 3, usage_budget: { enabled: true } };
+    const b = panel(config, {});
+    expect(b.verdict).toBe('unavailable');
+    const { row, q } = budgetCard(config, {});
+    expect(row.consequence).toStartWith('No usage limit: no current usage window');
+    expect(row.consequence).toMatch(/up to 3 workers \(parallel_max\)/);
+    expect(q.options.map((o) => o.label)).toEqual(['Set usage caps', 'Run with no limit']);
+  });
+  test('Run with no limit says it leaves usage_budget as it is, true in all three states', () => {
+    const { q } = budgetCard({ parallel_max: 3 }, usage);
+    expect(q.options[1].description).toContain('as it is');
+    expect(q.options[1].description).not.toContain('pacing off');
+  });
+  test('pacing off keeps the "whatever the usage" clause', () => {
+    expect(budgetCard({ parallel_max: 3 }, usage).row.consequence).toContain('whatever the usage');
+  });
+  test('a limit that is enforced stays Accept / Adjust', () => {
+    const config = { parallel_max: 3, usage_budget: { enabled: true } };
+    for (const l of [usage, { ...usage, five_hour: { used_percentage: 86, resets_at: NOW + 2 * HOUR } }, { ...usage, five_hour: { used_percentage: 91, resets_at: NOW + 2 * HOUR } }]) {
+      const { row, q } = budgetCard(config, l);
+      expect(row.consequence).not.toContain('No usage limit');
+      expect(q.options.map((o) => o.label)).toEqual(['Accept', 'Adjust']);
+    }
+  });
+  test('the Adjust text names the usage caps', () => {
+    const q = gateCards([budgetRow(panel({ parallel_max: 3, usage_budget: { enabled: true } }, usage), { parallel_max: 3, usage_budget: { enabled: true } })], { printOnly: false })[0].questions[0];
+    expect(q.options[1].description).toContain('usage caps');
+  });
+  test('catchup Budget is never "No usage limit"', () => {
+    const row = budgetRow({ ...NOT_PROBED }, { parallel_max: 3 }, DEFAULT_USAGE_BUDGET);
+    expect(row.consequence).not.toContain('No usage limit');
+    expect(row.options).toBeUndefined();
+  });
+});

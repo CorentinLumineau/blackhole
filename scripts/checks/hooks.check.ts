@@ -1,6 +1,7 @@
 import * as fs from 'fs';
 import * as path from 'path';
 import { root, type CheckResult } from './check-utils.ts';
+import { RETIRED_GUARD_FINGERPRINTS } from '../lib/build/claude-native-settings.ts';
 import { CLAUDE_NATIVE_GENERATED_DIRS, COMMITTED_TARGET_TREES } from '../lib/build/paths.ts';
 import { runFullBuildOnce } from '../lib/check-common.ts';
 import { readJsonFile, walkFilesAbs } from '../lib/fs.ts';
@@ -12,14 +13,7 @@ import { readJsonFile, walkFilesAbs } from '../lib/fs.ts';
 // data file that still ships under hooks/ is the staging gate's sensitive-filename pattern list.
 
 /** Basenames of retired guard modules; a copy anywhere in a built tree is a regression (ADR-065, issue #1507). */
-export const RETIRED_GUARD_SCRIPTS = [
-  'validate-bash-command.js',
-  'validate-file-changes.js',
-  'shell-invocation-scan.js',
-  'git-main-clone-guard.js',
-  'worktree-removal-guard.js',
-  'bash-write-target-guard.js',
-];
+export const RETIRED_GUARD_SCRIPTS = RETIRED_GUARD_FINGERPRINTS;
 
 /** Plugin-bundle file whose `hooks` key registers hook events. `.claude/settings.json` is hand-owned
  * state the build edits in place, so claude-native-settings.check.ts judges it by fingerprint instead. */

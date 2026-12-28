@@ -20,7 +20,13 @@ function main(argv: string[]): number {
     if (unknown.length) throw new Error(`unknown flag(s): ${unknown.join(', ')}\n${USAGE}`);
     const [base, head] = [requireFlag(flags, 'base'), requireFlag(flags, 'head')];
     const body = flags['body-file'] === undefined ? null : fs.readFileSync(requireFlag(flags, 'body-file'), 'utf8');
-    io = gitIo(typeof flags['repo-root'] === 'string' ? path.resolve(flags['repo-root']) : process.cwd(), base, head);
+    let repoRoot = process.cwd();
+    if (flags['repo-root'] !== undefined) {
+      const value = requireFlag(flags, 'repo-root');
+      if (value.trim() === '') throw new Error('--repo-root requires a non-empty value');
+      repoRoot = path.resolve(value);
+    }
+    io = gitIo(repoRoot, base, head);
     const result = verifyImprovementLoops(io, body);
     console.log(JSON.stringify(result, null, 2));
     return result.ok ? 0 : 1;

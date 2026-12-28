@@ -90,6 +90,21 @@ describe('roadmap.ts', () => {
     expect(run(repo(null), '--nope').exitCode).toBe(2);
   });
 
+  test.each([
+    ['a value on the security switch', ['--include-security-text', 'false'], '--include-security-text takes no value'],
+    ['--date without a value', ['--date'], '--date needs a value'],
+    ['an empty --date', ['--date', ''], '--date needs a value'],
+    ['an empty --repo-root', ['--repo-root', ''], '--repo-root needs a value'],
+    ['a blank --campaign-dir', ['--campaign-dir', ' '], '--campaign-dir needs a value'],
+    ['--campaign-dir without a value', ['--campaign-dir'], '--campaign-dir needs a value'],
+  ])('%s exits 2 and writes nothing', (_, args, message) => {
+    const root = repo({ roadmap: { enabled: true, path: 'documentation/plans/roadmap.md' } });
+    const result = run(root, ...args);
+    expect(result.exitCode).toBe(2);
+    expect(result.stderr.toString()).toContain(message);
+    expect(fs.existsSync(path.join(root, 'documentation'))).toBe(false);
+  });
+
   test('omits security Why and Waiting for by default and includes them with --include-security-text', () => {
     const root = repo({ roadmap: { enabled: true, path: 'documentation/plans/roadmap.md' } });
     fs.writeFileSync(path.join(root, '.blackhole/queue.json'), JSON.stringify({

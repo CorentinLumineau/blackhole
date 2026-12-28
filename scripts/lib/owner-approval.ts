@@ -68,7 +68,11 @@ export function runOwnerApproval(input: OwnerApprovalInput): OwnerApprovalResult
     if (!ok(user) || !login || obj(user.body).type !== 'User' || /\[bot\]$/i.test(login)) {
       throw new Error('the owner credential does not belong to a user account (bot or unreadable); refusing.');
     }
-    const headOf = (): Record<string, any> => obj(obj(rest('GET', `${base}/pulls/${pr}`).body).head);
+    const headOf = (): Record<string, any> => {
+      const res = rest('GET', `${base}/pulls/${pr}`);
+      if (!ok(res)) throw new Error(`could not read PR #${pr} (HTTP ${res.status}).`);
+      return obj(obj(res.body).head);
+    };
     const headNow = (): string => String(headOf().sha ?? '');
     const moved = (head: string): Error => new Error(`head moved: PR #${pr} is at ${head || 'unknown'}, expected ${expectedHead}.`);
 
@@ -97,15 +101,18 @@ export function runOwnerApproval(input: OwnerApprovalInput): OwnerApprovalResult
     try {
       let latest: Record<string, any> | null = null;
       for (let page = 1; page <= EVENT_PAGES_MAX; page++) {
-        const events = obj(rest('GET', `${base}/issues/${pr}/events?per_page=${EVENT_PAGE}&page=${page}`)).body;
-        const list = Array.isArray(events) ? events : [];
+        const res = rest('GET', `${base}/issues/${pr}/events?per_page=${EVENT_PAGE}&page=${page}`);
+        if (!ok(res)) throw new Error(`could not read events for PR #${pr} page ${page} (HTTP ${res.status}).`);
+        const list = Array.isArray(res.body) ? res.body : [];
         for (const e of list) if (obj(e).event === 'labeled' && obj(obj(e).label).name === label) latest = obj(e);
         if (list.length < EVENT_PAGE) break;
       }
       if (!latest) throw new Error(`no "labeled" event for "${label}" found after adding it.`);
       const labeledAt = String(latest.created_at ?? '');
       if (String(obj(latest.actor).login ?? '') !== login) throw new Error(`the labeled event actor is not the owner (${login}).`);
-      const arrivedAt = headArrivalTime(rest('GET', headArrivalPath(headRepo, ref)).body, ref, head);
+      const arrivalRes = rest('GET', headArrivalPath(headRepo, ref));
+      if (!ok(arrivalRes)) throw new Error(`could not read head arrival for PR #${pr} (HTTP ${arrivalRes.status}).`);
+      const arrivedAt = headArrivalTime(arrivalRes.body, ref, head);
       if (!(Date.parse(labeledAt) > Date.parse(arrivedAt))) {
         throw new Error(`the label time ${labeledAt} is not newer than the head's arrival on ${ref} at ${arrivedAt}.`);
       }

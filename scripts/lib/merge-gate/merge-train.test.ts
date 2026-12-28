@@ -227,6 +227,18 @@ describe('parseQueue', () => {
     expect(() => parseQueue({ ...valid, transient_exit_code: 124 }, 'x')).toThrow('collide');
     expect(() => parseQueue({ ...valid, prs: [{ pr: 5, transient_reruns: -1 }] }, 'x')).toThrow('transient_reruns');
   });
+  test('rejects drift_exit_code colliding with GATE_TIMEOUT_EXIT_CODE (124) while accepting valid values', () => {
+    expect(parseQueue({ ...valid, drift_exit_code: 9 }, 'x').drift_exit_code).toBe(9);
+    expect(parseQueue({ ...valid, drift_exit_code: 9, transient_exit_code: 75 }, 'x')).toMatchObject({
+      drift_exit_code: 9,
+      transient_exit_code: 75,
+    });
+    expect(() => parseQueue({ ...valid, drift_exit_code: 124 }, 'x')).toThrow('drift_exit_code (124) must not collide with gate timeout (124)');
+    expect(() => parseQueue({ ...valid, drift_exit_code: 124, transient_exit_code: null }, 'x')).toThrow('collide');
+    expect(() => parseQueue({ ...valid, drift_exit_code: 124, transient_exit_code: 75 }, 'x')).toThrow('collide');
+    expect(() => parseQueue({ ...valid, drift_exit_code: 0 }, 'x')).toThrow('drift_exit_code');
+    expect(() => parseQueue({ ...valid, drift_exit_code: 256 }, 'x')).toThrow('drift_exit_code');
+  });
   test('rejects invalid files with a reason', () => {
     expect(() => parseQueue({ ...valid, version: 2 }, 'x')).toThrow('version');
     expect(() => parseQueue({ ...valid, repo: 'nope' }, 'x')).toThrow('repo');

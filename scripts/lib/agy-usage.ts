@@ -29,11 +29,16 @@ const EXHAUSTED = /RESOURCE_EXHAUSTED|quota reached|Individual quota reached|rat
 const WEEKLY_HINT = /weekly|seven[_\s-]?day|7\s*day/i;
 const FIVE_HINT = /five[_\s-]?hour|5[_\s-]?hour|(?:^|[^a-z0-9])5h(?:$|[^a-z0-9])/i;
 
+const isPercentString = (value: unknown): boolean =>
+  typeof value === 'string' && value.trim().endsWith('%');
+
 const asNum = (value: unknown): number | null => {
   if (typeof value === 'boolean' || value == null) return null;
   if (typeof value === 'number' && Number.isFinite(value)) return value;
   if (typeof value === 'string') {
-    const n = Number(value.trim().replace(/%$/, ''));
+    const stripped = value.trim().replace(/%$/, '').trim();
+    if (!stripped) return null;
+    const n = Number(stripped);
     return Number.isFinite(n) ? n : null;
   }
   return null;
@@ -41,14 +46,20 @@ const asNum = (value: unknown): number | null => {
 
 const usedPct = (obj: Record<string, unknown>): number | null => {
   for (const key of ['used_pct', 'used_percentage', 'usedPercent', 'percent_used', 'percentage_used', 'percentUsed', 'utilization'] as const) {
-    const n = asNum(obj[key]);
+    const raw = obj[key];
+    const n = asNum(raw);
     if (n == null) continue;
-    if (key === 'utilization' && n >= 0 && n <= 1.5) return Math.round(n * 10000) / 100;
+    if (key === 'utilization' && !isPercentString(raw) && n >= 0 && n <= 1.5) return Math.round(n * 10000) / 100;
     if (n >= 0 && n <= 100) return n;
   }
   for (const key of ['remaining_fraction', 'remainingFraction'] as const) {
-    const n = asNum(obj[key]);
+    const raw = obj[key];
+    const n = asNum(raw);
     if (n == null) continue;
+    if (isPercentString(raw)) {
+      if (n >= 0 && n <= 100) return Math.round((100 - n) * 100) / 100;
+      continue;
+    }
     if (n >= 0 && n <= 1) return Math.round((1 - n) * 10000) / 100;
   }
   for (const key of ['remaining_pct', 'remainingPercent', 'remaining_percentage', 'percent_remaining'] as const) {

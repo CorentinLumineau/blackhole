@@ -56,7 +56,7 @@ const RATIONALE_LINE = /^[ \t]*Pareto rationale:[^\r\n]*$/im;
 export function upsertRationaleLine(body: string, rationale: string): string {
   const flat = rationale.replace(/\s+/g, ' ').trim();
   const line = `Pareto rationale: ${flat.length > RATIONALE_MAX ? `${flat.slice(0, RATIONALE_MAX - 1)}…` : flat}`;
-  return RATIONALE_LINE.test(body) ? body.replace(RATIONALE_LINE, line) : `${body}\n\n${line}`;
+  return RATIONALE_LINE.test(body) ? body.replace(RATIONALE_LINE, () => line) : `${body}\n\n${line}`;
 }
 
 export function upsertParetoLine(body: string, scoring: { gain: number; effort: number }): string {

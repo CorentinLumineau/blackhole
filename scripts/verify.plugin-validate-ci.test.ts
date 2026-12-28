@@ -77,6 +77,8 @@ describe('verify.yml Claude plugin validate step', () => {
 // Per-job runner resolution: each job's `runs-on` expression is evaluated for four event fixtures,
 // so removing the trust gate from a single job fails exactly that case.
 const WORKFLOWS = path.join(REPO, '.github', 'workflows');
+/** Steps the pull request jobs run from a local action: every scan of `verify.yml` for a forbidden step reads this text too. */
+const BUILD_AND_VERIFY = fs.readFileSync(path.join(REPO, '.github', 'actions', 'build-and-verify', 'action.yml'), 'utf-8');
 const jobRunsOn = (file: string, job: string): string => {
   const text = fs.readFileSync(path.join(WORKFLOWS, file), 'utf-8');
   const start = text.indexOf(`\n  ${job}:\n`);
@@ -90,14 +92,10 @@ const jobRunsOn = (file: string, job: string): string => {
 };
 
 // `bun test` skips a path that does not exist as long as another one does, so a renamed spec leaves CI unnoticed.
-describe('script paths named by the workflows', () => {
-  const named = fs
-    .readdirSync(WORKFLOWS)
-    .filter((file) => /\.ya?ml$/.test(file))
-    .flatMap((file) => {
-      const commands = fs.readFileSync(path.join(WORKFLOWS, file), 'utf-8').replace(/^\s*#.*$/gm, '');
-      return [...commands.matchAll(/\bscripts\/[\w./-]+\.ts\b/g)].map((m) => `${file}: ${m[0]}`);
-    });
+describe('script paths named by the workflows and the shared action', () => {
+  const workflows = fs.readdirSync(WORKFLOWS).filter((file) => /\.ya?ml$/.test(file));
+  const texts = [...workflows.map((file) => [file, fs.readFileSync(path.join(WORKFLOWS, file), 'utf-8')]), ['build-and-verify/action.yml', BUILD_AND_VERIFY]];
+  const named = texts.flatMap(([file, text]) => [...text!.replace(/^\s*#.*$/gm, '').matchAll(/\bscripts\/[\w./-]+\.ts\b/g)].map((m) => `${file}: ${m[0]}`));
 
   test('the scan sees the Windows subset and a bun run step', () => {
     expect(named).toContain('verify.yml: scripts/lib/platform-adapter.test.ts');
@@ -168,12 +166,13 @@ describe('CI runner trust gate, evaluated per job', () => {
     expect(block).not.toContain('macmini');
   });
 
-  test('every bun install in a pool-capable workflow skips lifecycle scripts', () => {
+  test('every bun install in a pool-capable workflow or the shared action skips lifecycle scripts', () => {
     for (const f of ['verify.yml', 'pr-lint.yml']) {
       const lines = fs.readFileSync(path.join(WORKFLOWS, f), 'utf-8').split('\n').filter((l) => /\bbun install\b/.test(l));
       expect(lines.length, f).toBeGreaterThan(0);
       for (const l of lines) expect(l, f).toContain('--ignore-scripts');
     }
+    for (const l of BUILD_AND_VERIFY.split('\n').filter((line) => /\bbun install\b/.test(line))) expect(l).toContain('--ignore-scripts');
   });
 
   test('hosted-only workflows and jobs never name the pool', () => {
@@ -309,16 +308,14 @@ describe('verify.yml macOS need detection and green-tree step skipping', () => {
   });
 
   test('the shared action builds once, before the checks that read the build', () => {
-    const action = fs.readFileSync(path.join(REPO, '.github', 'actions', 'build-and-verify', 'action.yml'), 'utf-8');
-    expect(action).not.toContain('continue-on-error');
-    expect([...action.matchAll(/^ {6}run: (bun run .+|\|)$/gm)].map((m) => m[1])).toEqual(['bun run build', 'bun run verify', '|', 'bun run install:verify']);
-    expect(action).toContain('VERIFY_SKIP_BUILD: "1"');
+    expect(BUILD_AND_VERIFY).not.toContain('continue-on-error');
+    expect([...BUILD_AND_VERIFY.matchAll(/^ {6}run: (bun run .+|\|)$/gm)].map((m) => m[1])).toEqual(['bun run build', 'bun run verify', '|', 'bun run install:verify']);
+    expect(BUILD_AND_VERIFY).toContain('VERIFY_SKIP_BUILD: "1"');
   });
 
   test('the sync check of the shared action fails on a tree that the build changed, and names the file', () =>
     withTempGitRepo('sync-check-', async (dir) => {
-      const action = fs.readFileSync(path.join(REPO, '.github', 'actions', 'build-and-verify', 'action.yml'), 'utf-8');
-      const script = /- name: Verify build is in sync\n {6}shell: bash\n {6}run: \|\n {8}(.+)\n/.exec(action)?.[1] ?? '';
+      const script = /- name: Verify build is in sync\n {6}shell: bash\n {6}run: \|\n {8}(.+)\n/.exec(BUILD_AND_VERIFY)?.[1] ?? '';
       const check = () => spawnSync('bash', ['-eo', 'pipefail', '-c', script], { cwd: dir, encoding: 'utf-8', env: cleanGitEnv() });
       expect(script).not.toBe('');
       expect(check()).toMatchObject({ status: 0, stderr: '' });
@@ -373,8 +370,8 @@ describe('verify.yml macOS need detection and green-tree step skipping', () => {
     expect(NOTES_GATE.match(/permissions:/g)).toHaveLength(1);
   });
 
-  test('every actions/* reference in verify.yml, the release notes gate and the green-tree action is SHA-pinned', () => {
-    const uses = (yaml + NOTES_GATE + ACTION).split('\n').filter((l) => /uses: actions\//.test(l));
+  test('every actions/* reference in verify.yml, the release notes gate and the local actions with their steps is SHA-pinned', () => {
+    const uses = [yaml, NOTES_GATE, ACTION, BUILD_AND_VERIFY].join('\n').split('\n').filter((l) => /uses: actions\//.test(l));
     expect(uses.length).toBeGreaterThan(0);
     for (const l of uses) expect(l).toMatch(/@[0-9a-f]{40}\b/);
   });

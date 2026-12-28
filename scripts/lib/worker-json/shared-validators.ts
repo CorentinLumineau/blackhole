@@ -5,6 +5,7 @@ import {
   DECISION_RECORD_KINDS,
   FINDING_ORIGINS,
   PARTIAL_PHASES,
+  PARTIAL_STATUS,
   RECHECK_VERDICTS,
   SEVERITIES,
   VERIFICATION_MODES,
@@ -16,9 +17,12 @@ import {
   isGainEffortScore,
   isNonEmptyString,
   isNumber,
+  isObject,
   isString,
   isStringArray,
+  optionalEnumField,
   pushEnumError,
+  requireEnumField,
   requireField,
   validateObjectAt,
 } from './predicates.ts';
@@ -42,7 +46,7 @@ export function validateArrayOf(
 export function validateFinding(value: unknown, path: string): string[] {
   return validateObjectAt(value, path, (errors, finding) => {
     requireField(errors, finding, 'vcode', isNonEmptyString, 'non-empty string');
-    requireField(errors, finding, 'severity', isString, 'string');
+    requireEnumField(errors, finding, 'severity', SEVERITIES);
     requireField(errors, finding, 'file', isString, 'string');
     requireField(errors, finding, 'line', isNumber, 'number');
     requireField(errors, finding, 'summary', isString, 'string');
@@ -51,24 +55,10 @@ export function validateFinding(value: unknown, path: string): string[] {
       requireField(errors, finding, 'gain', isGainEffortScore, GAIN_EFFORT_EXPECTED);
       requireField(errors, finding, 'effort', isGainEffortScore, GAIN_EFFORT_EXPECTED);
     }
-    if (isString(finding.severity)) {
-      pushEnumError(errors, 'severity', finding.severity, SEVERITIES);
-    }
 
     // ADR-036 (issue #815) — optional: absence means "no claim made" (backward compatible).
-    if ('verification_mode' in finding && isString(finding.verification_mode)) {
-      pushEnumError(errors, 'verification_mode', finding.verification_mode, VERIFICATION_MODES);
-    } else if ('verification_mode' in finding) {
-      errors.push('verification_mode: expected string');
-    }
-
-    if ('origin' in finding) {
-      if (isString(finding.origin)) {
-        pushEnumError(errors, 'origin', finding.origin, FINDING_ORIGINS);
-      } else {
-        errors.push('origin: expected string');
-      }
-    }
+    optionalEnumField(errors, finding, 'verification_mode', VERIFICATION_MODES);
+    optionalEnumField(errors, finding, 'origin', FINDING_ORIGINS);
 
     // ADR-134 — optional V-UX-09/10 citation; review-aggregate re-checks it before a BLOCK stands.
     if ('cited_value' in finding && !isString(finding.cited_value)) {
@@ -101,10 +91,7 @@ export function validateFindingsArray(value: unknown, path: string): string[] {
 
 export function validateDecisionRecord(value: unknown, path: string): string[] {
   return validateObjectAt(value, path, (errors, record) => {
-    requireField(errors, record, 'kind', isString, 'string');
-    if (isString(record.kind)) {
-      pushEnumError(errors, 'kind', record.kind, DECISION_RECORD_KINDS);
-    }
+    requireEnumField(errors, record, 'kind', DECISION_RECORD_KINDS);
     requireField(errors, record, 'touch_paths', isStringArray, 'string[]');
     requireField(errors, record, 'decision', isNonEmptyString, 'non-empty string');
     requireField(errors, record, 'why', isNonEmptyString, 'non-empty string');
@@ -125,10 +112,7 @@ function checkAcResult(errors: string[], row: Record<string, unknown>): void {
   requireField(errors, row, 'criterion', isNonEmptyString, 'non-empty string');
   requireField(errors, row, 'check', isNonEmptyString, 'non-empty string');
   requireField(errors, row, 'result', isNonEmptyString, 'non-empty string');
-  requireField(errors, row, 'verdict', isString, 'string');
-  if (isString(row.verdict)) {
-    pushEnumError(errors, 'verdict', row.verdict, AC_VERDICTS);
-  }
+  requireEnumField(errors, row, 'verdict', AC_VERDICTS);
 }
 
 export function validateAcResult(value: unknown, path: string): string[] {
@@ -150,10 +134,7 @@ export function validateAcResultsArray(value: unknown, path: string): string[] {
 export function validateVisualEvidenceEntry(value: unknown, path: string): string[] {
   return validateObjectAt(value, path, (errors, entry) => {
     requireField(errors, entry, 'target', isNumber, 'number');
-    requireField(errors, entry, 'capture_status', isString, 'string');
-    if (isString(entry.capture_status)) {
-      pushEnumError(errors, 'capture_status', entry.capture_status, CAPTURE_STATUSES);
-    }
+    requireEnumField(errors, entry, 'capture_status', CAPTURE_STATUSES);
 
     if (entry.capture_status === 'captured') {
       requireField(errors, entry, 'path', isNonEmptyString, 'non-empty string');
@@ -180,10 +161,7 @@ export function validateVisualEvidenceArray(value: unknown, path: string): strin
 export function validateVerificationLegEntry(value: unknown, path: string): string[] {
   return validateObjectAt(value, path, (errors, entry) => {
     requireField(errors, entry, 'direction', isNonEmptyString, 'non-empty string');
-    requireField(errors, entry, 'mode', isString, 'string');
-    if (isString(entry.mode)) {
-      pushEnumError(errors, 'mode', entry.mode, VERIFICATION_MODES);
-    }
+    requireEnumField(errors, entry, 'mode', VERIFICATION_MODES);
     requireField(errors, entry, 'evidence', isNonEmptyString, 'non-empty string');
   });
 }
@@ -213,10 +191,7 @@ export function validateVerificationArray(value: unknown, path: string): string[
 
 export function validateCompanionRepairEntry(value: unknown, path: string): string[] {
   return validateObjectAt(value, path, (errors, entry) => {
-    requireField(errors, entry, 'vcode', isString, 'string');
-    if (isString(entry.vcode)) {
-      pushEnumError(errors, 'vcode', entry.vcode, COMPANION_REPAIR_VCODES);
-    }
+    requireEnumField(errors, entry, 'vcode', COMPANION_REPAIR_VCODES);
     requireField(errors, entry, 'file', isNonEmptyString, 'non-empty string');
     requireField(errors, entry, 'action', isNonEmptyString, 'non-empty string');
   });
@@ -245,10 +220,7 @@ export function validateConflictHunksArray(value: unknown, path: string): string
 export function validatePartialResult(data: Record<string, unknown>): string[] {
   const errors: string[] = [];
 
-  requireField(errors, data, 'phase_reached', isString, 'string');
-  if (isString(data.phase_reached)) {
-    pushEnumError(errors, 'phase_reached', data.phase_reached, PARTIAL_PHASES);
-  }
+  requireEnumField(errors, data, 'phase_reached', PARTIAL_PHASES);
 
   if (!('partial_result' in data)) {
     errors.push('partial_result: required');
@@ -257,10 +229,7 @@ export function validatePartialResult(data: Record<string, unknown>): string[] {
   errors.push(...validateObjectAt(data.partial_result, 'partial_result', (resultErrors, partialResult) => {
     requireField(resultErrors, partialResult, 'work_done', isNonEmptyString, 'non-empty string');
     requireField(resultErrors, partialResult, 'work_remaining', isNonEmptyString, 'non-empty string');
-    requireField(resultErrors, partialResult, 'worktree_disposition', isString, 'string');
-    if (isString(partialResult.worktree_disposition)) {
-      pushEnumError(resultErrors, 'worktree_disposition', partialResult.worktree_disposition, WORKTREE_DISPOSITIONS);
-    }
+    requireEnumField(resultErrors, partialResult, 'worktree_disposition', WORKTREE_DISPOSITIONS);
 
     if (partialResult.worktree_disposition === 'pushed') {
       requireField(resultErrors, partialResult, 'branch', isNonEmptyString, 'non-empty string');
@@ -268,5 +237,38 @@ export function validatePartialResult(data: Record<string, unknown>): string[] {
       resultErrors.push('branch: expected null when worktree_disposition is not "pushed"');
     }
   }));
+  return errors;
+}
+
+export interface RoleEnvelopeOptions {
+  /**
+   * When true, `checkBody` still runs after `validatePartialResult(data)` when
+   * `data.status === 'partial'` (used by `validateImplementer`, which validates
+   * top-level optional fields on partial returns as well). Defaults to `false`.
+   */
+  runBodyOnPartial?: boolean;
+}
+
+export function validateRoleEnvelope(
+  data: unknown,
+  allowedStatuses: readonly string[],
+  checkBody: (data: Record<string, unknown>, errors: string[]) => void,
+  opts?: RoleEnvelopeOptions,
+): string[] {
+  if (!isObject(data)) {
+    return ['payload: expected object'];
+  }
+
+  const errors: string[] = [];
+  requireEnumField(errors, data, 'status', allowedStatuses);
+
+  if (data.status === PARTIAL_STATUS) {
+    errors.push(...validatePartialResult(data));
+    if (!opts?.runBodyOnPartial) {
+      return errors;
+    }
+  }
+
+  checkBody(data, errors);
   return errors;
 }

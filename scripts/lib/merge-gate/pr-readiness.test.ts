@@ -1,6 +1,6 @@
 import { describe, expect, test } from 'bun:test';
 import type { ForgePr } from '../forge-adapter/types.ts';
-import { approvalGap, prReadiness, type ApprovalGap, type ReadinessGate, type ReadinessReader } from './pr-readiness.ts';
+import { approvalGap, evaluateOwnerApproval, prReadiness, type ApprovalGap, type ReadinessGate, type ReadinessReader } from './pr-readiness.ts';
 
 const GATE: ReadinessGate = { pending_label: 'owner-pending', approved_label: 'owner-approved', gate_workflow: 'pr-fast-gate' };
 const REPO = 'o/r';
@@ -467,5 +467,36 @@ describe('owner approval binds to the head commit (#2873)', () => {
       expect(approvalGap(REPO, row_, 'owner-approved', reader(over))).toBe(gap);
       expect(check({ ...over, viewPr: () => row_ }).owner_approved_fresh).toBe(gap === null);
     }
+  });
+});
+
+describe('evaluateOwnerApproval', () => {
+  const head = '2026-12-01T10:00:00Z';
+
+  test('covers approved fresh, approved stale/failed, pending-only, both labels, and unlabelled PRs', () => {
+    expect(evaluateOwnerApproval(['owner-approved'], GATE, { labeledAt: '2026-12-01T11:00:00Z', headArrivedAt: head })).toEqual({
+      owner_approved_fresh: true,
+      reasons: [],
+    });
+    expect(evaluateOwnerApproval(['owner-approved', 'owner-pending'], GATE, { labeledAt: '2026-12-01T11:00:00Z', headArrivedAt: head })).toEqual({
+      owner_approved_fresh: true,
+      reasons: [],
+    });
+    expect(evaluateOwnerApproval(['owner-approved'], GATE, { labeledAt: '2026-12-01T09:00:00Z', headArrivedAt: head })).toEqual({
+      owner_approved_fresh: false,
+      reasons: ['owner-approval-stale'],
+    });
+    expect(evaluateOwnerApproval(['owner-approved'], GATE, { error: 'HTTP 500' })).toEqual({
+      owner_approved_fresh: false,
+      reasons: ['owner-approval-stale'],
+    });
+    expect(evaluateOwnerApproval(['owner-pending'], GATE, { labeledAt: null, headArrivedAt: '' })).toEqual({
+      owner_approved_fresh: false,
+      reasons: ['owner-approval-missing'],
+    });
+    expect(evaluateOwnerApproval(['other'], GATE, { labeledAt: null, headArrivedAt: '' })).toEqual({
+      owner_approved_fresh: null,
+      reasons: [],
+    });
   });
 });

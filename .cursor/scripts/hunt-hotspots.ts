@@ -28,7 +28,8 @@ type Forge = Pick<ForgeAdapter, 'prList' | 'prView' | 'prFiles'>;
 const readHistory = (repoRoot: string, ref: string, { from, to }: Band, issues: ReadonlySet<number>): Map<number, Set<string>> => {
   // git lists the whole tree for a commit without a parent, and the oldest commit of a shallow clone is one.
   const parentless = new Set(git(repoRoot, ['rev-list', '--max-parents=0', ref]).split('\n'));
-  const log = git(repoRoot, ['-c', 'core.quotePath=off', 'log', '--first-parent', '--name-only', '--no-renames', `--format=${FIRST_PARENT_LOG_FORMAT}`, ref]);
+  // `-m` makes Git < 2.33 emit changed paths for merge commits; `-c log.diffMerges=first-parent` keeps a user/repo `log.diffMerges` setting (e.g. `off` or `combined`) from overriding first-parent diffing when `-m` is passed.
+  const log = git(repoRoot, ['-c', 'core.quotePath=off', '-c', 'log.diffMerges=first-parent', 'log', '--first-parent', '-m', '--name-only', '--no-renames', `--format=${FIRST_PARENT_LOG_FORMAT}`, ref]);
   const files = new Map<number, Set<string>>();
   for (const { sha, subject, paths, ...commit } of parseFirstParentLog(log)) {
     const prNumber = Number(MERGE_SUBJECT.exec(subject)?.[1] ?? commit.prNumber);

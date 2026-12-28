@@ -4,12 +4,11 @@ import {
   isNonEmptyString,
   isNumber,
   isObject,
-  isString,
-  pushEnumError,
+  requireEnumField,
   requireField,
   validateObjectAt,
 } from '../predicates.ts';
-import { validateArrayOf, validatePartialResult } from '../shared-validators.ts';
+import { validateArrayOf, validateRoleEnvelope } from '../shared-validators.ts';
 
 function validateRemediation(value: unknown, path: string): string[] {
   return validateObjectAt(value, path, (errors, entry) => {
@@ -17,8 +16,7 @@ function validateRemediation(value: unknown, path: string): string[] {
     if (!('issue' in entry) || (entry.issue !== null && !isNumber(entry.issue))) {
       errors.push('issue: required (number or null)');
     }
-    requireField(errors, entry, 'dedup', isString, 'string');
-    if (isString(entry.dedup)) pushEnumError(errors, 'dedup', entry.dedup, AUDITOR_DEDUP_VALUES);
+    requireEnumField(errors, entry, 'dedup', AUDITOR_DEDUP_VALUES);
     if (entry.dedup === 'new' && !isNumber(entry.issue)) errors.push('issue: a "new" remediation needs the filed issue number');
     if (entry.dedup !== 'new' && entry.issue !== null && 'issue' in entry) errors.push('issue: a deduped remediation files no issue (expected null)');
   });
@@ -37,31 +35,21 @@ function validateDraftPr(pr: unknown): string[] {
 }
 
 export function validateAuditor(data: unknown): string[] {
-  const errors: string[] = [];
-  if (!isObject(data)) return ['payload: expected object'];
+  return validateRoleEnvelope(data, AUDITOR_STATUSES, (payload, errors) => {
+    requireField(errors, payload, 'issue', isNumber, 'number');
 
-  requireField(errors, data, 'status', isString, 'string');
-  if (isString(data.status)) pushEnumError(errors, 'status', data.status, AUDITOR_STATUSES);
-
-  if (data.status === 'partial') {
-    errors.push(...validatePartialResult(data));
-    return errors;
-  }
-
-  requireField(errors, data, 'issue', isNumber, 'number');
-
-  if (data.status === 'complete') {
-    requireField(errors, data, 'audited_repo', isNonEmptyString, 'non-empty string');
-    requireField(errors, data, 'dimension', isNonEmptyString, 'non-empty string');
-    requireField(errors, data, 'mode', isNonEmptyString, 'non-empty string');
-    requireField(errors, data, 'report_path', isNonEmptyString, 'non-empty string');
-    requireField(errors, data, 'findings_path', isNonEmptyString, 'non-empty string');
-    if (!('pr' in data)) errors.push('pr: required (object or null)');
-    else errors.push(...validateDraftPr(data.pr));
-    if (!('remediations' in data)) errors.push('remediations: required');
-    else errors.push(...validateArrayOf(data.remediations, 'remediations', validateRemediation));
-  } else if (data.status === 'blocked' || data.status === 'error') {
-    requireField(errors, data, 'note', isNonEmptyString, 'non-empty string');
-  }
-  return errors;
+    if (payload.status === 'complete') {
+      requireField(errors, payload, 'audited_repo', isNonEmptyString, 'non-empty string');
+      requireField(errors, payload, 'dimension', isNonEmptyString, 'non-empty string');
+      requireField(errors, payload, 'mode', isNonEmptyString, 'non-empty string');
+      requireField(errors, payload, 'report_path', isNonEmptyString, 'non-empty string');
+      requireField(errors, payload, 'findings_path', isNonEmptyString, 'non-empty string');
+      if (!('pr' in payload)) errors.push('pr: required (object or null)');
+      else errors.push(...validateDraftPr(payload.pr));
+      if (!('remediations' in payload)) errors.push('remediations: required');
+      else errors.push(...validateArrayOf(payload.remediations, 'remediations', validateRemediation));
+    } else if (payload.status === 'blocked' || payload.status === 'error') {
+      requireField(errors, payload, 'note', isNonEmptyString, 'non-empty string');
+    }
+  });
 }

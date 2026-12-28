@@ -106,7 +106,7 @@ export const GROUP_FIELDS = ['group_id', 'group_lead', 'group_members'] as const
  * The first queue entry whose grouping fields are incoherent, as a refusal reason. Judged on the written
  * queue, never on what changed: an entry that carries any group field, changed or not, and every member it
  * names must agree. Coherent: all three fields or none; a string `group_id`; two or more unique
- * positive-integer members, the lead among them; every member present with the same `group_id`,
+ * positive-integer members, the entry itself and the lead among them; every member present with the same `group_id`,
  * `group_lead` and `group_members`. An entry with no group fields is judged only through the members that
  * name it, so a member that lost its fields, or a group dissolved on one side, is refused.
  */
@@ -125,6 +125,7 @@ export const groupError = (entries: unknown): string | null => {
     if (new Set(members).size !== members.length) return fail('group_members has a duplicate');
     if (members.length < 2) return fail('a group has 2 or more members; a singleton carries no group fields');
     if (!members.includes(lead)) return fail(`group_lead ${JSON.stringify(lead)} is not in group_members`);
+    if (!/^[1-9]\d*$/.test(num) || !members.includes(Number(num))) return fail(`entry #${num} is not in group_members`);
     for (const m of members as number[]) {
       const other = asRecord(queue[String(m)]);
       if (!other) return fail(`member #${m} is not in the queue`);

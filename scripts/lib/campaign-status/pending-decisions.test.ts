@@ -123,9 +123,48 @@ describe('pending-decision schema', () => {
     expect(again.decision).toMatchObject({ id: 'PD-1', blocks: [1, 2] });
   });
 
+  test('re-parking with new evidence replaces stored evidence while keeping id, created_at, and merged blocks/body_hashes', () => {
+    const later = '2026-11-18T06:00:00.000Z';
+    const first = addPendingDecision(EMPTY, { ...q, evidence: 'session A (stale)', body_hashes: { '1': 'hash-1' } });
+    const updated = addPendingDecision(first.file, {
+      ...q,
+      blocks: [2],
+      body_hashes: { '2': 'hash-2' },
+      evidence: 'session B (live)',
+      created_at: later,
+    });
+    expect(updated.file.decisions).toHaveLength(1);
+    expect(updated.decision).toMatchObject({
+      id: 'PD-1',
+      created_at: NOW.toISOString(),
+      evidence: 'session B (live)',
+      blocks: [1, 2],
+      body_hashes: { '1': 'hash-1', '2': 'hash-2' },
+    });
+    // Also works when the initial entry had no evidence.
+    const bare = addPendingDecision(EMPTY, q);
+    const added = addPendingDecision(bare.file, { ...q, evidence: 'fresh detail', created_at: later });
+    expect(added.decision).toMatchObject({ id: 'PD-1', created_at: NOW.toISOString(), evidence: 'fresh detail' });
+  });
+
+  test('re-parking with no evidence (or blank evidence) keeps the stored evidence', () => {
+    const later = '2026-11-18T06:00:00.000Z';
+    const first = addPendingDecision(EMPTY, { ...q, evidence: 'original detail', body_hashes: { '1': 'hash-1' } });
+    const withoutEvidence = addPendingDecision(first.file, { ...q, blocks: [2], body_hashes: { '2': 'hash-2' }, created_at: later });
+    expect(withoutEvidence.decision).toMatchObject({
+      id: 'PD-1',
+      created_at: NOW.toISOString(),
+      evidence: 'original detail',
+      blocks: [1, 2],
+      body_hashes: { '1': 'hash-1', '2': 'hash-2' },
+    });
+    const blankEvidence = addPendingDecision(withoutEvidence.file, { ...q, evidence: '   ', created_at: later });
+    expect(blankEvidence.decision.evidence).toBe('original detail');
+  });
+
   test('the same question re-parked with different options is refused, not silently narrowed', () => {
     const first = addPendingDecision(EMPTY, q);
-    expect(() => addPendingDecision(first.file, { ...q, options: [{ label: 'A' }, { label: 'C' }] })).toThrow(
+    expect(() => addPendingDecision(first.file, { ...q, evidence: 'new detail', options: [{ label: 'A' }, { label: 'C' }] })).toThrow(
       'PD-1 already parks "Q?" with options A, B',
     );
   });
@@ -210,6 +249,32 @@ describe('campaign-record park / decide / resolve', () => {
     // A late answer to the old PD-1 cannot hit the next parked question.
     expect(runRecord(['park', '--question', 'New?', '--options', 'Yes|No', '--recommended', 'Yes', ...flags], NOW)).toContain('Parked PD-3');
     expect(() => runRecord(['resolve', '--id', 'PD-1', '--answer', 'Approve', ...flags], NOW)).toThrow('No pending decision PD-1');
+  });
+
+  test('re-parking the same question updates stored evidence and keeps it when omitted', () => {
+    const dir = campaign();
+    const base = [
+      'park', '--gate', 'peers',
+      '--question', 'Another campaign may be running: stop, join, or take over?',
+      '--options', 'Stop|Join|Take over', '--recommended', 'Take over',
+      '--campaign-dir', dir,
+    ];
+    const later = new Date('2026-11-18T08:00:00.000Z');
+    runRecord([...base, '--evidence', 'peer 1 (2026-11-17); join: none'], NOW);
+    runRecord([...base, '--evidence', 'peer 2 (2026-11-18); join: mgr-2'], later);
+    expect(pending(dir)).toEqual([
+      expect.objectContaining({
+        id: 'PD-1',
+        created_at: NOW.toISOString(),
+        evidence: 'peer 2 (2026-11-18); join: mgr-2',
+      }),
+    ]);
+    runRecord(base, new Date('2026-11-19T08:00:00.000Z'));
+    expect(pending(dir)[0]).toMatchObject({
+      id: 'PD-1',
+      created_at: NOW.toISOString(),
+      evidence: 'peer 2 (2026-11-18); join: mgr-2',
+    });
   });
 
   test('park refuses a recommendation that is not one of the options, and writes nothing', () => {

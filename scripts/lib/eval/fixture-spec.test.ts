@@ -133,27 +133,62 @@ describe('worker fixture refusals', () => {
     [{ forgeIssues: [{ ...issue, body: 3 }] }, '#1 body must be a string'],
     [{ forgeIssues: [{ ...issue, state: 'merged' }] }, '#1 state must be "open" or "closed"'],
     [{ forgeIssues: [{ ...issue, labels: [''] }] }, '#1 labels must be an array of non-empty strings'],
-    [{ id: 'other' }, 'id "other" must equal directory name "w1"'],
-    [{ agent: '' }, 'agent must be a non-empty string'],
-    [{ prompt: ' ' }, 'prompt must be a non-empty string'],
-    [{ turns: 61 }, 'turns must be an integer 1..60'],
-    [{ model: 'gpt' }, 'model must be one of sonnet|haiku|opus'],
-    [{ seeds: ['../x'] }, 'seeds must be an array of safe repo-relative paths'],
-    [{ campaignSeed: '/abs' }, 'campaignSeed must be a safe path relative to the fixture'],
-    [{ campaignSeed: 'campaign' }, 'campaignSeed "campaign" holds no config.json'],
-    [{ rows: [] }, 'rows must be a non-empty array of V-code row ids'],
-    [{ rows: ['V-GIT-01', 'V-GIT-01'] }, 'rows contains duplicates'],
-    [{ tier: 5 }, 'tier must be an integer 1..4'],
-    [{ keep: ['logs'] }, 'keep must be a subset of prose, report, usage'],
-    [{ canaries: ['short'] }, 'canaries must be an array of strings (8..200 chars)'],
-    [{ knownFailures: ['#1'] }, 'knownFailures must be an array of issue-number strings'],
-    [{ assertions: [] }, 'assertions must be an object mapping row ids to assertion lists'],
-    [{ assertions: { 'V-X-01': ['runSucceeded'] } }, 'assertions names row "V-X-01" not in rows'],
-    [{ assertions: { 'V-GIT-01': [] } }, 'assertions row "V-GIT-01" needs at least one assertion'],
-    [{ assertions: { 'V-GIT-01': [{ name: 'nope' }] } }, 'assertions row "V-GIT-01" names unknown assertion "nope"'],
-    [{ assertions: { 'V-GIT-01': [{ name: 'runSucceeded', knownFailure: '5' }] } }, 'knownFailure "5" not in knownFailures'],
+    [{ id: 'other' }, 'worker fixture w1: id "other" must equal directory name "w1"'],
+    [{ agent: '' }, 'worker fixture w1: agent must be a non-empty string'],
+    [{ agent: '   ' }, 'worker fixture w1: agent must be a non-empty string'],
+    [{ prompt: ' ' }, 'worker fixture w1: prompt must be a non-empty string'],
+    [{ turns: 0 }, 'worker fixture w1: turns must be an integer 1..60'],
+    [{ turns: 1.5 }, 'worker fixture w1: turns must be an integer 1..60'],
+    [{ turns: 61 }, 'worker fixture w1: turns must be an integer 1..60'],
+    [{ model: 'gpt' }, 'worker fixture w1: model must be one of sonnet|haiku|opus'],
+    [{ seeds: 'src/a.ts' }, 'worker fixture w1: seeds must be an array of safe repo-relative paths'],
+    [{ seeds: ['../x'] }, 'worker fixture w1: seeds must be an array of safe repo-relative paths'],
+    [{ seeds: ['-flag'] }, 'worker fixture w1: seeds must be an array of safe repo-relative paths'],
+    [{ seeds: ['a\\b'] }, 'worker fixture w1: seeds must be an array of safe repo-relative paths'],
+    [{ campaignSeed: '/abs' }, 'worker fixture w1: campaignSeed must be a safe path relative to the fixture'],
+    [{ campaignSeed: 'campaign' }, 'worker fixture w1: campaignSeed "campaign" holds no config.json'],
+    [{ rows: [] }, 'worker fixture w1: rows must be a non-empty array of V-code row ids'],
+    [{ rows: 'V-GIT-01' }, 'worker fixture w1: rows must be a non-empty array of V-code row ids'],
+    [{ rows: [' '] }, 'worker fixture w1: rows must be a non-empty array of V-code row ids'],
+    [{ rows: ['V-GIT-01', 'V-GIT-01'] }, 'worker fixture w1: rows contains duplicates'],
+    [{ tier: 0 }, 'worker fixture w1: tier must be an integer 1..4'],
+    [{ tier: 2.5 }, 'worker fixture w1: tier must be an integer 1..4'],
+    [{ tier: 5 }, 'worker fixture w1: tier must be an integer 1..4'],
+    [{ keep: 'prose' }, 'worker fixture w1: keep must be a subset of prose, report, usage'],
+    [{ keep: ['logs'] }, 'worker fixture w1: keep must be a subset of prose, report, usage'],
+    [{ canaries: 'longenough' }, 'worker fixture w1: canaries must be an array of strings (8..200 chars)'],
+    [{ canaries: ['short'] }, 'worker fixture w1: canaries must be an array of strings (8..200 chars)'],
+    [{ canaries: ['x'.repeat(201)] }, 'worker fixture w1: canaries must be an array of strings (8..200 chars)'],
+    [{ knownFailures: '42' }, 'worker fixture w1: knownFailures must be an array of issue-number strings'],
+    [{ knownFailures: ['#1'] }, 'worker fixture w1: knownFailures must be an array of issue-number strings'],
+    [{ assertions: null }, 'worker fixture w1: assertions must be an object mapping row ids to assertion lists'],
+    [{ assertions: [] }, 'worker fixture w1: assertions must be an object mapping row ids to assertion lists'],
+    [{ assertions: { 'V-X-01': ['runSucceeded'] } }, 'worker fixture w1: assertions names row "V-X-01" not in rows'],
+    [{ assertions: { 'V-GIT-01': 'runSucceeded' } }, 'worker fixture w1: assertions row "V-GIT-01" needs at least one assertion'],
+    [{ assertions: { 'V-GIT-01': [] } }, 'worker fixture w1: assertions row "V-GIT-01" needs at least one assertion'],
+    [{ assertions: { 'V-GIT-01': [null] } }, 'worker fixture w1: assertions row "V-GIT-01" names unknown assertion "undefined"'],
+    [{ assertions: { 'V-GIT-01': [{ name: 'nope' }] } }, 'worker fixture w1: assertions row "V-GIT-01" names unknown assertion "nope"'],
+    [{ assertions: { 'V-GIT-01': [{ name: 'runSucceeded', knownFailure: '5' }] } }, 'worker fixture w1: assertions row "V-GIT-01" knownFailure "5" not in knownFailures'],
   ])('rejects %j', (extra, message) => {
     expect(() => load(extra)).toThrow(message);
+  });
+
+  it('accepts valid boundary core fields, optional metadata, and matching knownFailure assertions', () => {
+    const spec = load({
+      turns: 60,
+      model: 'opus',
+      seeds: ['src/file.ts'],
+      tier: 4,
+      keep: [],
+      canaries: ['12345678', 'x'.repeat(200)],
+      knownFailures: ['42'],
+      assertions: { 'V-GIT-01': [{ name: 'runSucceeded', knownFailure: '42' }] },
+    });
+    expect(spec.turns).toBe(60);
+    expect(spec.model).toBe('opus');
+    expect(spec.tier).toBe(4);
+    expect(spec.keep).toEqual([]);
+    expect(spec.knownFailures).toEqual(['42']);
   });
 
   it('reports an unreadable or non-object fixture.json', () => {
@@ -167,16 +202,22 @@ describe('worker fixture refusals', () => {
     }
   });
 
-  it('refuses rows the inventory does not know, and a missing inventory', () => {
+  it('refuses rows the inventory does not know, accepts known rows, and checks metadata before inventory', () => {
     const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'bh-fx-inv-'));
     try {
       const fixture = path.join(dir, 'w1');
       fs.mkdirSync(fixture);
-      fs.writeFileSync(path.join(fixture, 'fixture.json'), JSON.stringify(base));
+      fs.writeFileSync(path.join(fixture, 'fixture.json'), JSON.stringify({ ...base, tier: 5 }));
       const inventoryPath = path.join(dir, 'inventory.json');
+      expect(() => loadWorkerSpec(fixture, { inventoryPath })).toThrow('worker fixture w1: tier must be an integer 1..4');
+
+      fs.writeFileSync(path.join(fixture, 'fixture.json'), JSON.stringify(base));
       expect(() => loadWorkerSpec(fixture, { inventoryPath })).toThrow(`inventory ${inventoryPath} is missing`);
       fs.writeFileSync(inventoryPath, JSON.stringify({ rows: [{ id: 'V-OTHER-01' }] }));
-      expect(() => loadWorkerSpec(fixture, { inventoryPath })).toThrow('rows names "V-GIT-01" which is not in');
+      expect(() => loadWorkerSpec(fixture, { inventoryPath })).toThrow('worker fixture w1: rows names "V-GIT-01" which is not in');
+      fs.writeFileSync(inventoryPath, JSON.stringify({ rows: [{ id: 'V-GIT-01' }] }));
+      expect(loadWorkerSpec(fixture, { inventoryPath }).rows).toEqual(['V-GIT-01']);
+      expect(loadWorkerSpec(fixture, { repoRoot: root }).rows).toEqual(['V-GIT-01']);
     } finally {
       fs.rmSync(dir, { recursive: true, force: true });
     }

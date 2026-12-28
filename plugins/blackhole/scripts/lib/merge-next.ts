@@ -188,7 +188,7 @@ export const mergeNextOrder = (
     for (const n of group) nodeOf.set(n, lead);
   }
   const nodes = [...membersOf.keys()].sort((a, b) => a - b);
-  const ciFix = new Set(ciFixIssues.filter((n) => open.has(n)));
+  const ciFix = new Set(ciFixIssues.filter((n) => open.has(n)).map((n) => nodeOf.get(n)!));
   const ciFixOpen = [...ciFix].sort((a, b) => a - b);
   const edgesOf = (node: number): Edge[] => {
     const out: Edge[] = [];

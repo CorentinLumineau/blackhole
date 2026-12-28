@@ -2,9 +2,11 @@ import { afterEach, beforeEach, describe, expect, test } from 'bun:test';
 import * as fs from 'fs';
 import * as path from 'path';
 import { acquireClaims, checkClaim, claimGit, claimHolder, gitClaimStore, type ClaimStore } from './lib/claim-ref.ts';
+import type { ForgeAdapter } from './lib/forge-adapter/types.ts';
 import { makeTempDir } from './lib/fs.ts';
 import { GH_CMD_STUB_UNRESOLVED, prependPath, writeBunCliStub } from './lib/test-fixtures.ts';
 import { receiptId } from './lib/wave-plan.ts';
+import { main as runRecordGroupMain, parseCliArgs } from './record-group.ts';
 
 // CLI contract for scripts/record-group.ts against a tmp campaign dir.
 const root = path.resolve(import.meta.dirname);
@@ -155,14 +157,146 @@ console.log(JSON.stringify(/(^| )user( |$)/.test(args) ? { login: 'me' } : args.
     expect(JSON.parse((await run(['--campaign-dir', campaign, '--split', '12'])).stdout).written).toBe(false);
   });
 
+  test('importing scripts/record-group.ts does not execute the CLI', async () => {
+    const mod = await import('./record-group.ts');
+    expect(typeof mod.main).toBe('function');
+    expect(typeof mod.parseCliArgs).toBe('function');
+    const proc = Bun.spawn(['bun', '-e', `const m = await import(${JSON.stringify(script)}); console.log(typeof m.main);`], {
+      cwd: root,
+      stdout: 'pipe',
+      stderr: 'pipe',
+    });
+    const [code, stdout, stderr] = await Promise.all([proc.exited, new Response(proc.stdout).text(), new Response(proc.stderr).text()]);
+    expect(code).toBe(0);
+    expect(stderr).toBe('');
+    expect(stdout.trim()).toBe('function');
+  });
+
+  test('--split outputs reloaded current.split when another member leaves during claim release', async () => {
+    const member = { status: 'in-flight', phase: 'review', pr: 90, group_id: 'grp-11', group_lead: 11, group_members: [11, 12, 13] };
+    const queueFile = path.join(dir, 'queue.json');
+    fs.writeFileSync(queueFile, JSON.stringify({ refreshed_at: 'x', issues: { '11': member, '12': member, '13': member } }));
+    const out: string[] = [];
+    let claimArgs: string[] = [];
+
+    await runRecordGroupMain(['--campaign-dir', dir, '--split', '12', '--lane', 'acct-a'], {
+      runClaim: async (args) => {
+        claimArgs = args;
+        // Concurrent split removes #13 while the forge release is in flight.
+        const remaining = { status: 'in-flight', phase: 'review', pr: 90, group_id: 'grp-11', group_lead: 11, group_members: [11, 12] };
+        fs.writeFileSync(
+          queueFile,
+          JSON.stringify({
+            refreshed_at: 'y',
+            issues: { '11': remaining, '12': remaining, '13': { status: 'ready', phase: 'plan', pr: null, worktree: null, group_demoted: true } },
+          }),
+        );
+        return { verdict: 'RELEASED', issue: 12, lane: 'acct-a' };
+      },
+      log: (line) => out.push(line),
+      now: () => '2026-12-27T18:00:00.000Z',
+    });
+
+    expect(claimArgs).toEqual(['--release', '12', '--campaign-dir', dir, '--lane', 'acct-a']);
+    expect(out).toHaveLength(1);
+    expect(JSON.parse(out[0]!)).toEqual({
+      split: { issue: 12, lead: 11, members: [11] },
+      claim: 'RELEASED',
+      written: true,
+    });
+    const persisted = JSON.parse(read('queue.json')).issues;
+    expect(persisted['11']).toEqual({ status: 'in-flight', phase: 'review', pr: 90 });
+    expect(persisted['12']).toMatchObject({ status: 'ready', phase: 'plan', pr: null, group_demoted: true });
+    expect(persisted['13']).toMatchObject({ status: 'ready', phase: 'plan', pr: null, group_demoted: true });
+  });
+
+  test('--split outputs current.split with written: false when target is already split during claim release', async () => {
+    const member = { status: 'in-flight', phase: 'review', pr: 90, group_id: 'grp-11', group_lead: 11, group_members: [11, 12, 13] };
+    const queueFile = path.join(dir, 'queue.json');
+    fs.writeFileSync(queueFile, JSON.stringify({ refreshed_at: 'x', issues: { '11': member, '12': member, '13': member } }));
+    const out: string[] = [];
+    let concurrentSnapshot = '';
+
+    await runRecordGroupMain(['--campaign-dir', dir, '--split', '12'], {
+      runClaim: async () => {
+        // Another writer already split #12 while the forge release was running.
+        const kept = { status: 'in-flight', phase: 'review', pr: 90, group_id: 'grp-11', group_lead: 11, group_members: [11, 13] };
+        concurrentSnapshot = JSON.stringify({
+          refreshed_at: 'y',
+          issues: { '11': kept, '12': { status: 'ready', phase: 'plan', pr: null, worktree: null, group_demoted: true }, '13': kept },
+        });
+        fs.writeFileSync(queueFile, concurrentSnapshot);
+        return { verdict: 'RELEASED', issue: 12 };
+      },
+      log: (line) => out.push(line),
+      now: () => '2026-12-27T18:00:00.000Z',
+    });
+
+    expect(out).toHaveLength(1);
+    expect(JSON.parse(out[0]!)).toEqual({
+      split: { issue: 12, lead: null, members: [] },
+      claim: 'RELEASED',
+      written: false,
+    });
+    expect(read('queue.json')).toBe(concurrentSnapshot);
+    expect(fs.existsSync(path.join(dir, 'archive'))).toBe(false);
+  });
+
+  test('--split reloads current.split after claim_labels labelRemove mutates queue.json', async () => {
+    fs.writeFileSync(path.join(dir, 'config.json'), JSON.stringify({ repo: 'o/r', claim_labels: ['agent:bot'] }));
+    const member = { status: 'in-flight', phase: 'review', pr: 90, group_id: 'grp-11', group_lead: 11, group_members: [11, 12, 13] };
+    const queueFile = path.join(dir, 'queue.json');
+    fs.writeFileSync(queueFile, JSON.stringify({ refreshed_at: 'x', issues: { '11': member, '12': member, '13': member } }));
+    const out: string[] = [];
+    const removedCalls: Array<{ target: { type: string; number: number }; labels: string[] }> = [];
+
+    await runRecordGroupMain(['--campaign-dir', dir, '--split', '12'], {
+      runClaim: async () => ({ verdict: 'RELEASED', issue: 12 }),
+      claimAdapter: () =>
+        ({
+          labelRemove: async (target: { type: string; number: number }, labels: string[]) => {
+            removedCalls.push({ target, labels });
+            const remaining = { status: 'in-flight', phase: 'review', pr: 90, group_id: 'grp-11', group_lead: 11, group_members: [11, 12] };
+            fs.writeFileSync(
+              queueFile,
+              JSON.stringify({
+                refreshed_at: 'z',
+                issues: { '11': remaining, '12': remaining, '13': { status: 'ready', phase: 'plan', pr: null, group_demoted: true } },
+              }),
+            );
+          },
+        }) as unknown as ForgeAdapter,
+      log: (line) => out.push(line),
+      now: () => '2026-12-27T18:00:00.000Z',
+    });
+
+    expect(removedCalls).toEqual([{ target: { type: 'issue', number: 12 }, labels: ['agent:bot'] }]);
+    expect(JSON.parse(out[0]!)).toEqual({
+      split: { issue: 12, lead: 11, members: [11] },
+      claim: 'RELEASED',
+      written: true,
+    });
+  });
+
   test('bad usage exits 2', async () => {
     expect((await run(['--campaign-dir', dir, '--split', 'x'])).code).toBe(2);
     expect((await run(['--campaign-dir', dir, '--split', '12', '--demote', '11'])).code).toBe(2);
+    expect((await run(['--campaign-dir', dir, '--demote', '11', '--lane', 'a'])).code).toBe(2);
     expect((await run(['--campaign-dir', dir, '--lane', 'a'])).code).toBe(2);
     expect((await run(['--campaign-dir', dir, '--demote', 'x'])).code).toBe(2);
     expect((await run(['--campaign-dir', dir, '--demote'])).code).toBe(2);
+    expect((await run(['--campaign-dir', dir, '--split', '99999999999999999999'])).code).toBe(2);
     expect((await run([])).code).toBe(2);
     expect((await run(['--campaign-dir', 'relative'])).code).toBe(2);
     expect((await run(['--campaign-dir', dir, '--nope', '1'])).code).toBe(2);
+    expect((await run(['--campaign-dir', dir, 'extra'])).code).toBe(2);
+    expect((await run(['--campaign-dir', dir, '--', '--split', '12'])).code).toBe(2);
+    expect((await run(['--campaign-dir', '', '--campaign-dir', dir])).code).toBe(2);
+    expect((await run(['--demote', '--campaign-dir', dir, '--demote', '11'])).code).toBe(2);
+    expect(() =>
+      parseCliArgs(['--campaign-dir', dir, 'extra'], (message) => {
+        throw new Error(message);
+      }),
+    ).toThrow('unexpected argument: extra');
   });
 });

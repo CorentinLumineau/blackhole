@@ -934,6 +934,30 @@ describe('planWave grouping', () => {
   test('without sizing nothing is grouped', () => {
     expect(planWave({ campaigns: [{ repo: 'r', issues: issues() }], parallelMax: 4 }).units.every((u) => u.members === undefined)).toBe(true);
   });
+
+  test('milestone-mode grouping separates issues with different execution chains while grouping same-chain siblings', () => {
+    const mixed = {
+      '1': related({ route: { task_type: 'docs' }, touch_paths: ['docs/a.md'] }),
+      '2': related({ route: {}, touch_paths: ['src/b.ts'] }),
+      '3': related({ route: {}, touch_paths: ['src/c.ts'] }),
+    };
+    const plan = planWave({ campaigns: [{ repo: 'r', issues: mixed }], parallelMax: 4, sizing: milestone });
+    const docsUnit = plan.units.find((u) => u.issue === 1);
+    const codeUnit = plan.units.find((u) => u.issue === 2);
+    expect(docsUnit?.chain).toContain('implement-docs');
+    expect(docsUnit?.members).toBeUndefined();
+    expect(codeUnit?.chain).toContain('implement');
+    expect(codeUnit?.members).toEqual([2, 3]);
+    expect(plan.held).toEqual([{ id: 'r#3', issue: 3, reason: 'grouped', detail: ['r#2'] }]);
+
+    const overlapping = {
+      '10': related({ route: { task_type: 'docs' }, touch_paths: ['src/foo.ts'] }),
+      '11': related({ route: {}, touch_paths: ['src/foo.ts'] }),
+    };
+    const overlapPlan = planWave({ campaigns: [{ repo: 'r', issues: overlapping }], parallelMax: 4, sizing: milestone });
+    expect(overlapPlan.units.map((u) => [u.id, u.members])).toEqual([['r#10', undefined]]);
+    expect(overlapPlan.held).toEqual([{ id: 'r#11', issue: 11, reason: 'overlap', detail: ['r#10'] }]);
+  });
 });
 
 describe('milestone units', () => {
@@ -1151,6 +1175,19 @@ describe('milestone units', () => {
     expect(out.milestoneDrops).toBeUndefined();
     expect(out.units).toEqual([]);
   });
+
+  test('forwards campaign ownerGateLabel to milestone candidate probe', () => {
+    const issues: Record<string, QueueIssue> = {
+      '10': item({ labels: ['needs-owner'] }),
+      '11': item(),
+    };
+    const out = planWave({
+      campaigns: [{ repo: 'r', issues, ownerGateLabel: null, initiatives: initiatives({}, [10, 11]) }],
+      parallelMax: 4,
+    });
+    expect(out.units.map((u) => [u.id, u.members])).toEqual([['r#10', [10, 11]]]);
+    expect(out.held).toEqual([{ id: 'r#11', issue: 11, reason: 'grouped', detail: ['r#10'] }]);
+  });
 });
 
 describe('releaseOwnSessionHolds', () => {
@@ -1258,5 +1295,45 @@ test('#2956 a dependency outside the queue is met once the sync recorded it in l
 describe('the audit draft pull request', () => {
   test.each(['blocked', 'ready'])('is never reviewed, fixed or merged while the entry is %s', (status) => {
     expect(drainStep({ status, kind: 'audit', pr: 41, notes: 'awaiting-audit-pr #41', pr_facts: { state: 'open', verdict: null } } as never)).toEqual({ kind: 'held', reason: 'owner', weight: null });
+  });
+});
+
+describe('cross-repo queue keys (#3616)', () => {
+  test('heldOf ignores cross-repo keys instead of emitting NaN entries', () => {
+    const issues: Record<string, QueueIssue> = {
+      '42': ready({ notes: 'awaiting-user-clarification' }),
+      'other#7': ready({ notes: 'awaiting-user-clarification' }),
+      'other#8': openPr({ notes: 'delivered-at-LGTM (leave-open)', ...facts('LGTM') }),
+    };
+    expect(heldOf(issues)).toEqual([{ issue: 42, reason: 'owner' }]);
+  });
+
+  test('waveOf ignores cross-repo keys instead of inserting NaN waves', () => {
+    const issues: Record<string, QueueIssue> = {
+      '42': ready(),
+      'other#7': ready(),
+    };
+    expect(waveOf(issues)).toEqual({ waves: { 42: 0 }, cycles: [] });
+  });
+
+  test('orderIssues and orderReady ignore cross-repo keys without throwing', () => {
+    const issues: Record<string, QueueIssue> = {
+      '42': ready({ pareto: p(7, 2) }),
+      'other#7': ready({ pareto: p(9, 1) }),
+    };
+    expect(orderIssues(issues, () => true)).toEqual([42]);
+    expect(orderReady(issues)).toEqual([42]);
+  });
+
+  test('planWave ignores cross-repo keys without throwing', () => {
+    const issues: Record<string, QueueIssue> = {
+      '42': ready({ pareto: p(7, 2) }),
+      'other#7': { status: 'merged' },
+      'other#8': ready({ notes: 'awaiting-user-clarification' }),
+      'other#9': ready({ pareto: p(9, 1) }),
+    };
+    const plan = planWave({ campaigns: [{ repo: 'r', issues }], parallelMax: 4 });
+    expect(plan.units.map((u) => u.issue)).toEqual([42]);
+    expect(plan.held).toEqual([]);
   });
 });
