@@ -698,6 +698,32 @@ describe('renderConfigSummary', () => {
       }),
     ).toContain(expected);
   });
+
+  // Issue #3806: Incident mode must use strict incidentArmed() so non-boolean enabled values
+  // cannot report "**Incident mode:** enabled" while parallelMaxOf() leaves the override inactive.
+  test.each([
+    ['string "false"', 'false'],
+    ['string "true"', 'true'],
+    ['number 1', 1],
+  ])('treats non-boolean incident_mode.enabled (%s) as disabled, matching Parallel max', (_label, enabled) => {
+    const out = renderConfigSummary({
+      parallel_max: 6,
+      incident_mode: { enabled: enabled as unknown as boolean },
+    });
+
+    expect(out).toContain('**Parallel max:** 6');
+    expect(out).toContain('**Incident mode:** disabled');
+  });
+
+  test('renders incident_mode.enabled === true as enabled alongside the incident Parallel max override', () => {
+    const out = renderConfigSummary({
+      parallel_max: 6,
+      incident_mode: { enabled: true },
+    });
+
+    expect(out).toContain('**Parallel max:** 1');
+    expect(out).toContain('**Incident mode:** enabled');
+  });
 });
 
 describe('fetchForgeCounts', () => {
