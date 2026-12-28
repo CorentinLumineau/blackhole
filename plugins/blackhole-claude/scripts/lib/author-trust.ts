@@ -67,12 +67,15 @@ export const holdNoteOf = (entry: QueueIssue): string => (isAcceptanceNote(entry
 export const underHold = <T extends QueueIssue>(entry: T, change: (entry: T) => T): T =>
   awaitsAcceptance(entry) ? asHeld(change(withoutHold(entry)), holdNoteOf(entry)) : change(entry);
 
-/** `trusted_authors` of the campaign config, lowercased: exact forge logins (`renovate[bot]`). Absent is an empty list. */
-export function readTrustedAuthors(config: { trusted_authors?: unknown }): ReadonlySet<string> {
-  const list = config.trusted_authors ?? [];
-  if (!Array.isArray(list) || list.some((a) => typeof a !== 'string' || a.trim() === '')) throw new Error('trusted_authors must be an array of logins');
+/** The logins of one campaign config list, lowercased: exact forge logins (`renovate[bot]`). Absent is an empty list; `key` names it in the error. */
+export function readLogins(value: unknown, key: string): ReadonlySet<string> {
+  const list = value ?? [];
+  if (!Array.isArray(list) || list.some((a) => typeof a !== 'string' || a.trim() === '')) throw new Error(`${key} must be an array of logins`);
   return new Set(list.map((a: string) => a.trim().toLowerCase()));
 }
+
+/** `trusted_authors` of the campaign config. */
+export const readTrustedAuthors = (config: { trusted_authors?: unknown }): ReadonlySet<string> => readLogins(config.trusted_authors, 'trusted_authors');
 
 type Authored = Pick<ForgeIssue, 'author' | 'authorAssociation'>;
 

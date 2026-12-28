@@ -41,6 +41,8 @@ export interface IssueComment {
   createdAt: string | null;
   /** The forge's author-association word (GitHub: OWNER, MEMBER, COLLABORATOR, CONTRIBUTOR, NONE, ...); null when the forge did not say. */
   authorAssociation: string | null;
+  /** The author's login as the forge spells it (`name[bot]` for a GitHub App); absent when the forge did not say. */
+  authorLogin?: string;
 }
 
 export interface ForgePr {
@@ -341,8 +343,13 @@ export interface ForgeAdapter {
   clearPhase(target: PhaseTarget): Promise<ClearPhaseResult>;
   /** Edits an existing issue comment containing `markerPrefix` in place, or creates one if absent. */
   upsertStateComment(issue: number, markerPrefix: string, body: string): Promise<'created' | 'updated'>;
-  /** Every comment of an issue, oldest first. A failed read throws, never `[]` or a part of the thread. Optional; see `readOwnerDecisions` for an adapter without it. */
-  issueComments?(issue: number): Promise<IssueComment[]>;
+  /**
+   * Every comment of an issue, oldest first. A failed read throws, never `[]` or a part of the thread. Optional; see
+   * `readOwnerDecisions` for an adapter without it. With `wants`, only the comments a person wrote whose body it accepts:
+   * the forge is then asked for the access of those authors alone. An author whose access this account may not read (HTTP 403)
+   * fails the read, or with `unknownAccess` gets a null `authorAssociation`; only a caller that is safe with an unknown author sets it.
+   */
+  issueComments?(issue: number, wants?: (body: string) => boolean, unknownAccess?: boolean): Promise<IssueComment[]>;
   /**
    * A reader of one author's association with the repo, for a forge whose rows do not state it (Gitea, GitLab). It asks once
    * per author, answers `NONE` for an account with no access, and throws when the access could not be read.

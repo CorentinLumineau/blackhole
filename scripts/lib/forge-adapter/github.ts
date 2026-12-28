@@ -27,6 +27,8 @@ import {
   viewPrAsync,
   type RestIssueRow,
   type RestPrRow,
+  toIssueComment,
+  type GithubCommentRow,
 } from './github-rest.ts';
 import { claimIssue, latestClosingPrActivity, releaseIssue, type ClaimOps } from './claim.ts';
 import { readTextTimes, textTimesRequest, type TextTimes } from './text-times.ts';
@@ -280,11 +282,8 @@ export class GitHubForgeAdapter implements ForgeAdapter {
   }
 
   /** Every comment of an issue, oldest first; a failed call throws. */
-  issueComments(issue: number): Promise<IssueComment[]> {
-    return listAllPagedAsync<{ id: number; body?: string | null; created_at?: string | null; author_association?: string | null }, IssueComment>(
-      `repos/${this.repo}/issues/${issue}/comments`,
-      (c) => ({ id: c.id, body: c.body ?? '', createdAt: c.created_at ?? null, authorAssociation: c.author_association ?? null }),
-    );
+  async issueComments(issue: number, wants: (body: string) => boolean = () => true): Promise<IssueComment[]> {
+    return (await listAllPagedAsync<GithubCommentRow, IssueComment>(`repos/${this.repo}/issues/${issue}/comments`, toIssueComment)).filter((c) => wants(c.body));
   }
 
   async upsertStateComment(issue: number, markerPrefix: string, body: string): Promise<'created' | 'updated'> {
