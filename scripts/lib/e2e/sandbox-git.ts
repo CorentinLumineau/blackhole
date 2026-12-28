@@ -1,5 +1,6 @@
 import { spawnSync, type SpawnSyncReturns } from 'node:child_process';
 import * as fs from 'fs';
+import * as os from 'os';
 import * as path from 'path';
 import { cleanGitEnv } from '../git-env-guard.ts';
 
@@ -22,8 +23,9 @@ export const BARE_ORIGIN = 'bare';
 /**
  * Pinned for every git call in the sandbox, the runner's own and the steps' alike: fixed commit identity and dates give
  * a commit made with the same content and parent one id on every run and host (the env, not the repo config, because a
- * host GIT_AUTHOR_* or GIT_COMMITTER_* outranks config), and the C locale keeps git's messages untranslated, both in
- * pinned stderr and in scripts that match git's text. The identity matches `withTempGitRepo`'s repo config.
+ * host GIT_AUTHOR_* or GIT_COMMITTER_* outranks config), global/system git configs are disabled so host settings such as
+ * `commit.gpgsign` cannot leak in, and the C locale keeps git's messages untranslated, both in pinned stderr and in
+ * scripts that match git's text. The identity matches `withTempGitRepo`'s repo config.
  */
 export const SANDBOX_GIT_ENV = {
   GIT_AUTHOR_NAME: 'campaign',
@@ -32,14 +34,24 @@ export const SANDBOX_GIT_ENV = {
   GIT_COMMITTER_EMAIL: 'campaign@example.invalid',
   GIT_AUTHOR_DATE: '2026-01-01T00:00:00Z',
   GIT_COMMITTER_DATE: '2026-01-01T00:00:00Z',
+  GIT_CONFIG_GLOBAL: os.devNull,
+  GIT_CONFIG_NOSYSTEM: '1',
   LC_ALL: 'C',
 } as const;
 
-/** `baseEnv` for a git call or a scenario step: the host's `GIT_DIR` and its like removed, then `SANDBOX_GIT_ENV` on top. */
-export const sandboxGitEnv = (baseEnv: NodeJS.ProcessEnv = process.env): NodeJS.ProcessEnv => ({
-  ...cleanGitEnv(baseEnv),
-  ...SANDBOX_GIT_ENV,
-});
+const HOST_GIT_CONFIG_VAR = /^GIT_CONFIG_(?:GLOBAL|SYSTEM|NOSYSTEM|PARAMETERS|COUNT|(?:KEY|VALUE)_.*)$/;
+
+/** `baseEnv` for a git call or a scenario step: host repo and config overrides removed, then `SANDBOX_GIT_ENV` on top. */
+export const sandboxGitEnv = (baseEnv: NodeJS.ProcessEnv = process.env): NodeJS.ProcessEnv => {
+  const env = cleanGitEnv(baseEnv);
+  for (const key of Object.keys(env)) {
+    if (HOST_GIT_CONFIG_VAR.test(key)) delete env[key];
+  }
+  return {
+    ...env,
+    ...SANDBOX_GIT_ENV,
+  };
+};
 
 // Not exported: `git-network-guard` sees spawn calls only, so a fetch or push through it from another module would go unseen.
 const runSandboxGit = (
@@ -112,7 +124,7 @@ export const createBareOrigin = (repoPath: string): void => {
 
 /** Creates the empty seed commit that every scenario sandbox starts from. */
 export const createSeedCommit = (repoPath: string): void => {
-  const seed = runSandboxGit(repoPath, ['commit', '--quiet', '--allow-empty', '-m', 'seed']);
+  const seed = runSandboxGit(repoPath, ['-c', 'commit.gpgsign=false', 'commit', '--quiet', '--allow-empty', '-m', 'seed']);
   if (seed.status !== 0) throw new Error(`e2e: git seed commit failed: ${(seed.stderr ?? '').trim()}`);
 };
 
