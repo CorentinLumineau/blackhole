@@ -1,0 +1,27 @@
+name: Build and verify
+description: >-
+  Builds the checkout, runs the repository checks on that build, fails when the committed bundles
+  are not what the build writes, and checks the install. Needs Bun and the installed dependencies.
+
+runs:
+  using: composite
+  steps:
+    # The build runs once: verify skips its own (VERIFY_SKIP_BUILD), and the sync check still compares a fresh build.
+    - name: Run build
+      shell: bash
+      run: bun run build
+
+    - name: Run verify
+      shell: bash
+      run: bun run verify
+      env:
+        VERIFY_SKIP_BUILD: "1"
+
+    - name: Verify build is in sync
+      shell: bash
+      run: |
+        bun -e "const s = Bun.spawnSync(['git', 'status', '--porcelain'], { stdout: 'pipe' }).stdout.toString().trim(); if (s) { console.error('Error: Uncommitted changes after build. Run bun run build locally.\n' + s); Bun.spawnSync(['git', 'diff'], { stdio: ['inherit', 'inherit', 'inherit'] }); process.exit(1); }"
+
+    - name: Run install:verify
+      shell: bash
+      run: bun run install:verify
