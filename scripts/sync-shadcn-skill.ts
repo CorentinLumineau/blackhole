@@ -4,7 +4,7 @@ import * as os from 'os';
 import * as path from 'path';
 import { spawnSync } from 'child_process';
 import { root } from './lib/build/paths.ts';
-import { parseFlags } from './lib/argv-flags.ts';
+import { parseFlags, unknownFlagKeys } from './lib/argv-flags.ts';
 import { readJsonFile } from './lib/fs.ts';
 
 // Maintainer re-sync for the official shadcn/ui skill (vendor/shadcn/). Same
@@ -166,17 +166,68 @@ export const fetchAndExtract = (commit: string, dest: ReturnType<typeof vendorPa
   }
 };
 
-function usage(): never {
+export class CliUsageError extends Error {
+  constructor(message: string) {
+    super(message);
+    this.name = 'CliUsageError';
+  }
+}
+
+export const parseCliArgs = (argv: string[]): { commit?: string } => {
+  const flags = parseFlags(argv);
+  const unknown = unknownFlagKeys(flags, ['commit']);
+  if (unknown.length > 0) {
+    throw new CliUsageError(`unknown flag(s): ${unknown.map((k) => `--${k}`).join(', ')}`);
+  }
+
+  let commit: string | undefined;
+  for (let i = 0; i < argv.length; i++) {
+    const arg = argv[i];
+    if (arg === '--') {
+      throw new CliUsageError('unexpected argument: --');
+    }
+    if (arg === '--commit') {
+      const next = argv[i + 1];
+      if (next === undefined || next.startsWith('--')) {
+        throw new CliUsageError('--commit requires a 40-char hex SHA value');
+      }
+      if (next.trim() === '') {
+        throw new CliUsageError('--commit requires a non-empty 40-char hex SHA value');
+      }
+      try {
+        commit = parseCommitSha(next);
+      } catch (err) {
+        throw new CliUsageError(err instanceof Error ? err.message : String(err));
+      }
+      i++;
+      continue;
+    }
+    throw new CliUsageError(`unexpected positional argument: ${arg}`);
+  }
+
+  if (flags.commit === true) {
+    throw new CliUsageError('--commit requires a 40-char hex SHA value');
+  }
+  return commit !== undefined ? { commit } : {};
+};
+
+function usage(message?: string): never {
+  if (message) console.error(`sync-shadcn-skill: ${message}`);
   console.error('Usage: bun run scripts/sync-shadcn-skill.ts [--commit <sha>]');
   process.exit(2);
 }
 
 function main(): void {
-  const flags = parseFlags(process.argv.slice(2));
-  if (flags.commit === true) usage();
+  let args: { commit?: string };
+  try {
+    args = parseCliArgs(process.argv.slice(2));
+  } catch (err) {
+    if (err instanceof CliUsageError) usage(err.message);
+    throw err;
+  }
   const dest = vendorPaths();
   const existing = fs.existsSync(dest.pinPath) ? readUpstreamPin(dest.pinPath) : null;
-  const commit = typeof flags.commit === 'string' ? parseCommitSha(flags.commit) : existing?.commit;
+  const commit = args.commit ?? existing?.commit;
   if (!commit) {
     throw new Error('no --commit and no existing vendor/shadcn/upstream.json pin');
   }
