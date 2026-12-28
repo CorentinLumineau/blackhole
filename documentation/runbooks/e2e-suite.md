@@ -4,7 +4,7 @@ summary: "How to run the scenario e2e suite (bun run e2e), add a scenario, read 
 status: current
 review_trigger: "on change to e2e/, scripts/e2e.ts or scripts/lib/e2e/"
 created: 2026-11-29
-last_updated: 2026-12-24
+last_updated: 2026-12-28
 ---
 
 # Scenario e2e suite
@@ -220,7 +220,8 @@ bun run scripts/e2e-live.ts spike           # or run both runs in temp sandboxes
 
 The spike makes two runs with the same isolation flags. Run A, the baseline, has no `--plugin-dir`. Run B loads the
 built plugin. The printed recipe writes `spike-baseline.jsonl`, `spike-plugin.jsonl` and a `.exit` file beside each (the
-exit code), and ends with `spike --check spike-baseline.jsonl spike-plugin.jsonl`, which judges them. Hook messages
+exit code), and ends with `spike --check spike-baseline.jsonl spike-plugin.jsonl --plugin-dir "$PLUGIN"`, which judges
+them against the hooks of the plugin that ran. Hook messages
 carry `hook_id`, `hook_name`, `hook_event`, `output`, `stdout`, `stderr`, `exit_code` and `outcome`, and none names the
 plugin (SDK types `SDKHookStartedMessage`, `SDKHookProgressMessage`, `SDKHookResponseMessage` in
 `@anthropic-ai/claude-agent-sdk`), so attribution rests on the difference between the runs. The spike passes when:
@@ -363,6 +364,12 @@ path, and `spike-*.jsonl` and `spike-*.exit` captures are gitignored.
 |---|---|---|
 | `e2e/evals/reviewer/solid-02-trigger` | V-SOLID-02 | `#trigger`: a new `freight` case edits an existing type-tag `switch` |
 | `e2e/evals/reviewer/solid-02-near-miss` | V-SOLID-02 | `#near-miss`: a new rule extends a registry and leaves `shippingCost` untouched |
+| `e2e/evals/reviewer/doc-08-trigger` | V-DOC-08 | `#trigger`: a docs-only pull request with no Drift-Check Table and no example check |
+| `e2e/evals/reviewer/doc-08-near-miss` | V-DOC-08 | `#near-miss`: the same page with a true table and a confirmed example |
+| `e2e/evals/reviewer/doc-gov-trigger` | V-DOC-GOV-01 to 04 | `#trigger` of all four: a second backup guide with no search recorded, no `review_trigger`, a dated filename, and a superseded guide left `current` |
+| `e2e/evals/reviewer/doc-gov-near-miss` | V-DOC-GOV-01 to 04 | `#near-miss` of all four: the search is recorded, the old guide is deprecated and the new one supersedes it |
+| `e2e/evals/reviewer/qa-live-trigger` | V-QA-LIVE-01 | `#trigger`: the criterion names a running page, `## Proof` holds a unit test run only |
+| `e2e/evals/reviewer/qa-live-near-miss` | V-QA-LIVE-01 | `#near-miss`: `## Proof` also records the behaviour on a preview deployment |
 
 ### Sandbox seeds
 

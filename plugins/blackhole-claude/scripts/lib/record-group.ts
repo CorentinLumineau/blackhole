@@ -1,5 +1,7 @@
 import { isDeepStrictEqual } from 'node:util';
+import { underHold, withoutHold } from './author-trust.ts';
 import { ciLimitOf, DONE_STATUSES, withCiLimit, withoutPrReview } from './campaign-status/queue.ts';
+import type { QueueIssue } from './campaign-status/types.ts';
 import { standingNoteOf } from './pareto-order.ts';
 import { unitKeys } from './wave-receipt.ts';
 import type { Receipt } from './wave-plan.ts';
@@ -149,15 +151,16 @@ export const planSplitMember = ({ queue, member, now }: { queue: State; member: 
   const members = group.members.filter((n) => n !== member);
   const next: State = { ...queue, issues: { ...issues }, refreshed_at: now };
   for (const n of members) next.issues[String(n)] = members.length > 1 ? { ...issues[String(n)], group_members: members } : withoutGroup(issues[String(n)]);
-  const limit = ciLimitOf(entry.notes);
+  const limit = ciLimitOf(withoutHold(entry as QueueIssue).notes);
   const heir = [lead, ...members].find((n) => !DONE_STATUSES.includes(issues[String(n)].status));
   if (limit && heir !== undefined) {
-    const holder = next.issues[String(heir)];
-    next.issues[String(heir)] = { ...holder, status: 'blocked', notes: withCiLimit(limit.note, standingNoteOf(holder)) };
+    next.issues[String(heir)] = underHold(next.issues[String(heir)] as QueueIssue, (holder) => ({ ...holder, status: 'blocked', notes: withCiLimit(limit.note, standingNoteOf(holder)) }));
   }
-  const own: State = withoutPrReview(withoutGroup(entry));
-  for (const key of SHARED_WORK_FIELDS) delete own[key];
-  const standing = own.status === 'blocked' ? {} : { status: 'ready', notes: null };
-  next.issues[String(member)] = { ...own, ...standing, phase: 'plan', pr: null, worktree: null, group_demoted: true };
+  next.issues[String(member)] = underHold(withoutGroup(entry) as QueueIssue, (left) => {
+    const own: State = withoutPrReview(left);
+    for (const key of SHARED_WORK_FIELDS) delete own[key];
+    const standing = own.status === 'blocked' ? {} : { status: 'ready', notes: null };
+    return { ...own, ...standing, phase: 'plan', pr: null, worktree: null, group_demoted: true };
+  });
   return { ok: true, written: true, split: { issue: member, lead, members }, queue: next };
 };

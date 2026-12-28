@@ -1,5 +1,6 @@
 import { describe, expect, test } from 'bun:test';
 import * as fs from 'fs';
+import * as os from 'os';
 import * as path from 'path';
 import { root } from './checks/check-utils.ts';
 import {
@@ -10,6 +11,7 @@ import {
   findTriggerTableDrift,
   findAuditModuleCountDrift,
   findAuditRegistryDrift,
+  findUncodedSeverityFindings,
   loadAuditModules,
   parseAuditModuleVcodes,
   reviewerSitedCodes,
@@ -192,6 +194,7 @@ const PRE_SPLIT_CLAIMED_VCODES = [
   'V-DOC-05',
   'V-DOC-06',
   'V-DOC-07',
+  'V-DOC-08',
   'V-DOC-GOV-01',
   'V-DOC-GOV-02',
   'V-DOC-GOV-03',
@@ -290,6 +293,11 @@ describe('findOnDemandStubDrift (leg D)', () => {
     expect(findOnDemandStubDrift(STUB_SRC, STUB_MODULES)).toEqual([]);
   });
 
+  test('green — a stub names codes of a family that ends in a digit', () => {
+    const src = STUB_SRC.replace('`V-BETA-01/02`', '`V-S3-01/02`');
+    expect(findOnDemandStubDrift(src, [STUB_MODULES[0]!, onDemand('02-beta.md', 'Beta Audit', ['V-S3-01', 'V-S3-02'])])).toEqual([]);
+  });
+
   test('red — a module with no stub heading is reported by file name', () => {
     const errors = findOnDemandStubDrift(STUB_SRC, [...STUB_MODULES, onDemand('03-gamma.md', 'Gamma Audit', [])]);
     expect(errors).toHaveLength(1);
@@ -375,6 +383,89 @@ describe('live on-demand split (issue #1387)', () => {
 
   test('every path glob a predicate uses is spelled in its reviewer stub (Leg E globs)', () => {
     expect(findTriggerGlobDrift(reviewerSrc(), lazy)).toEqual([]);
+  });
+
+  test('no live audit module asks for BLOCK/WARN findings without vcodes or a stated no_vcodes_reason (Leg F)', () => {
+    expect(findUncodedSeverityFindings([...inline, ...lazy])).toEqual([]);
+  });
+});
+
+describe('findUncodedSeverityFindings (leg F)', () => {
+  test('red — a module asking for BLOCK with vcodes: [] and no no_vcodes_reason fails', () => {
+    const errors = findUncodedSeverityFindings([
+      { file: '08-docs.md', vcodes: [], body: 'Missing table — severity `BLOCK`.' },
+    ]);
+    expect(errors).toHaveLength(1);
+    expect(errors[0]).toContain('08-docs.md');
+    expect(errors[0]).toContain('no_vcodes_reason');
+  });
+
+  test('red — a module asking for WARN with vcodes: [] and no no_vcodes_reason fails', () => {
+    const errors = findUncodedSeverityFindings([
+      { file: '99-warn.md', vcodes: [], body: 'Missing note — severity `WARN`.' },
+    ]);
+    expect(errors).toHaveLength(1);
+    expect(errors[0]).toContain('99-warn.md');
+  });
+
+  test.each(['a BLOCK-severity finding', 'a WARN-level finding', 'a BLOCK-tier finding'])('red — "%s" asks for a severity too', (wording) => {
+    expect(findUncodedSeverityFindings([{ file: '08-docs.md', vcodes: [], body: `Raise ${wording}.` }])).toHaveLength(1);
+  });
+
+  test.each(['NON-BLOCK', 'BLOCKED', 'WARN-ish', 'BLOCK-levels'])('green — "%s" is no severity', (word) => {
+    expect(findUncodedSeverityFindings([{ file: '13-recheck.md', vcodes: [], body: `A ${word} item.` }])).toEqual([]);
+  });
+
+  const findingsForReason = (reasonLine: string): string[] => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'audit-modules-'));
+    try {
+      fs.writeFileSync(path.join(dir, '08-docs.md'), `---\nsection: Docs\nvcodes: []\n${reasonLine}\n---\nMismatch — severity \`BLOCK\`.\n`);
+      return findUncodedSeverityFindings(loadAuditModules(dir));
+    } finally {
+      fs.rmSync(dir, { recursive: true, force: true });
+    }
+  };
+
+  test.each(['no_vcodes_reason:', 'no_vcodes_reason: ""', "no_vcodes_reason: ''", 'no_vcodes_reason: "  "', 'no_vcodes_reason: # todo', 'no_vcodes_reason: "" # todo'])(
+    'red — the empty reason `%s` in a module file does not exempt it',
+    (line) => expect(findingsForReason(line)).toHaveLength(1),
+  );
+
+  test.each(['no_vcodes_reason: filters other modules', 'no_vcodes_reason: "filters other modules" # note'])(
+    'green — the stated reason `%s` in a module file exempts it',
+    (line) => expect(findingsForReason(line)).toEqual([]),
+  );
+
+  test('red — declaring both vcodes and a stale no_vcodes_reason fails', () => {
+    const errors = findUncodedSeverityFindings([
+      { file: '08-docs.md', vcodes: ['V-DOC-08'], body: 'Missing table — `V-DOC-08`, severity `BLOCK`.', noVcodesReason: 'old reason' },
+    ]);
+    expect(errors).toHaveLength(1);
+    expect(errors[0]).toContain('both vcodes and no_vcodes_reason');
+  });
+
+  test('green — a module with vcodes: [] and a stated no_vcodes_reason passes', () => {
+    expect(
+      findUncodedSeverityFindings([
+        { file: '11-filter.md', vcodes: [], body: 'Downgrade `BLOCK` findings to `WARN`.', noVcodesReason: 'filters other modules' },
+      ]),
+    ).toEqual([]);
+  });
+
+  test('green — a module with vcodes: [] that mentions neither BLOCK nor WARN passes', () => {
+    expect(
+      findUncodedSeverityFindings([
+        { file: '13-recheck.md', vcodes: [], body: 'Report regressions via normal V-codes.' },
+      ]),
+    ).toEqual([]);
+  });
+
+  test('green — a module declaring its V-code passes even when asking for BLOCK/WARN', () => {
+    expect(
+      findUncodedSeverityFindings([
+        { file: '08-docs.md', vcodes: ['V-DOC-08'], body: 'Missing table — `V-DOC-08`, severity `BLOCK`.' },
+      ]),
+    ).toEqual([]);
   });
 });
 

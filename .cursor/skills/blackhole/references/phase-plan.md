@@ -109,13 +109,13 @@ When the wave plan offers the issue as a member of a milestone unit (`wave-plan.
 entry gains `initiative` and `milestone_id` only from the claim itself), the first issue of its milestone to
 enter this phase runs `bun run "${BLACKHOLE_PLUGIN_ROOT:-.cursor}"/scripts/initiative-claim.ts --initiative <id> --milestone <M> --campaign-dir .blackhole`
 before the planner spawns. Exit 1 (milestone not eligible, forge or `ls-remote` failure) parks nothing: retry next turn.
-An issue the output lists under `dropped` leaves the milestone; plan the `claimed` ones. Hand the planner each
+An issue the output lists under `dropped` as `closed` or `moved` leaves the milestone; one under `unaccepted` or `held` waits for the owner and stays in it; plan the `claimed` ones. Run the claim again when the plan offers a member that has no `milestone_id` because it was `held` or `unaccepted` and has been freed since, and before any step on it. On that run a member claimed before is `claimed` again, its pushed branch included while its claim ref stands. One whose pull request is open, or whose branch is pushed where the forge took no claim ref, comes back under `dropped` as `claimed-elsewhere`: it stays in the milestone and keeps its entry and label, and its claim ref too once the entry records that pull request (run the forge sync first when it does not), so go on with it; the claim check before a push or merge still decides who holds it. Hand the planner each
 claimed issue's `reuse` entry (existing plan, design note, staged manifest) and have it extend those instead of
 starting over. When the output carries a `brief` (the initiative's goals and not-goals), end every planner,
 implementer and reviewer prompt of each claimed issue with it, unchanged: fix rounds, re-reviews and members planned
 alone included. For a round that no longer has the claim output, take the entry's `initiative` and run
 `bun run "${BLACKHOLE_PLUGIN_ROOT:-.cursor}"/scripts/initiative-claim.ts --brief --initiative <id> --campaign-dir .blackhole`, which only reads the queue. Never
-re-run a claim for it: a claimed issue with a pushed branch would be dropped. Design proposals come from `bun run "${BLACKHOLE_PLUGIN_ROOT:-.cursor}"/scripts/initiative-design.ts [--initiative <id>]`; pass
+re-run a claim only for the brief. Design proposals come from `bun run "${BLACKHOLE_PLUGIN_ROOT:-.cursor}"/scripts/initiative-design.ts [--initiative <id>]`; pass
 `--initiative` on a re-run so a started milestone keeps its issues and ids.
 
 When the entry's initiative has a `plan_file`, say so in the implementer's Objective, with the initiative and milestone id, and

@@ -17,10 +17,10 @@ export type RestIssueRow = {
   state_reason?: string | null;
   updated_at?: string | null;
   assignees?: Array<{ login: string }> | null;
-  author_association?: string | null;
-  user?: { type?: string } | null;
   pull_request?: unknown;
-};
+} & RestAuthored;
+
+type RestAuthored = { user?: { login?: string } | null; author_association?: string | null };
 
 export type RestPrRow = {
   number: number;
@@ -39,7 +39,7 @@ export type RestPrRow = {
   additions?: number;
   deletions?: number;
   changed_files?: number;
-};
+} & RestAuthored;
 
 export type RestPrFile = { filename: string; previous_filename?: string };
 
@@ -105,6 +105,11 @@ export const suiteProducers = (payload: unknown): Map<number, string> => {
 
 const PAGE_SIZE = 100;
 
+const authorFacts = (row: RestAuthored): Pick<ForgeIssue, 'author' | 'authorAssociation'> => ({
+  ...(row.user?.login ? { author: { login: row.user.login } } : {}),
+  ...(row.author_association ? { authorAssociation: row.author_association } : {}),
+});
+
 export const mapRestIssue = (row: RestIssueRow): ForgeIssue => ({
   number: row.number,
   title: row.title,
@@ -117,7 +122,7 @@ export const mapRestIssue = (row: RestIssueRow): ForgeIssue => ({
   ...(row.updated_at ? { updatedAt: row.updated_at } : {}),
   ...(row.closed_at ? { closedAt: row.closed_at } : {}),
   ...(row.state_reason ? { stateReason: row.state_reason } : {}),
-  ...(row.author_association && row.user?.type !== 'Bot' ? { authorAssociation: row.author_association } : {}),
+  ...authorFacts(row),
 });
 
 /** A deleted fork reads as `head.repo: null`; it is a fork all the same. Unknown without a base repo. */
@@ -136,6 +141,7 @@ export const mapRestPr = (row: RestPrRow): ForgePr => ({
   headRepo: row.head.repo?.full_name,
   baseRefName: row.base?.ref,
   headRepoIsFork: isForkHead(row),
+  ...authorFacts(row),
   draft: row.draft,
   createdAt: row.created_at,
   ...(row.updated_at ? { updatedAt: row.updated_at } : {}),
@@ -385,14 +391,21 @@ export const listLabelEvents = (repo: string, number: number): LabelEvent[] =>
 
 const COMMENTS_LIMIT = 3000;
 
+/** The fields of a GitHub REST comment row that `toIssueComment` reads. */
+export type GithubCommentRow = { id: number; body?: string | null; created_at?: string | null; author_association?: string | null; user?: { login?: string } | null };
+
+/** A REST comment row as an `IssueComment`; `authorLogin` is left out when the row names no user. */
+export const toIssueComment = (c: GithubCommentRow): IssueComment => ({
+  id: c.id,
+  body: c.body ?? '',
+  createdAt: c.created_at ?? null,
+  authorAssociation: c.author_association ?? null,
+  ...(c.user?.login ? { authorLogin: c.user.login } : {}),
+});
+
 /** Every comment of an issue or pull request, oldest first. Blocking. Throws at the limit: the newest comments would be missing. */
 export const listIssueComments = (repo: string, number: number): IssueComment[] => {
-  const comments = listPaged<{ id: number; body?: string | null; created_at?: string | null; author_association?: string | null }, IssueComment>(
-    `repos/${repo}/issues/${number}/comments`,
-    {},
-    COMMENTS_LIMIT,
-    (c) => ({ id: c.id, body: c.body ?? '', createdAt: c.created_at ?? null, authorAssociation: c.author_association ?? null }),
-  );
+  const comments = listPaged<GithubCommentRow, IssueComment>(`repos/${repo}/issues/${number}/comments`, {}, COMMENTS_LIMIT, toIssueComment);
   if (comments.length >= COMMENTS_LIMIT) throw new Error(`#${number} has ${COMMENTS_LIMIT} comments or more, so the newest are not read`);
   return comments;
 };

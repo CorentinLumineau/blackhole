@@ -1,5 +1,5 @@
 import { clip, labelWithPrefix } from '../campaign-status/board.ts';
-import { waitReason } from '../campaign-status/blocked-classes.ts';
+import { type HoldLabels, waitReason } from '../campaign-status/blocked-classes.ts';
 import { DONE_STATUSES, isSameRepoKey } from '../campaign-status/queue.ts';
 import { ADDRESSES_OWNER } from '../campaign-status/report.ts';
 import type { QueueIssue, QueueJson } from '../campaign-status/types.ts';
@@ -47,7 +47,7 @@ const NONE = '-';
 const oneLine = (text: string): string => clip(text.replace(/\s+/g, ' ').trim(), CELL_MAX);
 
 /** What an open own PR needs, or what holds a `ready` issue, as the `Why` prefix; empty for one free to take. */
-function drainPrefix(issue: QueueIssue, holdLabel: string | null): string {
+function drainPrefix(issue: QueueIssue, holdLabel: HoldLabels): string {
   const step = drainStep(issue);
   if (!step) {
     const hold = issue.status === 'ready' ? readyHold(issue, holdLabel) : null;
@@ -60,8 +60,8 @@ export type BuildRoadmapOptions = {
   includeSecurityText?: boolean;
   /** `ownerGateLabelOf`: the label a blocked issue waits on the owner under. */
   ownerGateLabel?: string;
-  /** `ownerGateHoldLabelOf`: the label that also holds a `ready` issue; absent or null, no label does. */
-  holdLabel?: string | null;
+  /** `ownerHoldLabelsOf`: the labels that also hold a `ready` issue; absent, null or empty, no label does. */
+  holdLabel?: HoldLabels;
 };
 
 const whyOf = (issue: QueueIssue, { includeSecurityText = false, holdLabel = null }: BuildRoadmapOptions): string => {

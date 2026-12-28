@@ -272,6 +272,7 @@ describe('readyHold', () => {
   test('names the gate that holds a ready entry, null when none does', () => {
     expect(readyHold(ready({ notes: 'awaiting-user-clarification' }))).toBe('owner');
     expect(readyHold(ready({ notes: PARK_REASON }))).toBe('owner');
+    expect(readyHold(ready({ awaiting_acceptance: true }))).toBe('owner');
     expect(readyHold(ready({ labels: ['needs-owner'] }))).toBe('owner');
     expect(readyHold(ready({ labels: ['gate:pending'] }), 'gate:pending')).toBe('owner');
     expect(readyHold(ready({ labels: ['needs-owner'] }), 'gate:pending')).toBeNull();
@@ -1174,6 +1175,17 @@ describe('milestone units', () => {
     const out = plan(issues, ini);
     expect(out.milestoneDrops).toBeUndefined();
     expect(out.units).toEqual([]);
+  });
+
+  test('a milestone with only held issues left is not offered, and is offered again without the label', () => {
+    const offered = (labels: string[]) => {
+      const issues: Record<string, QueueIssue> = { '10': item({ status: 'merged' }), '11': item({ labels }) };
+      return planWave({ campaigns: [{ repo: 'r', issues, ownerGateLabel: ['gate:pending', 'wait'], initiatives: initiatives({}, [10, 11]) }], parallelMax: 4 });
+    };
+    const held = offered(['wait']);
+    expect(held.units).toEqual([]);
+    expect(held.held).toEqual([{ id: 'r#11', issue: 11, reason: 'owner' }]);
+    expect(offered([]).units.map((u) => u.id)).toEqual(['r#11']);
   });
 
   test('forwards campaign ownerGateLabel to milestone candidate probe', () => {

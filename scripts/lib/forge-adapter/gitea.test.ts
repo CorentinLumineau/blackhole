@@ -190,6 +190,13 @@ describe('GiteaForgeAdapter', () => {
     spy.mockRestore();
   });
 
+  test('prList states who opened a pull request, and leaves out an author the forge does not name', async () => {
+    const spy = gtApi(() => ({ stdout: [apiPr(7, { user: { login: 'someone' } }), apiPr(8, { user: null })], stderr: 'X-Total-Count: 2\n' }));
+    const prs = await new GiteaForgeAdapter('host/owner/repo').prList({ state: 'open', limit: 1001 });
+    expect(prs.map((p) => p.author)).toEqual([{ login: 'someone' }, undefined]);
+    spy.mockRestore();
+  });
+
   test('prList of open pull requests keeps paging until X-Total-Count rows are read', async () => {
     const rows = Array.from({ length: 70 }, (_, i) => apiPr(i + 1));
     const spy = gtApi((_m, endpoint) => ({
@@ -806,13 +813,34 @@ describe('GiteaForgeAdapter claim and release', () => {
       return who ? { permission: permissions[who] } : comments;
     };
 
+    test('associationReader maps the same permission, asks once per author, and throws when it cannot be read', async () => {
+      mock$(serve);
+      const read = adapter.associationReader();
+      expect([await read({ login: 'boss' }), await read({ login: 'dev' }), await read({ login: 'guest' }), await read({ login: 'boss' })]).toEqual(['OWNER', 'COLLABORATOR', 'NONE', 'OWNER']);
+      expect(permissionCalls()).toHaveLength(3);
+      mock$(serve, () => 'gt api: HTTP 500');
+      await expect(adapter.associationReader()({ login: 'boss' })).rejects.toThrow('HTTP 500');
+    });
+
+    test('an issue names its author and states no association', async () => {
+      mock$(() => ({ number: 5, title: 't', body: '', labels: [], state: 'open', user: { login: 'guest' } }));
+      const read = await adapter.issueView(5);
+      expect([read?.author, read?.authorAssociation]).toEqual([{ login: 'guest' }, undefined]);
+      mock$(() => ({ number: 5, title: 't', body: '', labels: [], state: 'open', user: null }));
+      expect((await adapter.issueView(5))?.author).toBeUndefined();
+    });
+
+    test('states no edit times, so nothing on the forge accepts an outside issue', () => {
+      expect('textTimes' in adapter).toBe(false);
+    });
+
     test('lists oldest first with id, body and createdAt, mapping each author permission to an association', async () => {
       mock$(serve);
       expect(await adapter.issueComments(78)).toEqual([
-        { id: 1, body: 'Owner decision PD-5: go', createdAt: '2026-11-11T00:00:00Z', authorAssociation: 'NONE' },
-        { id: 2, body: 'Owner decision PD-5: go', createdAt: '2026-11-12T00:00:00Z', authorAssociation: 'OWNER' },
-        { id: 3, body: '', createdAt: '2026-11-13T00:00:00Z', authorAssociation: 'COLLABORATOR' },
-        { id: 4, body: 'text', createdAt: '2026-11-14T00:00:00Z', authorAssociation: 'OWNER' },
+        { id: 1, body: 'Owner decision PD-5: go', createdAt: '2026-11-11T00:00:00Z', authorAssociation: 'NONE', authorLogin: 'guest' },
+        { id: 2, body: 'Owner decision PD-5: go', createdAt: '2026-11-12T00:00:00Z', authorAssociation: 'OWNER', authorLogin: 'boss' },
+        { id: 3, body: '', createdAt: '2026-11-13T00:00:00Z', authorAssociation: 'COLLABORATOR', authorLogin: 'dev' },
+        { id: 4, body: 'text', createdAt: '2026-11-14T00:00:00Z', authorAssociation: 'OWNER', authorLogin: 'boss' },
       ]);
       expect(apiCalls[0]).toEqual({ method: 'GET', endpoint: 'repos/owner/repo/issues/78/comments?page=1&limit=50', body: undefined });
     });
@@ -882,6 +910,27 @@ describe('GiteaForgeAdapter claim and release', () => {
         expect(apiCalls.some((c) => c.endpoint.endsWith('/assignees'))).toBe(false);
       });
 
+      test('there, a thread without a wanted comment is read without asking for anybody\'s access', async () => {
+        mock$(answers, denied(null));
+        expect(await adapter.issueComments(78, (body) => body.includes('<!-- claim:'))).toEqual([]);
+        expect(apiCalls.every((c) => c.endpoint.includes('/issues/78/comments?'))).toBe(true);
+        await expect(adapter.issueComments(78, (body) => body.startsWith('Owner decision'))).rejects.toThrow('needs admin access');
+      });
+
+      test('there, with unknownAccess the association is null, asked once, and another failure still throws', async () => {
+        mock$(answers, denied(null));
+        expect((await adapter.issueComments(78, undefined, true)).map((c) => c.authorAssociation)).toEqual([null, null, null, null]);
+        expect(permissionCalls()).toHaveLength(1);
+        expect(apiCalls.filter((c) => c.endpoint.endsWith('/teams'))).toHaveLength(1);
+        mock$(answers, denied('gt api: HTTP 500'));
+        await expect(adapter.issueComments(78, undefined, true)).rejects.toThrow('HTTP 500');
+      });
+
+      test('on a user\'s repo unknownAccess changes nothing: the assignee list still tells a writer from an outsider', async () => {
+        mock$(answers, denied('gt api: repo is not owned by an organization (HTTP 405 GET /api/v1/x)'));
+        expect((await adapter.issueComments(78, undefined, true)).map((c) => c.authorAssociation)).toEqual(['NONE', 'NONE', 'COLLABORATOR', 'NONE']);
+      });
+
       test('an unreadable owner kind throws', async () => {
         mock$(answers, denied('gt api: HTTP 500'));
         await expect(adapter.issueComments(78)).rejects.toThrow('HTTP 500');
@@ -907,9 +956,9 @@ describe('GiteaForgeAdapter claim and release', () => {
       });
       try {
         expect(await adapter.issueComments(78)).toEqual([
-          { id: 1, body: 'first', createdAt: '2026-11-11T00:00:00Z', authorAssociation: 'NONE' },
-          { id: 2, body: 'second', createdAt: '2026-11-12T00:00:00Z', authorAssociation: 'COLLABORATOR' },
-          { id: 3, body: 'third', createdAt: '2026-11-13T00:00:00Z', authorAssociation: 'OWNER' },
+          { id: 1, body: 'first', createdAt: '2026-11-11T00:00:00Z', authorAssociation: 'NONE', authorLogin: 'guest' },
+          { id: 2, body: 'second', createdAt: '2026-11-12T00:00:00Z', authorAssociation: 'COLLABORATOR', authorLogin: 'dev' },
+          { id: 3, body: 'third', createdAt: '2026-11-13T00:00:00Z', authorAssociation: 'OWNER', authorLogin: 'boss' },
         ]);
         expect(spy.mock.calls.filter((c) => String(c[1]).includes('/comments'))).toEqual([
           ['GET', 'repos/owner/repo/issues/78/comments?page=1&limit=50'],

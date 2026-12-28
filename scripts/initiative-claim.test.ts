@@ -4,7 +4,11 @@ import * as fs from 'fs';
 import * as os from 'os';
 import * as path from 'path';
 import { runInitiativeClaim } from './initiative-claim.ts';
+import { textDigest } from './lib/author-trust.ts';
+import { hasClaimMarker } from './lib/claim-marker.ts';
 import { UsageError } from './lib/claim-cli.ts';
+import { claimRecord, memoryStore } from './lib/claim-ref-fake.ts';
+import { claimHolder } from './lib/claim-ref.ts';
 import { claimIssue, releaseIssue, type ClaimOps, type ClaimSnapshot } from './lib/forge-adapter/claim.ts';
 import type { ClaimLease, ForgeAdapter } from './lib/forge-adapter/types.ts';
 
@@ -41,6 +45,33 @@ describe('runInitiativeClaim', () => {
     const q = JSON.parse(fs.readFileSync(queuePath(), 'utf8'));
     expect(q.issues['1']).toMatchObject({ initiative: 'x', milestone_id: 'M1' });
     expect(q.initiatives.x.milestones[0]).toMatchObject({ status: 'in-flight', dropped: [{ issue: 2, reason: 'closed' }] });
+  });
+
+  test('the hold labels of the config reach the claim, which lists the held issue', async () => {
+    write({ issues: { 1: { status: 'ready', labels: ['wait'] }, 2: { status: 'ready' } } }, {}, { decisions: { owner_gate: { hold_labels: ['wait'] } } });
+    const f = fakeAdapter();
+    expect(await runInitiativeClaim(args(), { adapter: f.adapter, remoteBranches: noHeads })).toMatchObject({ claimed: [2], held: [1] });
+    expect(f.calls).toHaveLength(1);
+    expect(f.calls[0][4]).toMatchObject({ guard: { holdLabels: ['wait'] } });
+  });
+
+  test('an answered owner decision holds its issue, and the hold note is not written to the queue', async () => {
+    write();
+    fs.writeFileSync(path.join(dir, 'owner-decisions.json'), JSON.stringify({ decisions: [{ id: 'PD-1', date: '2026-12-22', text: 'hold #2', answer: 'hold until the suite is complete', refs: [2] }] }));
+    const f = fakeAdapter();
+    expect(await runInitiativeClaim(args(), { adapter: f.adapter, remoteBranches: noHeads })).toMatchObject({ claimed: [1], held: [2] });
+    expect(f.calls).toHaveLength(1);
+    expect(JSON.parse(fs.readFileSync(queuePath(), 'utf8')).issues['2']).toEqual({ status: 'ready' });
+  });
+
+  test('an accepted issue whose text was edited since is not claimed, and the listed authors reach the claim', async () => {
+    const row = { number: 1, title: 't', body: 'As CSV.', labels: [], milestone: null, state: 'OPEN' as const, author: { login: 'someone' }, authorAssociation: 'NONE' };
+    write({ issues: { 1: { status: 'ready', accepted_text: textDigest(row) }, 2: { status: 'ready' } } }, {}, { trusted_authors: ['helper[bot]'] });
+    const f = fakeAdapter();
+    Object.assign(f.adapter, { issueView: async () => ({ ...row, body: 'As PDF.' }), issueComments: async () => [] });
+    expect(await runInitiativeClaim(args(), { adapter: f.adapter, remoteBranches: noHeads })).toMatchObject({ claimed: [2], unaccepted: [1] });
+    expect(f.calls).toHaveLength(1);
+    expect(f.calls[0][4]).toMatchObject({ guard: { trusted: new Set(['helper[bot]']) } });
   });
 
   test('a linked milestone that somebody took in the plan file meanwhile is not claimed', async () => {
@@ -201,6 +232,201 @@ describe('runInitiativeClaim', () => {
     write();
     const r = spawnSync('bun', ['run', path.join(import.meta.dir, 'initiative-claim.ts'), '--campaign-dir', dir], { encoding: 'utf8' });
     expect(r.status).toBe(2);
+  });
+});
+
+describe('per-session claim markers', () => {
+  const marker = (session: string, ageS = 60, o: { lane?: string; id?: number; association?: string | null; login?: string } = {}) => ({
+    id: o.id ?? 1,
+    body: `<!-- claim: lane=${o.lane ?? 'claude'} session=${session} actor=a host=pc -->\nClaimed.`,
+    createdAt: new Date(Date.now() - ageS * 1000).toISOString(),
+    authorAssociation: o.association === undefined ? 'OWNER' : o.association,
+    ...(o.login ? { authorLogin: o.login } : {}),
+  });
+  const withComments = (comments: Record<number, ReturnType<typeof marker>[]>) => {
+    const f = fakeAdapter();
+    f.adapter.issueComments = async (n: number, wants = () => true) => (comments[n] ?? []).filter((c) => wants(c.body));
+    return f;
+  };
+  const claimedQueue = () => write({ issues: { 1: { status: 'ready', initiative: 'x', milestone_id: 'M1' }, 2: { status: 'ready', initiative: 'x', milestone_id: 'M1' } } }, { status: 'in-flight' });
+  const run = (f: { adapter: ForgeAdapter }, argv: string[], env: Record<string, string> = { CLAUDE_CODE_SESSION_ID: 'me-1' }) =>
+    runInitiativeClaim(argv, { adapter: f.adapter, remoteBranches: noHeads, env });
+  const claimedIssues = (calls: unknown[][]) => calls.filter((c) => c[0] === 'claim').map((c) => c[1]);
+  const releasedIssues = (calls: unknown[][]) => calls.filter((c) => c[0] === 'release').map((c) => c[1]);
+
+  test('a claim drops an issue another live session holds, without labelling it', async () => {
+    write();
+    const f = withComments({ 1: [marker('other')] });
+    expect(await run(f, args())).toMatchObject({ claimed: [2], dropped: [{ issue: 1, reason: 'claimed-elsewhere' }] });
+    expect(claimedIssues(f.calls)).toEqual([2]);
+  });
+
+  test.each([
+    ['its own marker', [marker('me-1')]],
+    ['its own older marker beside a younger one', [marker('me-1', 120), marker('other', 60, { id: 2 })]],
+    ['an expired marker', [marker('other', 3 * 3600 + 1801)]],
+    ['another lane\'s marker', [marker('other', 60, { lane: 'cursor' })]],
+    ['a marker from an outside account', [marker('other', 60, { association: 'NONE' })]],
+    ['a comment without a marker', [{ ...marker('other'), body: 'claim: session=other' }]],
+  ])('a claim keeps an issue carrying %s', async (_name, comments) => {
+    write();
+    const f = withComments({ 1: comments });
+    expect(await run(f, args())).toMatchObject({ claimed: [1, 2], dropped: [] });
+  });
+
+  test('a comment full of unfinished markers is read in linear time', () => {
+    const started = performance.now();
+    expect(hasClaimMarker('<!--claim:lane='.repeat(40_000))).toBe(false);
+    expect(performance.now() - started).toBeLessThan(1000);
+  });
+
+  test('the oldest live marker wins, and a same-second tie goes to the lower comment id', async () => {
+    write();
+    const at = marker('x').createdAt;
+    const f = withComments({ 1: [marker('other', 120), marker('me-1', 60, { id: 2 })], 2: [{ ...marker('me-1', 0, { id: 9 }), createdAt: at }, { ...marker('other', 0, { id: 3 }), createdAt: at }] });
+    expect(await run(f, args())).toMatchObject({ claimed: [] });
+  });
+
+  test.each([
+    ['--session', ['--session', 'mcp:flag'], { CLAUDE_CODE_SESSION_ID: 'x' }, 'mcp:flag'],
+    ['T3CODE_THREAD_ID before the Claude id', [], { T3CODE_THREAD_ID: 'mcp:t3', CLAUDE_CODE_SESSION_ID: 'x' }, 'mcp:t3'],
+  ])('the session comes from %s', async (_name, extra, env, session) => {
+    write();
+    const f = withComments({ 1: [marker(session)] });
+    expect(await run(f, args(...extra), env as Record<string, string>)).toMatchObject({ claimed: [1, 2] });
+  });
+
+  test('without a session id every live marker is another session\'s', async () => {
+    write();
+    expect(await run(withComments({ 1: [marker('other')] }), args(), {})).toMatchObject({ claimed: [2] });
+    claimedQueue();
+    const f = withComments({ 1: [marker('other')] });
+    await run(f, args('--release'), {});
+    expect(releasedIssues(f.calls)).toEqual([2]);
+  });
+
+  test('--release leaves the label of an issue another live session holds', async () => {
+    claimedQueue();
+    const f = withComments({ 1: [marker('other')], 2: [marker('me-1')] });
+    expect(await run(f, args('--release'))).toEqual({ initiative: 'x', milestone: 'M1', released: [2], label_kept: [1] });
+    expect(releasedIssues(f.calls)).toEqual([2]);
+    expect(JSON.parse(fs.readFileSync(queuePath(), 'utf8')).issues['1'].initiative).toBeUndefined();
+  });
+
+  test('with no marker at all, claim and release are unchanged', async () => {
+    write();
+    const f = withComments({});
+    const claim = await run(f, args());
+    expect(claim).toMatchObject({ claimed: [1, 2], dropped: [] });
+    expect(await run(f, args('--release'))).toEqual({ initiative: 'x', milestone: 'M1', released: [1, 2] });
+    expect(releasedIssues(f.calls)).toEqual([1, 2]);
+  });
+
+  test('only the authors of marker comments are looked up, so a marker-free thread never fails a claim or a release', async () => {
+    write();
+    const f = fakeAdapter();
+    f.adapter.issueComments = async (_n: number, wants = () => true) => {
+      if (wants('LGTM, thanks')) throw new Error('needs admin access');
+      return [];
+    };
+    expect(await run(f, args())).toMatchObject({ claimed: [1, 2] });
+    expect(await run(f, args('--release'))).toMatchObject({ released: [1, 2] });
+  });
+
+  test('a claim and a release accept an author whose access is unreadable: only a live marker of this lane holds', async () => {
+    const f = fakeAdapter();
+    const thread: Record<number, ReturnType<typeof marker>[]> = {
+      1: [marker('other', 60, { association: null, login: 'outsider' })],
+      2: [marker('other', 48 * 3600, { association: null, login: 'outsider' }), marker('other', 60, { id: 2, lane: 'cursor', association: null, login: 'outsider' })],
+    };
+    f.adapter.issueComments = async (n: number, wants = () => true, unknownAccess = false) => {
+      if (!unknownAccess) throw new Error('needs admin access');
+      return (thread[n] ?? []).filter((c) => wants(c.body));
+    };
+    write();
+    expect(await run(f, args())).toMatchObject({ claimed: [2], dropped: [{ issue: 1, reason: 'claimed-elsewhere' }] });
+    claimedQueue();
+    expect(await run(f, args('--release'))).toMatchObject({ released: [2], label_kept: [1] });
+  });
+
+  const bot = () => marker('other', 60, { association: 'NONE', login: 'Host-App[bot]' });
+  const trusting = { trusted_marker_authors: ['host-app[bot]'] };
+
+  test('a marker of an account listed in trusted_marker_authors holds, whatever its association', async () => {
+    write({}, {}, trusting);
+    expect(await run(withComments({ 1: [bot()] }), args())).toMatchObject({ claimed: [2], dropped: [{ issue: 1, reason: 'claimed-elsewhere' }] });
+    write({ issues: { 1: { status: 'ready', initiative: 'x', milestone_id: 'M1' }, 2: { status: 'ready', initiative: 'x', milestone_id: 'M1' } } }, { status: 'in-flight' }, trusting);
+    expect(await run(withComments({ 1: [bot()] }), args('--release'))).toMatchObject({ released: [2], label_kept: [1] });
+  });
+
+  test('a configured login matches whatever its case', async () => {
+    write({}, {}, { trusted_marker_authors: ['Host-App[BOT]'] });
+    expect(await run(withComments({ 1: [bot()] }), args())).toMatchObject({ claimed: [2] });
+  });
+
+  test('a marker whose author association the forge does not say counts', async () => {
+    write();
+    expect(await run(withComments({ 1: [marker('other', 60, { association: null })] }), args())).toMatchObject({ claimed: [2] });
+  });
+
+  test('a bot that trusted_marker_authors does not list is an outside account', async () => {
+    write({}, {}, { trusted_marker_authors: ['another[bot]'] });
+    expect(await run(withComments({ 1: [bot()] }), args())).toMatchObject({ claimed: [1, 2] });
+  });
+
+  test.each([['a bare string', 'host-app[bot]'], ['an empty login', ['']], ['a number', [7]]])('a malformed trusted_marker_authors (%s) labels nothing', async (_name, trusted_marker_authors) => {
+    write({}, {}, { trusted_marker_authors });
+    const f = withComments({});
+    await expect(run(f, args())).rejects.toThrow('trusted_marker_authors');
+    expect(f.calls).toEqual([]);
+  });
+
+  test('a claim never takes the ref of an issue a marker holds', async () => {
+    write();
+    const { store, refs } = memoryStore();
+    const written: number[] = [];
+    const spy = { read: store.read, write: (...a: Parameters<typeof store.write>) => (written.push(...a[0].map((w) => w.issue)), store.write(...a)) };
+    const f = withComments({ 1: [marker('other')] });
+    await runInitiativeClaim(args(), { adapter: f.adapter, remoteBranches: noHeads, env: {}, store: spy });
+    expect(written).toEqual([2]);
+    expect([...refs.keys()]).toEqual([2]);
+  });
+
+  test('an issue that waits for the owner and carries another session\'s marker stays unaccepted, with no label or ref', async () => {
+    write({ issues: { 1: { status: 'blocked', awaiting_acceptance: true }, 2: { status: 'ready' } } });
+    const { store, refs } = memoryStore();
+    const f = withComments({ 1: [marker('other')], 2: [marker('other')] });
+    const out = await runInitiativeClaim(args(), { adapter: f.adapter, remoteBranches: noHeads, env: {}, store });
+    expect(out).toMatchObject({ claimed: [], unaccepted: [1], dropped: [{ issue: 2, reason: 'claimed-elsewhere' }] });
+    expect(f.calls).toEqual([]);
+    expect([...refs.keys()]).toEqual([]);
+  });
+
+  test('--release leaves the ref of an issue a marker holds', async () => {
+    claimedQueue();
+    const { store, refs } = memoryStore();
+    // A peer on the same campaign folder has this holder.
+    const me = claimHolder(dir, 'claude');
+    for (const n of [1, 2]) store.write([{ issue: n, parent: null, record: claimRecord(me, Date.now()) }], { atomic: true });
+    await runInitiativeClaim(args('--release'), { adapter: withComments({ 1: [marker('other')] }).adapter, env: {}, store });
+    expect([1, 2].map((n) => refs.get(n)?.record.state)).toEqual(['held', 'free']);
+  });
+
+  test('unreadable comments label and release nothing', async () => {
+    write();
+    const f = fakeAdapter();
+    f.adapter.issueComments = async () => {
+      throw new Error('comments failed');
+    };
+    await expect(run(f, args())).rejects.toThrow('comments failed');
+    claimedQueue();
+    await expect(run(f, args('--release'))).rejects.toThrow('comments failed');
+    expect(f.calls).toEqual([]);
+  });
+
+  test.each([[['--session']], [['--session', 'two words']]])('usage error for %j', async (extra) => {
+    write();
+    await expect(run(fakeAdapter(), args(...extra))).rejects.toBeInstanceOf(UsageError);
   });
 });
 

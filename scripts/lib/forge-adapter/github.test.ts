@@ -312,16 +312,21 @@ describe('GitHubForgeAdapter (REST)', () => {
   });
 
   describe('issue comments', () => {
-    const comment = (id: number, body: string | null, extra: Record<string, unknown> = {}) => ({ id, body, created_at: `2026-11-1${id}T00:00:00Z`, author_association: id === 2 ? 'OWNER' : 'NONE', ...extra });
+    const comment = (id: number, body: string | null, extra: Record<string, unknown> = {}) => ({ id, body, created_at: `2026-11-1${id}T00:00:00Z`, author_association: id === 2 ? 'OWNER' : 'NONE', ...(id === 1 ? { user: { login: 'host-app[bot]' } } : {}), ...extra });
 
     test('issueComments lists the comments of one issue, oldest first, with their ids, bodies and times', async () => {
       mockApi(() => ({ stdout: [comment(1, 'first'), comment(2, 'Owner decision PD-5: go'), comment(3, null)] }));
       expect(await adapter.issueComments(78)).toEqual([
-        { id: 1, body: 'first', createdAt: '2026-11-11T00:00:00Z', authorAssociation: 'NONE' },
+        { id: 1, body: 'first', createdAt: '2026-11-11T00:00:00Z', authorAssociation: 'NONE', authorLogin: 'host-app[bot]' },
         { id: 2, body: 'Owner decision PD-5: go', createdAt: '2026-11-12T00:00:00Z', authorAssociation: 'OWNER' },
         { id: 3, body: '', createdAt: '2026-11-13T00:00:00Z', authorAssociation: 'NONE' },
       ]);
       expect(calls).toEqual([{ method: 'GET', endpoint: 'repos/owner/repo/issues/78/comments?per_page=100&page=1', body: undefined }]);
+    });
+
+    test('with a filter, only the wanted comments are listed', async () => {
+      mockApi(() => ({ stdout: [comment(1, 'first'), comment(2, 'Owner decision PD-5: go'), comment(3, null)] }));
+      expect((await adapter.issueComments(78, (body) => body.startsWith('Owner'))).map((c) => c.id)).toEqual([2]);
     });
 
     test('a comment after the first hundred is read, and its marker is updated, not posted again', async () => {
@@ -338,6 +343,16 @@ describe('GitHubForgeAdapter (REST)', () => {
     test('a failed read throws instead of answering an empty list', async () => {
       mockApi(() => ({ status: 1, stderr: 'HTTP 404: Not Found' }));
       await expect(adapter.issueComments(78)).rejects.toThrow('HTTP 404');
+    });
+
+    test('textTimes asks for the edits and labels of the issue in one read, and throws when it fails', async () => {
+      const nodes = [{ __typename: 'LabeledEvent', createdAt: '2026-11-12T00:00:00Z', actor: { __typename: 'User', login: 'boss' }, label: { name: 'ready' } }];
+      mockApi(() => ({ stdout: { data: { repository: { issue: { title: 't', body: 'b', lastEditedAt: '2026-11-11T00:00:00Z', author: { login: 'someone' }, timelineItems: { nodes } } } } } }));
+      expect(await adapter.textTimes(78, 'ready')).toEqual({ title: 't', body: 'b', edited: '2026-11-11T00:00:00Z', labelled: '2026-11-12T00:00:00Z' });
+      expect(calls).toHaveLength(1);
+      expect(calls[0]).toMatchObject({ method: 'POST', endpoint: 'graphql', body: { variables: { owner: 'owner', name: 'repo', number: 78 } } });
+      mockApi(() => ({ status: 1, stderr: 'HTTP 502' }));
+      await expect(adapter.textTimes(78, 'ready')).rejects.toThrow('HTTP 502');
     });
 
     test('a list that never ends throws at the page cap instead of answering a part of it', async () => {
@@ -418,12 +433,20 @@ describe('GitHubForgeAdapter (REST)', () => {
     await expect(adapter.labelRemove({ type: 'issue', number: 6 }, ['stale'])).rejects.toThrow('HTTP 403');
   });
 
-  test('an issue carries its author association, a bot none', async () => {
-    const row = (user: object) => JSON.stringify({ number: 3, title: 't', body: '', labels: [], milestone: null, state: 'open', author_association: 'NONE', user });
-    mockApi(() => ({ stdout: row({ type: 'User' }) }));
-    expect((await adapter.issueView(3))?.authorAssociation).toBe('NONE');
-    mockApi(() => ({ stdout: row({ type: 'Bot' }) }));
-    expect((await adapter.issueView(3))?.authorAssociation).toBeUndefined();
+  test('an issue names its author, a bot included, and the association with the repo', async () => {
+    const row = (facts: object) => JSON.stringify({ number: 3, title: 't', body: '', labels: [], milestone: null, state: 'open', ...facts });
+    mockApi(() => ({ stdout: row({ user: { login: 'someone', type: 'User' }, author_association: 'CONTRIBUTOR' }) }));
+    expect(await adapter.issueView(3)).toMatchObject({ author: { login: 'someone' }, authorAssociation: 'CONTRIBUTOR' });
+    mockApi(() => ({ stdout: row({ user: { login: 'helper[bot]', type: 'Bot' }, author_association: 'NONE' }) }));
+    expect(await adapter.issueView(3)).toMatchObject({ author: { login: 'helper[bot]' }, authorAssociation: 'NONE' });
+    mockApi(() => ({ stdout: row({ user: null }) }));
+    const unknown = await adapter.issueView(3);
+    expect([unknown?.author, unknown?.authorAssociation]).toEqual([undefined, undefined]);
+  });
+
+  test('a pull request names its author and the association with the repo', async () => {
+    mockApi(() => ({ stdout: prRow(8, { user: { login: 'someone' }, author_association: 'NONE' }) }));
+    expect(await adapter.prView(8)).toMatchObject({ author: { login: 'someone' }, authorAssociation: 'NONE' });
   });
 
   test('prView maps base ref, fork flag, draft and creation time', async () => {

@@ -1,10 +1,11 @@
 import { DONE_STATUSES } from './campaign-status/queue.ts';
 import type { Initiative, InitiativeMilestone, QueueIssue, QueueJson } from './campaign-status/types.ts';
 import { checkGroupPlan } from './group-plan.ts';
+import { LANE_LABEL_PREFIX } from './lane.ts';
 import { drainStep, readyHold } from './pareto-order.ts';
 import type { PrSizing } from './pr-sizing.ts';
 import { domainsOf, unitLoc } from './unit-size.ts';
-import { isEndedDrain, proposeGroups } from './wave-group.ts';
+import { groupBySurface, isEndedDrain } from './wave-group.ts';
 
 // Initiative design step (ADR-085 § Design step): the `ready` issues that carry no initiative, clustered
 // into topic milestones, ordered by stored Pareto priority with dependencies first, each multi-issue
@@ -24,7 +25,6 @@ export type DesignedMilestone = InitiativeMilestone & {
 };
 export type InitiativeProposal = { candidates: number[]; milestones: DesignedMilestone[]; excluded: Exclusion[]; cycles: string[] };
 
-const LANE_LABEL = /^(?:in-progress:|agent:)/;
 const isDone = (i: QueueIssue | undefined): boolean => DONE_STATUSES.includes(i?.status ?? '');
 const byNumber = (a: number, b: number): number => a - b;
 
@@ -42,21 +42,22 @@ export function withoutEndedDrainClaims(queue: QueueJson): Issues {
   return Object.fromEntries(Object.entries(queue.issues ?? {}).map(([n, entry]) => [n, isOver(entry) ? free(entry) : entry]));
 }
 
-function exclusionOf(issue: QueueIssue): ExcludeReason | null {
+function exclusionOf(issue: QueueIssue, holdLabels: readonly string[]): ExcludeReason | null {
   if (issue.initiative !== undefined || issue.milestone_id !== undefined) return 'has-initiative';
   if (typeof issue.pr === 'number') return 'has-pr';
-  if (issue.dispatch || issue.park_kind || (issue.labels ?? []).some((l) => LANE_LABEL.test(l))) return 'claimed';
-  if (drainStep(issue) !== null || readyHold(issue) !== null) return 'held';
+  if (issue.dispatch || issue.park_kind || (issue.labels ?? []).some((l) => l.startsWith(LANE_LABEL_PREFIX))) return 'claimed';
+  // The design also leaves out a parked issue (`readyHold`'s default label).
+  if (drainStep(issue) !== null || readyHold(issue) !== null || readyHold(issue, holdLabels) !== null) return 'held';
   return null;
 }
 
 /** The `ready` entries free to cluster, and each other `ready` entry with its reason; an unmet dependency repeats until stable. */
-export function candidatesOf(issues: Issues, kept: ReadonlySet<number> = new Set()): { candidates: number[]; excluded: Exclusion[] } {
+export function candidatesOf(issues: Issues, kept: ReadonlySet<number> = new Set(), holdLabels: readonly string[] = []): { candidates: number[]; excluded: Exclusion[] } {
   const excluded: Exclusion[] = [];
   const open = new Set<number>();
   for (const [key, issue] of Object.entries(issues)) {
     if (issue.status !== 'ready') continue;
-    const reason = kept.has(Number(key)) && issue.initiative === undefined ? 'started-milestone' : exclusionOf(issue);
+    const reason = kept.has(Number(key)) && issue.initiative === undefined ? 'started-milestone' : exclusionOf(issue, holdLabels);
     if (reason) excluded.push({ issue: Number(key), reason });
     else open.add(Number(key));
   }
@@ -98,34 +99,12 @@ export function milestoneBudget(members: number[], issues: Issues, sizing: PrSiz
   return { ok: findings.length === 0, findings };
 }
 
-// Pass 1 packs one topic by the budgets alone (thresholds 0), so affinity only picks among groups that fit.
-const relaxed = (sizing: PrSizing): PrSizing => ({ ...sizing, join_threshold: 0, mean_threshold: 0 });
-
-function cluster(issues: Issues, candidates: number[], sizing: PrSizing, defaultTouchPaths: readonly string[]): Array<{ members: number[]; topic: string | null }> {
-  const byTopic = new Map<string, number[]>();
-  for (const n of candidates) {
-    const topic = topicOf(issues[String(n)]);
-    if (topic !== null) byTopic.set(topic, [...(byTopic.get(topic) ?? []), n]);
-  }
-  const out: Array<{ members: number[]; topic: string | null }> = [];
-  const left: number[] = candidates.filter((n) => topicOf(issues[String(n)]) === null);
-  for (const [topic, members] of byTopic) {
-    for (const g of proposeGroups(issues, relaxed(sizing), members, { anySize: true, defaultTouchPaths })) {
-      out.push({ members: g.members, topic });
-    }
-  }
-  for (const g of proposeGroups(issues, sizing, left, { defaultTouchPaths })) {
-    out.push({ members: g.members, topic: null });
-  }
-  return out;
-}
-
 /** Cluster, check and order the initiative-less `ready` issues; see ADR-085 § Design step for the rules. `existing` is the target initiative's milestones: a started one keeps its issues and its id, and new ids continue after the highest started one, since a pending one is re-designed and its id reused. Every proposed milestone also depends on `drains`, the open drain milestones of the target initiative. */
-export function designInitiative(issues: Issues, sizing: PrSizing, existing: InitiativeMilestone[] = [], drains: string[] = [], defaultTouchPaths: readonly string[] = []): InitiativeProposal {
+export function designInitiative(issues: Issues, sizing: PrSizing, existing: InitiativeMilestone[] = [], drains: string[] = [], defaultTouchPaths: readonly string[] = [], holdLabels: readonly string[] = []): InitiativeProposal {
   const started = existing.filter((m) => isStarted(m, issues));
   const kept = new Set(started.flatMap(reservedIssues));
-  const { candidates, excluded } = candidatesOf(issues, kept);
-  const groups = cluster(issues, candidates, sizing, defaultTouchPaths).map((g) => ({ ...g, members: [...g.members].sort(byNumber) }));
+  const { candidates, excluded } = candidatesOf(issues, kept, holdLabels);
+  const groups = groupBySurface(issues, sizing, candidates, { defaultTouchPaths, topicOf }).map((members) => ({ members, topic: topicOf(issues[String(members[0])]) }));
   const scored = groups.map((g) => {
     const stored = g.members.map((n) => issues[String(n)].pareto);
     return {

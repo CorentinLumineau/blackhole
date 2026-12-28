@@ -261,7 +261,7 @@ export const vcodeFamily = (code: string): string => code.replace(/-\d+$/, '');
 export const expandVcodeTableKey = (key: string): string[] => {
   let family = '';
   return key.split(/[/,\s]+/).filter(Boolean).flatMap((part) => {
-    const whole = part.match(/^(V-[A-Z-]*[A-Z])-\d+$/);
+    const whole = part.match(/^(V-[A-Z0-9-]*[A-Z][A-Z0-9]*)-\d+$/);
     if (whole) family = whole[1];
     return whole ? [part] : /^\d+$/.test(part) && family ? [`${family}-${part}`] : [];
   });

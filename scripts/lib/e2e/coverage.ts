@@ -11,6 +11,8 @@
 // exercises it (`SCRIPT_TIER_ROUTES`) and keeps its own row: a T1 route is covered by the unit test file it
 // names (`test`, default `<id>.test.ts`), never by another file that merely shares its prefix.
 
+import { expandVcodeTableKey } from '../check-common.ts';
+
 export const UNIT_KINDS = ['script', 'vcode', 'hook', 'transition', 'behaviour'] as const;
 export type UnitKind = (typeof UNIT_KINDS)[number];
 
@@ -87,32 +89,17 @@ export const parseTag = (raw: string, where: string): Tag | null => {
   return { kind, id: m[2], case: m[3], raw, where };
 };
 
-// Code cells such as `V-SOLID-01/03` or `V-KISS-01 / V-YAGNI-01` expand to one id per code.
-const expandCodeCell = (cell: string): string[] => {
-  const ids: string[] = [];
-  let prefix = '';
-  for (const token of cell.split(/\s*\/\s*/)) {
-    if (/^V-[A-Z0-9]+-\d+$/.test(token)) {
-      ids.push(token);
-      prefix = token.replace(/\d+$/, '');
-    } else if (/^\d+$/.test(token) && prefix) {
-      ids.push(prefix + token);
-    }
-  }
-  return ids;
-};
-
 const vcodeRows = (table: string): { cell: string; site: string }[] =>
   table.split('\n').flatMap((line) => {
     const m = /^\|\s*(V-[^|]*?)\s*\|[^|]*\|[^|]*\|\s*([^|]*?)\s*\|/.exec(line);
     return m ? [{ cell: m[1], site: m[2] }] : [];
   });
 
-export const expandVcodeIds = (table: string): string[] => [...new Set(vcodeRows(table).flatMap((r) => expandCodeCell(r.cell)))];
+export const expandVcodeIds = (table: string): string[] => [...new Set(vcodeRows(table).flatMap((r) => expandVcodeTableKey(r.cell)))];
 
 // Reviewer-judgment codes: the row's "Primary enforcement site" begins with reviewer.md.
 export const reviewerVcodeIds = (table: string): string[] => [
-  ...new Set(vcodeRows(table).filter((r) => r.site.startsWith('reviewer.md')).flatMap((r) => expandCodeCell(r.cell))),
+  ...new Set(vcodeRows(table).filter((r) => r.site.startsWith('reviewer.md')).flatMap((r) => expandVcodeTableKey(r.cell))),
 ];
 
 // Script entrypoints: top-level `scripts/*.ts` that are not tests.

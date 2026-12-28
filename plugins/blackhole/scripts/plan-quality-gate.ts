@@ -14,9 +14,9 @@ import {
 import { findTouchPathSsotGaps } from './lib/plan-touch-path-ssot-pairs.ts';
 import { readPrSizing, sizingForIssue } from './lib/pr-sizing.ts';
 import {
-  checkUnitSize,
   countTasks,
   measurePlan,
+  planOverruns,
   splitTaskBreakdownBullets,
   type PlanMeasure,
   type SizeBudget,
@@ -45,11 +45,10 @@ export const checkMemberAcMapping = (planText: string): boolean | null => {
   return lists.length >= 2 && lists.every((ids) => ids.length > 0);
 };
 
-/** The plan's measured figures and the budgets it exceeds (`plan_over_budget`, advisory): the same judgment `wave-plan.ts check` applies as R6, under the initiative budget of the lead `entry` when it carries an `initiative`. */
-export const planBudget = (planText: string, config: Record<string, unknown>, entry?: { initiative?: string }): PlanMeasure & { over: SizeBudget[] } => {
+/** The plan's measured figures and the budgets it exceeds (`plan_over_budget`, advisory), under the initiative budget of the lead `entry` when it carries an `initiative`. `wave-plan.ts check` refuses the same overrun as R6 only for a unit of two or more issues. */
+export const planBudget = (planText: string, config: Record<string, unknown>, entry?: { initiative?: string; group_members?: number[] }): PlanMeasure & { over: SizeBudget[] } => {
   const plan = measurePlan(extractSection(planText, 'Touch-Paths'), countTasks(planText));
-  const refusals = checkUnitSize({ key: 'plan', step: 'implement', members: [{ issue: 0 }], plan }, sizingForIssue(readPrSizing(config), entry));
-  return { ...plan, over: [...new Set(refusals.map((r) => r.budget))] };
+  return { ...plan, over: planOverruns(plan, sizingForIssue(readPrSizing(config), entry, entry?.group_members?.length ?? 1)).map((o) => o.budget) };
 };
 
 /** The advisory findings by check id, as the sentences the plan shows; a check without one is left out. */

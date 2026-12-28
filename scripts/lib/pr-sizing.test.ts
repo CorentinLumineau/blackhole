@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'bun:test';
-import { affinityScore, PR_SIZING_BUDGETS, PR_SIZING_DEFAULTS, PR_SIZING_ENGINE_ACTIVE, PR_SIZING_HARD_CEILINGS, readPrSizing, resolveEffectiveMode, sizingForInitiative, sizingForIssue } from './pr-sizing.ts';
+import { affinityScore, MILESTONE_BUDGETS, PR_SIZING_BUDGETS, PR_SIZING_DEFAULTS, PR_SIZING_ENGINE_ACTIVE, PR_SIZING_HARD_CEILINGS, readPrSizing, resolveEffectiveMode, sizingForInitiative, sizingForIssue } from './pr-sizing.ts';
 
 const withBlock = (block: unknown) => ({ wave_scheduling: { pr_sizing: block } });
 const TAG = '\\[US-[A-Z]+-\\d+#\\d+\\]';
@@ -125,16 +125,16 @@ describe('per-initiative budget overrides', () => {
 
   test('valid overrides parse and apply to that initiative only', () => {
     const sizing = readPrSizing(init('x', { max_files: 20, max_loc: 900 }));
-    expect(sizingForInitiative(sizing, 'x')).toMatchObject({ max_files: 20, max_loc: 900, max_issues: PR_SIZING_BUDGETS.max_issues });
+    expect(sizingForInitiative(sizing, 'x')).toMatchObject({ max_files: 20, max_loc: 900, ...MILESTONE_BUDGETS });
     expect(sizingForInitiative(sizing, 'other').max_files).toBe(PR_SIZING_BUDGETS.max_files);
   });
 
   test('a value equal to its ceiling passes and ceiling+1 throws with the exact key path', () => {
-    const at = readPrSizing(init('x', { max_loc: 1200, max_files: 24, max_issues: 10 }));
+    const at = readPrSizing(init('x', { max_loc: 1200, max_files: 24, max_issues: 20 }));
     expect(sizingForInitiative(at, 'x')).toMatchObject(PR_SIZING_HARD_CEILINGS);
     expect(() => readPrSizing(init('x', { max_files: 25 }))).toThrow(`${P}.x.max_files: exceeds hard ceiling 24, got 25`);
     expect(() => readPrSizing(init('x', { max_loc: 1201 }))).toThrow(`${P}.x.max_loc: exceeds hard ceiling 1200, got 1201`);
-    expect(() => readPrSizing(init('x', { max_issues: 11 }))).toThrow(`${P}.x.max_issues: exceeds hard ceiling 10, got 11`);
+    expect(() => readPrSizing(init('x', { max_issues: 21 }))).toThrow(`${P}.x.max_issues: exceeds hard ceiling 20, got 21`);
   });
 
   test('0, a negative, a fraction and a string throw with the exact key path', () => {
@@ -161,15 +161,21 @@ describe('sizingForIssue', () => {
   const sizing = readPrSizing(withBlock({ initiatives: { x: { max_files: 20 } } }));
 
   test('an entry with an overridden initiative gets that initiative budgets', () => {
-    expect(sizingForIssue(sizing, { initiative: 'x' }).max_files).toBe(20);
+    expect(sizingForIssue(sizing, { initiative: 'x' }, 2).max_files).toBe(20);
+    expect(sizingForIssue(sizing, { initiative: 'x' }, 1).max_files).toBe(20);
   });
 
   test('no initiative or no entry returns the same sizing object', () => {
-    expect(sizingForIssue(sizing, {})).toBe(sizing);
-    expect(sizingForIssue(sizing, undefined)).toBe(sizing);
+    expect(sizingForIssue(sizing, {}, 2)).toBe(sizing);
+    expect(sizingForIssue(sizing, undefined, 2)).toBe(sizing);
   });
 
-  test('an unlisted initiative keeps the global budgets', () => {
-    expect(sizingForIssue(sizing, { initiative: 'other' }).max_files).toBe(PR_SIZING_BUDGETS.max_files);
+  test('an unlisted initiative keeps the global line, file and domain budgets and the milestone ones', () => {
+    const { max_loc, max_files, max_domains } = PR_SIZING_BUDGETS;
+    expect(sizingForIssue(sizing, { initiative: 'other' }, 2)).toMatchObject({ max_loc, max_files, max_domains, ...MILESTONE_BUDGETS });
+  });
+
+  test('a lone issue of an initiative keeps the global task limit', () => {
+    expect(sizingForIssue(sizing, { initiative: 'other' }, 1).max_criteria).toBe(PR_SIZING_BUDGETS.max_criteria);
   });
 });

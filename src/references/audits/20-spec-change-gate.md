@@ -1,6 +1,7 @@
 ---
 section: Spec-Change Gate — Acceptance-Criteria Edits Require Owner Approval
 vcodes: []
+no_vcodes_reason: uses repo-local V-SPEC-01 (not yet registered in blackhole-vcodes.md)
 ---
 ### Spec-Change Gate — Acceptance-Criteria Edits Require Owner Approval (`V-SPEC-01`)
 *   **Detection**: the diff (a) touches a UI file — same frontend-detection signal as § Companion-File Audit's

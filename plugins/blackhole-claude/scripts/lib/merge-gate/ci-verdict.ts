@@ -7,12 +7,14 @@ import {
   IGNORED_PATHS_KEY,
   REQUIRED_CHECKS_KEY,
   TARGET_HEALTH_POLICY_KEY,
+  TARGET_REQUIRED_CHECKS_KEY,
   cancelledClearsOnLaterSkipFromConfig,
   ignoredChecksFromConfig,
   ignoredPathsFromConfig,
   isIgnoredCheck,
   requiredChecksFromConfig,
   targetHealthPolicyFromConfig,
+  targetRequiredChecksFromConfig,
   type TargetHealthPolicy,
 } from './merge-ready-config.ts';
 
@@ -23,6 +25,7 @@ export {
   PASSING,
   REQUIRED_CHECKS_KEY,
   TARGET_HEALTH_POLICY_KEY,
+  TARGET_REQUIRED_CHECKS_KEY,
   cancelledClearsOnLaterSkipFromConfig,
   gateCheck,
   ignoredChecksFromConfig,
@@ -30,6 +33,7 @@ export {
   isIgnoredCheck,
   requiredChecksFromConfig,
   targetHealthPolicyFromConfig,
+  targetRequiredChecksFromConfig,
   withoutCancelledDuplicates,
   withoutSupersededRuns,
   type TargetHealthPolicy,
@@ -44,8 +48,11 @@ export type CiVerdict = {
   failing: string[];
   pending: string[];
   ignored: string[];
-  /** Set when no required list is configured and a gating check was SKIPPED (the skip cannot be told from a path-filtered one); the verdict is then at least pending. */
-  missing_config?: typeof REQUIRED_CHECKS_KEY;
+  /**
+   * Set when no required list is configured and a gating check was SKIPPED (the skip cannot be told from a path-filtered one);
+   * the verdict is then at least pending. The target's read also sets it, to the key whose check did not run there (`evaluateTargetHealth`).
+   */
+  missing_config?: typeof REQUIRED_CHECKS_KEY | typeof TARGET_REQUIRED_CHECKS_KEY;
 };
 
 /** A queued placeholder `checksFromSnapshot` adds when the snapshot proves rows are missing, so the verdict is at least pending and names why. */

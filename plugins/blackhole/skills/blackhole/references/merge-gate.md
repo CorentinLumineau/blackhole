@@ -46,7 +46,7 @@ function mergeEligible(issue, queue, config):
         scope = readScope(config)                       # scripts/forge-scope.ts
         siblings = [i for i in queue.issues.values()
                     if issueMatchesScope(asForgeIssue(i), scope)
-                    and i.status not in ["closed", "merged"]]  # mirrors Condition 2's rule
+                    and i.status not in ["closed", "merged"] and not (i.awaiting_acceptance and i.pr is None)]  # mirrors Condition 2's rule
         if not all(isLgtm(s) for s in siblings):
             return false
 
@@ -90,7 +90,7 @@ never satisfy `isLgtm()` (`review-core.md` requires an actual completed reviewer
 exclusion, one ordinary closed issue would permanently deadlock `all(isLgtm(...))` for the
 **entire** scope — the identical deadlock class Condition 2's `merged OR closed` rule already fixes
 for `merge_after`, extended here to the sibling set. `merged` siblings are excluded for the same
-reason (already done, nothing further to wait for).
+reason (already done, nothing further to wait for). An issue with `awaiting_acceptance` (`trusted-authors.md`) and no PR is not part of the batch.
 
 **Data shape note**: `issueMatchesScope` expects a forge-shaped issue —
 `{ milestone?: { title }, labels?: { name }[] }` — not `queue.json`'s native shape.
@@ -202,13 +202,12 @@ multi-PR operation. Compute the merge order and execute sequentially:
    mid-batch as earlier PRs merge), then run the normal `phase-loop.md` § Merge protocol for that
    one PR (merge method per `merge-risk.md`; `phase-loop.md` steps 1-2 may be satisfied by § 9's batch verdict when opted in), then persist `queue.json` (`status: merged`, `refreshed_at` bump)
    **before** moving to the next issue in the order. Before each merge, read the check verdict of
-   `target_branch`'s tip (`scripts/ci-verdict.ts`) and stop the sweep when it is red, pending or
+   `target_branch`'s tip (`scripts/ci-verdict.ts --target`) and stop the sweep when it is red, pending or
    unreadable: individually green PRs can turn the target red together, and the next merge must not
    stack on a red base.
 4. If the merged PR had open stacked children, run step 4.6's recovery (§ 7) for each of them
    inside this loop, before the next issue's turn. A recovered child gets a new head, so it must
-   re-reach CI green before its own turn in the batch. That costs one CI cycle per stack level;
-   collapsing a chain into one merge is a follow-up, not part of this procedure.
+   re-reach CI green before its own turn in the batch: one CI cycle per stack level.
 
 Persisting after each merge — rather than issuing every `gh pr merge` as one batch — makes a mid-batch failure resumable: the next orchestrator turn picks up `mergeEligible()` right where it left off (merged predecessors stay resolved), with no rollback logic needed for already-landed PRs.
 
@@ -223,13 +222,14 @@ for the lock, the classification (ready, waiting, stuck, blocked) and the state 
   array with `{pr}` and `{head}`, spawned without a shell), optional `stuck_after_minutes`,
   `drift_exit_code`, `transient_exit_code` (opt-in, no default; must not collide with `drift_exit_code`
   or `124`) and `target_branch` (default `main`), and `prs[]` (an entry may carry `stacked_into`, § 8's
-  stacked-merge opt-in for that one PR; remove it once the child is retargeted to `target_branch`, or
-  the assertion refuses it). § 8 keeps that opt-in out of campaign state; the queue file holds it
-  because it names one PR and one base, and any other base is refused. The caller orders `prs[]`; `mergeNextOrder` can feed it.
+  stacked-merge opt-in for that one PR and that one base, which § 8 keeps out of campaign state; remove it once the child is
+  retargeted to `target_branch`, or the assertion refuses it). The caller orders `prs[]`; `mergeNextOrder` can feed it.
+- **Reads stop at the PR it merges**: a step reads the queue in order up to the first `ready` PR that is not the retry of an
+  expired block, if the target branch lets it merge. Later PRs get no forge read: they are reported `waiting` (`not read: #N merges first`), or
+  `blocked` or `stuck` with their stored reason. A stuck timer runs only while each step reads its PR: a step that does not read it clears the timer, unless the PR is already `stuck`. A held target has the whole queue read.
 - **PR readiness & stuck timer**: `pr-readiness.ts` checks every configured gate workflow
-  (`gate_workflow` plus optional `gate_workflows`) and emits `checks-pending` by default whenever any
-  other non-ignored check run is not `COMPLETED` (configure `merge_ready.ignored_checks` to exclude
-  noisy checks). A non-gate check or workflow run that failed (`ci-verdict.ts` rules, ignored and
+  (`gate_workflow` plus optional `gate_workflows`) and emits `checks-pending` while any other check run
+  outside `merge_ready.ignored_checks` is not `COMPLETED`. A non-gate check or workflow run that failed (`ci-verdict.ts` rules, ignored and
   replaced runs excluded) is `checks-failed:<names>`, which `classifyPr` blocks. Cancelled counts as
   failed, except when a successful run of the same workflow, event, branch and PR passed that job name or
   what an unexpanded name stands for. A name in `merge_ready.cancelled_clears_on_later_skip` (default none) is also cleared by a later skip in such a run
@@ -240,7 +240,7 @@ for the lock, the classification (ready, waiting, stuck, blocked) and the state 
 - **Target health**: before the write-ahead `merging` persist, `step` reads the check verdict of
   `target_branch`'s tip (the `ci-verdict.ts` selection, with the tip's workflow runs when a check did not pass; a cancelled `workflow_dispatch` run cannot be proved replaced and stays red; `ignored_checks` applies as for PR readiness; `required_checks` applies only for the
   names that ran on the tip, since a pull_request-only check such as `pr-lint` never runs there, and
-  a tip where none of them ran is pending with `missing_config`, failing closed whatever else is green, unless a gating check there is red). When `merge_ready.ignored_paths` is set and no required check ran on the tip (and no check there is red), `evaluateTargetHealth` walks back through up to 10 consecutive commits touching only `ignored_paths` to judge the last non-ignored commit (failing closed on red checks, truncated file lists, non-ignored files, or unreadable reads). Under `merge_ready.target_health_policy: "strict"` (default) only green lets the merge proceed; under `"red_only"`, `pending` is allowed while `red`, `unreadable` and a `pending` with `missing_config` (a required check that never ran on the tip) still hold every
+  a tip where none of them ran is pending with `missing_config`, failing closed whatever else is green, unless a gating check there is red). With `merge_ready.target_required_checks` set, that list judges the tip instead and every name in it counts: one that is not on the tip makes it pending with `missing_config`. When `merge_ready.ignored_paths` is set and no required check ran on the tip (and no check there is red), `evaluateTargetHealth` walks back through up to 10 consecutive commits touching only `ignored_paths` to judge the last non-ignored commit (failing closed on red checks, truncated file lists, non-ignored files, or unreadable reads). Under `merge_ready.target_health_policy: "strict"` (default) only green lets the merge proceed; under `"red_only"`, `pending` is allowed while `red`, `unreadable` and a `pending` with `missing_config` (a required check that never ran on the tip) still hold every
   ready PR `queued` and return `action: none` with `target: {branch, state, reason}`, where `state`
   is `red`, `pending` or `unreadable`. A later call merges once the target clears.
 - **Gates `step` enforces**: an open, mergeable PR that is not a draft (a draft waits); every gate workflow passing; no failed or pending
@@ -471,7 +471,7 @@ from a merge onto the campaign base, and `queue.json` then recorded a landing th
 `target_branch`. Stacking stays legitimate; the silence around it does not. § 7 owns the stacked
 *children* of a merging parent; this section owns the base the merging PR itself lands on.
 
-**Native stack guard**: a PR that is a member of an open GitHub native stack merges only as the bottom of its stack and is never retargeted (`bun run "${BLACKHOLE_PLUGIN_ROOT:-.}"/scripts/native-stack.ts guard --action merge --pr <N> --repo-slug <owner/repo> --repo-root <abs>`, ADR-078; ADR-051 D4 is unchanged for Blackhole's own actions). The bottom uses `bun run "${BLACKHOLE_PLUGIN_ROOT:-.}"/scripts/merge-stacks.ts merge` (`merge-async` polled to `merged` or `pending`, never marking `pending` as merged). The top PR of a native stack can leave it for a fold with `bun run "${BLACKHOLE_PLUGIN_ROOT:-.}"/scripts/merge-stacks.ts merge --fold` (checked by `guardNativeMember('fold', pr)`): it sends `DELETE repos/<repo>/stacks/<n>`, an endpoint with no observed contract (ADR-078 amendment, 2026-12-11), and reports the stack dissolved only when a membership re-probe shows the PR left it, then advises sync merge transport. The caller retargets the top PR to `target_branch`. A native member is not repaired by replay: after the bottom merges GitHub retargets and rebases the next member itself (ADR-078 D5), so § 7's replay is skipped for children that remained in the same native stack.
+**Native stack guard**: a PR that is a member of an open GitHub native stack merges only as the bottom of its stack and is never retargeted (`bun run "${BLACKHOLE_PLUGIN_ROOT:-.}"/scripts/native-stack.ts guard --action merge --pr <N> --repo-slug <owner/repo> --repo-root <abs>`, ADR-078; ADR-051 D4 is unchanged for Blackhole's own actions). The bottom uses `bun run "${BLACKHOLE_PLUGIN_ROOT:-.}"/scripts/merge-stacks.ts merge --repo-slug <owner/repo> --pr <N> --sha <green sha> --merge-method squash|merge|rebase` (`merge-async` polled to `merged` or `pending`, never marking `pending` as merged). The top PR of a native stack can leave it for a fold with `bun run "${BLACKHOLE_PLUGIN_ROOT:-.}"/scripts/merge-stacks.ts merge --repo-slug <owner/repo> --pr <N> --sha <green sha> --merge-method squash|merge|rebase --fold` (checked by `guardNativeMember('fold', pr)`): it sends `DELETE repos/<repo>/stacks/<n>`, an endpoint with no observed contract (ADR-078 amendment, 2026-12-11), and reports the stack dissolved only when a membership re-probe shows the PR left it, then advises sync merge transport. The caller retargets the top PR to `target_branch`. A native member is not repaired by replay: after the bottom merges GitHub retargets and rebases the next member itself (ADR-078 D5), so § 7's replay is skipped for children that remained in the same native stack.
 
 **Pre-merge assertion** (`phase-loop.md` § Merge protocol **Step 0.8**). Read the PR's `baseRefName`
 and require it to equal `config.json`'s `target_branch`. A different base proceeds only when

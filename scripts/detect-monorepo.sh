@@ -32,10 +32,23 @@ for cfg in pnpm-workspace.yaml lerna.json nx.json go.work; do
                 ;;
             go.work)
                 pkgs=$(awk '
+                    # A // inside quotes starts no comment, so a quoted path ends at its closing quote.
+                    function emit(word,    quote) {
+                        sub(/^[[:space:]]+/, "", word)
+                        quote = substr(word, 1, 1)
+                        if (quote == "\"" || quote == "`") {
+                            word = substr(word, 2)
+                            sub(quote ".*", "", word)
+                        } else {
+                            sub(/\/\/.*/, "", word)
+                            sub(/[[:space:]]+$/, "", word)
+                        }
+                        if (word != "") print word
+                    }
                     /^[[:space:]]*use[[:space:]]*\(/ { in_block=1; next }
                     in_block && /^[[:space:]]*\)/    { in_block=0; next }
-                    in_block { gsub(/^[[:space:]]+|[[:space:]]+$/, ""); if ($0 != "") print }
-                    !in_block && /^[[:space:]]*use[[:space:]]+[^(]/ { gsub(/^[[:space:]]*use[[:space:]]+/, ""); if ($0 != "") print }
+                    in_block { emit($0) }
+                    !in_block && /^[[:space:]]*use[[:space:]]+[^(]/ { sub(/^[[:space:]]*use[[:space:]]+/, ""); emit($0) }
                 ' "$cfg" 2>/dev/null | sed 's|^\./||' | paste -sd, -)
                 ;;
         esac

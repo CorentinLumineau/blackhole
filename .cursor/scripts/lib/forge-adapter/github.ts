@@ -27,8 +27,11 @@ import {
   viewPrAsync,
   type RestIssueRow,
   type RestPrRow,
+  toIssueComment,
+  type GithubCommentRow,
 } from './github-rest.ts';
 import { claimIssue, latestClosingPrActivity, releaseIssue, type ClaimOps } from './claim.ts';
+import { readTextTimes, textTimesRequest, type TextTimes } from './text-times.ts';
 import {
   clearPhase as clearTargetPhase,
   setPhase as setTargetPhase,
@@ -133,7 +136,7 @@ export async function listNativeStacksAsync(repo: string): Promise<ForgeStack[]>
   throw stacksOverrun(repo);
 }
 
-// Every call is a REST call through `gh api` (ADR-048). The porcelain commands (`gh issue list`,
+// Every call but `textTimes`, which has no REST row to read, is a REST call through `gh api` (ADR-048). The porcelain commands (`gh issue list`,
 // `gh pr view`, `gh pr checks`, `gh repo view`) use GraphQL, which fails where GraphQL is blocked
 // (cloud sessions) or a classic Project is attached to the repo; REST works with a plain token.
 
@@ -279,11 +282,8 @@ export class GitHubForgeAdapter implements ForgeAdapter {
   }
 
   /** Every comment of an issue, oldest first; a failed call throws. */
-  issueComments(issue: number): Promise<IssueComment[]> {
-    return listAllPagedAsync<{ id: number; body?: string | null; created_at?: string | null; author_association?: string | null }, IssueComment>(
-      `repos/${this.repo}/issues/${issue}/comments`,
-      (c) => ({ id: c.id, body: c.body ?? '', createdAt: c.created_at ?? null, authorAssociation: c.author_association ?? null }),
-    );
+  async issueComments(issue: number, wants: (body: string) => boolean = () => true): Promise<IssueComment[]> {
+    return (await listAllPagedAsync<GithubCommentRow, IssueComment>(`repos/${this.repo}/issues/${issue}/comments`, toIssueComment)).filter((c) => wants(c.body));
   }
 
   async upsertStateComment(issue: number, markerPrefix: string, body: string): Promise<'created' | 'updated'> {
@@ -325,6 +325,10 @@ export class GitHubForgeAdapter implements ForgeAdapter {
     };
   }
 
+  async textTimes(issue: number, label: string): Promise<TextTimes> {
+    return readTextTimes(await runGhApiRestJsonAsync('POST', 'graphql', textTimesRequest(this.repo, issue)), label);
+  }
+
   async viewerLogin(): Promise<string> {
     return (await runGhApiRestJsonAsync<{ login: string }>('GET', 'user')).login;
   }
@@ -337,7 +341,7 @@ export class GitHubForgeAdapter implements ForgeAdapter {
         const row = mapRestIssue(await viewIssueAsync(this.repo, issue));
         return { state: row.state, labels: row.labels.map((l) => l.name), assignees: row.assignees ?? [], updatedAt: row.updatedAt };
       },
-      prActivity: async (issue) => latestClosingPrActivity(await listPrsAsync(this.repo, 'open', 100), issue),
+      prActivity: async (issue, trusted) => latestClosingPrActivity(await listPrsAsync(this.repo, 'open', 100), issue, trusted),
       ensureLabel: async () => {},
       labelAdd: (issue, label) => this.labelAdd({ type: 'issue', number: issue }, [label]),
       labelRemove: (issue, label) => this.labelRemove({ type: 'issue', number: issue }, [label]),

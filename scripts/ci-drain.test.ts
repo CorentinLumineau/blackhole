@@ -162,6 +162,20 @@ describe('ci-drain', () => {
     expect(err).toContain('merge_ready.required_checks');
   });
 
+  const SPLIT = { ...ASYNC, merge_ready: { required_checks: ['unit'], target_required_checks: ['verify main'] } };
+
+  test('a check of the target branch does not hold a pull request head', async () => {
+    const c = campaign({ '1': own(10) }, SPLIT);
+    const { report } = await drain(c.dir, forge({ 10: { checks: [check('unit', 'SUCCESS'), check('notes', 'SKIPPED')] } }).deps);
+    expect(report).toMatchObject({ ready: [{ pr: 10, issues: [1] }], awaiting_ci: [] });
+  });
+
+  test('a required check of the pull request that is missing or running still holds its head', async () => {
+    const c = campaign({ '1': own(10), '2': own(11) }, SPLIT);
+    const { report } = await drain(c.dir, forge({ 10: { checks: [check('notes', 'SUCCESS')] }, 11: { checks: [check('unit', null)] } }).deps);
+    expect(report).toMatchObject({ ready: [], awaiting_ci: [{ pr: 10, pending: ['unit'] }, { pr: 11, pending: ['unit'] }] });
+  });
+
   test('reads watched PRs concurrently within bounded concurrency and overlaps capacity', async () => {
     const issues = Object.fromEntries(Array.from({ length: 8 }, (_, i) => [String(i + 1), own(10 + i)]));
     const c = campaign(issues);

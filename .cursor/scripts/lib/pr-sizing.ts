@@ -57,8 +57,15 @@ export const PR_SIZING_BUDGETS = {
   size_loc: { xs: 30, s: 80, m: 200, l: 400, xl: 800 },
 } as const satisfies Pick<PrSizing, 'max_loc' | 'max_files' | 'max_issues' | 'max_criteria' | 'max_domains' | 'join_threshold' | 'mean_threshold' | 'weights' | 'size_loc'>;
 
-/** Upper bound of a per-initiative override (2x the fixed budget); a larger value is refused, never clamped. */
-export const PR_SIZING_HARD_CEILINGS = { max_loc: 1200, max_files: 24, max_issues: 10 } as const satisfies Required<PrSizingBudgetOverride>;
+/**
+ * What a milestone of an initiative is held to in place of the group budgets. Its issues share a surface, so their number is no
+ * limit: lines, files and domains keep the pull request reviewable. `max_criteria` only stops a runaway plan; at the group value
+ * it would be a limit on the number of issues again.
+ */
+export const MILESTONE_BUDGETS = { max_issues: Number.POSITIVE_INFINITY, max_criteria: 60 } as const satisfies Partial<PrSizing>;
+
+/** Upper bound of a per-initiative override; a larger value is refused, never clamped. */
+export const PR_SIZING_HARD_CEILINGS = { max_loc: 1200, max_files: 24, max_issues: 20 } as const satisfies Required<PrSizingBudgetOverride>;
 
 /** The keys `readPrSizing` reads from `wave_scheduling.pr_sizing`, with their defaults. */
 export const PR_SIZING_CONFIG_DEFAULTS = {
@@ -162,14 +169,19 @@ export function readPrSizing(config: Record<string, unknown>): PrSizing {
   return sizing;
 }
 
-/** The sizing a milestone PR of `initiativeId` is held to: its `initiatives` overrides over the fixed budgets; an unlisted id gets `sizing` unchanged. */
-export function sizingForInitiative(sizing: PrSizing, initiativeId: string): PrSizing {
-  return { ...sizing, ...sizing.initiatives[initiativeId] };
+/** The sizing a milestone PR of `initiativeId` is held to: `MILESTONE_BUDGETS`, then the overrides of that initiative. Null is a design for no initiative yet. */
+export function sizingForInitiative(sizing: PrSizing, initiativeId: string | null): PrSizing {
+  return { ...sizing, ...MILESTONE_BUDGETS, ...(initiativeId === null ? {} : sizing.initiatives[initiativeId]) };
 }
 
-/** The sizing a unit led by queue `entry` is held to: its initiative's overrides, or `sizing` itself when the entry carries no `initiative`. */
-export function sizingForIssue(sizing: PrSizing, entry: { initiative?: string } | undefined): PrSizing {
-  return entry?.initiative === undefined ? sizing : sizingForInitiative(sizing, entry.initiative);
+/**
+ * The sizing a unit of `members` issues led by queue `entry` is held to: its initiative's (`sizingForInitiative`), or `sizing` itself
+ * when the entry carries no `initiative`. A lone issue keeps the global `max_criteria`, which the plan-time advisory counts the tasks of its plan against.
+ */
+export function sizingForIssue(sizing: PrSizing, entry: { initiative?: string } | undefined, members: number): PrSizing {
+  if (entry?.initiative === undefined) return sizing;
+  const own = sizingForInitiative(sizing, entry.initiative);
+  return members < 2 ? { ...own, max_criteria: sizing.max_criteria } : own;
 }
 
 export type EffectiveMode = { declared: PrSizingMode; effective: PrSizingMode; reasons: string[] };
@@ -184,7 +196,8 @@ export function resolveEffectiveMode(sizing: PrSizing): EffectiveMode {
   return { declared: 'milestone', effective: reasons.length === 0 ? 'milestone' : 'issue', reasons };
 }
 
-const AREA_LABEL = /^area[:/]/;
+/** An `area:<name>` or `area/<name>` label, which names the part of the product an issue is about. */
+export const isAreaLabel = (label: string): boolean => /^area[:/]/.test(label);
 
 /**
  * Affinity of two queue entries: the sum of `weights` for each signal they share. Scores only; it
@@ -194,7 +207,7 @@ const AREA_LABEL = /^area[:/]/;
 export function affinityScore(a: QueueIssue, b: QueueIssue, weights: PrSizingWeights, ids?: [number, number]): number {
   const same = <T>(x: T | null | undefined, y: T | null | undefined): boolean => x !== undefined && x !== null && x === y;
   const paths = (i: QueueIssue): string[] => i.touch_paths ?? [];
-  const areas = (i: QueueIssue): string[] => (i.labels ?? []).filter((l) => AREA_LABEL.test(l));
+  const areas = (i: QueueIssue): string[] => (i.labels ?? []).filter(isAreaLabel);
   let score = 0;
   if (same(a.milestone_plan_id, b.milestone_plan_id)) score += weights.milestone_plan;
   if (same(a.epic_parent, b.epic_parent)) score += weights.epic;

@@ -1,7 +1,7 @@
 #!/usr/bin/env bun
 import * as fs from 'fs';
 import * as path from 'path';
-import { parseFlags, requireFlag, unknownFlagKeys } from './lib/argv-flags.ts';
+import { parseFlags, requireFlag, unknownFlagKeys, validateFlagShape } from './lib/argv-flags.ts';
 import { parseFrontmatterFields, parseMdFrontmatter } from './lib/build/content.ts';
 import { errorLine } from './lib/error-line.ts';
 import { viewIssue } from './lib/forge-adapter/github-rest.ts';
@@ -32,12 +32,8 @@ export const parseCliArgs = (argv: string[]): PriorVerdictCliArgs => {
   const flags = parseFlags(argv);
   const unknown = unknownFlagKeys(flags, KNOWN_FLAGS);
   if (unknown.length > 0) throw new UsageError(`unknown flag(s): ${unknown.map((k) => `--${k}`).join(', ')}`);
-  for (let i = 0; i < argv.length; i += 1) {
-    const arg = argv[i]!;
-    if (arg === '--' || !arg.startsWith('--')) throw new UsageError(`unexpected argument: ${arg}`);
-    const next = argv[i + 1];
-    if (next !== undefined && !next.startsWith('--')) i += 1;
-  }
+  const shapeError = validateFlagShape(argv, { valueFlags: KNOWN_FLAGS });
+  if (shapeError) throw new UsageError(shapeError);
 
   const required = (name: string): string => {
     try {

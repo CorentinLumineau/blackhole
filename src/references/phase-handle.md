@@ -6,12 +6,13 @@ writes nothing (§ Router agent (ADR-004) below).
 ## Checklist
 
 ```
-- [ ] Auto forge sync (native)
-- [ ] gh issue view <N> — UNTRUSTED-FORGE-DATA in prompts
-- [ ] Dedup: open issues, PRs by `#<N>` and by primary target file/config keyword
+- [ ] Auto forge sync (native); an entry with `awaiting_acceptance` stops here, and so does an issue with no entry
+      whose author was not read (`trusted-authors.md`)
+- [ ] Read the issue with `bun run scripts/issue-text.ts --campaign-dir <abs .blackhole> --issue <N>` alone and pass its output on; no text: stop (`trusted-authors.md`)
+- [ ] Dedup: open issues (not one that waits for acceptance), PRs by `#<N>` and by primary target file/config keyword
       (`gh pr list --repo <owner/name> --state open --search "<keyword>"`, catching non-linked
-      `chore/*` and `kaizen/*` PRs such as #1840 and #1984), queue.json, findings-ledger.json;
-      a split parent without `ready` and a child-list comment is not claimable
+      `chore/*` and `kaizen/*` PRs such as #1840 and #1984; a fork PR counts only when its author is trusted), queue.json, findings-ledger.json;
+      a split parent without `ready` and a child-list comment by a trusted author is not claimable
 - [ ] Prior-verdict check (§ Prior-verdict check): a suggest-close result is parked and the router is not spawned
 - [ ] Spawn `router` (initial pass) → it returns `route{}`; record it (§ Router agent (ADR-004))
 - [ ] Triage size label — label alone does not determine split
@@ -67,7 +68,7 @@ dispatch and `phase-plan.md` § Route-derived planner spawn for the full precede
 
 ## Prior-verdict check
 
-Before spawning `router`, run the check on the issue (`issue.json` is `{number, title, body}`):
+Before spawning `router`, run the check on the issue (`issue.json` is the output of `scripts/issue-text.ts … --json`):
 
 ```bash
 bun run scripts/prior-verdict.ts --issue-file <issue.json> --repo <owner/name> --repo-root <abs checkout> [--forge <github|gitea|gitlab>]
@@ -133,7 +134,7 @@ bun run scripts/initiative-design.ts --apply --activate --initiative <id> [--top
 bun run scripts/initiative-design.ts --resume --initiative <id> [--brief <json file>] [--stop-rules <json file>] [--campaign-dir <dir>]
 ```
 
-- **Read-only proposal** (read-only unless `--apply --activate`): clusters initiative-less `ready` issues (excluding entries with an existing initiative, PR, active claim/dispatch, hold, or unmet dependency) into topic milestones — topic first (`epic:<epic_parent>`, `plan:<milestone_plan_id>`, or `app:*` + `kind/*`), then `pr_sizing` affinity weights for remaining singletons; issues with no `ac_count` stay singletons. Orders milestones by summed stored `pareto.priority` descending with dependencies first, checks multi-issue milestones against group budgets, and prints `{candidates, milestones, excluded, cycles}` without mutating state (exit `0` clean, `1` on a cycle or over-budget milestone, `2` on usage error or unreadable queue).
+- **Read-only proposal** (read-only unless `--apply --activate`): clusters initiative-less `ready` issues (excluding entries with an existing initiative, PR, active claim/dispatch, hold, or unmet dependency) into milestones by surface: inside one topic (`epic:<epic_parent>`, `plan:<milestone_plan_id>`, `app:*` + `kind/*`, or none), issues whose narrowed `touch_paths` overlap, that share an `area` label, that belong to one epic or plan, or that depend on each other inside one forge milestone. Two issues stay apart when an issue between them, by `depends_on`, would make their milestone wait on itself. Lines, files and domains end a milestone, not the number of issues. An issue with no `ac_count` stays alone: when several of them share a surface, write their acceptance criteria into the issues, sync and design again. Orders milestones by summed stored `pareto.priority` descending with dependencies first, checks multi-issue milestones against group budgets, and prints `{candidates, milestones, excluded, cycles}` without mutating state (exit `0` clean, `1` on a cycle or over-budget milestone, `2` on usage error or unreadable queue).
 - **Idempotent re-runs**: pass `--initiative <id>` when extending an existing initiative so started milestones (non-`pending`, or already referenced by `milestone_id`) keep their issues and ids, new ids continue after the highest started `M<k>`, and pending milestones are re-designed. `--apply --activate` writes exactly the proposal `--initiative <id>` prints.
 - **Brief**: write `{problem, goals, not_goals, success_kpi}` (`queue-dag.md` `initiatives`) to a file with the proposal, show it in the sign-off gate and pass it as `--brief`. State in `not_goals` what a worker might be tempted to change on the way. The same command with a new file replaces the brief of an existing initiative and leaves its milestones as they are; to extend the initiative too, run the command again without `--brief` or `--stop-rules`.
 - **No upfront claims**: the design step never claims issues. Claims happen just in time when each milestone enters planning (`phase-plan.md` § Initiative milestone claim, `scripts/initiative-claim.ts`).

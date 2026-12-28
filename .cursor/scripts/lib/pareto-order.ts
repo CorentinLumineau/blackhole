@@ -1,4 +1,5 @@
-import { BEING_RESOLVED, DEFAULT_OWNER_GATE_LABEL, waitReason } from './campaign-status/blocked-classes.ts';
+import { awaitsAcceptance } from './author-trust.ts';
+import { BEING_RESOLVED, DEFAULT_OWNER_GATE_LABEL, holdingLabelOf, type HoldLabels, waitReason } from './campaign-status/blocked-classes.ts';
 import { DONE_STATUSES, isHandOverNote, isSameRepoKey, openIssuesOfPr, unmetDependencies } from './campaign-status/queue.ts';
 import type { Initiative, QueueIssue } from './campaign-status/types.ts';
 import { mergeNextOrder, trunkFixIssues, trunkFixOf } from './merge-next.ts';
@@ -192,12 +193,13 @@ export function prCarrier(issues: Issues, n: number): number | null {
 /** Why a `ready` entry with no PR is not dispatched; null when it is free to take. */
 export function readyHold(
   issue: QueueIssue,
-  ownerGateLabel: string | null = DEFAULT_OWNER_GATE_LABEL,
+  ownerGateLabel: HoldLabels = DEFAULT_OWNER_GATE_LABEL,
 ): 'owner' | 'foreign' | 'trunk-fix' | null {
   const notes = issue.notes ?? '';
+  if (awaitsAcceptance(issue)) return 'owner';
   if (FOREIGN_HOLD.test(notes)) return 'foreign';
   if (OWNER_GATE.test(notes) || (issue.kind === 'audit' && AUDIT_DONE.test(notes))) return 'owner';
-  if (ownerGateLabel && (issue.labels ?? []).includes(ownerGateLabel)) return 'owner';
+  if (holdingLabelOf(issue, ownerGateLabel)) return 'owner';
   if (TRUNK_GATE.test(notes)) return 'trunk-fix';
   return null;
 }
@@ -205,7 +207,7 @@ export function readyHold(
 /** The entries held back, by issue number, with the reason: a held drain entry, or a held `ready` one. */
 export function heldOf(
   issues: Issues,
-  ownerGateLabel: string | null = DEFAULT_OWNER_GATE_LABEL,
+  ownerGateLabel: HoldLabels = DEFAULT_OWNER_GATE_LABEL,
 ): Array<{ issue: number; reason: HeldReason }> {
   const out: Array<{ issue: number; reason: HeldReason }> = [];
   for (const [key, issue] of Object.entries(issues)) {
@@ -218,7 +220,7 @@ export function heldOf(
 }
 
 /** Spawnable or runnable now: an action, a worker step, or a `ready` entry nothing holds. */
-const isCandidate = (issue: QueueIssue, ownerGateLabel: string | null = DEFAULT_OWNER_GATE_LABEL): boolean => {
+const isCandidate = (issue: QueueIssue, ownerGateLabel: HoldLabels = DEFAULT_OWNER_GATE_LABEL): boolean => {
   const step = drainStep(issue);
   return step ? step.kind !== 'held' : issue.status === 'ready' && readyHold(issue, ownerGateLabel) === null;
 };
@@ -289,13 +291,13 @@ export function orderIssues(issues: Issues, include: (issue: QueueIssue) => bool
 export const orderReady = (
   issues: Issues,
   userQueueOrder: number[] = [],
-  ownerGateLabel: string | null = DEFAULT_OWNER_GATE_LABEL,
+  ownerGateLabel: HoldLabels = DEFAULT_OWNER_GATE_LABEL,
 ): number[] =>
   orderIssues(issues, (issue) => isCandidate(issue, ownerGateLabel), userQueueOrder);
 
 export type WaveInput = {
   /** One entry per campaign dir, in flag order; `repo` names its units (`repo#issue`). */
-  campaigns: Array<{ repo: string; issues: Issues; userQueueOrder?: number[]; hotFiles?: string[]; ownerGateLabel?: string | null; initiatives?: Record<string, Initiative>;
+  campaigns: Array<{ repo: string; issues: Issues; userQueueOrder?: number[]; hotFiles?: string[]; ownerGateLabel?: HoldLabels; initiatives?: Record<string, Initiative>;
     /** Issue number (string key) to the live same-dir peer session claiming it; `planWave` holds such a unit as `peer-claim`. */
     peerClaims?: Record<string, string>;
     /** Issue keys of a shared queue that another holder holds: their workers take none of this holder's slots. */

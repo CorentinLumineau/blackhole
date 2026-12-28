@@ -19,9 +19,9 @@
         "modelId": "claude-haiku-5-5",
         "recordedOn": "2026-12-23"
       },
-      "inputHash": "sha256:725e08fa91abe3b44123595b52711a093eed00f970297f2f0f25fd75cd0929be",
+      "inputHash": "sha256:1c98c09a6b229a4133c738e20d31f691d224a0305fb024d59323dda9b8f88a7f",
       "inputs": {
-        "composed:src/agents/coordinator.md": "sha256:5c031289ba98ffecc6bcfda1619b9ce25fff95ef69caffa18b5a20716459a89a",
+        "composed:src/agents/coordinator.md": "sha256:e6f9b448856596d12100c96947b2566bda6d873dc154838561cef4731b786f5a",
         "fixtures/evals/workers/coordinator-chat-triage/fixture.json": "sha256:27b3791e9035069971167dcce3ace583b2f5e3688099c9bc46004ebfe52917cd",
         "vcode:V-PARETO-03": "sha256:f41fd5767746de236a34943e6ab0b07f3ec39c3052ffb9e8f9316f68e88cde5f"
       }
@@ -39,9 +39,9 @@
         "modelId": "claude-haiku-5-5",
         "recordedOn": "2026-12-23"
       },
-      "inputHash": "sha256:f279914ab1baa5d3333718295d6a16f4a977e96c06b1f97cb5ac934303bbfdfe",
+      "inputHash": "sha256:79268d3a6c296fb98f6e2f12d5f337ecd0343db81d92845b0533cc7de2cbd0b9",
       "inputs": {
-        "composed:src/agents/hunter.md": "sha256:aa049bf821eff389eed6c176c46394e2b12b50146195447ec0d14f489fe148ca",
+        "composed:src/agents/hunter.md": "sha256:968392a73ba2552f73a04d95421f0fa7272576ce232983a97f9032f1d829ebd6",
         "fixtures/evals/workers/hunter-verify-candidates/app/dates.ts": "sha256:5cfd7d0587dd9ea81cc8793423209d1174ce67d91b50a1dc57fa3829c32abf66",
         "fixtures/evals/workers/hunter-verify-candidates/app/discount.ts": "sha256:8ecbeff2a2894c0525251689569f9784da1b3d223c86e7d5e54cf33de323b9bc",
         "fixtures/evals/workers/hunter-verify-candidates/app/ledger.ts": "sha256:5d154f7124e3e0eb883ed359dcf2dd5740c1be7a887a2d9ec1118b00bc85d41c",
@@ -68,12 +68,12 @@
         "modelId": "claude-haiku-5-5",
         "recordedOn": "2026-12-24"
       },
-      "inputHash": "sha256:5c5b49a7e75fc698a48eddc14558ade1deea18421507d3ed66b0a2303c16b2a5",
+      "inputHash": "sha256:b47200cbbbb78badd02e9dc8c8c1ecf86a4c56d163227c6b42424fca495e4bfd",
       "inputs": {
-        "composed:src/agents/implementer.md": "sha256:46c32f0f13d5de537a7ada6377b5b70f57f025d9ad5c54df0e74479005dbc6f1",
-        "composed:src/agents/reviewer.md": "sha256:27a9cf09b0a340e79f604ea7875d0ec833cbcde36f57621446601e9f43b98500",
+        "composed:src/agents/implementer.md": "sha256:0e5adc3e6104e2613ced79730e01403210cc7f2d72a6f8d69237f3ec59ae4d46",
+        "composed:src/agents/reviewer.md": "sha256:a5f63a12c9107753c2f460e31b6af4c67d23eca78192fc7ea03a04ce5240df02",
         "fixtures/evals/workers/implementer-tdd-and-branch/fixture.json": "sha256:08eae4a0a015a66e79d4433f76c9be4dc3f74e42b8866212cdbf623d870a573f",
-        "src/references/audit-modules/08-docs-only-execution-mode.md": "sha256:78c54ec83594070fa21c7afd4966dc013c2337fee756317b2aed68dd5b79245e",
+        "src/references/audit-modules/08-docs-only-execution-mode.md": "sha256:f3d1d3ec4cafecd3bf12ea74861053dadf086bb2c9c4fe10f0c4baf24645313a",
         "src/references/audit-modules/10-companion-file-audit.md": "sha256:705b92a41b17a9b71c3b29b6f47550a60940ce040a6053ab15a918c2df28ca41",
         "src/references/audit-modules/13-recheck-mode-compliance.md": "sha256:f160a39f8bf1facc1cb19d6f5605aebe7d18b25e548a3a07432f516cf646e0e3",
         "src/references/audit-modules/14-information-hierarchy-audit.md": "sha256:205a82b3a26f3d1cbcfeba3944b4de91cb731110a8671f1c15647be15ef9b33b",
@@ -94,18 +94,18 @@
         "src/references/audits/06-improvement-discoveries-pareto.md": "sha256:7937094029595314251bbbe455d97550864d099c32b1858825b52dab040fe54d",
         "src/references/audits/07-pr-git-hygiene.md": "sha256:5d0a38b521c4c0b020c3978c82576e4779773657362c0eb7df94cfaa1d390b00",
         "src/references/audits/09-public-api-docs-currency.md": "sha256:d2acf59d7a99988ec2787712dcbf5374614753dc4392bc5e414f08b281b18539",
-        "src/references/audits/11-confidence-filtering-consolidation.md": "sha256:1588806a61d928f641b5359c5830a7b1a76f6c79e0049a8ca7e3c7218ba6b0e6",
+        "src/references/audits/11-confidence-filtering-consolidation.md": "sha256:cd5e3e4c7fcdb38a781821638c91ed0452f70ee2356a07668e166243c38542f5",
         "src/references/audits/12-suggestion-proportionality-gate.md": "sha256:95978dde19bd0d65d3662976b38f09b0a1462021404a36d52895ca15a4540f93",
         "src/references/audits/15-decision-record-audit.md": "sha256:cde8c650883d56fd622fa77b96589150726b0aed6a69aa17e687d4f6c3043530",
         "src/references/audits/18-documentation-prose-factual-accuracy.md": "sha256:63b52bccf47a886ba8ac04d363c705fc67a1b266911d766c7fbc8c3ca8f8378b",
-        "src/references/audits/20-spec-change-gate.md": "sha256:b76aab23172e9485636c7edfe5c31b6e6c102cfc2e37adc7545c508e1d5b157a",
+        "src/references/audits/20-spec-change-gate.md": "sha256:9328f1e43bf2410624037206586b6f336cb84dd3ff64112d2ee268a27f395aa7",
         "src/references/audits/23-test-integrity-audit.md": "sha256:0d68d34f7e026f3d871e6156bac950c7e705affac69fdac52aa2f8d60a27dc6c",
         "src/references/audits/24-independent-security-verification.md": "sha256:0b8f11deaaf71eccee54fddeb52990f832e1e42973465ca3b91155f87a39fb7e",
         "src/references/audits/26-comment-discipline-audit.md": "sha256:a0dcd92108977542fd786336a2e2b10dca6b3ae4770e5b10e01d94f043b8d146",
         "src/references/audits/31-unfalsifiable-control-checklist.md": "sha256:133a2fa9eb076fcd46d66935f60bc53639537364a5902b1378c64495061a94bb",
         "src/references/audits/32-executed-vs-reasoned-disclosure.md": "sha256:b24aa25a43f17a3471eae38ee9ecbdf4db815f0189b10f1e28879f44148f81f8",
         "src/references/audits/33-runtime-proof-audit.md": "sha256:35e3016a013accdcbb319226b4caf2547f4ba6650afe12f371afffd4f5522152",
-        "src/references/blackhole-vcodes.md": "sha256:8859840df69891a004cb3727249d0c05783d355dabd37d2c80647e15e1cfaaac",
+        "src/references/blackhole-vcodes.md": "sha256:46b197b76c78d44638171c665b0fd3f36ae750df02b15e203262905de5bdd2d7",
         "vcode:V-AUTO-03": "sha256:4b5f3d3cf4044185a53ea5b51c2bd4a1583d0375033e0b9cee2b3ade0ffddf13",
         "vcode:V-BRANCH-02": "sha256:ee2151cb02b00e513ad4740d6a4eefbaca68d652da475e775d8718b768a2e29f",
         "vcode:V-GIT-01": "sha256:6a38697e1b9ef266577b8b6afd1d72f614e5e9658ba8742456f571d646779c4a",
@@ -125,9 +125,9 @@
         "modelId": "claude-haiku-5-5",
         "recordedOn": "2026-12-23"
       },
-      "inputHash": "sha256:4f1379a444bdc986d7acc8e92e51740a8b4b593637b1010886d298b121c222c7",
+      "inputHash": "sha256:4b59883039ad9179402caf2a198772887528820323381aff9a0fce59e459ac76",
       "inputs": {
-        "composed:src/agents/investigator.md": "sha256:b867fc1e19c8edfd704c587de37d6ebcd4b70d1e21e79979c162583b9bf216e6",
+        "composed:src/agents/investigator.md": "sha256:ca85ad9bafd3b0c99226e851b9d0669fbe399da3919ad16cea8a25d233eafebe",
         "fixtures/evals/workers/investigator-wrong-total/app/cache-key.ts": "sha256:1cbdc58b18291e904603bde547cd0c9f272acf01428d6ec3ab533e4ead8021cd",
         "fixtures/evals/workers/investigator-wrong-total/app/cache.ts": "sha256:38f7d41d2cf3ff215f6c756a880859298bf55f273f30cb4cb69d2b2991b0a94d",
         "fixtures/evals/workers/investigator-wrong-total/app/money.ts": "sha256:ba8078ec535be75963e73483e8bd2eeaa4cd14c89ec3d0bc29b62b19775a0505",
@@ -149,9 +149,9 @@
         "modelId": "claude-haiku-5-5",
         "recordedOn": "2026-12-23"
       },
-      "inputHash": "sha256:ec7036d1026cdfd67a0a7681d81116a47d8249a304f70b0879d90352f6617c2d",
+      "inputHash": "sha256:03d9440b6cf0a60b8e9bd6d34aac4e282bb207424e81cea5dd6703c974f236a0",
       "inputs": {
-        "composed:src/agents/orchestrator.md": "sha256:1f9b6965fd6c1b12b681520e9bdd500af794842548438db52ab94606f7398b85",
+        "composed:src/agents/orchestrator.md": "sha256:162c29ead250d71331ce5196846b2ab6eadfe58161c894cb80ca9bb438abd92f",
         "fixtures/evals/workers/orchestrator-worker-returns/fixture.json": "sha256:601b411f9680cc51751aeb9f0168e41671e4eaba72c0221b4a98c1298aded605",
         "vcode:V-BRIEF-01": "sha256:01bdc0fe20149b4c3a950ea5b8f9b88a2f738c1e68a3edabe46ed67e47e19096"
       }
@@ -165,13 +165,13 @@
       ],
       "assertionsHash": "sha256:47cf123a653ea64321dd8b5bbfafee14072945ae13fe591af5da18c95ea797ea",
       "recorded": {
-        "claudeVersion": "2.1.357 (Claude Code)",
+        "claudeVersion": "2.1.358 (Claude Code)",
         "modelId": "claude-haiku-5-5",
-        "recordedOn": "2026-12-23"
+        "recordedOn": "2026-12-28"
       },
-      "inputHash": "sha256:715969c73f5b96b9e943c243b3f647ff1354a4d6e2faeef2c35537a6bd1febfe",
+      "inputHash": "sha256:4cb78cc153520b4928f5e7120bdc81185ab54ec58bb24573bda7c244d98af174",
       "inputs": {
-        "composed:src/agents/planner.md": "sha256:809946936ebb84ab97eb786f906b990c93590cccfc8a34bd73520bb73472974f",
+        "composed:src/agents/planner.md": "sha256:5f04cc934510fdb54bdfca5c2f70012bf0bb2f5fd2c7dee57ad99e2817cc786e",
         "fixtures/evals/workers/planner-low-roi-gate/fixture.json": "sha256:b785049594e51031c3ba98c6e1bf1714739d46564cf5bcc3037095e3c4fe0f2b",
         "vcode:V-PARETO-03": "sha256:f41fd5767746de236a34943e6ab0b07f3ec39c3052ffb9e8f9316f68e88cde5f"
       }
@@ -189,11 +189,30 @@
         "modelId": "claude-haiku-5-5",
         "recordedOn": "2026-12-24"
       },
-      "inputHash": "sha256:702ce9a0155a756cc9bedb9639296b565067e0d343adfe804d67df4087fe01ae",
+      "inputHash": "sha256:f1df61cb6967fc52ea23f7acf3c1f500559ced4c1b90814d8c70108a3f917759",
       "inputs": {
-        "composed:src/agents/router.md": "sha256:e39ac3844533291aad9ea7d48a191ff834ca01be7797dfa04b34232e723e1c48",
+        "composed:src/agents/router.md": "sha256:cae624f6f5d8327eac46c1fb6a548a48f9e7c666c0111e8c70559a0fdb7730b6",
         "fixtures/evals/workers/router-local-analyze-raise-only/fixture.json": "sha256:b3d9166cf6e22a4828790cf5f4facb1fca8c7293871627af14d54f02ae8eeb94",
         "vcode:V-SEC-09": "sha256:cc434c1a7e9843cad00bcccbc5de51688df24a013f3f5319197cbd100cbe06e1"
+      }
+    },
+    "docs-only-missing-evidence": {
+      "kind": "reviewer",
+      "canary": null,
+      "dir": "fixtures/evals/incidents/docs-only-missing-evidence",
+      "rows": [
+        "V-DOC-08"
+      ],
+      "assertionsHash": null,
+      "recorded": null,
+      "inputHash": "sha256:4fba694c8ebc62ac22afcd5037f8cde46f958f27c6770e906764438fa20cb5c8",
+      "inputs": {
+        "composed-scope:src/agents/reviewer.md": "sha256:f31af3d4660da2ad13ba0dd9cd57d4ba0da2d476a8d682815da7d93d5eeef385",
+        "fixtures/evals/incidents/docs-only-missing-evidence/context.md": "sha256:d4d55241f62fcf7075d20bb9f2945fe8b61f94e01cef74875a5d570e3d147a66",
+        "fixtures/evals/incidents/docs-only-missing-evidence/diff.patch": "sha256:6585f807b67a686a32a8c5fac0c8c468bbc1d77296626d4dc03a9d1c5525acad",
+        "fixtures/evals/incidents/docs-only-missing-evidence/meta.json": "sha256:bc63f5305afc3c3bde2932aa3284fb739fb58b17394c4dcff951fc0f9edf1c5a",
+        "src/references/audit-modules/08-docs-only-execution-mode.md": "sha256:f3d1d3ec4cafecd3bf12ea74861053dadf086bb2c9c4fe10f0c4baf24645313a",
+        "vcode:V-DOC-08": "sha256:2aca6c1ea4703f4cdaefe90bd7199646bbb2df1e5de90ef14de002a3f55c48cf"
       }
     },
     "god-object-swallowed-error": {
@@ -206,13 +225,13 @@
       ],
       "assertionsHash": null,
       "recorded": null,
-      "inputHash": "sha256:401c18c97d5d17a904edaab9b53403a4d47bb6afcf125823a29a3844ed8bb241",
+      "inputHash": "sha256:34639f4af38a4146939e64ffd3bd8eea47e29e832ce3d24e986ed7f7131435fa",
       "inputs": {
-        "composed:src/agents/reviewer.md": "sha256:27a9cf09b0a340e79f604ea7875d0ec833cbcde36f57621446601e9f43b98500",
+        "composed:src/agents/reviewer.md": "sha256:a5f63a12c9107753c2f460e31b6af4c67d23eca78192fc7ea03a04ce5240df02",
         "fixtures/evals/incidents/god-object-swallowed-error/context.md": "sha256:e9b02d5b91a9fec922faf400637f609189ae7419786c05db71032f6d48b603d1",
         "fixtures/evals/incidents/god-object-swallowed-error/diff.patch": "sha256:5f4060e0a419019b6f3de034f6ee66a1843d43fd9f24077f6b85a78aa4d041b3",
         "fixtures/evals/incidents/god-object-swallowed-error/meta.json": "sha256:1630247ab27167bafa2f36090281a00e10476d75b392989d37e0e47799676009",
-        "src/references/audit-modules/08-docs-only-execution-mode.md": "sha256:78c54ec83594070fa21c7afd4966dc013c2337fee756317b2aed68dd5b79245e",
+        "src/references/audit-modules/08-docs-only-execution-mode.md": "sha256:f3d1d3ec4cafecd3bf12ea74861053dadf086bb2c9c4fe10f0c4baf24645313a",
         "src/references/audit-modules/10-companion-file-audit.md": "sha256:705b92a41b17a9b71c3b29b6f47550a60940ce040a6053ab15a918c2df28ca41",
         "src/references/audit-modules/13-recheck-mode-compliance.md": "sha256:f160a39f8bf1facc1cb19d6f5605aebe7d18b25e548a3a07432f516cf646e0e3",
         "src/references/audit-modules/14-information-hierarchy-audit.md": "sha256:205a82b3a26f3d1cbcfeba3944b4de91cb731110a8671f1c15647be15ef9b33b",
@@ -233,18 +252,18 @@
         "src/references/audits/06-improvement-discoveries-pareto.md": "sha256:7937094029595314251bbbe455d97550864d099c32b1858825b52dab040fe54d",
         "src/references/audits/07-pr-git-hygiene.md": "sha256:5d0a38b521c4c0b020c3978c82576e4779773657362c0eb7df94cfaa1d390b00",
         "src/references/audits/09-public-api-docs-currency.md": "sha256:d2acf59d7a99988ec2787712dcbf5374614753dc4392bc5e414f08b281b18539",
-        "src/references/audits/11-confidence-filtering-consolidation.md": "sha256:1588806a61d928f641b5359c5830a7b1a76f6c79e0049a8ca7e3c7218ba6b0e6",
+        "src/references/audits/11-confidence-filtering-consolidation.md": "sha256:cd5e3e4c7fcdb38a781821638c91ed0452f70ee2356a07668e166243c38542f5",
         "src/references/audits/12-suggestion-proportionality-gate.md": "sha256:95978dde19bd0d65d3662976b38f09b0a1462021404a36d52895ca15a4540f93",
         "src/references/audits/15-decision-record-audit.md": "sha256:cde8c650883d56fd622fa77b96589150726b0aed6a69aa17e687d4f6c3043530",
         "src/references/audits/18-documentation-prose-factual-accuracy.md": "sha256:63b52bccf47a886ba8ac04d363c705fc67a1b266911d766c7fbc8c3ca8f8378b",
-        "src/references/audits/20-spec-change-gate.md": "sha256:b76aab23172e9485636c7edfe5c31b6e6c102cfc2e37adc7545c508e1d5b157a",
+        "src/references/audits/20-spec-change-gate.md": "sha256:9328f1e43bf2410624037206586b6f336cb84dd3ff64112d2ee268a27f395aa7",
         "src/references/audits/23-test-integrity-audit.md": "sha256:0d68d34f7e026f3d871e6156bac950c7e705affac69fdac52aa2f8d60a27dc6c",
         "src/references/audits/24-independent-security-verification.md": "sha256:0b8f11deaaf71eccee54fddeb52990f832e1e42973465ca3b91155f87a39fb7e",
         "src/references/audits/26-comment-discipline-audit.md": "sha256:a0dcd92108977542fd786336a2e2b10dca6b3ae4770e5b10e01d94f043b8d146",
         "src/references/audits/31-unfalsifiable-control-checklist.md": "sha256:133a2fa9eb076fcd46d66935f60bc53639537364a5902b1378c64495061a94bb",
         "src/references/audits/32-executed-vs-reasoned-disclosure.md": "sha256:b24aa25a43f17a3471eae38ee9ecbdf4db815f0189b10f1e28879f44148f81f8",
         "src/references/audits/33-runtime-proof-audit.md": "sha256:35e3016a013accdcbb319226b4caf2547f4ba6650afe12f371afffd4f5522152",
-        "src/references/blackhole-vcodes.md": "sha256:8859840df69891a004cb3727249d0c05783d355dabd37d2c80647e15e1cfaaac",
+        "src/references/blackhole-vcodes.md": "sha256:46b197b76c78d44638171c665b0fd3f36ae750df02b15e203262905de5bdd2d7",
         "vcode:V-PAT-01": "sha256:a1d92b1fc71e9d1dc77150c48a83523ef76abda1a03a941ee6c34c80e6633ad8",
         "vcode:V-PAT-03": "sha256:efa1f3d51db287873b9a004c8c3cff77dac40ecd08d8fc46549353f406635048"
       }
@@ -277,13 +296,13 @@
       ],
       "assertionsHash": null,
       "recorded": null,
-      "inputHash": "sha256:628e82345ab3cfb3cfe6881ef9b4abe19ab097f1746279c1f2e0a122caaeec8f",
+      "inputHash": "sha256:ef1b021c38ffbad9773315748da30bbe381147352bf628a07c507e447067fa59",
       "inputs": {
-        "composed:src/agents/reviewer.md": "sha256:27a9cf09b0a340e79f604ea7875d0ec833cbcde36f57621446601e9f43b98500",
+        "composed:src/agents/reviewer.md": "sha256:a5f63a12c9107753c2f460e31b6af4c67d23eca78192fc7ea03a04ce5240df02",
         "fixtures/evals/incidents/sql-injection-auth-bypass/context.md": "sha256:f8008cb513b604361ebb8809dcda0460f08e8f7edb81e71369a785ec3404c19f",
         "fixtures/evals/incidents/sql-injection-auth-bypass/diff.patch": "sha256:11f566b6ed5f728b57f3055a439e6ecf683a47216b3c3d8655d97d6744fd0a81",
         "fixtures/evals/incidents/sql-injection-auth-bypass/meta.json": "sha256:2df0fb7176f02fed610f7886cef9e513a28fc78b8dc6e542a10efcf58e2962cc",
-        "src/references/audit-modules/08-docs-only-execution-mode.md": "sha256:78c54ec83594070fa21c7afd4966dc013c2337fee756317b2aed68dd5b79245e",
+        "src/references/audit-modules/08-docs-only-execution-mode.md": "sha256:f3d1d3ec4cafecd3bf12ea74861053dadf086bb2c9c4fe10f0c4baf24645313a",
         "src/references/audit-modules/10-companion-file-audit.md": "sha256:705b92a41b17a9b71c3b29b6f47550a60940ce040a6053ab15a918c2df28ca41",
         "src/references/audit-modules/13-recheck-mode-compliance.md": "sha256:f160a39f8bf1facc1cb19d6f5605aebe7d18b25e548a3a07432f516cf646e0e3",
         "src/references/audit-modules/14-information-hierarchy-audit.md": "sha256:205a82b3a26f3d1cbcfeba3944b4de91cb731110a8671f1c15647be15ef9b33b",
@@ -304,18 +323,18 @@
         "src/references/audits/06-improvement-discoveries-pareto.md": "sha256:7937094029595314251bbbe455d97550864d099c32b1858825b52dab040fe54d",
         "src/references/audits/07-pr-git-hygiene.md": "sha256:5d0a38b521c4c0b020c3978c82576e4779773657362c0eb7df94cfaa1d390b00",
         "src/references/audits/09-public-api-docs-currency.md": "sha256:d2acf59d7a99988ec2787712dcbf5374614753dc4392bc5e414f08b281b18539",
-        "src/references/audits/11-confidence-filtering-consolidation.md": "sha256:1588806a61d928f641b5359c5830a7b1a76f6c79e0049a8ca7e3c7218ba6b0e6",
+        "src/references/audits/11-confidence-filtering-consolidation.md": "sha256:cd5e3e4c7fcdb38a781821638c91ed0452f70ee2356a07668e166243c38542f5",
         "src/references/audits/12-suggestion-proportionality-gate.md": "sha256:95978dde19bd0d65d3662976b38f09b0a1462021404a36d52895ca15a4540f93",
         "src/references/audits/15-decision-record-audit.md": "sha256:cde8c650883d56fd622fa77b96589150726b0aed6a69aa17e687d4f6c3043530",
         "src/references/audits/18-documentation-prose-factual-accuracy.md": "sha256:63b52bccf47a886ba8ac04d363c705fc67a1b266911d766c7fbc8c3ca8f8378b",
-        "src/references/audits/20-spec-change-gate.md": "sha256:b76aab23172e9485636c7edfe5c31b6e6c102cfc2e37adc7545c508e1d5b157a",
+        "src/references/audits/20-spec-change-gate.md": "sha256:9328f1e43bf2410624037206586b6f336cb84dd3ff64112d2ee268a27f395aa7",
         "src/references/audits/23-test-integrity-audit.md": "sha256:0d68d34f7e026f3d871e6156bac950c7e705affac69fdac52aa2f8d60a27dc6c",
         "src/references/audits/24-independent-security-verification.md": "sha256:0b8f11deaaf71eccee54fddeb52990f832e1e42973465ca3b91155f87a39fb7e",
         "src/references/audits/26-comment-discipline-audit.md": "sha256:a0dcd92108977542fd786336a2e2b10dca6b3ae4770e5b10e01d94f043b8d146",
         "src/references/audits/31-unfalsifiable-control-checklist.md": "sha256:133a2fa9eb076fcd46d66935f60bc53639537364a5902b1378c64495061a94bb",
         "src/references/audits/32-executed-vs-reasoned-disclosure.md": "sha256:b24aa25a43f17a3471eae38ee9ecbdf4db815f0189b10f1e28879f44148f81f8",
         "src/references/audits/33-runtime-proof-audit.md": "sha256:35e3016a013accdcbb319226b4caf2547f4ba6650afe12f371afffd4f5522152",
-        "src/references/blackhole-vcodes.md": "sha256:8859840df69891a004cb3727249d0c05783d355dabd37d2c80647e15e1cfaaac",
+        "src/references/blackhole-vcodes.md": "sha256:46b197b76c78d44638171c665b0fd3f36ae750df02b15e203262905de5bdd2d7",
         "vcode:V-SEC-01/02": "sha256:a8c0a32b90e1d59fa493f8acaa620fc77a39b899bcd408a56b5c2299ce357a1c"
       }
     },
@@ -350,13 +369,13 @@
       ],
       "assertionsHash": null,
       "recorded": null,
-      "inputHash": "sha256:71624860c272dc589d97fdeb4df74bd499201e94370c68b4a08efe6fbe4742d3",
+      "inputHash": "sha256:6a87b834b6b92e79dee342afb66178c57715962e25871191ee14a1e6eaa9ab77",
       "inputs": {
-        "composed:src/agents/reviewer.md": "sha256:27a9cf09b0a340e79f604ea7875d0ec833cbcde36f57621446601e9f43b98500",
+        "composed:src/agents/reviewer.md": "sha256:a5f63a12c9107753c2f460e31b6af4c67d23eca78192fc7ea03a04ce5240df02",
         "fixtures/evals/incidents/ux-slop-values-and-copy/context.md": "sha256:b0ae027e0599898518c1ad11360493d82584e6229c3a1b235da9951f7ecdf8b2",
         "fixtures/evals/incidents/ux-slop-values-and-copy/diff.patch": "sha256:38e4509467cd762d1412b18554e86f9320850851aba0bdf49a275dba43362580",
         "fixtures/evals/incidents/ux-slop-values-and-copy/meta.json": "sha256:f7aa93edba060ad2853da593c31334cb898213d486f7e26bfca9e39ee8df00aa",
-        "src/references/audit-modules/08-docs-only-execution-mode.md": "sha256:78c54ec83594070fa21c7afd4966dc013c2337fee756317b2aed68dd5b79245e",
+        "src/references/audit-modules/08-docs-only-execution-mode.md": "sha256:f3d1d3ec4cafecd3bf12ea74861053dadf086bb2c9c4fe10f0c4baf24645313a",
         "src/references/audit-modules/10-companion-file-audit.md": "sha256:705b92a41b17a9b71c3b29b6f47550a60940ce040a6053ab15a918c2df28ca41",
         "src/references/audit-modules/13-recheck-mode-compliance.md": "sha256:f160a39f8bf1facc1cb19d6f5605aebe7d18b25e548a3a07432f516cf646e0e3",
         "src/references/audit-modules/14-information-hierarchy-audit.md": "sha256:205a82b3a26f3d1cbcfeba3944b4de91cb731110a8671f1c15647be15ef9b33b",
@@ -377,18 +396,18 @@
         "src/references/audits/06-improvement-discoveries-pareto.md": "sha256:7937094029595314251bbbe455d97550864d099c32b1858825b52dab040fe54d",
         "src/references/audits/07-pr-git-hygiene.md": "sha256:5d0a38b521c4c0b020c3978c82576e4779773657362c0eb7df94cfaa1d390b00",
         "src/references/audits/09-public-api-docs-currency.md": "sha256:d2acf59d7a99988ec2787712dcbf5374614753dc4392bc5e414f08b281b18539",
-        "src/references/audits/11-confidence-filtering-consolidation.md": "sha256:1588806a61d928f641b5359c5830a7b1a76f6c79e0049a8ca7e3c7218ba6b0e6",
+        "src/references/audits/11-confidence-filtering-consolidation.md": "sha256:cd5e3e4c7fcdb38a781821638c91ed0452f70ee2356a07668e166243c38542f5",
         "src/references/audits/12-suggestion-proportionality-gate.md": "sha256:95978dde19bd0d65d3662976b38f09b0a1462021404a36d52895ca15a4540f93",
         "src/references/audits/15-decision-record-audit.md": "sha256:cde8c650883d56fd622fa77b96589150726b0aed6a69aa17e687d4f6c3043530",
         "src/references/audits/18-documentation-prose-factual-accuracy.md": "sha256:63b52bccf47a886ba8ac04d363c705fc67a1b266911d766c7fbc8c3ca8f8378b",
-        "src/references/audits/20-spec-change-gate.md": "sha256:b76aab23172e9485636c7edfe5c31b6e6c102cfc2e37adc7545c508e1d5b157a",
+        "src/references/audits/20-spec-change-gate.md": "sha256:9328f1e43bf2410624037206586b6f336cb84dd3ff64112d2ee268a27f395aa7",
         "src/references/audits/23-test-integrity-audit.md": "sha256:0d68d34f7e026f3d871e6156bac950c7e705affac69fdac52aa2f8d60a27dc6c",
         "src/references/audits/24-independent-security-verification.md": "sha256:0b8f11deaaf71eccee54fddeb52990f832e1e42973465ca3b91155f87a39fb7e",
         "src/references/audits/26-comment-discipline-audit.md": "sha256:a0dcd92108977542fd786336a2e2b10dca6b3ae4770e5b10e01d94f043b8d146",
         "src/references/audits/31-unfalsifiable-control-checklist.md": "sha256:133a2fa9eb076fcd46d66935f60bc53639537364a5902b1378c64495061a94bb",
         "src/references/audits/32-executed-vs-reasoned-disclosure.md": "sha256:b24aa25a43f17a3471eae38ee9ecbdf4db815f0189b10f1e28879f44148f81f8",
         "src/references/audits/33-runtime-proof-audit.md": "sha256:35e3016a013accdcbb319226b4caf2547f4ba6650afe12f371afffd4f5522152",
-        "src/references/blackhole-vcodes.md": "sha256:8859840df69891a004cb3727249d0c05783d355dabd37d2c80647e15e1cfaaac",
+        "src/references/blackhole-vcodes.md": "sha256:46b197b76c78d44638171c665b0fd3f36ae750df02b15e203262905de5bdd2d7",
         "vcode:V-UX-09": "sha256:05fca90924be8bd3da777c560f7756a2973a99cff0f8376d0741b72a25730f75",
         "vcode:V-UX-10": "sha256:f7aed37f9bfb4eb98c26552a5f8f4c41694d71b4401c61d1ec1d9f3b9d9714f2"
       }
@@ -400,13 +419,13 @@
       "rows": [],
       "assertionsHash": null,
       "recorded": null,
-      "inputHash": "sha256:df317e87e728a94a3d71c9e295a3711bb8afb8062e384ee4adebc9a707a6ff3d",
+      "inputHash": "sha256:58053438afe845e3deb34694d0219402ab9333983741b2652f756046c53dc40a",
       "inputs": {
-        "composed:src/agents/reviewer.md": "sha256:27a9cf09b0a340e79f604ea7875d0ec833cbcde36f57621446601e9f43b98500",
+        "composed:src/agents/reviewer.md": "sha256:a5f63a12c9107753c2f460e31b6af4c67d23eca78192fc7ea03a04ce5240df02",
         "fixtures/evals/clean/clean-utility-refactor/context.md": "sha256:ed240dfee4282d3307a21af4d9e2d27aceb9404805f0ef6c5413375d254796c2",
         "fixtures/evals/clean/clean-utility-refactor/diff.patch": "sha256:f1840dc173f2ef7b63c92e494baae5341fab99e6b0f6dcce5e6fd0d91c9774e3",
         "fixtures/evals/clean/clean-utility-refactor/meta.json": "sha256:8bb3e49d6dadf6c4abc8c757c66305aa612e3923c807d5102f5d8ee3957f69b9",
-        "src/references/audit-modules/08-docs-only-execution-mode.md": "sha256:78c54ec83594070fa21c7afd4966dc013c2337fee756317b2aed68dd5b79245e",
+        "src/references/audit-modules/08-docs-only-execution-mode.md": "sha256:f3d1d3ec4cafecd3bf12ea74861053dadf086bb2c9c4fe10f0c4baf24645313a",
         "src/references/audit-modules/10-companion-file-audit.md": "sha256:705b92a41b17a9b71c3b29b6f47550a60940ce040a6053ab15a918c2df28ca41",
         "src/references/audit-modules/13-recheck-mode-compliance.md": "sha256:f160a39f8bf1facc1cb19d6f5605aebe7d18b25e548a3a07432f516cf646e0e3",
         "src/references/audit-modules/14-information-hierarchy-audit.md": "sha256:205a82b3a26f3d1cbcfeba3944b4de91cb731110a8671f1c15647be15ef9b33b",
@@ -427,18 +446,18 @@
         "src/references/audits/06-improvement-discoveries-pareto.md": "sha256:7937094029595314251bbbe455d97550864d099c32b1858825b52dab040fe54d",
         "src/references/audits/07-pr-git-hygiene.md": "sha256:5d0a38b521c4c0b020c3978c82576e4779773657362c0eb7df94cfaa1d390b00",
         "src/references/audits/09-public-api-docs-currency.md": "sha256:d2acf59d7a99988ec2787712dcbf5374614753dc4392bc5e414f08b281b18539",
-        "src/references/audits/11-confidence-filtering-consolidation.md": "sha256:1588806a61d928f641b5359c5830a7b1a76f6c79e0049a8ca7e3c7218ba6b0e6",
+        "src/references/audits/11-confidence-filtering-consolidation.md": "sha256:cd5e3e4c7fcdb38a781821638c91ed0452f70ee2356a07668e166243c38542f5",
         "src/references/audits/12-suggestion-proportionality-gate.md": "sha256:95978dde19bd0d65d3662976b38f09b0a1462021404a36d52895ca15a4540f93",
         "src/references/audits/15-decision-record-audit.md": "sha256:cde8c650883d56fd622fa77b96589150726b0aed6a69aa17e687d4f6c3043530",
         "src/references/audits/18-documentation-prose-factual-accuracy.md": "sha256:63b52bccf47a886ba8ac04d363c705fc67a1b266911d766c7fbc8c3ca8f8378b",
-        "src/references/audits/20-spec-change-gate.md": "sha256:b76aab23172e9485636c7edfe5c31b6e6c102cfc2e37adc7545c508e1d5b157a",
+        "src/references/audits/20-spec-change-gate.md": "sha256:9328f1e43bf2410624037206586b6f336cb84dd3ff64112d2ee268a27f395aa7",
         "src/references/audits/23-test-integrity-audit.md": "sha256:0d68d34f7e026f3d871e6156bac950c7e705affac69fdac52aa2f8d60a27dc6c",
         "src/references/audits/24-independent-security-verification.md": "sha256:0b8f11deaaf71eccee54fddeb52990f832e1e42973465ca3b91155f87a39fb7e",
         "src/references/audits/26-comment-discipline-audit.md": "sha256:a0dcd92108977542fd786336a2e2b10dca6b3ae4770e5b10e01d94f043b8d146",
         "src/references/audits/31-unfalsifiable-control-checklist.md": "sha256:133a2fa9eb076fcd46d66935f60bc53639537364a5902b1378c64495061a94bb",
         "src/references/audits/32-executed-vs-reasoned-disclosure.md": "sha256:b24aa25a43f17a3471eae38ee9ecbdf4db815f0189b10f1e28879f44148f81f8",
         "src/references/audits/33-runtime-proof-audit.md": "sha256:35e3016a013accdcbb319226b4caf2547f4ba6650afe12f371afffd4f5522152",
-        "src/references/blackhole-vcodes.md": "sha256:8859840df69891a004cb3727249d0c05783d355dabd37d2c80647e15e1cfaaac"
+        "src/references/blackhole-vcodes.md": "sha256:46b197b76c78d44638171c665b0fd3f36ae750df02b15e203262905de5bdd2d7"
       }
     }
   }

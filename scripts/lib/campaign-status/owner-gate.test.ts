@@ -16,6 +16,7 @@ import {
   type OwnerGatePr,
   type OwnerGateReader,
 } from './owner-gate.ts';
+import { OUTSIDE_AUTHOR } from '../author-trust.ts';
 import type { ForgePr } from '../forge-adapter/types.ts';
 import type { PendingDecision, WakeCardQuestion } from './pending-decisions.ts';
 import type { QueueIssue } from './types.ts';
@@ -133,6 +134,11 @@ describe('ownerGateDecisions', () => {
 });
 
 describe('ownerGateConfig and ownerGateLabelOf share one block lookup', () => {
+  test('a block of hold_labels alone configures no PR gate', () => {
+    expect(ownerGateConfig({ decisions: { owner_gate: { hold_labels: ['wait'] } } })).toBeNull();
+    expect(ownerGateConfig({ decisions: { owner_gate: { hold_labels: ['wait'], gate_workflow: 'CI' } } })).toHaveProperty('invalid');
+  });
+
   test('a block without approved_label is invalid for the gate yet still names its label', () => {
     const config = { decisions: { owner_gate: { pending_label: ' gate:pending ' } } };
     expect(ownerGateConfig(config)).toEqual({ invalid: 'decisions.owner_gate needs pending_label and approved_label' });
@@ -160,6 +166,15 @@ describe('blockedReturnDecisions', () => {
     const queue = { '40': { status: 'blocked', title: 'Gated', labels: ['gate:pending'] } } as Record<string, QueueIssue>;
     expect(blockedReturnDecisions(queue, [], NOW_ISO, 'gate:pending').map((d) => d.id)).toEqual(['BR-40']);
     expect(blockedReturnDecisions(queue, [], NOW_ISO)).toEqual([]);
+  });
+
+  test('an issue that waits for acceptance is let in by the owner, and no option lets the orchestrator promote it', () => {
+    const queue: Record<string, QueueIssue> = { '40': { status: 'blocked', title: 'Issue by someone', awaiting_acceptance: true, notes: OUTSIDE_AUTHOR } };
+    const [asked] = blockedReturnDecisions(queue, [], NOW_ISO);
+    expect(asked.question).toContain('#40 (Issue by someone) waits on you: filed by an outside account');
+    expect(asked.options.map((o) => o.label)).toEqual(['Leave it waiting', 'Let it in myself']);
+    expect(asked.recommended).toBe(0);
+    expect(asked.options.map((o) => o.consequence).join()).not.toContain('promotes');
   });
 
   test('an escalated or awaiting blocked item is asked; a parked or non-owner one is not', () => {

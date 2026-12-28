@@ -217,6 +217,10 @@ describe('prHolds', () => {
       expect(heldOf({ '7': approved(70), '8': entry({}) }, open, { config: batch })).toEqual([70]);
     });
 
+    test('an approved one does not wait for an issue the owner has not accepted', () => {
+      expect(heldOf({ '7': approved(70), '8': entry({ status: 'blocked', awaiting_acceptance: true }) }, open, { config: batch })).toEqual([]);
+    });
+
     test('none waits once every issue in scope is approved or done', () => {
       expect(heldOf({ '7': approved(70), '8': approved(80, { merge_after: [7] }), '9': entry({ status: 'merged' }) }, open, { config: batch })).toEqual([]);
     });

@@ -4,7 +4,7 @@ summary: "A path regenerated wholesale from the merged tree, with a blocking sta
 status: accepted
 review_trigger: "on a change to the V-STACK-02 overlap predicate, or a request to exempt another path from it"
 created: 2026-11-18
-last_updated: 2026-12-25
+last_updated: 2026-12-28
 related:
   - documentation/decisions/ADR-051-stacking-only-overlap-strategy.md
   - documentation/decisions/ADR-031-generate-documentation-index.md
@@ -267,3 +267,8 @@ All three scorers pick Option A unanimously, but the two critics' margins are be
   children have merged the parent. At merge time
   the rows resolve as a two-sided insertion, in ascending id order because both tables are sorted by id, and
   the later date wins (`merge-conflict-protocol.md` class 3).
+- **2026-12-28 - the assembled workflow file (#3421).** `workflows/campaign-chains.js` is built from the
+  parts in `workflows/src/campaign-chains/`, so every change to a part also changes it, and two PRs on
+  different parts would always share it. It joins `GENERATED_BUILD_PATHS` as a second file outside the
+  target trees, next to the root `SKILL.md`, under the terms of the 2026-11-26 amendment: the build
+  rewrites it wholesale and V-BUILD-01 fails when it is stale. A shared part stays an overlap.

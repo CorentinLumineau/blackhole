@@ -1,7 +1,7 @@
 // Target-branch check health evaluation and ignored-path walkback for the file-backed merge train.
 
 import type { CommitSummary } from '../forge-adapter/github-rest.ts';
-import { ciVerdict, readHeadChecks, type CiVerdict, type HeadChecksReader, type TargetHealthPolicy } from './ci-verdict.ts';
+import { REQUIRED_CHECKS_KEY, TARGET_REQUIRED_CHECKS_KEY, ciVerdict, readHeadChecks, type CiVerdict, type HeadChecksReader, type TargetHealthPolicy } from './ci-verdict.ts';
 import { MAX_TARGET_WALKBACK_COMMITS } from './merge-train-schema.ts';
 
 export type TargetBlock = { state: 'red' | 'pending' | 'unreadable'; reason: string };
@@ -17,7 +17,8 @@ export const targetHealthBlock = (branch: string, health: CiVerdict | Error, pol
   if (health.verdict === 'green') return null;
   if (policy === 'red_only' && health.verdict === 'pending' && !health.missing_config) return null;
   const names = health.verdict === 'red' ? health.failing : health.pending;
-  const config = health.missing_config ? ` (missing_config ${health.missing_config}: no required check ran on the tip)` : '';
+  const unmet = health.missing_config === TARGET_REQUIRED_CHECKS_KEY ? 'not every check it names ran on the tip' : 'no required check ran on the tip';
+  const config = health.missing_config ? ` (missing_config ${health.missing_config}: ${unmet})` : '';
   return { state: health.verdict, reason: `${branch} checks ${health.verdict}${names.length ? `: ${names.join(', ')}` : ''}${config}` };
 };
 
@@ -37,6 +38,8 @@ type TargetHealthQuery = {
   repo: string;
   branch: string;
   required: readonly string[];
+  /** `required` is the target's own list (`targetRequiredChecksFromConfig`): each of its names must be on the tip. */
+  targetOnly?: boolean;
   ignored: readonly string[];
   ignoredPaths?: readonly string[];
   gateWorkflows?: readonly string[];
@@ -45,19 +48,19 @@ type TargetHealthQuery = {
 
 const judgeTargetSha = (
   sha: string,
-  query: Pick<TargetHealthQuery, 'repo' | 'required' | 'ignored' | 'gateWorkflows' | 'clearsOnLaterSkip'>,
+  query: Pick<TargetHealthQuery, 'repo' | 'required' | 'targetOnly' | 'ignored' | 'gateWorkflows' | 'clearsOnLaterSkip'>,
   reader: HeadChecksReader,
 ): { verdict: CiVerdict; hasRequired: boolean } => {
-  const { repo, required, ignored, gateWorkflows = [], clearsOnLaterSkip } = query;
+  const { repo, required, targetOnly = false, ignored, gateWorkflows = [], clearsOnLaterSkip } = query;
   const checks = readHeadChecks(repo, sha, reader, { requiredChecks: required, gateWorkflows, ignoredChecks: ignored, clearsOnLaterSkip });
   const onTip = required.filter((name) => checks.some((c) => c.name === name));
-  if (onTip.length > 0 || required.length === 0) {
+  if (required.length === 0 || onTip.length === required.length || (onTip.length > 0 && !targetOnly)) {
     return { verdict: ciVerdict(checks, { requiredChecks: onTip, ignoredChecks: [...ignored] }), hasRequired: true };
   }
   const verdict = ciVerdict(checks, { requiredChecks: [...required], ignoredChecks: [...ignored] });
   return {
-    verdict: verdict.verdict === 'red' ? verdict : { ...verdict, verdict: 'pending', missing_config: 'merge_ready.required_checks' },
-    hasRequired: false,
+    verdict: verdict.verdict === 'red' ? verdict : { ...verdict, verdict: 'pending', missing_config: targetOnly ? TARGET_REQUIRED_CHECKS_KEY : REQUIRED_CHECKS_KEY },
+    hasRequired: onTip.length > 0,
   };
 };
 

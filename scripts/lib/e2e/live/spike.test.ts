@@ -1,4 +1,5 @@
 import { describe, expect, test } from 'bun:test';
+import { spawnSync } from 'child_process';
 import * as fs from 'fs';
 import * as path from 'path';
 import { withTempDir } from '../../test-fixtures.ts';
@@ -85,9 +86,30 @@ describe('spikePrintCommand', () => {
     const cmd = spikePrintCommand({ pluginDir: 'plugins/blackhole-claude', model: 'sonnet', maxBudgetUsd: 0.25 });
     expect(cmd).not.toContain('--bare');
     for (const flag of LIVE_ISOLATION_FLAGS.filter((f) => f.startsWith('--'))) expect(cmd).toContain(flag);
+    expect(cmd).toContain('PLUGIN="$PWD/plugins/blackhole-claude"');
     expect(cmd).toContain(`'${SPIKE_PROMPT}'`);
     expect(cmd).toContain('--plugin-dir "$PLUGIN"');
-    expect(cmd).toContain('spike --check spike-baseline.jsonl spike-plugin.jsonl');
+    expect(cmd).toContain('spike --check spike-baseline.jsonl spike-plugin.jsonl --plugin-dir "$PLUGIN"');
+  });
+
+  test('preserves absolute pluginDir without prepending $PWD/ and passes --plugin-dir to --check', () => {
+    const absPlugin = path.resolve('custom-plugin');
+    const cmd = spikePrintCommand({ pluginDir: absPlugin, model: 'sonnet', maxBudgetUsd: 0.25 });
+    expect(cmd).toContain(`PLUGIN="${absPlugin}"`);
+    expect(cmd).not.toContain(`$PWD/${absPlugin}`);
+    expect(cmd).not.toContain('$PWD//');
+    expect(cmd).toContain('spike --check spike-baseline.jsonl spike-plugin.jsonl --plugin-dir "$PLUGIN"');
+  });
+
+  test('the shell reads back a pluginDir with special characters unchanged', () => {
+    const special = 'a b$(echo RAN)`echo RAN`$HOME"c\\d\\$e';
+    for (const [pluginDir, expected] of [[`/opt/${special}`, `/opt/${special}`], [special, `${process.cwd()}/${special}`]]) {
+      const cmd = spikePrintCommand({ pluginDir, model: 'sonnet', maxBudgetUsd: 0.25 });
+      const assignment = cmd.split('\n').find((l) => l.startsWith('PLUGIN='))!.split('; ROOT=')[0];
+      const res = spawnSync('sh', ['-c', `${assignment}; printf %s "$PLUGIN"`], { encoding: 'utf8', env: { ...process.env, PWD: process.cwd() } });
+      expect(res.stderr).toBe('');
+      expect(res.stdout).toBe(expected);
+    }
   });
 
   test('shell-escapes single quotes in arguments', () => {
@@ -131,6 +153,34 @@ esac
         pass: false,
         reasons: ['host-leak', 'no-plugin-hook'],
       });
+    });
+  });
+
+  test('resolves a relative pluginDir before spawning claude in the temp sandbox', () => {
+    withTempDir('e2e-spike-rel', (tmp) => {
+      const stub = withStub(tmp, CLEAN_BASELINE, PLUGIN_STREAM);
+      const argsFile = path.join(tmp, 'claude-args.txt');
+      fs.writeFileSync(
+        path.join(tmp, 'bin', 'claude'),
+        `#!/bin/sh
+prev=""
+for a in "$@"; do
+  if [ "$prev" = "--plugin-dir" ]; then
+    printf '%s' "$a" > "${argsFile}"
+    [ -f "$a/hooks/hooks.json" ] && cat "${path.join(tmp, 'plugin.jsonl')}" || exit 1
+    exit 0
+  fi
+  prev="$a"
+done
+cat "${path.join(tmp, 'baseline.jsonl')}"
+`,
+        { mode: 0o755 },
+      );
+      const relPluginDir = path.relative(process.cwd(), stub.pluginDir);
+      expect(path.isAbsolute(relPluginDir)).toBe(false);
+      const verdict = runSpike({ pluginDir: relPluginDir, model: 'm', maxBudgetUsd: 0.25, baseEnv: stub.baseEnv });
+      expect(verdict).toEqual({ pass: true, reasons: [] });
+      expect(fs.readFileSync(argsFile, 'utf8')).toBe(path.resolve(relPluginDir));
     });
   });
 });

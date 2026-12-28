@@ -5,7 +5,7 @@ summary: "queue.json gains an optional root-level initiatives section (topic, st
 status: accepted
 review_trigger: "on a change to the initiatives schema or its guard rule, on a second state file for initiatives being proposed, or on the pilot comparison of issue-unit and milestone-unit waves"
 created: 2026-12-11
-last_updated: 2026-12-23
+last_updated: 2026-12-28
 related:
   - documentation/decisions/ADR-004-adaptive-phase-routing.md
 ---
@@ -71,19 +71,24 @@ a refused write; exit 2 for `--apply` without `--activate` (or the reverse), wit
 them, an empty `--topic`, or a `--topic` that renames an existing initiative. The CLI holds no sign-off logic.
 
 - **Candidates**: `ready` entries with no `initiative`/`milestone_id`, `pr`, `dispatch`, `park_kind`,
-  `in-progress:*`/`agent:*` label or hold. Other `ready` entries are `excluded` (`has-initiative`,
-  `has-pr`, `claimed`, `held`, `unmet-dependency`, `started-milestone`); a dependency on an open non-candidate excludes
-  transitively.
+  `in-progress:*` label or hold (an `agent:*` label is no claim, see § Post-acceptance amendments). Other `ready`
+  entries are `excluded` (`has-initiative`, `has-pr`, `claimed`, `held`, `unmet-dependency`, `started-milestone`); a
+  dependency on an open non-candidate excludes transitively.
 - **Topic**: `epic:<epic_parent>`, else `plan:<milestone_plan_id>`, else the `app:*` labels with the
-  `kind/*` labels. Pass 1 packs each topic by the group budgets alone (keeping singletons in their
-  topic so distinct explicit topics never merge); pass 2 joins topic-less issues by the `pr_sizing`
-  affinity weights. An issue with no `ac_count` or with `migration_slot: true` stays alone.
-- **Budget**: each multi-issue milestone passes `checkGroupPlan`, keeping `over-budget` findings only.
+  `kind/*` labels, else none. Two topics never share a milestone.
+- **Surface**: inside a topic, and among the issues without one, `groupBySurface` joins the issues whose narrowed
+  `touch_paths` overlap, that share an `area` label, that belong to one epic or milestone plan, or that depend on each
+  other inside one forge milestone. A join that would make a milestone wait on itself, through an issue between two of its
+  own, is refused. An issue with no `ac_count` or with `migration_slot: true` stays alone.
+- **Budget**: `max_loc`, `max_files` and `max_domains` end a milestone; its number of issues does not (`MILESTONE_BUDGETS`,
+  `sizingForInitiative`). Each multi-issue milestone passes `checkGroupPlan`, keeping `over-budget` findings only.
 - **Order**: summed stored `pareto.priority` descending, then summed effort, then lowest lead, with
   dependencies first; a cycle is emitted anyway and listed in `cycles`.
 - **Output**: `{candidates, milestones, excluded, cycles}`; a milestone is the `InitiativeMilestone`
   shape plus `topic`, `priority`, `effort`, `unscored`, `budget`. Exit 0 clean, 1 with a cycle or a
   budget finding, 2 on a usage error or unreadable queue.
+
+A `ready` entry carrying a label of `ownerHoldLabelsOf` is excluded as `held`, as one carrying the default park label is.
 
 A milestone that is not `pending`, or whose issues already carry its `milestone_id`, is started: a re-run
 never proposes its issues again (`started-milestone`) and new ids continue after the highest started one; a pending
@@ -101,7 +106,11 @@ unreadable `git ls-remote` fails the run; else `ForgeAdapter.claim(issue, lane)`
 `in-progress:<lane>` under the host lane (`--lane <name>`, `catchup.lane`, else `claude`, matching
 `agent_claim.py`'s `blackhole/` → `claude` mapping; `HELD` drops `claimed-elsewhere`, `CLOSED` drops `closed`).
 The host lane's own `agent:*` / `in-progress:*` labels (from `catchup.lane`, `--lane <name>`, or the legacy
-claude/blackhole fallback) are not held: they count as own through `ClaimGuard.ownLanes`. Claimed entries gain
+claude/blackhole fallback) are not held: they count as own through `ClaimGuard.ownLanes`. An entry nobody works on that waits for the owner (with the answered owner decisions applied, `readyHold` answers
+`owner` or a `blocked` entry's `waitReason` is an owner wait; or its issue carries a label of
+`ownerHoldLabelsOf`, by the queue or by the forge snapshot the claim reads) is listed under `held`: it is not
+claimed anew and stays in the milestone; a label or claim ref it already had is kept. The next claim run of the
+milestone takes it once it is free. Claimed entries gain
 `initiative` and `milestone_id`, the milestone becomes `in-flight`, each drop is logged in `dropped` and
 `issues` is never edited. The output lists each claimed issue's existing plan, design note and staged
 manifest under `reuse`. `--release` removes that host-lane `in-progress:<lane>` label (`--lane`, `catchup.lane`,
@@ -195,6 +204,28 @@ joins it with the queue. Example, after the first milestone shipped:
 
 ## Post-acceptance amendments
 
+- 2026-12-28 (#3190): the size checks refuse only a unit of two or more issues, by owner ruling. One issue is no longer
+  refused at the implement step because its plan is large; the overrun, the 12 plan tasks of the amendment below included,
+  stays an advisory at plan time. The splitting rule says that size alone never splits a single concern, and the refusal
+  asked for that split. Keeping the refusal and writing it into the splitting rule was the other option: it protects the
+  reviewer from a very large pull request, but its children cannot be reverted alone.
+- 2026-12-28 (#3926): an issue that waits for the owner is neither designed into a milestone nor claimed. The labels that
+  hold it come from one reader, `ownerHoldLabelsOf` (`decisions.owner_gate.pending_label` plus the new `hold_labels`),
+  shared by the wave plan, the design step and the claim; the claim reports such an issue under `held`, apart from
+  `dropped`, so the next claim run of the milestone takes it once the owner answered. `hold_labels` is separate because a repository may mark
+  issues that wait for a decision with another label than its pull requests carry.
+- 2026-12-28 (#3840): § Design step groups by surface, by owner ruling. Before, one label topic was packed five issues at a
+  time whether they shared a file or not, and issues without a topic joined on a shared path only when both were `xs` or `s`
+  and named the same file. Example: 12 `xs` issues on `web/list.tsx` were three milestones and are now one; two issues that
+  share only their labels are two. `max_criteria` rises from 12 to 60 for a milestone, because 12 criteria are four or five
+  issues, which is the old limit under another name. The later size checks (`wave-plan` R6, `group-check`, `plan-quality-gate
+  --budget`) use the same budgets for a claimed milestone of two or more issues, or they would refuse what the design
+  proposed; a lone issue keeps the limit of 12 plan tasks. Raising `max_issues` to 20 was the other option; it still cuts by
+  count.
+- 2026-12-28 (#3839): § Design step no longer excludes an issue for its `agent:*` label. That label routes an issue to a
+  lane and claims nothing, so a backlog that is routed first had no candidate. A milestone can therefore hold issues of
+  several lanes; `scripts/initiative-claim.ts` drops the foreign ones when it claims. A `--lane` filter in the design was
+  the other option: it needs new CLI surface for what the claim step already does.
 - 2026-12-23 (#2724): § Plan file. It reverses the second half of point 6 for a linked initiative only: the milestone's
   result is written in the pull request that ships it. The orchestrator is still the only writer of `queue.json`. The other
   option was to write the result on the default branch after the merge. It was rejected because it needs a push to a branch

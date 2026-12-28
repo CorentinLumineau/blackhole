@@ -6,6 +6,7 @@ import {
   countTasks,
   domainsOf,
   measurePlan,
+  planOverruns,
   splitTaskBreakdownBullets,
   unitLoc,
   type SizedMember,
@@ -71,17 +72,27 @@ describe('checkUnitSize pre-plan proxies', () => {
 });
 
 describe('checkUnitSize post-plan measures', () => {
-  test('a singleton with a plan past files, domains and tasks is refused on all three', () => {
-    const u = unit({ members: [{ issue: 1, size: 'xl' }], plan: { files: 13, domains: 4, tasks: 13 } });
-    expect(budgets(u)).toEqual(['max_files', 'max_domains', 'max_criteria']);
+  const wide = { files: 13, domains: 4, tasks: 13 };
+
+  test('one issue is never refused, whatever its plan measures', () => {
+    expect(budgets(unit({ members: [{ issue: 1, size: 'xl', ac_count: 99 }], plan: { files: 99, domains: 9, tasks: 99 } }))).toEqual([]);
+  });
+
+  test('a group with a plan past files, domains and tasks is refused on all three', () => {
+    expect(budgets(unit({ members: members(2, 'xs'), plan: wide }))).toEqual(['max_files', 'max_domains', 'max_criteria']);
+  });
+
+  test('planOverruns names what a plan exceeds, for one issue too', () => {
+    expect(planOverruns(wide, sizing).map((o) => [o.budget, o.actual])).toEqual([['max_files', 13], ['max_domains', 4], ['max_criteria', 13]]);
+    expect(planOverruns({ files: 12, domains: 3, tasks: 12 }, sizing)).toEqual([]);
   });
 
   test('a plan within budget passes', () => {
-    expect(budgets(unit({ members: [{ issue: 1 }], plan: { files: 12, domains: 3, tasks: 12 } }))).toEqual([]);
+    expect(budgets(unit({ members: members(2, 'xs'), plan: { files: 12, domains: 3, tasks: 12 } }))).toEqual([]);
   });
 
   test('a non-implement unit is not measured', () => {
-    expect(budgets(unit({ step: 'plan', members: [{ issue: 3 }], plan: { files: 99, domains: 1, tasks: 1 } }))).toEqual([]);
+    expect(budgets(unit({ step: 'plan', members: members(2, 'xs'), plan: { files: 99, domains: 1, tasks: 1 } }))).toEqual([]);
   });
 });
 

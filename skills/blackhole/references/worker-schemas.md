@@ -67,7 +67,7 @@ When `status: blocked`, `failing_checks` lists failed items:
 - `ac_mapping` — acceptance criteria mapped to tasks; sibling mechanical checks `critical_files_exist` / `mitigation_concrete` — Critical Files Glob-miss and Execution Strategy vague-mitigation (Standard track only, mercure `x-plan` parity, issue #459); all three computed by `bun run --cwd <repo_root> "${BLACKHOLE_PLUGIN_ROOT:-.agents/skills/blackhole}"/scripts/plan-quality-gate.ts --plan-file <path> --repo-root <repo_root>` (issue #716; `--repo-root` required as of issue #891), copied verbatim into `failing_checks`
 - `member_ac_mapping` — only on a plan carrying `## Issues` or the older `## Member Criteria` (group plans, `plan-template.md`): at least two members, each with at least one criterion (`#N.k:` or `AC<k>:`); added to the same CLI output. `scripts/group-check.ts` (members, criterion-to-test map, `## Group Size` budgets) is a separate CLI and never a `failing_checks` key
 - `ac_sweep_conflict` / `ac_sweep_scope` / `ac_facts_literal_bump` / `touch_paths_ssot_gap` — advisory-only plan-time heuristics (sweep/retain overlap, unscoped sweep AC, frozen `facts.ts` count, Touch-Paths SSOT gaps), printed by the same CLI under `advisories` when it finds any — `ADVISORY:` rows or Quick Track `## Touch-Paths Completeness Advisory`; never `failing_checks` (#575)
-- `plan_over_budget` — advisory-only: `plan-quality-gate.ts --budget` reports `plan_budget.over`, the fixed `PR_SIZING_BUDGETS` (`max_files`, `max_domains`, `max_criteria` as task count) the plan exceeds; an `ADVISORY:` row, never `failing_checks`
+- `plan_over_budget` — advisory-only: `plan-quality-gate.ts --budget` reports `plan_budget.over`, the budgets (`max_files`, `max_domains`, `max_criteria` as task count) the plan exceeds: the fixed `PR_SIZING_BUDGETS`, or those of its milestone when the queue entry carries an `initiative` (`sizingForIssue`); an `ADVISORY:` row, never `failing_checks`
 - `clarification_limit` — at most 2 `[NEEDS CLARIFICATION]` markers
 - `base_commit` — `plan_base_commit` stamped in frontmatter from `origin/<target_branch>` after fetch (must be an ancestor of `origin/<target_branch>`, never an unmerged local `HEAD`)
 - `design_pending_approval` — design track artifact produced at `plan_path`; blocked pending the
@@ -251,7 +251,7 @@ below).
 ## Plan Critic (fresh-context sub-invocation)
 
 A `planner` spawned to critique a plan it did not write (`orchestrator-dispatch.md` § Plan Critic). Critique-only, like the Design Track
-Critic: it writes no file, changes no state and spawns nothing. It reads the title and body of the issue (each issue of a group plan), the
+Critic: it writes no file, changes no state and spawns nothing. It reads the title and body of the issue (each issue of a group plan) with `scripts/issue-text.ts`, the
 plan file, and the repo at the plan's `plan_base_commit`; the planner's return and reasoning are not in its prompt. One pass, three lenses:
 
 | `lens` | What to report |
@@ -280,7 +280,8 @@ plan file, and the repo at the plan's `plan_base_commit`; the planner's return a
 | `severity` | `blocker` (built as written, the plan does the wrong thing) \| `major` (the implementer has to guess, or duplicates code) \| `nit`; stored in the ledger as `BLOCK`, `WARN` and `INFO` | yes |
 | `plan_section`, `evidence`, `note` | non-empty string; `evidence` quotes the plan or cites `path:line` | yes |
 
-An empty `findings` list means the plan holds. The record step (`orchestrator-dispatch.md` § Plan Critic) refuses any other shape; the
+When `scripts/issue-text.ts` prints no text of an issue, return `{"findings": [], "not_read": "<what it said>"}`: the audit did not run.
+Without `not_read`, an empty `findings` list means the plan holds. The record step (`orchestrator-dispatch.md` § Plan Critic) refuses any other shape; the
 SubagentStop hook accepts a critic return in place of the planner contract. A ledger row names the lens's V-code (`comprehension`
 `V-DOCFACT-01`, `implementation-readiness` `V-API-01`, `reuse` `V-INT-02`) but keeps the severity the critic gave, not the one of the V-code
 table: that table rates a defect in delivered code, the critic a gap in a plan.

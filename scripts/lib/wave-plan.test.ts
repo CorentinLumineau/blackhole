@@ -309,14 +309,8 @@ describe('checkProposal R6 oversized unit', () => {
   const over = { 'r#1': { files: 13, domains: 4, tasks: 13 } };
   const ctx = { sizing: PR_SIZING_DEFAULTS, plans: over };
 
-  test('a unit whose plan is over budget is refused at implement, naming R6 and the budget', () => {
-    const r = checkProposal(input(sized), { units: [unit(1, 'implement')] }, ctx);
-    expect(named(r, 'R6')).toEqual(['r#1', 'r#1', 'r#1']);
-    expect(r.violations.filter((v) => v.rule === 'R6').map((v) => v.message).join('\n')).toContain('max_files');
-  });
-
-  test('the same unit at the plan step is not judged', () => {
-    expect(rules(checkProposal(input(sized), { units: [unit(1, 'plan')] }, ctx))).not.toContain('R6');
+  test('one issue whose plan is over budget is not refused at implement', () => {
+    expect(rules(checkProposal(input(sized), { units: [unit(1, 'implement')] }, ctx))).not.toContain('R6');
   });
 
   test('a lone size:xl with no plan is not refused on its label', () => {
@@ -362,7 +356,7 @@ describe('checkProposal on a milestone unit', () => {
   const ctx = { sizing: PR_SIZING_DEFAULTS };
   const at = '2026-12-03T12:00:00.000Z';
 
-  test('a six-issue milestone is refused at implement on max_issues, allowed at plan', () => {
+  test('six issues without a claimed initiative are refused at implement on max_issues, allowed at plan', () => {
     const wide = milestoneInput(6);
     expect(rules(checkProposal(wide, { units: [unit(1, 'plan')] }, ctx))).not.toContain('R6');
     const staged = { ...wide, campaigns: [{ ...wide.campaigns[0], issues: Object.fromEntries(Object.entries(wide.campaigns[0].issues).map(([k, v]) => [k, { ...v, phase: 'plan' }])) }] };
@@ -400,15 +394,41 @@ describe('checkProposal on a milestone unit', () => {
 
 describe('checkProposal R6 per-initiative budget', () => {
   // A three-issue milestone unit led by #1; `tagged` sets the queue's initiative fields on every member.
-  const milestone = (tagged: boolean): WaveInput => {
-    const issues = Object.fromEntries([1, 2, 3].map((n) => [String(n), ready({ pareto: p(8, 5), ac_count: 2, size: 'size:s', ...(tagged ? { initiative: 'a', milestone_id: 'M1' } : {}) })]));
-    const initiatives: Record<string, Initiative> = { a: { topic: 't', status: 'active', milestones: [{ id: 'M1', issues: [1, 2, 3], status: 'pending' }] } };
+  const milestone = (tagged: boolean, members = [1, 2, 3]): WaveInput => {
+    const issues = Object.fromEntries(members.map((n) => [String(n), ready({ pareto: p(8, 5), ac_count: 2, size: 'size:s', ...(tagged ? { initiative: 'a', milestone_id: 'M1' } : {}) })]));
+    const initiatives: Record<string, Initiative> = { a: { topic: 't', status: 'active', milestones: [{ id: 'M1', issues: members, status: 'pending' }] } };
     return { ...input(issues), campaigns: [{ repo: 'r', issues, initiatives }] };
   };
   const sizingWith = (override: Record<string, number>) => ({ ...PR_SIZING_DEFAULTS, initiatives: { a: override } });
   const r6 = (sizing: typeof PR_SIZING_DEFAULTS, tagged: boolean, plans?: Record<string, { files: number; domains: number; tasks: number }>) =>
     checkProposal(milestone(tagged), { units: [unit(1, 'implement')] }, { sizing, plans }).violations.filter((v) => v.rule === 'R6').map((v) => v.message).join('\n');
   const wide = { 'r#1': { files: 14, domains: 1, tasks: 1 } };
+
+  test('a claimed milestone is held to its lines, not to its number of issues or criteria', () => {
+    const at = (count: number, tagged: boolean) =>
+      checkProposal(milestone(tagged, Array.from({ length: count }, (_, i) => i + 1)), { units: [unit(1, 'implement')] }, { sizing: PR_SIZING_DEFAULTS }).violations.filter((v) => v.rule === 'R6').map((v) => v.message).join('\n');
+    expect(at(7, true)).toBe('');
+    expect(at(7, false)).toContain('max_issues');
+    expect(at(7, false)).toContain('max_criteria');
+    expect(at(8, true)).toContain('max_loc');
+  });
+
+  test('a group whose plan is over budget is refused at implement, naming R6 and the budget, and not at the plan step', () => {
+    const plans = { 'r#1': { files: 13, domains: 4, tasks: 61 } };
+    const at = (step: string) => checkProposal(milestone(true), { units: [unit(1, step)] }, { sizing: PR_SIZING_DEFAULTS, plans });
+    expect(named(at('implement'), 'R6')).toEqual(['r#1', 'r#1', 'r#1']);
+    for (const budget of ['max_files', 'max_domains', 'max_criteria']) expect(r6(PR_SIZING_DEFAULTS, true, plans)).toContain(budget);
+    expect(rules(at('plan'))).not.toContain('R6');
+  });
+
+  test('a group may hold more plan tasks than the limit of one issue', () => {
+    expect(r6(PR_SIZING_DEFAULTS, true, { 'r#1': { files: 1, domains: 1, tasks: 13 } })).toBe('');
+  });
+
+  test('a milestone of one issue is not refused on its plan', () => {
+    const plans = { 'r#1': { files: 13, domains: 4, tasks: 13 } };
+    expect(rules(checkProposal(milestone(true, [1]), { units: [unit(1, 'implement')] }, { sizing: PR_SIZING_DEFAULTS, plans }))).not.toContain('R6');
+  });
 
   test('a tighter override refuses a unit the global budget accepts', () => {
     expect(r6(PR_SIZING_DEFAULTS, true)).not.toContain('max_issues');

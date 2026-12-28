@@ -118,6 +118,70 @@ describe('citationSuffix & activeConstraintsBullets (direct import)', () => {
   });
 });
 
+describe('constraint bullets that wrap onto more lines', () => {
+  const HEAD = '# Architecture\n\n## Active Constraints\n';
+
+  test('joins the continuation lines and ends a bullet at a blank line, another block or a fence', () => {
+    const doc = [
+      `${HEAD}- One rule that`,
+      '  wraps twice',
+      '  and ends here (ADR-001)',
+      '- Two (ADR-002)',
+      '',
+      'A paragraph.',
+      '- Three',
+      '  - Nested',
+      '- Four',
+      '* Other list',
+      '- Five',
+      '```',
+      'code',
+      '```',
+      '- Six',
+      '### Sub-heading',
+      '- Seven',
+      '',
+      '## Next',
+    ].join('\n');
+    expect(activeConstraintsBullets(doc)).toEqual([
+      '- One rule that wraps twice and ends here (ADR-001)',
+      '- Two (ADR-002)',
+      '- Three',
+      '- Nested',
+      '- Four',
+      '- Five',
+      '- Six',
+      '- Seven',
+    ]);
+  });
+
+  test.each(['Prose.', '---', '</details>', 'See also (ADR-002)'])('an unindented %j below a bullet stays out of it', (below) => {
+    const doc = `${HEAD}- Rule (ADR-001)\n${below}\n`;
+    expect(appendConstraintBulletIfAbsent(doc, '- Rule (ADR-001)').appended).toBe(false);
+    expect(appendConstraintBulletIfAbsent(doc, '- Other rule (ADR-002)').appended).toBe(true);
+  });
+
+  test.each(['2027. Then drop it', '> 10 items', '| pipe'])('a wrapped line that starts with %j stays in its bullet', (start) => {
+    const staged = `- Valid until\n  ${start} (ADR-009)`;
+    const once = appendConstraintBulletIfAbsent(HEAD, staged);
+    expect(appendConstraintBulletIfAbsent(once.content, staged).appended).toBe(false);
+  });
+
+  test('a citation on the second line counts as carried', () => {
+    const doc = `${HEAD}- A rule whose citation\n  stands below (ADR-026)\n`;
+    expect(appendConstraintBulletIfAbsent(doc, '- Reworded rule (ADR-026)').appended).toBe(false);
+    expect(appendConstraintBulletIfAbsent(doc, '- Another rule\n  that wraps (ADR-027)').appended).toBe(true);
+  });
+
+  test.each(['\n', '\r\n'])('an uncited two-line bullet carried twice is added once (%j)', (eol) => {
+    const staged = `- New rule that wraps${eol}  onto a second line`;
+    const once = appendConstraintBulletIfAbsent(HEAD.replaceAll('\n', eol), staged);
+    expect(once.appended).toBe(true);
+    expect(once.content).toContain(staged);
+    expect(appendConstraintBulletIfAbsent(once.content, staged)).toEqual({ content: once.content, appended: false });
+  });
+});
+
 describe('appendConstraintBulletIfAbsent (direct import)', () => {
   test('inserts under existing ## Active Constraints and deduplicates by citation suffix', () => {
     const doc = '# Architecture\n\n## Active Constraints\n- First rule (ADR-001)\n';

@@ -123,8 +123,9 @@ take the `Agent` fallback above. Never retry a refused `scriptPath`. The orchest
    foreground, once per milestone: `bun run scripts/initiative-claim.ts --initiative <id> --milestone <M> --campaign-dir <abs repo-root>/.blackhole`
    (`phase-plan.md` § Initiative milestone claim). The workflow never claims, since the claim writes `queue.json`.
    - Propose the unit to `check` with a `peer-claim` row in `skips` for each of its members the output does
-     not list as `claimed`, and for all of them on exit 1; the lowest member left is the lead. The receipt then
-     holds only what was claimed. A claimed issue outside the unit stays claimed for a later wave.
+     not list as `claimed`, and for all of them on exit 1; the lowest member left is the lead. Skip no member this
+     campaign claimed earlier (its entry names this `milestone_id`) that is dropped only for its own pull request or
+     branch (`phase-plan.md` § Initiative milestone claim). The receipt then holds only what this campaign claimed. A claimed issue outside the unit stays claimed for a later wave.
    - A milestone can appear as several units (`queue-dag.md` § Steps 4-5). One claim covers them all; each has its own lead, plan and pull request.
    - After `check`, run `bun run scripts/record-group.ts --campaign-dir <abs repo-root>/.blackhole` once, and act
      on its `changed` list (`queue-dag.md` `group_id`).

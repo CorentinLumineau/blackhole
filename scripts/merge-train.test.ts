@@ -99,6 +99,82 @@ describe('merge-train step', () => {
     fs.rmdirSync(dir);
   });
 
+  test('stops reading at the ready PR it merges: later PRs get no landing or readiness read that step (#3238)', () => {
+    writeQueue([{ pr: 1 }, { pr: 2 }, { pr: 3, status: 'blocked', last_reason: 'gate-failure' }, { pr: 4 }, { pr: 5, status: 'merged' }, { pr: 6, status: 'dropped' }, { pr: 7, last_class: 'stuck', last_reason: 'gate run absent' }]);
+    const h = harness();
+    const run = runStep(queuePath, h.deps) as Extract<StepRun, { exitCode: 0 }>;
+    expect(run.result.action).toBe('merged');
+    expect(run.result.pr).toBe(1);
+    expect(h.events.filter((e) => e.startsWith('readiness:'))).toEqual(['readiness:1']);
+    expect(h.events.filter((e) => e.startsWith('landing:'))).toEqual(['landing:1', 'landing:1']);
+    expect(run.result.classes).toEqual([
+      { pr: 1, class: 'ready', reason: 'gate passed' },
+      { pr: 2, class: 'waiting', reason: 'not read: #1 merges first' },
+      { pr: 3, class: 'blocked', reason: 'gate-failure' },
+      { pr: 4, class: 'waiting', reason: 'not read: #1 merges first' },
+      { pr: 7, class: 'stuck', reason: 'gate run absent' },
+    ]);
+    expect(entryOf(2).status).toBe('queued');
+    expect(entryOf(3).status).toBe('blocked');
+    // The next step reads from the front again and reaches #2.
+    const next = runStep(queuePath, h.deps) as Extract<StepRun, { exitCode: 0 }>;
+    expect(next.result.pr).toBe(2);
+  });
+
+  test('time in which a PR was not read does not count for its stuck report (#3918)', () => {
+    writeQueue([{ pr: 1 }, { pr: 2 }, { pr: 3, last_class: 'stuck', last_reason: 'gate run absent for 21 min', gate_absent_since: '2026-12-03T10:00:00.000Z' }]);
+    const h = harness();
+    const pending = { blocking_reasons: ['checks-pending'] };
+    h.state.readiness = { 1: readiness(1, pending), 2: readiness(2, pending), 3: readiness(3, { gate_run: 'absent' }) };
+    const stepAt = (minutes: number) => {
+      h.state.now = new Date(T0.getTime() + minutes * 60_000);
+      const run = runStep(queuePath, h.deps) as Extract<StepRun, { exitCode: 0 }>;
+      return run.result.classes.find((c) => c.pr === 2);
+    };
+    expect(stepAt(0)).toEqual({ pr: 2, class: 'waiting', reason: 'checks pending' });
+    expect(entryOf(2).gate_absent_since).toBe(T0.toISOString());
+    h.state.readiness[1] = readiness(1);
+    expect(stepAt(5)).toEqual({ pr: 2, class: 'waiting', reason: 'not read: #1 merges first' });
+    expect(entryOf(3).gate_absent_since).toBe('2026-12-03T10:00:00.000Z');
+    expect(stepAt(36)).toEqual({ pr: 2, class: 'waiting', reason: 'checks pending' });
+    expect(stepAt(57)).toEqual({ pr: 2, class: 'stuck', reason: 'checks pending for 21 min' });
+  });
+
+  test('a PR that is not read keeps a blocked class with its stored reason (#3918)', () => {
+    writeQueue([{ pr: 1 }, { pr: 2 }]);
+    const h = harness();
+    h.state.readiness = { 1: readiness(1, { blocking_reasons: ['checks-pending'] }), 2: readiness(2, { labels: ['needs-chef'] }) };
+    const classOf2 = () => (runStep(queuePath, h.deps) as Extract<StepRun, { exitCode: 0 }>).result.classes.find((c) => c.pr === 2);
+    expect(classOf2()).toEqual({ pr: 2, class: 'blocked', reason: 'needs-chef' });
+    expect(entryOf(2).status).toBe('queued');
+    h.state.readiness[1] = readiness(1);
+    expect(classOf2()).toEqual({ pr: 2, class: 'blocked', reason: 'needs-chef' });
+    expect(h.merged).toEqual([1]);
+    expect(entryOf(2).status).toBe('queued');
+  });
+
+  test('a held target reads the whole queue: nothing merges, so later PRs still reconcile (#3238)', () => {
+    writeQueue([{ pr: 1 }, { pr: 2 }]);
+    const h = harness();
+    h.state.target = { verdict: 'red', failing: ['verify main'], pending: [], ignored: [] };
+    h.state.landing[2] = MERGED;
+    const run = runStep(queuePath, h.deps) as Extract<StepRun, { exitCode: 0 }>;
+    expect(run.result.action).toBe('none');
+    expect(run.result.target).toBeDefined();
+    expect(h.targetReads).toHaveLength(1);
+    expect(h.events.filter((e) => e.startsWith('landing:'))).toEqual(['landing:1', 'landing:2']);
+    expect(run.result.classes).toEqual([{ pr: 1, class: 'ready', reason: 'gate passed' }]);
+    expect(entryOf(2).status).toBe('merged');
+  });
+
+  test('a ready retry of an expired block does not stop the reads: a fresh ready PR later in the queue goes first', () => {
+    writeQueue([{ pr: 1, status: 'blocked', last_reason: 'merge command exit 4', expiring_block_since: '2026-12-03T09:00:00.000Z' }, { pr: 2 }]);
+    const h = harness();
+    const run = runStep(queuePath, h.deps) as Extract<StepRun, { exitCode: 0 }>;
+    expect(h.events.filter((e) => e.startsWith('readiness:'))).toEqual(['readiness:1', 'readiness:2']);
+    expect(run.result.pr).toBe(2);
+  });
+
   test('a stuck PR is reported and skipped; the later ready PR merges in the same call', () => {
     writeQueue([{ pr: 1, gate_absent_since: '2026-12-03T10:00:00.000Z' }, { pr: 2 }]);
     const h = harness();
@@ -748,6 +824,23 @@ describe('makeDeps targetHealth', () => {
     } finally {
       spy.mockRestore();
     }
+  });
+
+  test('target_required_checks judges the tip: a red or a missing name holds it, a check of the pull request does not', () => {
+    const file = config({ merge_ready: { required_checks: ['unit'], target_required_checks: ['verify main', 'e2e main'] } });
+    const row = (name: string, conclusion: string) => ({ name, status: 'completed', conclusion });
+    const health = (rows: unknown[]) => {
+      const spy = mockApi(rows);
+      try {
+        return makeDeps(file).targetHealth('o/n', 'main');
+      } finally {
+        spy.mockRestore();
+      }
+    };
+    expect(health([row('verify main', 'success'), row('e2e main', 'success')])).toMatchObject({ verdict: 'green', pending: [], failing: [] });
+    expect(health([row('verify main', 'success'), row('e2e main', 'failure')])).toMatchObject({ verdict: 'red', failing: ['e2e main'] });
+    const missing = { verdict: 'pending', pending: ['e2e main'], missing_config: 'merge_ready.target_required_checks' };
+    expect(health([row('verify main', 'success'), row('unit', 'success')])).toMatchObject(missing);
   });
 
   test('required list non-empty with none present on the tip stays pending even when other gating checks passed (fail closed)', () => {

@@ -1,3 +1,5 @@
+import * as fs from 'fs';
+import * as path from 'path';
 import { describe, expect, test } from 'bun:test';
 import { read } from './checks/check-utils.ts';
 import {
@@ -10,7 +12,9 @@ import {
   findUsageRuntimeViolations,
   findUsageStopViolations,
   runChecks,
+  spawnSiteFiles,
 } from './checks/stop-mode.check.ts';
+import { makeTempDir } from './lib/fs.ts';
 
 // Issue #478 — stop mode: drain default + --abandon tier (#476 leg A).
 // V-STOP-01: pure invariant — no queue.json in-flight entry names a worker outside the
@@ -157,6 +161,51 @@ describe('checkUsageGateWiring() against the real src/ files', () => {
 
   test('the usage stop in the real phase-stop.md drains and never routes to --abandon', () => {
     expect(findUsageStopViolations(read('src/references/phase-stop.md'))).toEqual([]);
+  });
+
+  test('scans nested src/references/<subdir>/*.md files recursively (issue #3876)', () => {
+    const paths = spawnSiteFiles().map((f) => f.path);
+    expect(paths).toEqual([...paths].sort());
+    for (const nestedDir of ['audit-modules', 'audits', 'gate-modules', 'gates', 'hunt', 'planner-tracks']) {
+      expect(paths.some((p) => p.startsWith(`src/references/${nestedDir}/`) && p.endsWith('.md'))).toBe(true);
+    }
+
+    const tmp = makeTempDir('stop-mode-nested');
+    try {
+      const refsDir = path.join(tmp, 'src', 'references');
+      const nestedDir = path.join(refsDir, 'planner-tracks');
+      fs.mkdirSync(nestedDir, { recursive: true });
+      fs.writeFileSync(
+        path.join(nestedDir, '02-standard-track.md'),
+        'Intro.\n\nRun `bun run scripts/pace-gate.ts` before spawning.\n',
+        'utf-8',
+      );
+      const files = spawnSiteFiles(tmp);
+      expect(files.map((f) => f.path)).toEqual(['src/references/planner-tracks/02-standard-track.md']);
+      expect(findSpawnSitesMissingUsageGate(files)).toEqual([
+        'src/references/planner-tracks/02-standard-track.md: a block cites pace-gate.ts without usage-budget.ts',
+      ]);
+
+      // Seed the live top-level pattern sites into the temp fixture and verify checkUsageGateWiring
+      // fails specifically because of the nested file's missing usage-budget.ts citation.
+      for (const rel of [
+        'src/references/orchestrator-runtime.md',
+        'src/references/claude-code-native.md',
+        'src/references/project-thread-mode.md',
+        'src/references/phase-catchup.md',
+        'src/references/phase-stop.md',
+      ]) {
+        fs.writeFileSync(path.join(tmp, rel), read(rel), 'utf-8');
+      }
+      const res = checkUsageGateWiring(tmp);
+      expect(res.ok).toBe(false);
+      expect(res.id).toBe('V-STOP-03');
+      expect(res.detail).toContain(
+        'src/references/planner-tracks/02-standard-track.md: a block cites pace-gate.ts without usage-budget.ts',
+      );
+    } finally {
+      fs.rmSync(tmp, { recursive: true, force: true });
+    }
   });
 });
 
