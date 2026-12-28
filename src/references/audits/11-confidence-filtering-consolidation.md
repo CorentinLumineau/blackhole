@@ -1,6 +1,7 @@
 ---
 section: Confidence-Based Finding Filtering & Consolidation
 vcodes: []
+no_vcodes_reason: filters and consolidates findings originated by other audit modules; never raises its own
 ---
 ### Confidence-Based Finding Filtering & Consolidation
 *   **Confidence bands**: score every finding's **finding-confidence** (0-100; distinct from `route.confidence` used elsewhere in this repo — never conflate the two) and self-apply this policy before returning findings:

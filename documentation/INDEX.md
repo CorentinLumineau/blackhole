@@ -386,6 +386,7 @@
 | plans/plan-fix-review-a-pull-request-checked-out-for-review-runs-none-of-its-own-hooks.md | A pull request checked out for review runs none of its own hooks | plan | archived | on issue-close #3215 |
 | plans/plan-fix-review-a-recheck-verdict-that-is-misspelled-or-missing-is-refused-not-skippe.md | A recheck entry with an unknown or missing verdict is refused instead of skipped | plan | archived | on issue-close #3176 |
 | plans/plan-fix-review-catchup-merged-a-pr-whose-review-had-no-git-access-and-whose-medium-f.md | Reviewer/judge separation gates: refuse non-git reviewer agent types and author-closed MEDIUM+ findings at merge | plan | archived | on issue-close #2115 |
+| plans/plan-fix-review-the-blocking-checks-of-a-docs-only-pull-request-have-no-v-code-so-the.md | The blocking checks of a docs-only pull request get a V-code | plan | archived | on issue-close #3287 |
 | plans/plan-fix-review-the-planned-step-follows-an-answer-that-does-not-move-the-head.md | The planned step of a pull request follows a body fix or an owner answer that does not move its head | plan | archived | on issue-close #3188 |
 | plans/plan-fix-route-artifacts-say-why-a-staged-adr-is-refused-and-ignore-a-comment-after-i.md | fix(route-artifacts): say why a staged ADR is refused, and ignore a comment after its status | plan | archived | on issue-close #3022 |
 | plans/plan-fix-router-router-md-states-no-cap-on-rationale-but-record-route-refuses-one-ove.md | Single-source the router rationale 500-char cap: constant, router.md citation, campaign-chains ROUTE_SCHEMA maxLength (issue #2078) | plan | archived | on issue-close #2078 |
@@ -911,6 +912,7 @@
 | reviews/review-fix-review-catchup-merged-a-pr-whose-review-had-no-git-access-and-whose-medium-f.md | Review artifact for issue #2115 (LGTM) | review | current | on file change |
 | reviews/review-fix-review-followups-bind-owner-approval-to-its-pr-correct-pace-gate-docs.md | Review artifact for issue #1804 (LGTM) | review | current | on file change |
 | reviews/review-fix-review-no-script-writes-last-review-so-an-approved-pr-is-re-reviewed.md | Review artifact for issue #2628 (LGTM) | review | current | on file change |
+| reviews/review-fix-review-the-blocking-checks-of-a-docs-only-pull-request-have-no-v-code-so-the.md | Review artifact for issue #3287 (LGTM) | review | current | on file change |
 | reviews/review-fix-review-v-test-09-unmeasurable-for-hooks-reporting-accuracy.md | Review artifact for issue #787 (LGTM) | review | current | on file change |
 | reviews/review-fix-route-artifacts-say-why-a-staged-adr-is-refused-and-ignore-a-comment-after-i.md | Review artifact for issue #3022 (LGTM) | review | current | on file change |
 | reviews/review-fix-router-router-md-states-no-cap-on-rationale-but-record-route-refuses-one-ove.md | Review artifact for issue #2078 (LGTM) | review | current | on file change |
