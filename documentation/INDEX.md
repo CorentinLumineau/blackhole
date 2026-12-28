@@ -220,6 +220,7 @@
 | plans/plan-docs-lifecycle-no-shared-machine-readable-doc-contract-blackhole-side.md | Slice 1 of the doc contract (issue 1402): bundled contract, one loader, and every archive-predicate and lifecycle-key consumer wired to it | plan | archived | on issue-close #1402 |
 | plans/plan-docs-lifecycle-status-vocabularies-diverge-and-lifecycle-states-are-never-transi.md | Slice 1 of doc status lifecycle ownership: alias normalization at carry, plans archived in place with outcome implemented in the PR that closes their issue, a doc-health advisory for non-enum status, and the transition-owner contract (ADR-075) | plan | archived | on issue-close #1404 |
 | plans/plan-docs-map-each-t3-loop-prompt-to-a-hunt-kind-or-catchup-behaviour.md | Map each of the 10 T3 loop prompts to a plugin hunt kind, phase or script (or no equivalent) in the dev-process-skills reference doc (issue #2306) | plan | archived | on issue-close #2306 |
+| plans/plan-docs-merge-gate-pass-repo-root-to-both-merge-stacks-ts-merge-calls.md | docs(merge-gate): pass --repo-root to both merge-stacks.ts merge calls | plan | archived | on issue-close #3977 |
 | plans/plan-docs-merge-gate-show-that-every-merge-passes-the-one-gate-and-what-it-covers-wit.md | Every merge path runs the whole merge gate, and the gate says what it does not cover without branch protection | plan | archived | on issue-close #3210 |
 | plans/plan-docs-merge-gate-target-health-bullet-understates-the-fail-closed-missing-config.md | Reword the merge-gate Target health bullet to state the fail-closed missing_config rule for a tip with none of the required checks present. | plan | archived | on issue-close #2140 |
 | plans/plan-docs-phase-review-mirror-reviewer-agent-and-the-recheck-clears-closure-checklist.md | Mirror --reviewer-agent and the recheck-clears-closure checklist item into phase-review and three aggregate-invocation docs | plan | archived | on issue-close #2125 |
@@ -772,6 +773,7 @@
 | reviews/review-docs-lifecycle-mercure-adr-frontmatter-classified-ambiguous-by-blackhole.md | Review artifact for issue #1398 (LGTM) | review | current | on file change |
 | reviews/review-docs-lifecycle-summary-key-required-by-blackhole-absent-from-mercure-blackhole-s.md | Review artifact for issue #1403 (LGTM) | review | current | on file change |
 | reviews/review-docs-map-each-t3-loop-prompt-to-a-hunt-kind-or-catchup-behaviour.md | Review artifact for issue #2306 (LGTM) | review | current | on file change |
+| reviews/review-docs-merge-gate-pass-repo-root-to-both-merge-stacks-ts-merge-calls.md | Review artifact for issue #3977 (LGTM) | review | current | on file change |
 | reviews/review-docs-merge-gate-show-that-every-merge-passes-the-one-gate-and-what-it-covers-wit.md | Review artifact for issue #3210 (LGTM) | review | current | on file change |
 | reviews/review-docs-merge-gate-target-health-bullet-understates-the-fail-closed-missing-config.md | Review artifact for issue #2140 (LGTM) | review | current | on file change |
 | reviews/review-docs-phase-review-name-record-route-ts-attempt-in-the-no-route-recovery-steps.md | Review artifact for issue #2630 (LGTM) | review | current | on file change |
