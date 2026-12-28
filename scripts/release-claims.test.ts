@@ -102,6 +102,17 @@ describe('runReleaseClaims', () => {
     expect(f.calls).toEqual([]);
   });
 
+  test.each([
+    ['outsider', false],
+    ['helper', true],
+  ])('a fork PR by %s that closes the issue keeps the claim: %p', async (login, kept) => {
+    write({ claim_labels: [L], trusted_authors: ['helper'] }, [12]);
+    const f = fake({ [L]: [issue(12, L)] }, [{ ...pr(50, 'Closes #12'), headRepoIsFork: true, author: { login }, authorAssociation: 'NONE' }]);
+    const report = await runReleaseClaims(['--campaign-dir', dir], { adapter: f.adapter });
+    expect(report.kept.map((k) => k.pr)).toEqual(kept ? [50] : []);
+    expect(report.released.map((r) => r.issue)).toEqual(kept ? [] : [12]);
+  });
+
   test('--issues leaves an unnamed ready or blocked entry untouched', async () => {
     write({ claim_labels: [L] }, [12, 13], 'ready');
     const f = fake({ [L]: [issue(12, L), issue(13, L)] }, []);

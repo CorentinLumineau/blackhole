@@ -191,6 +191,19 @@ describe('scripts/backlog-hygiene.ts', () => {
     expect(result.reportLine).toMatch(/^Backlog hygiene: released 1, closed 0, relabelled 1, held 0, unresolved 1/);
   });
 
+  test.each([
+    ['NONE', true],
+    ['MEMBER', false],
+  ])('a fork PR whose author reads as %s: the expired claim is released: %p', async (association, released) => {
+    const fake = makeFakeForge({
+      issues: [makeIssue(1, { labels: [{ name: 'in-progress:claude' }] })],
+      prs: [{ number: 9, title: 'p', body: 'Closes #1', headRefName: 'patch-1', headRepoIsFork: true, author: { login: 'someone' }, state: 'OPEN', mergedAt: null }],
+    });
+    fake.adapter.associationReader = () => async () => association;
+    await runHygiene(dir, { adapter: fake.adapter, now: NOW, peers: soloPeers });
+    expect(fake.writes.some((w) => w.op === 'release')).toBe(released);
+  });
+
   test('run aborts stale-claim release fail-closed when peers are unreadable', async () => {
     const fake = makeFakeForge({
       issues: [makeIssue(1, { title: 'feat: thing', labels: [{ name: 'in-progress:claude' }] })],

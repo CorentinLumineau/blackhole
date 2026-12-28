@@ -47,7 +47,29 @@ const makePr = (number: number, extra: Partial<ForgePr> = {}): ForgePr => ({
   ...extra,
 });
 
+/** Fork pull requests that close issue 1, and whether each keeps its claim. */
+const FORK_PRS: [string, Partial<ForgePr>, boolean][] = [
+  ['an account without access', { authorAssociation: 'NONE' }, false],
+  ['an account with write access', { authorAssociation: 'COLLABORATOR' }, true],
+  ['a login listed in trusted_authors', { authorAssociation: 'NONE', author: { login: 'helper' } }, true],
+  ['an author who could not be read', { author: { login: 'stranger' }, associationUnread: true }, true],
+];
+const forkPr = (extra: Partial<ForgePr>): ForgePr => makePr(9, { body: 'Closes #1', headRefName: 'patch-1', headRepoIsFork: true, updatedAt: FRESH_TIME, ...extra });
+
 describe('findStaleOwnClaims', () => {
+  test.each(FORK_PRS)('a fork PR by %s holds an expired claim: %#', (_name, extra, holds) => {
+    const res = findStaleOwnClaims({
+      issues: [makeIssue(1, { labels: [{ name: 'in-progress:claude' }] })],
+      prs: [forkPr(extra)],
+      queue: null,
+      now: NOW,
+      leaseHours: 24,
+      trusted: new Set(['helper']),
+    });
+    expect(res.release.map((r) => r.issue)).toEqual(holds ? [] : [1]);
+    expect(res.held.map((h) => h.reason)).toEqual(holds ? ['open-pr'] : []);
+  });
+
   test('releases an own-lane stale claim using legacy claude/blackhole pair when no lane configured', () => {
     const issues = [
       makeIssue(1, { labels: [{ name: 'in-progress:claude' }] }),
@@ -702,6 +724,17 @@ describe('planStateLabels', () => {
     });
     expect(res.changes).toEqual([]);
     expect(res.held).toEqual([{ issue: 1, reason: 'open-pr' }]);
+  });
+
+  test.each(FORK_PRS)('7b: queue merged, a fork PR by %s holds the claim: %#', (_name, extra, holds) => {
+    const res = plan({
+      issues: [makeIssue(1, { labels: lbl(CLAIM) })],
+      prs: [forkPr(extra)],
+      queue: queueOf({ '1': { status: 'merged' } }),
+      trusted: new Set(['helper']),
+    });
+    expect(res.changes).toEqual(holds ? [] : [{ issue: 1, add: [], remove: [CLAIM] }]);
+    expect(res.held).toEqual(holds ? [{ issue: 1, reason: 'open-pr' }] : []);
   });
 
   test('8: queue merged, issue open, no PR: held while fresh, removed once stale', () => {

@@ -1,4 +1,5 @@
 import { closedIssues } from './campaign-status/merged.ts';
+import { mayHoldClaim, withForkAuthors } from './author-trust.ts';
 import type { ForgeAdapter, ForgePr } from './forge-adapter/types.ts';
 
 // Releases the contract claim labels (`config.claim_labels`) a campaign leaves behind when it
@@ -42,18 +43,19 @@ export type ClaimReleaseReport = {
 /**
  * `issues` are the campaign's own issue numbers; `labels` the configured claim labels. Each member
  * of `issues` that carries a label and has no open linking PR loses the label and gets one comment.
- * A member with an open linking PR is kept: the PR is the work in flight. A forge error on one
+ * A member with an open linking PR is kept: the PR is the work in flight, unless it is an outside one (`mayHoldClaim`). A forge error on one
  * member lands in `failed` and the pass goes on, so the report always covers every member reached.
  */
 export async function releaseClaimLabels(
-  adapter: Pick<ForgeAdapter, 'issueList' | 'prList' | 'labelRemove' | 'issueComment'>,
+  adapter: Pick<ForgeAdapter, 'issueList' | 'prList' | 'labelRemove' | 'issueComment' | 'associationReader'>,
   issues: number[],
   labels: string[],
+  trusted: ReadonlySet<string> = new Set(),
 ): Promise<ClaimReleaseReport> {
   const report: ClaimReleaseReport = { released: [], kept: [], failed: [] };
   if (labels.length === 0 || issues.length === 0) return report;
   const own = new Set(issues);
-  const prs = (await adapter.prList({ state: 'open', limit: 200 })).filter((p) => p.state === 'OPEN');
+  const prs = (await withForkAuthors(adapter, await adapter.prList({ state: 'open', limit: 200 }), trusted)).filter((p) => mayHoldClaim(p, trusted));
   for (const label of labels) {
     const claimed = (await adapter.issueList({ state: 'open', labels: [label] })).filter((i) => own.has(i.number));
     for (const { number } of claimed) {

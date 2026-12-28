@@ -1,6 +1,7 @@
 import * as fs from 'fs';
 import * as path from 'path';
 import { parseFlags, unknownFlagKeys } from './lib/argv-flags.ts';
+import { readTrustedAuthors } from './lib/author-trust.ts';
 import { claimAdapter, loadClaimConfig, resolveCampaignDir, runClaimCli, UsageError } from './lib/claim-cli.ts';
 import { DISPATCHED_STATUSES, releaseClaimLabels, type ClaimReleaseReport } from './lib/claim-release.ts';
 import type { ForgeAdapter } from './lib/forge-adapter/types.ts';
@@ -45,7 +46,7 @@ export async function runReleaseClaims(argv: string[], opts: { adapter?: ForgeAd
   const issues = [...new Set([...dispatched, ...named])];
 
   const adapter = claimAdapter(campaignDir, config, configPath, 'read', opts.adapter);
-  return releaseClaimLabels(adapter, issues, labels);
+  return releaseClaimLabels(adapter, issues, labels, readTrustedAuthors(config));
 }
 
 /** 1 when any claim release failed, so the caller sees a partial pass. */

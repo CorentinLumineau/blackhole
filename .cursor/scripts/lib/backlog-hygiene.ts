@@ -1,7 +1,7 @@
 import type { CampaignScope } from '../forge-scope.ts';
 import { issueMatchesScope } from '../forge-scope.ts';
 import { acceptanceItems } from './acceptance-criteria.ts';
-import { isTextHeld, withAssociations } from './author-trust.ts';
+import { isTextHeld, mayHoldClaim, withAssociations } from './author-trust.ts';
 import { DONE_STATUSES } from './campaign-status/queue.ts';
 import type { QueueJson } from './campaign-status/types.ts';
 import { linkedIssues, prLinksIssue } from './claim-release.ts';
@@ -35,6 +35,8 @@ export type FindStaleClaimsInput = {
   now: number;
   peerClaims?: Record<string, string>;
   peersUnreadable?: boolean;
+  /** `trusted_authors`: a fork pull request of another outside account holds no claim (`mayHoldClaim`). */
+  trusted?: ReadonlySet<string>;
 };
 
 export type FindStaleClaimsResult = {
@@ -142,7 +144,7 @@ export function readAppLabelMap(config: { issue_labels?: unknown }): Record<stri
 export function findStaleOwnClaims(input: FindStaleClaimsInput): FindStaleClaimsResult {
   const own = ownLanes(input.lane);
   const leaseHours = input.leaseHours ?? DEFAULT_CLAIM_LEASE_HOURS;
-  const openPrs = input.prs.filter((p) => p.state === 'OPEN');
+  const holdingPrs = input.prs.filter((p) => mayHoldClaim(p, input.trusted));
   const wouldRelease: StaleClaimCandidate[] = [];
   const held: Array<{ issue: number; lane: string; reason: string }> = [];
 
@@ -162,11 +164,11 @@ export function findStaleOwnClaims(input: FindStaleClaimsInput): FindStaleClaims
         held.push({ issue: issue.number, lane, reason: 'peer-claimed' });
         continue;
       }
-      if (openPrs.some((p) => prLinksIssue(p, issue.number))) {
+      if (holdingPrs.some((p) => prLinksIssue(p, issue.number))) {
         held.push({ issue: issue.number, lane, reason: 'open-pr' });
         continue;
       }
-      const activityAt = latestClosingPrActivity(openPrs, issue.number);
+      const activityAt = latestClosingPrActivity(holdingPrs, issue.number, input.trusted);
       if (!isClaimStale({ updatedAt: issue.updatedAt, activityAt, now: input.now, leaseHours })) {
         held.push({ issue: issue.number, lane, reason: 'live' });
         continue;
@@ -715,6 +717,8 @@ export type PlanStateLabelsInput = {
   now: number;
   peerClaims?: Record<string, string>;
   peersUnreadable?: boolean;
+  /** As in `FindStaleClaimsInput`. */
+  trusted?: ReadonlySet<string>;
   /** Row counts at which a list read is taken as truncated; the forge gives no truncation signal. */
   issueLimit?: number;
   prLimit?: number;
@@ -759,6 +763,7 @@ export function planStateLabels(input: PlanStateLabelsInput): StateLabelPlan {
   if (input.prLimit !== undefined && openPrs.length >= input.prLimit) {
     return { changes: [], held: [], abortedReason: 'open pr list incomplete' };
   }
+  const holdingPrs = openPrs.filter((p) => mayHoldClaim(p, input.trusted));
 
   const leaseHours = input.leaseHours ?? DEFAULT_CLAIM_LEASE_HOURS;
   const own = new Set<string>(ownLanes(input.lane));
@@ -798,11 +803,11 @@ export function planStateLabels(input: PlanStateLabelsInput): StateLabelPlan {
           }
         }
       } else if (DONE_STATUSES.includes(status ?? '') && carried.length > 0) {
-        if (openPrs.some((p) => prLinksIssue(p, issue.number))) holdReason = 'open-pr';
+        if (holdingPrs.some((p) => prLinksIssue(p, issue.number))) holdReason = 'open-pr';
         else if (
           !isClaimStale({
             updatedAt: issue.updatedAt,
-            activityAt: latestClosingPrActivity(openPrs, issue.number),
+            activityAt: latestClosingPrActivity(holdingPrs, issue.number, input.trusted),
             now: input.now,
             leaseHours,
           })

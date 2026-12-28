@@ -122,6 +122,19 @@ export async function withAssociations<T extends Authored>(
   return out;
 }
 
+/** The pull requests with the association of each open fork author the forge row does not state, for `mayHoldClaim`. */
+export async function withForkAuthors(adapter: Pick<ForgeAdapter, 'associationReader'>, prs: ForgePr[], trusted: ReadonlySet<string>): Promise<ForgePr[]> {
+  const forks = prs.filter((p) => p.state === 'OPEN' && p.headRepoIsFork === true);
+  const read = new Map((await withAssociations(forks, adapter.associationReader?.(), trusted, () => {})).map((p) => [p.number, p] as const));
+  return prs.map((p) => read.get(p.number) ?? p);
+}
+
+/**
+ * Whether an open pull request can keep a claim from being released: not an outside one (`isOutsidePr`). One whose author
+ * could not be read still does, because a failed read is no reason to take a claim off.
+ */
+export const mayHoldClaim = (pr: ForgePr, trusted?: ReadonlySet<string>): boolean => pr.state === 'OPEN' && (pr.associationUnread === true || !isOutsidePr(pr, trusted));
+
 const PLAIN_LOGIN = /^[\w.-]{1,64}(?:\[bot\])?$/;
 
 /** The issue with nothing its author wrote: what the queue holds until the owner accepts it. The title names the author, so the status page can still show it. */
