@@ -1,8 +1,9 @@
 import * as fs from 'fs';
 import { readJsonFile } from './fs.ts';
+import { isObject } from './worker-json/predicates.ts';
 
 // Manifest loading (shape guard) and per-entry field validation for the carry step.
-// Strictly acyclic (`carry-staged-artifacts.ts` -> here -> `fs.ts`).
+// Strictly acyclic (`carry-staged-artifacts.ts` -> here -> `fs.ts`, `worker-json/predicates.ts`).
 
 export type ManifestEntry = {
   route: string;
@@ -76,7 +77,7 @@ export const validateEntries = (
   const skipped: SkippedEntry[] = [];
 
   entries.forEach((raw, index) => {
-    const entry = (raw ?? {}) as Record<string, unknown>;
+    const entry: Record<string, unknown> = isObject(raw) ? raw : {};
     const missing = REQUIRED_FIELDS.filter((field) => {
       if (field === 'sub_mode') return !(field in entry); // sub_mode may be null but must be present
       const value = entry[field];

@@ -9,6 +9,7 @@ import {
   AGENT_FRONTMATTER_POLICY,
   AGENT_TOOL_POLICY_DENY_MATRIX,
   checkAgentFrontmatter,
+  checkAgentToolPolicy,
   runChecks,
   validateAgentEffortFrontmatter,
   validateAgentToolPolicyFrontmatter,
@@ -86,6 +87,25 @@ disallowedTools: [Write]`;
     const errors = validateAgentToolPolicyFrontmatter('implementer.md', fmBody, null);
     expect(errors.length).toBeGreaterThan(0);
     expect(errors.some((e) => e.includes('must NOT have disallowedTools'))).toBe(true);
+  });
+
+  test('fail: unlisted agent file (expected === undefined) fails closed with missing matrix row error', () => {
+    const fmBody = `name: newagent
+description: Unlisted agent`;
+    expect(validateAgentToolPolicyFrontmatter('newagent.md', fmBody, AGENT_TOOL_POLICY_DENY_MATRIX['newagent.md'])).toEqual([
+      'newagent.md: no row in agents.check.ts AGENT_TOOL_POLICY_DENY_MATRIX',
+    ]);
+  });
+
+  test('fail: V-TOOLS-01 fails closed on an agents dir containing an agent missing from AGENT_TOOL_POLICY_DENY_MATRIX', () => {
+    withTempDir('agents-tool-policy-', (dir) => {
+      fs.writeFileSync(path.join(dir, 'newagent.md'), '---\nname: newagent\ndescription: fixture\n---\nbody\n');
+      expect(checkAgentToolPolicy(dir)).toEqual({
+        id: 'V-TOOLS-01',
+        ok: false,
+        detail: 'newagent.md: no row in agents.check.ts AGENT_TOOL_POLICY_DENY_MATRIX',
+      });
+    });
   });
 });
 

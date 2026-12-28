@@ -95,6 +95,15 @@ describe('findGamedChanges allows', () => {
     ['a number in a source file named after coverage', [{ path: 'scripts/coverage.test.ts', del: ['  { line: 3 },'], add: ['  { line: 1 },'] }]],
     ['a new per-file coverage floor', [{ path: 'coverage-baseline.json', add: ['  "src/b.ts": 90,'] }]],
     ['a deleted fixture', [{ path: 'fixtures/x.json', status: 'D' }]],
+    [
+      'deleted or edited test-named fixtures',
+      [
+        { path: 'fixtures/sample.test.ts', status: 'D' },
+        { path: 'tests/fixtures/helper.test.ts', del: ['  expect(a).toBe(1);'], add: ["test.skip('x', f)"] },
+        { path: 'tests/fixtures/a_test.py', status: 'D' },
+        { path: 'fixtures/test_a.py', del: ['assert x == 1'], add: ['@pytest.mark.skip'] },
+      ],
+    ],
     ['a retitled test and a commented skip', [{ path: 'a.test.ts', del: ["test('should assert x', f)"], add: ["test('verifies x', f)", "// test.skip('y')"] }]],
     ['a raised coverage baseline', [{ path: 'coverage-baseline.json', del: ['"lines": 80,'], add: ['"lines": 85,'] }]],
     ['a non-floor entry removed from a coverage baseline', [{ path: 'e2e/coverage-baseline.json', del: ['  "script:a",'] }]],

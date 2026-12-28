@@ -37,7 +37,7 @@ for_each_kind() {
 # so an add-then-remove across commits is caught too. gitleaks skips a file whose name ends with a backslash, without a word.
 check_names() {
   FILES=$(git log --name-only --format= "$@" $RANGE) || exit 4
-  if printf '%s\n' "$FILES" | grep -qE '(^|/)\.gitleaks(ignore|\.toml)$'; then
+  if printf '%s\n' "$FILES" | grep -qE '(^|/)\.gitleaks(ignore|\.toml)$|^"(.*/)?\.gitleaks(ignore|\.toml)"$'; then
     echo "refused: the range adds or modifies .gitleaksignore or .gitleaks.toml" >&2
     exit 1
   fi

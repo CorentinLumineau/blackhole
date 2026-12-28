@@ -1412,6 +1412,35 @@ describe('status --summary (the launch summary)', () => {
     expect(row(capped, 'pacing').value).toContain('override: --parallel-max');
     expect(fs.readFileSync(path.join(dir, 'config.json')).equals(configBefore)).toBe(true);
   });
+
+  test('--mode catchup --floor pins the floor so the Budget row reports STOP-CAMPAIGN, matching usage-budget.ts --pinned-floor (#3814)', () => {
+    const dir = tempCampaign({ catchup: { weekly_target_pct: 90 } });
+    const nowS = 1_800_000_000;
+    const usageFile = path.join(dir, 'usage-pinned-floor.json');
+    fs.writeFileSync(usageFile, JSON.stringify({
+      plan: 'max',
+      read_at: nowS,
+      windows: [{ name: 'seven_day', used_pct: 40, resets_at: nowS + 100 * 3600 }],
+    }));
+
+    const pinned = summaryJson(dir, '--mode', 'catchup', '--floor', '40', '--usage-file', usageFile, '--now', String(nowS));
+    expect(row(pinned, 'budget').value).toStartWith('STOP-CAMPAIGN ·');
+    expect(row(pinned, 'budget').value).not.toContain('PACE-WAIT');
+    expect(row(pinned, 'budget').consequence).toContain('drains and stops');
+
+    const gate = Bun.spawnSync({
+      cmd: ['bun', 'run', 'scripts/usage-budget.ts', '--floor', '40', '--pinned-floor', '--config', path.join(dir, 'config.json'), '--usage-file', usageFile, '--now', String(nowS)],
+      cwd: root,
+      env: hermeticEnv(),
+      stdout: 'pipe',
+      stderr: 'pipe',
+    });
+    expect(gate.exitCode).toBe(0);
+    expect(JSON.parse(gate.stdout.toString()).verdict).toBe('STOP-CAMPAIGN');
+
+    const rising = summaryJson(dir, '--mode', 'catchup', '--usage-file', usageFile, '--now', String(nowS));
+    expect(row(rising, 'budget').value).toStartWith('PACE-WAIT ·');
+  });
   const NOW_S = '1763026200';
   const runContext = (host: string, questions: string) => ({ context: { host: { value: host } }, route: { question_channel: questions } });
 
