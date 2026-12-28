@@ -1,4 +1,4 @@
-import { describe, expect, test } from 'bun:test';
+import { describe, expect, spyOn, test } from 'bun:test';
 import * as fs from 'fs';
 import * as path from 'path';
 import { parseFrontmatterFields, parseMdFrontmatter } from './lib/build/content.ts';
@@ -39,6 +39,26 @@ describe('stage-document plan', () => {
       expect(carried.skippedEntries).toEqual([]);
       expect(carried.carriedPaths).toContain(out.target_path);
       expect(landedPlan(root, 7)).toBe(path.join(root, out.target_path));
+    });
+  });
+
+  test('a null entry in the manifest of this or another issue throws nowhere, and the valid entry is still used', () => {
+    withRepo({ '.blackhole/plans/issue-7.md': PLAN }, ({ root, stage }) => {
+      const manifest = (issue: number): string => path.join(root, `.blackhole/staged/${issue}/manifest.json`);
+      const first = stage('plan', '--issue', '7');
+      const { entries } = loadManifest(manifest(7))!;
+      fs.writeFileSync(manifest(7), JSON.stringify({ issue: 7, updated_at: NOW, entries: [null, ...entries] }));
+      fs.mkdirSync(path.dirname(manifest(8)), { recursive: true });
+      fs.writeFileSync(manifest(8), JSON.stringify({ issue: 8, updated_at: NOW, entries: [null] }));
+      const stderr = spyOn(console, 'error').mockImplementation(() => {});
+      try {
+        expect(stage('plan', '--issue', '7')).toEqual({ ...first, entry: 'kept' });
+        fs.rmSync(manifest(7));
+        expect(stage('plan', '--issue', '7')).toEqual(first);
+        expect(stderr).toHaveBeenCalledWith(`${manifest(8)}: refused entries[0]: not an object`);
+      } finally {
+        stderr.mockRestore();
+      }
     });
   });
 

@@ -1,4 +1,4 @@
-import { describe, expect, test } from 'bun:test';
+import { describe, expect, spyOn, test } from 'bun:test';
 import * as fs from 'fs';
 import * as path from 'path';
 import { withTempDir } from './test-fixtures.ts';
@@ -49,6 +49,27 @@ describe('parseManifestFile (direct import)', () => {
       const noEntries = path.join(dir, 'no-entries.json');
       fs.writeFileSync(noEntries, JSON.stringify({ issue: 1, updated_at: 'x' }));
       expect(() => parseManifestFile(noEntries)).toThrow(/got an object with no entries array/);
+    });
+  });
+});
+
+describe('parseManifestFile with an entry that is not an object', () => {
+  test('names the index on stderr, keeps the other entries in place and leaves the bad one to validateEntries', () => {
+    withTempDir('carry-manifest-refused', (dir) => {
+      const file = path.join(dir, 'manifest.json');
+      const good = { route: 'plan' };
+      fs.writeFileSync(file, JSON.stringify({ issue: 1, updated_at: 'x', entries: [null, good, 'text', []] }));
+      const stderr = spyOn(console, 'error').mockImplementation(() => {});
+      try {
+        const manifest = parseManifestFile(file)!;
+        expect(stderr.mock.calls.map(([line]) => line)).toEqual(
+          [0, 2, 3].map((index) => `${file}: refused entries[${index}]: not an object`),
+        );
+        expect(manifest.entries as unknown[]).toEqual([{}, good, {}, {}]);
+        expect(validateEntries(manifest.entries).skipped.map((s) => s.index)).toEqual([0, 1, 2, 3]);
+      } finally {
+        stderr.mockRestore();
+      }
     });
   });
 });

@@ -1,4 +1,4 @@
-import { describe, expect, test } from 'bun:test';
+import { describe, expect, spyOn, test } from 'bun:test';
 import type { Manifest } from './carry-staged-artifacts.ts';
 import * as fs from 'fs';
 import * as path from 'path';
@@ -360,6 +360,21 @@ describe('evaluateCampaignDispatch', () => {
           docsGovernance: false,
           manifest: null,
         });
+      },
+    );
+  });
+
+  test('a null entry in the staged manifest throws nowhere and the valid plan entry counts', () => {
+    withCampaign(
+      { 'findings-ledger.json': ledger({}), 'staged/7/manifest.json': { issue: 7, updated_at: 'x', entries: [null, planEntry] } },
+      (dir) => {
+        const stderr = spyOn(console, 'error').mockImplementation(() => {});
+        try {
+          expect(evaluateCampaignDispatch(dir, 7).reasons).not.toContain('route "plan" has no staged manifest entry');
+          expect(stderr).toHaveBeenCalledWith(expect.stringContaining('refused entries[0]: not an object'));
+        } finally {
+          stderr.mockRestore();
+        }
       },
     );
   });

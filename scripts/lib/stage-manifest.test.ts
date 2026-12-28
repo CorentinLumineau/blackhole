@@ -127,6 +127,21 @@ describe('waiveManifestEntries', () => {
     });
   });
 
+  test('a null entry throws nowhere and the valid entry gets the reason', () => {
+    withTempDir('stage-manifest', (dir) => {
+      const p = path.join(dir, 'manifest.json');
+      fs.writeFileSync(p, JSON.stringify({ issue: 7, updated_at: 'x', entries: [null, entry()] }));
+      const stderr = spyOn(console, 'error').mockImplementation(() => {});
+      try {
+        waiveManifestEntries(p, 7, 'superseded');
+        expect(stderr).toHaveBeenCalledWith(`${p}: refused entries[0]: not an object`);
+      } finally {
+        stderr.mockRestore();
+      }
+      expect(read(p).entries[1]).toEqual(entry({ waiver_reason: 'superseded' }));
+    });
+  });
+
   test('refuses a blank reason, a missing manifest and another issue', () => {
     withTempDir('stage-manifest', (dir) => {
       const p = path.join(dir, 'manifest.json');

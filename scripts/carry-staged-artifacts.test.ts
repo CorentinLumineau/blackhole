@@ -233,12 +233,11 @@ describe('carry-staged-artifacts CLI — --staging-root (issue #760)', () => {
     }
   });
 
-  test('a manifest whose every entry is malformed carries nothing and exits 1 — distinguishable from the absent-manifest case', async () => {
-    const manifest = {
-      issue: 1,
-      updated_at: '2026-08-06T18:00:00.000Z',
-      entries: [{ route: 'plan', sub_mode: null, produced_by: 'planner', declared_at: 'x' }], // missing staged_path/target_path/target_kind
-    };
+  test.each([
+    ['misses required fields', { route: 'plan', sub_mode: null, produced_by: 'planner', declared_at: 'x' }],
+    ['is null', null],
+  ])('a manifest whose every entry %s carries nothing and exits 1 — distinguishable from the absent-manifest case', async (_, entry) => {
+    const manifest = { issue: 1, updated_at: '2026-08-06T18:00:00.000Z', entries: [entry] };
     const manifestPath = path.join(dir, 'manifest.json');
     fs.writeFileSync(manifestPath, JSON.stringify(manifest));
 

@@ -46,6 +46,10 @@ const REQUIRED_FIELDS = [
  * `readJsonFile` covers the zero-byte/unparseable case once existence is confirmed, closing the
  * `jq empty` pitfall documented at `blackhole-state.md` § Write protocol (never conflate the two
  * — a failed staging write must not be silently read as "nothing staged").
+ *
+ * An entry that is not an object is refused on stderr and becomes `{}`: every reader may then read a
+ * field of it, the other entries keep their index, and `validateEntries` still skips it, so a carry
+ * of nothing else keeps failing.
  */
 export const parseManifestFile = (manifestPath: string): Manifest | null => {
   if (!fs.existsSync(manifestPath)) return null;
@@ -63,7 +67,13 @@ export const parseManifestFile = (manifestPath: string): Manifest | null => {
         `(blackhole-state.md § Staging), got ${shape === 'object' ? 'an object with no entries array' : shape}`,
     );
   }
-  return parsed as Manifest;
+  const manifest = parsed as Manifest;
+  const entries = manifest.entries.map((entry: unknown, index) => {
+    if (isObject(entry)) return entry as ManifestEntry;
+    console.error(`${manifestPath}: refused entries[${index}]: not an object`);
+    return {} as ManifestEntry;
+  });
+  return { ...manifest, entries };
 };
 
 /**
