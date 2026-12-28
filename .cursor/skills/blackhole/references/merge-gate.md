@@ -202,7 +202,7 @@ multi-PR operation. Compute the merge order and execute sequentially:
    mid-batch as earlier PRs merge), then run the normal `phase-loop.md` § Merge protocol for that
    one PR (merge method per `merge-risk.md`; `phase-loop.md` steps 1-2 may be satisfied by § 9's batch verdict when opted in), then persist `queue.json` (`status: merged`, `refreshed_at` bump)
    **before** moving to the next issue in the order. Before each merge, read the check verdict of
-   `target_branch`'s tip (`scripts/ci-verdict.ts`) and stop the sweep when it is red, pending or
+   `target_branch`'s tip (`scripts/ci-verdict.ts --target`) and stop the sweep when it is red, pending or
    unreadable: individually green PRs can turn the target red together, and the next merge must not
    stack on a red base.
 4. If the merged PR had open stacked children, run step 4.6's recovery (§ 7) for each of them
@@ -240,7 +240,7 @@ for the lock, the classification (ready, waiting, stuck, blocked) and the state 
 - **Target health**: before the write-ahead `merging` persist, `step` reads the check verdict of
   `target_branch`'s tip (the `ci-verdict.ts` selection, with the tip's workflow runs when a check did not pass; a cancelled `workflow_dispatch` run cannot be proved replaced and stays red; `ignored_checks` applies as for PR readiness; `required_checks` applies only for the
   names that ran on the tip, since a pull_request-only check such as `pr-lint` never runs there, and
-  a tip where none of them ran is pending with `missing_config`, failing closed whatever else is green, unless a gating check there is red). When `merge_ready.ignored_paths` is set and no required check ran on the tip (and no check there is red), `evaluateTargetHealth` walks back through up to 10 consecutive commits touching only `ignored_paths` to judge the last non-ignored commit (failing closed on red checks, truncated file lists, non-ignored files, or unreadable reads). Under `merge_ready.target_health_policy: "strict"` (default) only green lets the merge proceed; under `"red_only"`, `pending` is allowed while `red`, `unreadable` and a `pending` with `missing_config` (a required check that never ran on the tip) still hold every
+  a tip where none of them ran is pending with `missing_config`, failing closed whatever else is green, unless a gating check there is red). With `merge_ready.target_required_checks` set, that list judges the tip instead and every name in it counts: one that is not on the tip makes it pending with `missing_config`. When `merge_ready.ignored_paths` is set and no required check ran on the tip (and no check there is red), `evaluateTargetHealth` walks back through up to 10 consecutive commits touching only `ignored_paths` to judge the last non-ignored commit (failing closed on red checks, truncated file lists, non-ignored files, or unreadable reads). Under `merge_ready.target_health_policy: "strict"` (default) only green lets the merge proceed; under `"red_only"`, `pending` is allowed while `red`, `unreadable` and a `pending` with `missing_config` (a required check that never ran on the tip) still hold every
   ready PR `queued` and return `action: none` with `target: {branch, state, reason}`, where `state`
   is `red`, `pending` or `unreadable`. A later call merges once the target clears.
 - **Gates `step` enforces**: an open, mergeable PR that is not a draft (a draft waits); every gate workflow passing; no failed or pending

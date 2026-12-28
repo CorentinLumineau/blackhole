@@ -5,8 +5,8 @@ import {
   cancelledClearsOnLaterSkipFromConfig,
   ignoredChecksFromConfig,
   ignoredPathsFromConfig,
-  requiredChecksFromConfig,
   targetHealthPolicyFromConfig,
+  targetRequiredChecksFromConfig,
   type CiVerdict,
   type TargetHealthPolicy,
 } from './lib/merge-gate/ci-verdict.ts';
@@ -275,7 +275,7 @@ export const makeDeps = (configPath: string): StepDeps => {
   if (owner === null || 'invalid' in owner || !primaryWorkflow) {
     throw new Error(owner && 'invalid' in owner ? owner.invalid : 'config decisions.owner_gate with gate_workflow is required');
   }
-  const required = requiredChecksFromConfig(config);
+  const { names: required, targetOnly } = targetRequiredChecksFromConfig(config);
   const ignored = ignoredChecksFromConfig(config);
   const clearsOnLaterSkip = cancelledClearsOnLaterSkipFromConfig(config);
   const ignoredPaths = ignoredPathsFromConfig(config);
@@ -286,7 +286,7 @@ export const makeDeps = (configPath: string): StepDeps => {
     now: () => new Date(),
     targetHealth: (repo, branch) =>
       evaluateTargetHealth(
-        { repo, branch, required, ignored, clearsOnLaterSkip, ignoredPaths, gateWorkflows: [primaryWorkflow, ...(owner.gate_workflows ?? [])] },
+        { repo, branch, required, targetOnly, ignored, clearsOnLaterSkip, ignoredPaths, gateWorkflows: [primaryWorkflow, ...(owner.gate_workflows ?? [])] },
         { viewBranchHeadSha, listCheckRunsSnapshot, listWorkflowRunsForSha, viewCommitSummary },
       ),
     targetHealthPolicy,

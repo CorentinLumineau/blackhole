@@ -40,6 +40,8 @@ report. The wave plan then acts on it:
 - `unread` lists what the forge did not answer for, and heads that moved during the read. Those keep their last state until the next turn. The forge sync
   removes a `ci_watch` of an older head, so that state is never the verdict of a commit the sync knows was replaced.
 - A warning that names `merge_ready.required_checks` means skipped checks keep that head waiting until the key is set.
+- A head that waits for a check only the target branch runs never gets it. Move that name to `merge_ready.target_required_checks`, and
+  leave in `merge_ready.required_checks` a check that runs on every pull request (`config-template.md`).
 - `stuck: true` marks a head that has waited two hours (`STUCK_AFTER_MS`). `ci-drain.ts` writes it to `ci_watch.stuck`, so the queue keeps it
   between turns. `drainStep` holds a stuck head as `owner`, so the plan stops resting on `wait-ci` for it: diagnose it
   (`ci-diagnosis.md` § Stuck head), do not wait longer. Only a green or red read or a push clears `stuck`; a rerun that stays pending keeps the head held for the owner.

@@ -794,6 +794,23 @@ describe('makeDeps targetHealth', () => {
     }
   });
 
+  test('target_required_checks judges the tip: a red or a missing name holds it, a check of the pull request does not', () => {
+    const file = config({ merge_ready: { required_checks: ['unit'], target_required_checks: ['verify main', 'e2e main'] } });
+    const row = (name: string, conclusion: string) => ({ name, status: 'completed', conclusion });
+    const health = (rows: unknown[]) => {
+      const spy = mockApi(rows);
+      try {
+        return makeDeps(file).targetHealth('o/n', 'main');
+      } finally {
+        spy.mockRestore();
+      }
+    };
+    expect(health([row('verify main', 'success'), row('e2e main', 'success')])).toMatchObject({ verdict: 'green', pending: [], failing: [] });
+    expect(health([row('verify main', 'success'), row('e2e main', 'failure')])).toMatchObject({ verdict: 'red', failing: ['e2e main'] });
+    const missing = { verdict: 'pending', pending: ['e2e main'], missing_config: 'merge_ready.target_required_checks' };
+    expect(health([row('verify main', 'success'), row('unit', 'success')])).toMatchObject(missing);
+  });
+
   test('required list non-empty with none present on the tip stays pending even when other gating checks passed (fail closed)', () => {
     const spy = mockApi([
       { name: 'Protocol Conformance (ubuntu)', status: 'completed', conclusion: 'success' },

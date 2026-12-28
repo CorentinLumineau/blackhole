@@ -66,4 +66,42 @@ describe('merge-train-target', () => {
     expect(walked).toBe(MAX_TARGET_WALKBACK_COMMITS);
     expect(capped).toMatchObject({ verdict: 'pending', missing_config: 'merge_ready.required_checks' });
   });
+
+  test('a check of the target list that is not on the tip holds it, and no older commit is read', () => {
+    let summaryCalls = 0;
+    const reader = (rows: Parameters<typeof snap>[0]): TargetHealthReader => ({
+      viewBranchHeadSha: () => sha(1),
+      listWorkflowRunsForSha: () => [],
+      listCheckRunsSnapshot: () => snap(rows),
+      viewCommitSummary: () => {
+        summaryCalls++;
+        return { sha: sha(1), files: ['memory/a.md'], parentShas: [sha(2)], filesTruncated: false };
+      },
+    });
+    const query = { repo: 'o/n', branch: 'main', required: ['verify main', 'e2e main'], ignored: [], ignoredPaths: ['memory/**'] };
+    const running = reader([{ name: 'verify main', status: 'in_progress', conclusion: null }]);
+    const held = evaluateTargetHealth({ ...query, targetOnly: true }, running);
+    expect(held).toMatchObject({ verdict: 'pending', pending: ['verify main', 'e2e main'], missing_config: 'merge_ready.target_required_checks' });
+    expect(targetHealthBlock('main', held, 'red_only')).toEqual({
+      state: 'pending',
+      reason: 'main checks pending: verify main, e2e main (missing_config merge_ready.target_required_checks: not every check it names ran on the tip)',
+    });
+
+    const passed = reader([{ name: 'verify main', status: 'completed', conclusion: 'success' }]);
+    expect(evaluateTargetHealth({ ...query, targetOnly: true }, passed)).toMatchObject({ verdict: 'pending', pending: ['e2e main'] });
+    expect(evaluateTargetHealth(query, passed).verdict).toBe('green');
+    expect(summaryCalls).toBe(0);
+  });
+
+  test('the target list walks back over a tip of ignored paths that ran none of its checks', () => {
+    const reader: TargetHealthReader = {
+      viewBranchHeadSha: () => sha(1),
+      listWorkflowRunsForSha: () => [],
+      listCheckRunsSnapshot: (_repo, commitSha) => (commitSha === sha(2) ? snap([{ name: 'verify main', status: 'completed', conclusion: 'success' }]) : snap([])),
+      viewCommitSummary: (_repo, commitSha) => ({ sha: commitSha, files: ['memory/a.md'], parentShas: [sha(Number(commitSha) + 1)], filesTruncated: false }),
+    };
+    const query = { repo: 'o/n', branch: 'main', required: ['verify main'], targetOnly: true, ignored: [] };
+    expect(evaluateTargetHealth({ ...query, ignoredPaths: ['memory/**'] }, reader).verdict).toBe('green');
+    expect(evaluateTargetHealth(query, reader)).toMatchObject({ verdict: 'pending', missing_config: 'merge_ready.target_required_checks' });
+  });
 });
