@@ -150,6 +150,10 @@ export function criticReturnErrors(value: unknown): string[] | null {
   if (typeof value !== 'object' || value === null || !('findings' in value)) return null;
   const others = Object.keys(value).filter((key) => key !== 'findings');
   if (others.includes('per_option_scores') && others.every((key) => ['per_option_scores', 'adr_citations'].includes(key))) return [];
+  // A critic that got no issue text judged no plan, so it has nothing to report.
+  if (others.length === 1 && 'not_read' in value) {
+    return typeof value.not_read === 'string' && value.not_read.trim() && Array.isArray(value.findings) && value.findings.length === 0 ? [] : ['a critic return with not_read says why and has an empty findings list'];
+  }
   if (others.length > 0) return null;
   const problem = auditsProblem([{ critic_status: 'completed', findings: value.findings }]);
   return problem === null ? [] : [problem];

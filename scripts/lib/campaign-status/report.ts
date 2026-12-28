@@ -7,7 +7,7 @@ import { isManualTriage } from '../worker-json/constants.ts';
 import { escapeRegExp } from '../check-common.ts';
 import { issuesPerPr, type IssuesPerPr } from './issues-per-pr.ts';
 import { DESIGN_NEXT_STEP } from '../concept-approval.ts';
-import { classifyBlocked, CLASS_PREVIEW, DEFAULT_OWNER_GATE_LABEL, groupBlockedRows, ownerGateLabelOf, waitReason, type WaitReason } from './blocked-classes.ts';
+import { ACCEPTANCE_WAIT, classifyBlocked, CLASS_PREVIEW, DEFAULT_OWNER_GATE_LABEL, groupBlockedRows, ownerGateLabelOf, waitReason, type WaitReason } from './blocked-classes.ts';
 import type { DecisionJournal } from '../decision-journal.ts';
 import { capDecisionRows, decisionCountsByIssue, toDecisionRows } from './decision-rows.ts';
 import { buildBoard, buildMoves, buildStreams, stageCounts } from './board.ts';
@@ -102,6 +102,7 @@ export type StatusReportInput = {
 // Owner-clearable `awaiting-*` gates from queue-dag.md § Field rules (`notes`).
 const OWNER_GATE_STEPS: Record<string, string> = {
   'awaiting-user-clarification': 'Owner: answer the clarification question',
+  [ACCEPTANCE_WAIT]: 'Owner: accept the issue on the forge as its note says, or close it',
   'awaiting-plan-approval': 'Owner: approve the plan',
   'awaiting-design-approval': 'Owner: approve the design',
   'awaiting-ruling-recheck': 'Owner: re-confirm the product ruling',

@@ -1,3 +1,4 @@
+import { awaitsAcceptance, underHold, withoutHold } from './author-trust.ts';
 import { ciLimitOf, DONE_STATUSES, isSameRepoKey, openIssuesOfPr, prReviewOf, withoutCiLimit } from './campaign-status/queue.ts';
 import type { QueueIssue } from './campaign-status/types.ts';
 import { CI_RED_NOTE } from './record-ci-fix.ts';
@@ -31,7 +32,7 @@ const TO_VERDICT: Record<Exclude<SettleAnswer, 'more-rounds'>, { verdict: 'chang
 const unlinkedOf = (issues: Record<string, QueueIssue>, pr: number, heads: string[]): number[] =>
   Object.entries(issues)
     .filter(([key, e]) => isSameRepoKey(key) && typeof e.pr !== 'number' && !DONE_STATUSES.includes(e.status ?? ''))
-    .filter(([, e]) => ciLimitOf(e.notes)?.pr === pr || e.last_ci_fix?.pr === pr || heads.includes(e.last_review?.head_sha ?? ''))
+    .filter(([, e]) => ciLimitOf(withoutHold(e).notes)?.pr === pr || e.last_ci_fix?.pr === pr || heads.includes(e.last_review?.head_sha ?? ''))
     .map(([key]) => Number(key))
     .sort((a, b) => a - b);
 
@@ -49,17 +50,20 @@ export function planSettleReview({ queue, pr, answer, now }: { queue: State | nu
   });
 
   if (answer === 'more-rounds') {
-    const stopped = entries.filter((entry) => ciLimitOf(entry.notes)?.pr === pr);
+    const isStopped = (entry: QueueIssue): boolean => ciLimitOf(entry.notes)?.pr === pr;
+    const stopped = entries.filter((entry) => isStopped(withoutHold(entry)));
     if (!stopped.length) return { ok: false, reason: `the CI fix rounds of PR #${pr} are not exhausted` };
     // Another question on the issue holds the CI fix, and its answer takes the note away. Without the once-per-head stamp the red head starts a round then.
-    const waits = stopped.some((entry) => withoutCiLimit(entry.notes) !== null);
-    return settled((entry) => {
-      const { last_ci_fix: stamp, ...rest } = entry;
-      const next: QueueIssue = { ...rest, ...(stamp && !waits ? { last_ci_fix: stamp } : {}), review_iteration: 0 };
-      if (!stopped.includes(entry)) return next;
-      const notes = withoutCiLimit(entry.notes);
-      return { ...next, ...(notes === null ? { phase: 'implement', status: 'ready', notes: CI_RED_NOTE } : { notes }) };
-    });
+    const waits = stopped.some((entry) => awaitsAcceptance(entry) || withoutCiLimit(entry.notes) !== null);
+    return settled((held) =>
+      underHold(held, (entry) => {
+        const { last_ci_fix: stamp, ...rest } = entry;
+        const next: QueueIssue = { ...rest, ...(stamp && !waits ? { last_ci_fix: stamp } : {}), review_iteration: 0 };
+        if (!isStopped(entry)) return next;
+        const notes = withoutCiLimit(entry.notes);
+        return { ...next, ...(notes === null ? { phase: 'implement', status: 'ready', notes: CI_RED_NOTE } : { notes }) };
+      }),
+    );
   }
 
   const label = entries.flatMap((entry) => entry.pr_facts?.verdict ?? [])[0];

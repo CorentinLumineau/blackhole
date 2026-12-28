@@ -277,6 +277,7 @@
 | plans/plan-feat-forge-migrate-the-gitea-backend-from-tea-to-the-gt-2-0-cli.md | Migrate the Gitea forge backend from the archived tea CLI to gt 2.0 used as a transport over REST v1: gt-cli.ts is the sole spawn site with a Graphite identity gate, every adapter call goes through gt api with stdin bodies, doctor, stack-repair, the V-FORGE-01 check and docs follow, with ADR-066 amending ADR-027 | plan | archived | on issue-close #1519 |
 | plans/plan-feat-forge-sync-ingest-audit-issues-outside-the-default-scope-labels-and-filter.md | Ingest [audit] issues outside the default scope_labels AND filter via audit_scope_labels, with kind: audit and audit x repo dedup | plan | archived | on issue-close #1858 |
 | plans/plan-feat-forge-sync-mirror-the-queue-dag-to-github-native-issue-dependencies-and-sub.md | Plan to mirror pre-PR queue dependencies to native blocked-by edges and epic parents to native sub-issues from forge sync, reusing the shipped PR-dependency pipeline, with the queue as SSOT and hard per-sync call caps | plan | archived | on issue-close #1630 |
+| plans/plan-feat-forge-sync-queue-only-issues-from-trusted-authors.md | The queue takes issues only from trusted authors; any other issue waits for the owner on every path into the queue | plan | archived | on issue-close #3214 |
 | plans/plan-feat-governance-record-408-s-reversal-of-adr-007-r3-supersession-rule-with-decla.md | Plan — record #408's undisclosed reversal of ADR-007 R3′ as a dated amendment; add a declared `supersedes_adr` field, a two-legged `V-ADR-06` check, and a `docs` hunt band for the same undisclosed-reversal shape (issue #712, R-09) | plan | archived | on release |
 | plans/plan-feat-group-plan-one-plan-per-group-pr-with-per-criterion-test-map-and-exact-clos.md | Plan for issue 1854: one plan per group PR with a per-criterion test map, group-check.ts validation and an exact-Closes pr-lint check | plan | archived | on issue-close #1854 |
 | plans/plan-feat-hooks-an-opt-in-pre-push-hook-runs-the-secret-scan-and-a-fast-typecheck.md | An opt-in pre-push hook scans the pushed commits for secrets and runs the typecheck | plan | archived | on issue-close #3209 |
@@ -486,6 +487,7 @@
 | plans/plan-kaizen-runspike-passes-relative-plugindir-unresolved-to-temp-sb-workdir-and-spik.md | [Kaizen] runSpike passes relative pluginDir unresolved to temp sb.workDir and spikePrintCommand corrupts absolute paths | plan | archived | on issue-close #3830 |
 | plans/plan-kaizen-schema-check-ts-crashes-with-uncaught-syntaxerror-when-fixtures-queue-exa.md | [Kaizen] schema.check.ts crashes with uncaught SyntaxError when fixtures/queue.example.json has invalid JSON | plan | archived | on issue-close #3879 |
 | plans/plan-kaizen-sleep-choke-point-check-ts-and-stop-mode-check-ts-scan-src-references-non.md | [Kaizen] sleep-choke-point.check.ts and stop-mode.check.ts scan src/references non-recursively, skipping 6 nested subdirectories | plan | archived | on issue-close #3876 |
+| plans/plan-kaizen-split-tag-only-release-notes-gate-out-of-420-line-verify-yml-and-extract.md | [Kaizen] Split tag-only release-notes-gate out of 420-line verify.yml and extract duplicated build/verify steps | plan | archived | on issue-close #3342 |
 | plans/plan-kaizen-the-forge-adapter-exports-command-runners-nobody-imports-from-it.md | The forge adapter index exports only what is imported from it, and runGtText is gone | plan | archived | on issue-close #3173 |
 | plans/plan-kaizen-the-status-page-is-called-current-after-a-question-was-parked-or-the-scop.md | The status page is stale when a parked question, the config or the checkpoint is newer than it | plan | archived | on issue-close #3172 |
 | plans/plan-kaizen-unbounded-closed-issue-pagination-loop-in-confirmclosedissues-with-no-max.md | The read of closed issues stops after 50 pages | plan | archived | on issue-close #3226 |
@@ -530,6 +532,7 @@
 | plans/plan-perf-ci-balance-the-test-shards-and-cut-the-six-slowest-test-files.md | perf(ci): balance the test shards and cut the six slowest test files | plan | archived | on issue-close #2935 |
 | plans/plan-perf-ci-reland-the-parallel-verify-test-runner-once-the-ubuntu-parallel-hang-is.md | Reland the parallel Verify test runner with the ubuntu --parallel hang root-caused and pass 1 bounded (issue #2568); skip-track record, plan is the issue acceptance criteria | plan | archived | on issue-close #2568 |
 | plans/plan-perf-ci-the-macos-leg-finishes-about-9-minutes-after-the-merge-gate.md | perf(ci): the macOS leg finishes about 9 minutes after the merge gate | plan | archived | on issue-close #2928 |
+| plans/plan-perf-merge-train-a-step-reads-every-queued-pr-s-landing-and-readiness-although-i.md | perf(merge-train): a step reads every queued PR's landing and readiness although it merges at most one | plan | archived | on issue-close #3238 |
 | plans/plan-perf-state-the-state-write-guard-loads-the-planner-and-the-forge-layer-in-every.md | perf(state): the state write guard loads the planner and the forge layer in every CLI that writes state | plan | archived | on issue-close #2929 |
 | plans/plan-planner-acs-referencing-a-data-structure-s-keys-values-must-cite-the-production.md | Planner ACs referencing a data structure's keys/values must cite the production read site, not the doc comment (issue #917) | plan | current | on ADR acceptance |
 | plans/plan-planner-scratch-files-collide-across-concurrent-agents-cross-issue-plan-contamin.md | Adds a full-destination-path-first `.tmp` naming rule to blackhole-state.md's Staging section, cited (not restated) at planner.md's and investigator.md's heredoc-based staging-write sites, closing the cross-issue scratch-file collision hazard issue #911 documented | plan | current | on ADR-021 amendment |
@@ -788,6 +791,7 @@
 | reviews/review-feat-findings-ledger-deferred-finding-reconciliation-on-target-closure.md | Review artifact for issue #809 (LGTM, 0 deferred WARN) | review | current | on file change |
 | reviews/review-feat-forge-sync-ingest-audit-issues-outside-the-scope-filter.md | Review artifact for issue #1858 (LGTM) | review | current | on file change |
 | reviews/review-feat-forge-sync-mirror-the-queue-dag-to-github-native-issue-dependencies-and-sub.md | Review artifact for issue #1630 (LGTM) | review | current | on file change |
+| reviews/review-feat-forge-sync-queue-only-issues-from-trusted-authors.md | Review artifact for issue #3214 (LGTM) | review | current | on file change |
 | reviews/review-feat-gh-budget-github-rest-rate-limit-verdict-ok-back-off-stop.md | Review artifact for issue #1870 (LGTM) | review | current | on file change |
 | reviews/review-feat-hooks-an-opt-in-pre-push-hook-runs-the-secret-scan-and-a-fast-typecheck.md | Review artifact for issue #3209 (LGTM) | review | current | on file change |
 | reviews/review-feat-host-introduce-hostadapter-interface-and-supported-host-matrix-1754.md | Review artifact for issue #1754 (LGTM) | review | current | on file change |
@@ -978,6 +982,7 @@
 | reviews/review-kaizen-runspike-passes-relative-plugindir-unresolved-to-temp-sb-workdir-and-spik.md | Review artifact for issue #3830 (LGTM) | review | current | on file change |
 | reviews/review-kaizen-schema-check-ts-crashes-with-uncaught-syntaxerror-when-fixtures-queue-exa.md | Review artifact for issue #3879 (LGTM) | review | current | on file change |
 | reviews/review-kaizen-sleep-choke-point-check-ts-and-stop-mode-check-ts-scan-src-references-non.md | Review artifact for issue #3876 (LGTM) | review | current | on file change |
+| reviews/review-kaizen-split-tag-only-release-notes-gate-out-of-420-line-verify-yml-and-extract.md | Review artifact for issue #3342 (LGTM) | review | current | on file change |
 | reviews/review-kaizen-the-forge-adapter-exports-command-runners-nobody-imports-from-it.md | Review artifact for issue #3173 (LGTM) | review | current | on file change |
 | reviews/review-kaizen-the-status-page-is-called-current-after-a-question-was-parked-or-the-scop.md | Review artifact for issue #3172 (LGTM) | review | current | on file change |
 | reviews/review-kaizen-unbounded-closed-issue-pagination-loop-in-confirmclosedissues-with-no-max.md | Review artifact for issue #3226 (LGTM) | review | current | on file change |
@@ -998,6 +1003,7 @@
 | reviews/review-perf-ci-balance-the-test-shards-and-cut-the-six-slowest-test-files.md | Review artifact for issue #2935 (LGTM) | review | current | on file change |
 | reviews/review-perf-ci-reland-the-parallel-verify-test-runner-once-the-ubuntu-parallel-hang-is.md | Review artifact for issue #2568 (LGTM) | review | current | on file change |
 | reviews/review-perf-ci-the-macos-leg-finishes-about-9-minutes-after-the-merge-gate.md | Review artifact for issue #2928 (LGTM) | review | current | on file change |
+| reviews/review-perf-merge-train-a-step-reads-every-queued-pr-s-landing-and-readiness-although-i.md | Review artifact for issue #3238 (LGTM) | review | current | on file change |
 | reviews/review-perf-state-the-state-write-guard-loads-the-planner-and-the-forge-layer-in-every.md | Review artifact for issue #2929 (LGTM) | review | current | on file change |
 | reviews/review-plugin-cache-1-14-0-lacks-scripts-record-review-ts-that-orchestrator-prompts-cal.md | Review artifact for issue #2659 (LGTM) | review | current | on file change |
 | reviews/review-pr-lint-v-e2e-01-compare-the-baseline-against-the-checkout-s-merge-base-not-the.md | Review artifact for issue #2575 (LGTM) | review | current | on file change |

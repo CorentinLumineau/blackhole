@@ -9,9 +9,9 @@ import { ISSUE_FIELDS, PR_FIELDS, jsonFields, prStateWord, project, type GhCommi
 // `handle` is pure over the state; `scripts/e2e-forge.ts` does the file I/O around it.
 
 /** Keys `mapRestIssue` reads; the fake's rows carry exactly these (contract-tested against a recorded real row). */
-export const ISSUE_ROW_KEYS = ['number', 'title', 'body', 'labels', 'milestone', 'state', 'updated_at', 'assignees'] as const;
+export const ISSUE_ROW_KEYS = ['number', 'title', 'body', 'labels', 'milestone', 'state', 'updated_at', 'assignees', 'user', 'author_association'] as const;
 /** Keys `mapRestPr` reads. A row of the pull list has no `mergeable`: GitHub computes it for the single read only. */
-export const PR_ROW_KEYS = ['number', 'title', 'body', 'head', 'base', 'draft', 'created_at', 'updated_at', 'state', 'merged_at', 'labels', 'mergeable'] as const;
+export const PR_ROW_KEYS = ['number', 'title', 'body', 'head', 'base', 'draft', 'created_at', 'updated_at', 'state', 'merged_at', 'labels', 'mergeable', 'user', 'author_association'] as const;
 
 export type FakeReview = {
   id: number;
@@ -75,6 +75,12 @@ const paddedBody = (body: string | null | undefined, pad?: number): string => {
   return typeof pad === 'number' && pad > 0 ? `${base}${base ? '\n' : ''}${'x'.repeat(pad)}` : base;
 };
 
+/** A row that names no author was filed by the repo's owner; a scenario about another author says so. */
+const authorOf = ({ user, author_association }: Pick<RestIssueRow, 'user' | 'author_association'>): Pick<RestIssueRow, 'user' | 'author_association'> => ({
+  user: user === undefined ? { login: 'e2e' } : user,
+  author_association: author_association === undefined ? 'OWNER' : author_association,
+});
+
 export const issueRow = (partial: ForgeState['issues'][number]): RestIssueRow => ({
   number: partial.number,
   title: partial.title,
@@ -84,6 +90,7 @@ export const issueRow = (partial: ForgeState['issues'][number]): RestIssueRow =>
   state: partial.state ?? 'open',
   updated_at: partial.updated_at ?? FIXED_TIME,
   assignees: partial.assignees ?? [],
+  ...authorOf(partial),
 });
 
 /** A deterministic 40-hex head sha, so a rerun opens the same PR. */
@@ -102,6 +109,7 @@ export const prRow = (partial: ForgeState['prs'][number], repo: string): RestPrR
   merged_at: partial.merged_at ?? null,
   labels: (partial.labels ?? []).map((l) => (typeof l === 'string' ? { name: l } : l)),
   mergeable: partial.mergeable ?? null,
+  ...authorOf(partial),
 });
 
 type Parsed = { method: string; path: string[]; params: URLSearchParams; input: boolean; fields?: Record<string, unknown> };
