@@ -1,7 +1,7 @@
 import * as fs from 'fs';
 import * as os from 'os';
 import * as path from 'path';
-import { parseFlags, unknownFlagKeys } from './lib/argv-flags.ts';
+import { parseFlags, unknownFlagKeys, validateFlagShape } from './lib/argv-flags.ts';
 import { DEFAULT_EVALS_REL, discoverFixtures } from './lib/eval/fixture-lock.ts';
 import { summarizeRun } from './lib/eval/fixture-spec.ts';
 import {
@@ -138,21 +138,9 @@ export async function runCli(
     console.error(`Unknown flag(s): ${unknown.join(', ')}\n${USAGE}`);
     return 2;
   }
-  for (let i = 0; i < argv.length; i++) {
-    const arg = argv[i]!;
-    if (arg === '--' || !arg.startsWith('--')) {
-      console.error(`Unexpected argument: ${arg}\n${USAGE}`);
-      return 2;
-    }
-    const next = argv[i + 1];
-    if (next === undefined || next.startsWith('--')) {
-      console.error(`${arg} requires a value\n${USAGE}`);
-      return 2;
-    }
-    i++;
-  }
-  if (flags['repo-root'] !== undefined && (typeof flags['repo-root'] !== 'string' || flags['repo-root'].trim() === '')) {
-    console.error(`--repo-root requires a non-empty value\n${USAGE}`);
+  const problem = validateFlagShape(argv, { valueFlags: VALUE_FLAGS, unexpectedArgPrefix: 'Unexpected argument' });
+  if (problem) {
+    console.error(`${problem}\n${USAGE}`);
     return 2;
   }
   const repoRoot = typeof flags['repo-root'] === 'string' ? path.resolve(flags['repo-root']) : REPO_ROOT;

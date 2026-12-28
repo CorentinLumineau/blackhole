@@ -243,10 +243,10 @@ describe('record-route module import safety and parseCliArgs', () => {
       'unexpected argument: atempt',
     );
     expect(() => parseCliArgs(['--campaign-dir', '/abs/.blackhole', '--issue', '7', '--route-file', ''], onUsage)).toThrow(
-      '--route-file needs a non-empty value',
+      '--route-file requires a non-empty value',
     );
     expect(() => parseCliArgs(['--campaign-dir', '/abs/.blackhole', '--issue', '7', '--route-file', '   '], onUsage)).toThrow(
-      '--route-file needs a non-empty value',
+      '--route-file requires a non-empty value',
     );
     expect(() => parseCliArgs(['attempt', '--campaign-dir', '/abs/.blackhole', '--issue', '7', '--route-file', 'r.json'], onUsage)).toThrow(
       'unknown flag(s): --route-file',

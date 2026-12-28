@@ -1,5 +1,5 @@
 import * as path from 'path';
-import { booleanFlag, parseFlags, unknownFlagKeys } from './lib/argv-flags.ts';
+import { booleanFlag, parseFlags, unknownFlagKeys, validateFlagShape } from './lib/argv-flags.ts';
 import { readJsonFile } from './lib/fs.ts';
 import { DONE_STATUSES, QUEUE_PHASES, QUEUE_STATUSES } from './lib/campaign-status/queue.ts';
 import { installStateFile } from './lib/state-write-guard.ts';
@@ -136,31 +136,15 @@ export function parseCliArgs(argv: string[], cwd: string = process.cwd()): { cam
   const unknown = unknownFlagKeys(flags, KNOWN_FLAGS);
   if (unknown.length) return { error: `Unknown flag(s): ${unknown.join(', ')}` };
 
-  for (let i = 0; i < argv.length; i += 1) {
-    const arg = argv[i]!;
-    if (arg === '--' || !arg.startsWith('--')) return { error: `Unexpected argument: ${arg}` };
-    const key = arg.slice(2);
-    if (key === 'campaign-dir') {
-      const next = argv[i + 1];
-      if (next === undefined || next.startsWith('--') || next.trim() === '') {
-        return { error: '--campaign-dir needs a value' };
-      }
-      i += 1;
-    } else if (key === 'apply') {
-      const next = argv[i + 1];
-      if (next !== undefined && !next.startsWith('--')) {
-        return { error: '--apply takes no value' };
-      }
-    } else {
-      return { error: `Unknown flag(s): ${key}` };
-    }
-  }
+  const problem = validateFlagShape(argv, {
+    valueFlags: ['campaign-dir'],
+    booleanFlags: ['apply'],
+    unexpectedArgPrefix: 'Unexpected argument',
+  });
+  if (problem) return { error: problem };
 
-  const dir = Object.hasOwn(flags, 'campaign-dir') ? flags['campaign-dir'] : undefined;
-  if (dir === true || (typeof dir === 'string' && dir.trim() === '')) {
-    return { error: '--campaign-dir needs a value' };
-  }
-  return { campaignDir: path.resolve(cwd, dir ?? '.blackhole'), apply: booleanFlag(flags, 'apply') };
+  const dir = flags['campaign-dir'];
+  return { campaignDir: path.resolve(cwd, typeof dir === 'string' ? dir : '.blackhole'), apply: booleanFlag(flags, 'apply') };
 }
 
 if (import.meta.main) {
