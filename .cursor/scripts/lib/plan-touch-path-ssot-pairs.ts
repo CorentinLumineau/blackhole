@@ -11,10 +11,10 @@ export const extractBacktickPaths = (sectionContent: string): string[] =>
 
 const LIST_ITEM = /^\s*(?:[-*+]|\d+\.)[ \t]/;
 
-// Opens a paragraph, a list item or a sentence, so a conditional "`x.ts` only if needed; otherwise
-// not touched" and a wrapped line that happens to start with these words keep their paths.
+// Opens a paragraph, a list item, a sentence or a semicolon clause, so a conditional "`x.ts` only
+// if needed; otherwise not touched" and a wrapped line that happens to start with these words keep their paths.
 const EXCLUSION_LABEL =
-  /(?:^\s*(?:(?:[-*+]|\d+\.)[ \t]+)?|[.!?]\s+)(?:\*\*)?(?:(?:explicitly|deliberately)\s+)?(?:\*\*)?(?:not touched|out of scope|no changes? to|do not (?:edit|touch))\b/i;
+  /(?:^\s*(?:(?:[-*+]|\d+\.)[ \t]+)?|[.!?;]\s+)(?:\*\*)?(?:(?:explicitly|deliberately)\s+)?(?:\*\*)?(?:not touched|out of scope|no changes? to|do not (?:edit|touch))\b/i;
 
 /** What follows a label that introduces its paths: an optional parenthesis, then a colon before any path. */
 const LABEL_COLON = /^(?:[*\s]*\([^)]*\))?[^`.!?]*:/;

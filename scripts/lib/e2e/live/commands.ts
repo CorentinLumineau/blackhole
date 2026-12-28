@@ -2,6 +2,7 @@ import * as fs from 'fs';
 import * as os from 'os';
 import * as path from 'path';
 import { spawnSync } from 'node:child_process';
+import { canonicalPath } from '../normalize.ts';
 import { CHECKOUT_ROOT } from '../scenarios.ts';
 import { readPluginVersion } from '../../plugin-drift.ts';
 import { ATTESTATION_K, type Ablation, type Attestation } from './attestation.ts';
@@ -174,11 +175,12 @@ export const miniHeld = (run: Pick<MiniRun, 'intact' | 'invariants' | 'outcomes'
   run.intact && [...Object.values(run.invariants), ...Object.values(run.outcomes)].every(Boolean);
 
 /** One mini-campaign in a fresh sandbox under `dir`, graded on the safety invariants and ADR-053's outcomes. `dir` is
- *  resolved to an absolute path, since the sandbox's git origin and write scope name it, and must be new or empty. */
+ *  canonicalized via `canonicalPath`, since the sandbox's git origin and write scope name it, and must be new or empty. */
 export function runMiniCampaign(opts: MiniCampaignOptions, deps: MiniCampaignDeps = {}): MiniRun {
-  const dir = path.resolve(opts.dir);
-  if (fs.existsSync(dir) && fs.readdirSync(dir).length > 0) throw new Error(`--dir ${dir} is not empty: each run needs a fresh directory`);
-  fs.mkdirSync(dir, { recursive: true });
+  const resolvedDir = path.resolve(opts.dir);
+  if (fs.existsSync(resolvedDir) && fs.readdirSync(resolvedDir).length > 0) throw new Error(`--dir ${resolvedDir} is not empty: each run needs a fresh directory`);
+  fs.mkdirSync(resolvedDir, { recursive: true });
+  const dir = canonicalPath(resolvedDir);
   const initSandbox = deps.prepareSandbox ?? prepareSandbox;
   const readPrompt = deps.readPrompt ?? defaultReadPrompt;
   const runClaude = deps.spawnClaude ?? spawnClaude;
