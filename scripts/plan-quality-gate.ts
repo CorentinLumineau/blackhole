@@ -46,9 +46,9 @@ export const checkMemberAcMapping = (planText: string): boolean | null => {
 };
 
 /** The plan's measured figures and the budgets it exceeds (`plan_over_budget`, advisory): the same judgment `wave-plan.ts check` applies as R6, under the initiative budget of the lead `entry` when it carries an `initiative`. */
-export const planBudget = (planText: string, config: Record<string, unknown>, entry?: { initiative?: string }): PlanMeasure & { over: SizeBudget[] } => {
+export const planBudget = (planText: string, config: Record<string, unknown>, entry?: { initiative?: string; group_members?: number[] }): PlanMeasure & { over: SizeBudget[] } => {
   const plan = measurePlan(extractSection(planText, 'Touch-Paths'), countTasks(planText));
-  const refusals = checkUnitSize({ key: 'plan', step: 'implement', members: [{ issue: 0 }], plan }, sizingForIssue(readPrSizing(config), entry));
+  const refusals = checkUnitSize({ key: 'plan', step: 'implement', members: [{ issue: 0 }], plan }, sizingForIssue(readPrSizing(config), entry, entry?.group_members?.length ?? 1));
   return { ...plan, over: [...new Set(refusals.map((r) => r.budget))] };
 };
 

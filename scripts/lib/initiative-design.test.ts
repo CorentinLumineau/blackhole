@@ -6,7 +6,7 @@ import type { QueueIssue } from './campaign-status/types.ts';
 import { makeTempDir } from './fs.ts';
 import { applyInitiative, candidatesOf, designInitiative, milestoneBudget, topicOf, type DesignedMilestone } from './initiative-design.ts';
 import { parseAcCount } from './forge-sync.ts';
-import { PR_SIZING_DEFAULTS } from './pr-sizing.ts';
+import { PR_SIZING_DEFAULTS, sizingForInitiative } from './pr-sizing.ts';
 import { validateStateWrite } from './state-write-guard.ts';
 import { domainsOf, unitLoc } from './unit-size.ts';
 
@@ -15,7 +15,7 @@ type Issues = Record<string, QueueIssue>;
 const entry = (over: Record<string, unknown> = {}): QueueIssue => ({ status: 'ready', ac_count: 2, size: 'xs', ...over }) as QueueIssue;
 const queue = (spec: Record<number, Record<string, unknown>>): Issues => Object.fromEntries(Object.entries(spec).map(([n, over]) => [n, entry(over)]));
 const ids = (p: ReturnType<typeof designInitiative>): number[][] => p.milestones.map((m) => m.issues);
-const topic = (extra: Record<string, unknown> = {}) => ({ labels: ['app:web', 'kind/bug'], ...extra });
+const topic = (extra: Record<string, unknown> = {}) => ({ labels: ['app:web', 'kind/bug'], touch_paths: ['web/list.tsx'], ...extra });
 
 describe('candidates', () => {
   const reasonOf = (over: Record<string, unknown>): string | undefined =>
@@ -62,10 +62,24 @@ describe('topic clustering', () => {
     expect(ids(p)).toEqual([[1, 2]]);
     expect(p.milestones[0].topic).toBe('epic:7');
   });
-  test('shared app and kind labels are a topic', () => {
+  test('issues of one app and kind topic share a milestone when they touch the same surface', () => {
     const p = designInitiative(queue({ 1: topic(), 2: topic({ labels: ['kind/bug', 'app:web'] }) }), sizing);
     expect(ids(p)).toEqual([[1, 2]]);
     expect(topicOf(entry(topic()))).toBe('app:web|kind/bug');
+  });
+  test('two issues with the same labels and disjoint paths become two milestones', () => {
+    const p = designInitiative(queue({ 1: topic(), 2: topic({ touch_paths: ['web/login.tsx'] }) }), sizing);
+    expect(ids(p)).toEqual([[1], [2]]);
+    expect(p.milestones.map((m) => m.topic)).toEqual(['app:web|kind/bug', 'app:web|kind/bug']);
+  });
+  test('12 xs issues on one surface become one milestone, with or without a topic', () => {
+    const twelve = Array.from({ length: 12 }, (_, i) => i + 1);
+    const surface = (over: Record<string, unknown>) => queue(Object.fromEntries(twelve.map((n) => [n, { ac_count: 3, touch_paths: ['web/list.tsx', `web/list/${n % 4}.ts`], ...over }])));
+    for (const over of [{ labels: ['app:web', 'kind/bug'] }, {}]) {
+      const p = designInitiative(surface(over), sizingForInitiative(sizing, null));
+      expect(ids(p)).toEqual([twelve]);
+      expect(p.milestones[0].budget).toEqual({ ok: true, findings: [] });
+    }
   });
   test('a kind label alone is not a topic, and different topics do not share a milestone', () => {
     expect(topicOf(entry({ labels: ['kind/bug'] }))).toBeNull();
@@ -310,6 +324,19 @@ describe('order', () => {
     expect(ids(p)).toEqual([[1], [2]]);
     expect(p.milestones[1].depends_on).toEqual(['M1']);
   });
+  test('grouping by surface makes no cycle out of dependencies that have none, inside a topic or across two', () => {
+    const at = (path: string, label: string, ...depends_on: number[]) => ({ size: 'm', labels: [label], touch_paths: [path], depends_on });
+    for (const other of ['app:web', 'app:api']) {
+      const p = designInitiative(queue({ 1: at('web/a.ts', 'app:web'), 2: at('web/b.ts', other, 1), 3: at('web/b.ts', other), 4: at('web/a.ts', 'app:web', 3) }), sizingForInitiative(sizing, null));
+      expect(p.cycles).toEqual([]);
+      expect(ids(p)).toEqual([[1], [2, 3], [4]]);
+    }
+  });
+  test('a group that waited on another one joins once that one is in the same milestone', () => {
+    const at = (touch_paths: string[], extra: Record<string, unknown> = {}) => ({ size: 'xs', touch_paths, ...extra });
+    const p = designInitiative(queue({ 1: at(['web/a.ts'], { milestone: 'v1', depends_on: [2] }), 2: at(['web/d.ts'], { depends_on: [3] }), 3: at(['web/a.ts', 'web/d.ts'], { milestone: 'v1' }) }), sizingForInitiative(sizing, null));
+    expect(ids(p)).toEqual([[1, 2, 3]]);
+  });
   test('a done dependency adds no edge', () => {
     const p = designInitiative({ ...queue({ 2: scored(50, 1, { depends_on: [1] }) }), '1': entry({ status: 'merged' }) }, sizing);
     expect(p.milestones[0].depends_on).toEqual([]);
@@ -416,7 +443,7 @@ describe('applyInitiative', () => {
     const stale = { id: 'M1', issues: [1], status: 'pending', depends_on: [], touch_paths: [], pr: null };
     const q = { issues, initiatives: { a: { topic: 'T', status: 'active', milestones: [stale] } } };
     const out = applyInitiative(q, 'a', 'T', proposalOf(issues, [stale]));
-    expect(out.initiatives!.a.milestones).toEqual([{ id: 'M1', issues: [1, 2], touch_paths: [], depends_on: [], pr: null, status: 'pending' }]);
+    expect(out.initiatives!.a.milestones).toEqual([{ id: 'M1', issues: [1, 2], touch_paths: ['web/list.tsx'], depends_on: [], pr: null, status: 'pending' }]);
   });
 
   test('applyInitiative drops an ended parent that never started from the milestone it keeps, and keeps a started parent', () => {

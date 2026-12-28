@@ -79,7 +79,7 @@ export type StackParentOptions = {
 };
 
 /** Narrowed paths only: each default member, regenerated file and broad/root-only glob is dropped individually. */
-const knownPaths = (paths: string[] | undefined, defaults: string[] | undefined, buildOutput = false): string[] =>
+export const knownPaths = (paths: string[] | undefined, defaults: string[] | undefined, buildOutput = false): string[] =>
   withoutRegenerated(paths ?? [], REGENERATED_PATHS, buildOutput).filter((g) => !defaults?.includes(g) && !isBroad(g));
 
 /** Paths that may match concrete files: broad globs count here, as real files are evidence; prefixless and regenerated ones never do. */

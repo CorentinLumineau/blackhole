@@ -8,7 +8,7 @@ import { readPrSizing, sizingForIssue } from './lib/pr-sizing.ts';
 
 // Validates a group plan (`## Issues`, `## Group Size`; `plan-template.md`): every member present,
 // every criterion mapped to a test, hand-written size inside the fixed
-// `PR_SIZING_BUDGETS`, or the lead's initiative override of them when `--queue` names a lead with an `initiative`. stdout JSON; exit 0 ok, 1 findings, 2 usage or unreadable input. A group of fewer than
+// `PR_SIZING_BUDGETS`, or the budgets of a milestone (`sizingForIssue`) when `--queue` names a lead with an `initiative`. stdout JSON; exit 0 ok, 1 findings, 2 usage or unreadable input. A group of fewer than
 // two members is a singleton and is never refused; a lead issue absent from the queue is a usage error.
 
 export type GroupCheckResult = { ok: boolean; findings: GroupFinding[]; skipped?: 'singleton' };
@@ -18,7 +18,7 @@ const KNOWN_FLAGS = ['plan-file', 'members', 'queue', 'issue', 'config'];
 export function runGroupCheck(input: { planText: string; members: number[]; config: Record<string, unknown>; initiative?: string }): GroupCheckResult {
   const members = [...new Set(input.members)];
   if (members.length < 2) return { ok: true, findings: [], skipped: 'singleton' };
-  const findings = checkGroupPlan({ planText: input.planText, members, sizing: sizingForIssue(readPrSizing(input.config), { initiative: input.initiative }) });
+  const findings = checkGroupPlan({ planText: input.planText, members, sizing: sizingForIssue(readPrSizing(input.config), { initiative: input.initiative }, members.length) });
   return { ok: findings.length === 0, findings };
 }
 
