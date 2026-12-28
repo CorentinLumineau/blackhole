@@ -80,22 +80,25 @@ const activeConstraintsSection = (lines: string[]): { heading: MarkdownHeading; 
  */
 const CONTINUES_BULLET = /^[ \t]+(?![-*+]\s|1[.)]\s|#{1,6}\s|<!--)\S/;
 
-type Bullet = { indent: string; text: string };
+/** `follows`: only blank lines stand between this bullet and the one before it, no heading, fence or other text. */
+type Bullet = { indent: string; text: string; follows: boolean };
 
 /** The unfenced `- ` bullets of `lines` from `start` to before `end`, each joined with its continuation lines. */
 const bulletsIn = (lines: string[], start = 0, end = lines.length): Bullet[] => {
   const fenced = fencedLineMask(lines);
   const bullets: Bullet[] = [];
   let open = false;
+  let follows = false;
   for (let i = start; i < end; i++) {
     const text = lines[i].trim();
     if (!fenced[i] && text.startsWith('- ')) {
-      bullets.push({ indent: lines[i].slice(0, lines[i].indexOf('-')), text });
-      open = true;
+      bullets.push({ indent: lines[i].slice(0, lines[i].indexOf('-')), text, follows });
+      open = follows = true;
     } else if (open && !fenced[i] && CONTINUES_BULLET.test(lines[i])) {
       bullets[bullets.length - 1].text += ` ${text}`;
     } else {
       open = false;
+      if (text !== '') follows = false;
     }
   }
   return bullets;
@@ -128,7 +131,12 @@ const isCarried = (architectureMd: string, staged: string): boolean => {
   const suffixes = bullets.map((bullet) => citationSuffix(bullet.text));
   // A final citation stands for the fragment, whose uncited bullets the section may word differently by now.
   if (suffixes.at(-1) !== null) return suffixes.every((suffix) => suffix === null || isCited(suffix));
-  return present.some((_, from) => bullets.every(({ indent, text: wanted }, i) => present[from + i]?.text === wanted && present[from + i].indent === indent));
+  return present.some((_, from) =>
+    bullets.every(({ indent, text: wanted }, i) => {
+      const found = present[from + i];
+      return found?.text === wanted && found.indent === indent && (i === 0 || found.follows);
+    }),
+  );
 };
 
 export const appendConstraintBulletIfAbsent = (
