@@ -451,6 +451,7 @@
 | plans/plan-kaizen-extract-budget-and-catchup-pacing-row-builders-out-of-479-line-launch-sum.md | [Kaizen] Extract budget and catchup pacing row builders out of 479-line launch-summary.ts | plan | archived | on issue-close #3351 |
 | plans/plan-kaizen-extract-os-process-table-inspection-and-bounded-execution-helpers-out-of.md | [Kaizen] Extract OS process-table inspection and bounded execution helpers out of 414-line scripts/lib/test-ci.ts | plan | archived | on issue-close #3318 |
 | plans/plan-kaizen-extract-pure-markdown-rewriting-helpers-out-of-614-line-scripts-lib-carry.md | [Kaizen] Extract pure Markdown rewriting helpers out of 614-line scripts/lib/carry-staged-artifacts.ts | plan | archived | on issue-close #3317 |
+| plans/plan-kaizen-extractagentdircitations-captures-trailing-sentence-periods-causing-false.md | [Kaizen] extractAgentDirCitations captures trailing sentence periods, causing false-positive V-AGENTDIR-01 failures | plan | archived | on issue-close #3872 |
 | plans/plan-kaizen-file-patterns-decide-whether-env-example-env-sample-and-env-template-stay.md | [Kaizen] file patterns: decide whether .env.example, .env.sample and .env.template stay blocked | plan | archived | on issue-close #2747 |
 | plans/plan-kaizen-findbarejsonparsebypasses-splits-by-line-before-matching-missing-multi-li.md | [Kaizen] findBareJsonParseBypasses splits by line before matching, missing multi-line JSON.parse(fs.readFileSync(...)) calls | plan | archived | on issue-close #3853 |
 | plans/plan-kaizen-findheredocdocwrites-ignores-heredoc-end-delimiters-flagging-blockquote-b.md | [Kaizen] findHeredocDocWrites ignores heredoc end delimiters, flagging blockquote body lines and misreporting line numbers | plan | archived | on issue-close #3851 |
@@ -923,6 +924,7 @@
 | reviews/review-kaizen-extract-budget-and-catchup-pacing-row-builders-out-of-479-line-launch-sum.md | Review artifact for issue #3351 (LGTM) | review | current | on file change |
 | reviews/review-kaizen-extract-os-process-table-inspection-and-bounded-execution-helpers-out-of.md | Review artifact for issue #3318 (LGTM) | review | current | on file change |
 | reviews/review-kaizen-extract-pure-markdown-rewriting-helpers-out-of-614-line-scripts-lib-carry.md | Review artifact for issue #3317 (LGTM) | review | current | on file change |
+| reviews/review-kaizen-extractagentdircitations-captures-trailing-sentence-periods-causing-false.md | Review artifact for issue #3872 (LGTM) | review | current | on file change |
 | reviews/review-kaizen-findbarejsonparsebypasses-splits-by-line-before-matching-missing-multi-li.md | Review artifact for issue #3853 (LGTM) | review | current | on file change |
 | reviews/review-kaizen-findheredocdocwrites-ignores-heredoc-end-delimiters-flagging-blockquote-b.md | Review artifact for issue #3851 (LGTM) | review | current | on file change |
 | reviews/review-kaizen-findinlineatomicjsonwritebypasses-misses-path-join-first-args-and-same-li.md | Review artifact for issue #3850 (LGTM) | review | current | on file change |
