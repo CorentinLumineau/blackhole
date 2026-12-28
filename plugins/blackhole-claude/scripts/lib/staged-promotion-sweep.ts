@@ -1,7 +1,10 @@
+import * as fs from 'fs';
+import * as path from 'path';
 import { isCarryTargetAllowed, normalizeCarryTargetPath } from './carry-target-allowlist.ts';
 import { DONE_STATUSES } from './campaign-status/queue.ts';
 import { appendConstraintBulletIfAbsent, appendPipeTableRowIfAbsent } from './carry-staged-artifacts.ts';
 import { ROOT_DOC_INDEX_PATH } from './doc-index-generate.ts';
+import { readJsonFile } from './fs.ts';
 import { planBody } from './stage-document.ts';
 import { waiverReasonOf } from './stage-manifest.ts';
 
@@ -52,6 +55,49 @@ export type SweepInput = {
   /** Repository root on disk used to infer safe per-entry workspace package roots when `packageRoot` is omitted. */
   repoRoot?: string;
 };
+
+/**
+ * The part of `SweepInput` a campaign folder holds: the staged manifests, of one issue when `issue` is given, the queue rows
+ * and the staged files. Read-only. Throws when `queue.json` is there and cannot be read.
+ */
+export function loadStagedInput(campaignDir: string, issue?: string): Pick<SweepInput, 'manifests' | 'queue' | 'stagedPathExists'> & Required<Pick<SweepInput, 'readStaged'>> {
+  const stagedRoot = path.join(campaignDir, 'staged');
+  const dirs = fs.existsSync(stagedRoot) ? fs.readdirSync(stagedRoot).filter((d) => /^\d+$/.test(d) && (issue === undefined || d === issue)) : [];
+  const manifests = dirs.map((d) => {
+    const file = path.join(stagedRoot, d, 'manifest.json');
+    let manifest: unknown = null;
+    try {
+      manifest = readJsonFile(file, 'staged manifest');
+    } catch {
+      /* absent or unparseable: classified as manifest_unreadable */
+    }
+    return { issue: Number(d), manifest };
+  });
+
+  let queue: SweepInput['queue'] = {};
+  const queuePath = path.join(campaignDir, 'queue.json');
+  if (fs.existsSync(queuePath)) {
+    try {
+      queue = (readJsonFile(queuePath, 'queue.json') as { issues?: typeof queue }).issues ?? {};
+    } catch (error) {
+      throw new Error(`cannot read ${queuePath}: ${error instanceof Error ? error.message : String(error)}`);
+    }
+  }
+
+  const resolveStaged = (staged: string): string => path.resolve(path.dirname(campaignDir), staged);
+  return {
+    manifests,
+    queue,
+    stagedPathExists: (staged) => fs.existsSync(resolveStaged(staged)),
+    readStaged: (staged) => {
+      try {
+        return fs.readFileSync(resolveStaged(staged), 'utf-8');
+      } catch {
+        return null;
+      }
+    },
+  };
+}
 
 const BLOCKING_GATE_STATES: ReadonlySet<SweepState> = new Set([
   'unpromoted_merged',

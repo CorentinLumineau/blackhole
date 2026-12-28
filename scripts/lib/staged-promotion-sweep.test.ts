@@ -2,7 +2,7 @@ import { describe, expect, test } from 'bun:test';
 import * as fs from 'fs';
 import * as path from 'path';
 import { makeTempDir } from './fs.ts';
-import { evaluatePreMergeStagedGate, sweepStaged, type SweepInput } from './staged-promotion-sweep.ts';
+import { evaluatePreMergeStagedGate, loadStagedInput, sweepStaged, type SweepInput } from './staged-promotion-sweep.ts';
 
 const entry = (target_path: string, staged_path = '.blackhole/staged/7/a.md') => ({
   route: 'plan',
@@ -228,4 +228,48 @@ describe('sweepStaged', () => {
       expect(evaluatePreMergeStagedGate([rows[1]]).ok).toBe(true);
     });
   });
+});
+
+describe('loadStagedInput', () => {
+  const inCampaign = (run: (campaignDir: string) => void): void => {
+    const root = makeTempDir('staged-input');
+    try {
+      const campaignDir = path.join(root, '.blackhole');
+      fs.mkdirSync(path.join(campaignDir, 'staged/7'), { recursive: true });
+      fs.mkdirSync(path.join(campaignDir, 'staged/8'));
+      run(campaignDir);
+    } finally {
+      fs.rmSync(root, { recursive: true, force: true });
+    }
+  };
+  const manifest = { issue: 7, entries: [entry('documentation/plans/p.md')] };
+
+  test('reads the manifests of one issue, the queue rows and the staged files of a campaign folder', () =>
+    inCampaign((dir) => {
+      fs.writeFileSync(path.join(dir, 'staged/7/manifest.json'), JSON.stringify(manifest));
+      fs.writeFileSync(path.join(dir, 'staged/7/a.md'), 'staged body');
+      fs.writeFileSync(path.join(dir, 'queue.json'), JSON.stringify({ issues: { '7': { status: 'in-flight' } } }));
+      const input = loadStagedInput(dir, '7');
+      expect(input.manifests).toEqual([{ issue: 7, manifest }]);
+      expect(input.queue).toEqual({ '7': { status: 'in-flight' } });
+      expect(input.stagedPathExists('.blackhole/staged/7/a.md')).toBe(true);
+      expect(input.stagedPathExists('.blackhole/staged/7/b.md')).toBe(false);
+      expect(input.readStaged('.blackhole/staged/7/a.md')).toBe('staged body');
+      expect(input.readStaged('.blackhole/staged/7/b.md')).toBeNull();
+    }));
+
+  test('without an issue it takes every staged folder; an unreadable manifest is null and an absent queue is empty', () =>
+    inCampaign((dir) => {
+      fs.writeFileSync(path.join(dir, 'staged/7/manifest.json'), '{ not json');
+      const input = loadStagedInput(dir);
+      expect(input.manifests.sort((a, b) => a.issue - b.issue)).toEqual([{ issue: 7, manifest: null }, { issue: 8, manifest: null }]);
+      expect(input.queue).toEqual({});
+    }));
+
+  test('a queue that does not parse throws and names the file', () =>
+    inCampaign((dir) => {
+      const queue = path.join(dir, 'queue.json');
+      fs.writeFileSync(queue, '{ not json');
+      expect(() => loadStagedInput(dir, '7')).toThrow(`cannot read ${queue}: `);
+    }));
 });
