@@ -182,6 +182,41 @@ describe('constraint bullets that wrap onto more lines', () => {
   });
 });
 
+describe('a staged fragment with more than one bullet', () => {
+  const HEAD = '# Architecture\n\n## Active Constraints\n';
+  const carried = (section: string, staged: string) => !appendConstraintBulletIfAbsent(`${HEAD}${section}\n`, staged).appended;
+
+  test.each([
+    ['nested', '- Rule:\n  - sub'],
+    ['nested, after a blank line', '- Rule:\n\n  - sub'],
+    ['top-level', '- One rule\n- Another rule'],
+    ['wrapped and nested', '- Rule that\n  wraps:\n  - sub that\n    wraps too'],
+    ['cited above an uncited one', '- Rule (ADR-001)\n  - detail'],
+    ['CRLF', '- Rule:\r\n  - sub'],
+  ])('is added once when it is carried twice (%s)', (_name, staged) => {
+    const once = appendConstraintBulletIfAbsent(HEAD, staged);
+    expect(once.appended).toBe(true);
+    expect(once.content).toContain(staged);
+    expect(appendConstraintBulletIfAbsent(once.content, staged)).toEqual({ content: once.content, appended: false });
+  });
+
+  test('is added when one of its bullets is missing, whether the missing one is cited or not', () => {
+    expect(carried('- Rule:', '- Rule:\n  - sub')).toBe(false);
+    expect(carried('- sub', '- Rule:\n  - sub')).toBe(false);
+    expect(carried('- Second (ADR-002)', '- First (ADR-001)\n- Second (ADR-002)')).toBe(false);
+    expect(carried('- First (ADR-001)', '- First (ADR-001)\n- Second')).toBe(false);
+    expect(carried('- Rule', '- First (one\n- two)')).toBe(false);
+  });
+
+  test('that ends in a citation stays carried when its uncited bullet was reworded', () => {
+    expect(carried('- Rule, reworded:\n  - sub (ADR-001)', '- Rule:\n  - sub (ADR-001)')).toBe(true);
+  });
+
+  test.each(['- Rule\nand its exception', '- Rule\n```\ncode\n```', '- Rule\n* Other rule', '* Rule', 'Rule'])('is added when its bullets leave text out (%j)', (staged) => {
+    expect(carried('- Rule', staged)).toBe(false);
+  });
+});
+
 describe('appendConstraintBulletIfAbsent (direct import)', () => {
   test('inserts under existing ## Active Constraints and deduplicates by citation suffix', () => {
     const doc = '# Architecture\n\n## Active Constraints\n- First rule (ADR-001)\n';

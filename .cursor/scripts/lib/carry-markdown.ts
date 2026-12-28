@@ -80,15 +80,12 @@ const activeConstraintsSection = (lines: string[]): { heading: MarkdownHeading; 
  */
 const CONTINUES_BULLET = /^[ \t]+(?![-*+]\s|1[.)]\s|#{1,6}\s|<!--)\S/;
 
-/** `- ` bullets of ARCHITECTURE.md's `## Active Constraints` section, each joined with its continuation lines. */
-export const activeConstraintsBullets = (architectureMd: string): string[] => {
-  const lines = architectureMd.split('\n');
-  const section = activeConstraintsSection(lines);
-  if (!section) return [];
+/** The unfenced `- ` bullets of `lines` from `start` to before `end`, each joined with its continuation lines. */
+const bulletsIn = (lines: string[], start: number, end: number): string[] => {
   const fenced = fencedLineMask(lines);
   const bullets: string[] = [];
   let open = false;
-  for (let i = section.heading.line + 1; i < section.end; i++) {
+  for (let i = start; i < end; i++) {
     const trimmed = lines[i].trim();
     if (!fenced[i] && trimmed.startsWith('- ')) {
       bullets.push(trimmed);
@@ -102,16 +99,36 @@ export const activeConstraintsBullets = (architectureMd: string): string[] => {
   return bullets;
 };
 
+/** `- ` bullets of ARCHITECTURE.md's `## Active Constraints` section, each joined with its continuation lines. */
+export const activeConstraintsBullets = (architectureMd: string): string[] => {
+  const lines = architectureMd.split('\n');
+  const section = activeConstraintsSection(lines);
+  return section ? bulletsIn(lines, section.heading.line + 1, section.end) : [];
+};
+
+/**
+ * The parts of a staged fragment that must all be in the section for it to count as carried: its bullets, or the whole
+ * text when the bullets leave some of it out, since text nobody compared could be a new rule. When the fragment ends in
+ * a citation, only its cited bullets count: the section may word the others differently by now.
+ */
+const partsToFind = (stagedBullet: string): string[] => {
+  const lines = stagedBullet.trim().split('\n');
+  const text = lines.map((line) => line.trim()).filter(Boolean).join(' ');
+  const bullets = bulletsIn(lines, 0, lines.length);
+  const parts = bullets.join(' ') === text ? bullets : [text];
+  return citationSuffix(parts.at(-1) ?? '') === null ? parts : parts.filter((part) => citationSuffix(part) !== null);
+};
+
 export const appendConstraintBulletIfAbsent = (
   architectureMd: string,
   stagedBullet: string,
 ): { content: string; appended: boolean } => {
-  const suffix = citationSuffix(stagedBullet);
-  const joinedStaged = stagedBullet.trim().split(/\s*\n\s*/).join(' ');
-  const alreadyCarried = activeConstraintsBullets(architectureMd).some((bullet) =>
-    suffix !== null ? citationSuffix(bullet) === suffix : bullet === joinedStaged,
-  );
-  if (alreadyCarried) return { content: architectureMd, appended: false };
+  const present = activeConstraintsBullets(architectureMd);
+  const isPresent = (part: string): boolean => {
+    const suffix = citationSuffix(part);
+    return present.some((bullet) => (suffix !== null ? citationSuffix(bullet) === suffix : bullet === part));
+  };
+  if (partsToFind(stagedBullet).every(isPresent)) return { content: architectureMd, appended: false };
 
   const fileEol = architectureMd.includes('\r\n') ? '\r\n' : '\n';
   const lines = architectureMd.split('\n');
