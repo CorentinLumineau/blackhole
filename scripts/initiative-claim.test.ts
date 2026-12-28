@@ -368,6 +368,16 @@ describe('per-session claim markers', () => {
     expect([...refs.keys()]).toEqual([2]);
   });
 
+  test('an issue that waits for the owner and carries another session\'s marker stays unaccepted, with no label or ref', async () => {
+    write({ issues: { 1: { status: 'blocked', awaiting_acceptance: true }, 2: { status: 'ready' } } });
+    const { store, refs } = memoryStore();
+    const f = withComments({ 1: [marker('other')], 2: [marker('other')] });
+    const out = await runInitiativeClaim(args(), { adapter: f.adapter, remoteBranches: noHeads, env: {}, store });
+    expect(out).toMatchObject({ claimed: [], unaccepted: [1], dropped: [{ issue: 2, reason: 'claimed-elsewhere' }] });
+    expect(f.calls).toEqual([]);
+    expect([...refs.keys()]).toEqual([]);
+  });
+
   test('--release leaves the ref of an issue a marker holds', async () => {
     claimedQueue();
     const { store, refs } = memoryStore();
