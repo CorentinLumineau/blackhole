@@ -160,8 +160,25 @@ describe('findHeredocDocWrites', () => {
     expect(findHeredocDocWrites(fence(`echo "a # b" && cat <<'EOF' > /tmp/a`, '> documentation/x', 'EOF'))).toEqual([]);
   });
 
-  test('a heredoc in a command substitution inside double quotes opens a body', () => {
+  test('a heredoc after escaped double quotes opens a body', () => {
+    expect(findHeredocDocWrites(fence(`echo "a \\"b\\" c" && cat <<'EOF' > /tmp/a`, '> documentation/x', 'EOF'))).toEqual([]);
+  });
+
+  test('a quoted cat << after an escaped double quote does not hide a later write', () => {
+    expect(findHeredocDocWrites(fence('echo "say \\"cat <<done now"', 'mv /tmp/a documentation/a.md', 'done'))).toEqual([2]);
+  });
+
+  test('a quoted cat << after a closed command substitution does not hide a later write', () => {
+    const move = 'mv /tmp/a documentation/a.md';
+    expect(findHeredocDocWrites(fence('echo "$(date) see cat <<done"', move, 'done'))).toEqual([2]);
+    expect(findHeredocDocWrites(fence('echo "`date` see cat <<done"', move, 'done'))).toEqual([2]);
+    expect(findHeredocDocWrites(fence('echo "$(echo "a") see cat <<done"', move, 'done'))).toEqual([2]);
+  });
+
+  test('a heredoc in an open command substitution inside double quotes opens a body', () => {
     expect(findHeredocDocWrites(fence(`gh pr comment 1 --body "$(cat <<'EOF'`, '> documentation/x', 'EOF', ')"'))).toEqual([]);
+    expect(findHeredocDocWrites(fence(`echo "$(echo "a" && cat <<'EOF'`, '> documentation/x', 'EOF', ')"'))).toEqual([]);
+    expect(findHeredocDocWrites(fence('echo "`cat <<\'EOF\'', '> documentation/x', 'EOF', '`"'))).toEqual([]);
   });
 
   test('a string that spans lines does not hide a later write', () => {
@@ -169,9 +186,9 @@ describe('findHeredocDocWrites', () => {
   });
 
   test('a body with a heredoc of its own stays checked, and a later write is reported at its own line', () => {
-    const outer = ["cat <<'EOF' > /tmp/a", 'cat <<B > /tmp/b', 'B', 'EOF'];
-    expect(findHeredocDocWrites(fence(...outer))).toEqual([]);
-    expect(findHeredocDocWrites(fence(...outer, "cat <<'EOF' > documentation/a.md", 'b', 'EOF'))).toEqual([6]);
+    const outer = ["cat <<'EOF' > /tmp/a", 'cat <<B > /tmp/b', 'B', '> documentation/x', 'EOF'];
+    expect(findHeredocDocWrites(fence(...outer))).toEqual([3]);
+    expect(findHeredocDocWrites(fence(...outer, "cat <<'EOF' > documentation/a.md", 'b', 'EOF'))).toEqual([3, 7]);
   });
 
   test('two heredocs opened on one continued command: both bodies are skipped, the later move is reported', () => {

@@ -14,10 +14,39 @@ const FLAGGED_REDIRECT = /(>{1,2}|mv\s+\S+\s+)\s*['"]?[^\s'"]*(documentation\/|\
 type Delimiter = { word: string; stripTabs: boolean };
 
 // Whether text after `before` on the same line is in a comment or a quoted string. A command substitution
-// in double quotes (`"$(cat <<EOF`) is code again.
+// in double quotes (`"$(cat <<EOF`) is code again only while it is still open.
 const isQuotedOrComment = (before: string): boolean => {
-  const open = before.replace(/\\.|'[^']*'|"[^"]*"/g, '_');
-  return /(^|[\s;&|()])#/.test(open) || /'|"(?!.*(\$\(|`))/.test(open);
+  const stack: ('"' | '$(' | '(' | '`')[] = [];
+  for (let i = 0; i < before.length; i++) {
+    const ch = before[i];
+    if (stack[stack.length - 1] === '"') {
+      if (ch === '\\') i++;
+      else if (ch === '"') stack.pop();
+      else if (ch === '$' && before[i + 1] === '(') {
+        stack.push('$(');
+        i++;
+      } else if (ch === '`') stack.push('`');
+      continue;
+    }
+    if (ch === '\\') i++;
+    else if (ch === "'") {
+      const end = before.indexOf("'", i + 1);
+      if (end === -1) return true;
+      i = end;
+    } else if (ch === '"') stack.push('"');
+    else if (ch === '#' && (i === 0 || /[\s;&|()]/.test(before[i - 1]))) return true;
+    else if (ch === '$' && before[i + 1] === '(') {
+      stack.push('$(');
+      i++;
+    } else if (ch === '(') stack.push('(');
+    else if (ch === ')') {
+      if (stack[stack.length - 1] === '(' || stack[stack.length - 1] === '$(') stack.pop();
+    } else if (ch === '`') {
+      if (stack[stack.length - 1] === '`') stack.pop();
+      else stack.push('`');
+    }
+  }
+  return stack[stack.length - 1] === '"';
 };
 
 const heredocDelimiters = (line: string): Delimiter[] =>
@@ -28,8 +57,9 @@ const heredocDelimiters = (line: string): Delimiter[] =>
   });
 
 // The index after the heredoc bodies that start at `from`, one per delimiter. An opener can still be
-// misread (a string that spans lines): its closing delimiter is then missing or belongs to a later
-// heredoc. So a body stays checked when it has no closing delimiter, or when it holds a `<<` of its own.
+// misread (for example, in a string that spans lines): its closing delimiter can be missing, belong
+// to a later heredoc, or be a plain word line such as `done`. Keeping a body checked when it has no
+// closing delimiter or holds a `<<` of its own catches the first two cases.
 const afterBodies = (block: string[], from: number, delimiters: Delimiter[]): number => {
   let next = from;
   for (const { word, stripTabs } of delimiters) {
