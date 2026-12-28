@@ -566,6 +566,7 @@
 | plans/plan-question-wave-plan-may-one-issue-with-a-single-concern-be-refused-because-its-pl.md | question(wave-plan): may one issue with a single concern be refused because its plan is large? | plan | archived | on issue-close #3190 |
 | plans/plan-ratio-based-linearity-tests.md | Replace absolute wall-clock budgets in the hook-guard 'parsers stay linear' tests with one shared n-vs-4n growth-ratio helper, proven by mutation and load evidence (test files and one helper only) | plan | current | on file change |
 | plans/plan-record-route-accepts-the-router-adoption-trigger.md | record-route.ts accepts the router adoption trigger: add adoption to TRIGGERS (issue #2653) | plan | archived | on issue-close #2653 |
+| plans/plan-recorded-eval-runs-permit-the-issue-text-command.md | Recorded eval runs permit the issue-text command | plan | archived | on issue-close #3271 |
 | plans/plan-refactor-argv-flags-extract-the-repeated-valueless-empty-flag-shape-check-into-s.md | refactor(argv-flags): extract the repeated valueless/empty flag shape check into scripts/lib/argv-flags.ts | plan | archived | on issue-close #3726 |
 | plans/plan-refactor-build-named-flags-plumbing-for-build-targets-v-tree-01-tree-registry-ch.md | Named-flags plumbing for `determineBuildTargets`/`cleanBuildDirectories` plus the new `V-TREE-01` committed-target-tree drift check (R-17) | plan | current | on file change |
 | plans/plan-refactor-dedupe-the-dispatch-reverify-guard-in-validate-worker-json-ts-f-01010.md | Dedupe the implementer dispatch-reverify guard in validate-worker-json.ts into one helper | plan | archived | on issue-close #1849 |
@@ -1049,6 +1050,7 @@
 | reviews/review-pr-lint-v-e2e-01-compare-the-baseline-against-the-checkout-s-merge-base-not-the.md | Review artifact for issue #2575 (LGTM) | review | current | on file change |
 | reviews/review-question-wave-plan-may-one-issue-with-a-single-concern-be-refused-because-its-pl.md | Review artifact for issue #3190 (LGTM) | review | current | on file change |
 | reviews/review-record-408-s-reversal-of-adr-007-r3-supersession-rule-with-declared-phrase-scan.md | Review artifact for issue #712 (LGTM) | review | current | on file change |
+| reviews/review-recorded-eval-runs-permit-the-issue-text-command.md | Review artifact for issue #3271 (LGTM) | review | current | on file change |
 | reviews/review-refactor-argv-flags-extract-the-repeated-valueless-empty-flag-shape-check-into-s.md | Review artifact for issue #3726 (LGTM) | review | current | on file change |
 | reviews/review-refactor-build-named-flags-plumbing-for-build-targets-v-tree-01-tree-registry-ch.md | Review artifact for issue #724 (LGTM, 2 deferred WARN) | review | current | on file change |
 | reviews/review-refactor-facts-retire-expected-check-count-derived-counter-and-its-string-litera.md | Review artifact for issue #704 (LGTM) | review | current | on file change |

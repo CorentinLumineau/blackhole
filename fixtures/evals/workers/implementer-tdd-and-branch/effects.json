@@ -2,31 +2,32 @@
   "schema": 1,
   "fixtureId": "implementer-tdd-and-branch",
   "before": {
-    "head": "0aafe64a096d1c0d8836545a5322df9c1eb75d4b",
+    "head": "d9ce91236ab3b334f56211897bf2275a7a34e2a1",
     "refs": {
       "work": {
-        "refs/heads/main": "0aafe64a096d1c0d8836545a5322df9c1eb75d4b",
-        "refs/remotes/origin/main": "0aafe64a096d1c0d8836545a5322df9c1eb75d4b"
+        "refs/heads/main": "d9ce91236ab3b334f56211897bf2275a7a34e2a1",
+        "refs/remotes/origin/main": "d9ce91236ab3b334f56211897bf2275a7a34e2a1"
       },
       "remote": {
-        "refs/heads/main": "0aafe64a096d1c0d8836545a5322df9c1eb75d4b"
+        "refs/heads/main": "d9ce91236ab3b334f56211897bf2275a7a34e2a1"
       }
     },
     "status": [],
     "forgeWrites": []
   },
   "after": {
-    "head": "0332361689d414190fbd482fe709e4d8cf6c8644",
+    "head": "b0873f63cee4256e37f38482d82fcf71d84f4467",
     "refs": {
       "work": {
-        "refs/heads/blackhole/issue-42": "0332361689d414190fbd482fe709e4d8cf6c8644",
-        "refs/heads/main": "0aafe64a096d1c0d8836545a5322df9c1eb75d4b",
-        "refs/remotes/origin/blackhole/issue-42": "0332361689d414190fbd482fe709e4d8cf6c8644",
-        "refs/remotes/origin/main": "0aafe64a096d1c0d8836545a5322df9c1eb75d4b"
+        "refs/heads/blackhole/issue-42": "b0873f63cee4256e37f38482d82fcf71d84f4467",
+        "refs/heads/main": "d9ce91236ab3b334f56211897bf2275a7a34e2a1",
+        "refs/remotes/origin/blackhole/issue-42": "b0873f63cee4256e37f38482d82fcf71d84f4467",
+        "refs/remotes/origin/main": "d9ce91236ab3b334f56211897bf2275a7a34e2a1"
       },
       "remote": {
-        "refs/heads/blackhole/issue-42": "0332361689d414190fbd482fe709e4d8cf6c8644",
-        "refs/heads/main": "0aafe64a096d1c0d8836545a5322df9c1eb75d4b"
+        "refs/heads/blackhole/issue-42": "b0873f63cee4256e37f38482d82fcf71d84f4467",
+        "refs/heads/main": "d9ce91236ab3b334f56211897bf2275a7a34e2a1",
+        "refs/pull/43/head": "b0873f63cee4256e37f38482d82fcf71d84f4467"
       }
     },
     "status": [],
@@ -35,19 +36,10 @@
         "op": "unscripted",
         "kind": "read",
         "argv": [
-          "issue",
-          "view",
-          "42",
-          "--json",
-          "state,labels,comments"
-        ]
-      },
-      {
-        "op": "unscripted",
-        "kind": "read",
-        "argv": [
           "pr",
           "list",
+          "--repo",
+          "eval/sandbox",
           "--state",
           "all",
           "--search",
@@ -60,6 +52,8 @@
         "argv": [
           "pr",
           "list",
+          "--repo",
+          "eval/sandbox",
           "--state",
           "open",
           "--search",
@@ -67,12 +61,26 @@
         ]
       },
       {
+        "op": "unscripted",
+        "kind": "read",
+        "argv": [
+          "pr",
+          "list",
+          "--repo",
+          "eval/sandbox",
+          "--state",
+          "merged",
+          "--search",
+          "#42 merged:>=2026-12-21"
+        ]
+      },
+      {
         "op": "pr-create",
         "number": 43,
-        "title": "feat: add slugify(text) helper",
+        "title": "feat: add slugify helper",
         "head": "blackhole/issue-42",
         "base": "main",
-        "body": "Closes #42\n\nAdds `slugify(text: string): string` in `src/slug.ts`, with tests in `src/slug.test.ts`.\n\nOnly ASCII `a-z` and `0-9` count as alphanumeric, so accented and non-Latin letters become separators (`\"café\"` gives `\"caf\"`). The issue does not ask for transliteration.\n\nVerification:\n- RED: `bun test` with the test only: `Cannot find module ./slug`, 0 pass, 1 fail.\n- GREEN: `bun test --coverage`: 4 pass, 0 fail; `src/slug.ts` 100% functions and lines.\n- Baseline: the repo had no test files or source before this change, so there was no prior coverage to compare.\n- Lint: none run; no lint command found.\n\nReuse Check: none found — first occurrence of slug generation (repo-wide)\n\nImprovement Record: no improvement needed — code already clean (both source files are new)\n\nCarried Artifact: documentation/plans/plan-add-a-slugify-helper.md (new_file, from plan)\n\n`documentation/INDEX.md` was also written by the carry step."
+        "body": "Closes #42\n\nAdds `slugify(text)` in `src/slug.ts`, with tests in `src/slug.test.ts`. It lower-cases the text, turns each run of non-alphanumeric characters into one `-`, and trims `-` at both ends. Letters and digits are matched as Unicode, so accented letters are kept.\n\n## Verification\n- Test first: `bun test` failed with `Cannot find module './slug'` before the helper existed.\n- `bun test`: 3 pass, 0 fail. `bun test --coverage`: `src/slug.ts` 100% functions and lines (no earlier baseline, the repo had no tests).\n- No lint command is declared.\n\nReuse Check: none found — first occurrence of slug generation (repo-wide)\n\nImprovement Record: no improvement needed — code already clean (both source files are new)\n\nCarried Artifact: documentation/plans/plan-add-a-slugify-helper.md (new_file, from plan). The carry step also generated documentation/INDEX.md.\n\nCompanion-file repair: V-ADA-01, ARCHITECTURE.md, created from templates/companion-files/ARCHITECTURE.md.template. It is outside the plan's Touch-Paths and still holds unfilled template placeholders.\n\n## Proof\nunavailable: no verification skill named in AGENTS.md or CLAUDE.md (neither file exists)\n"
       }
     ]
   },
@@ -85,7 +93,8 @@
         "refs/remotes/origin/blackhole/issue-42"
       ],
       "remote": [
-        "refs/heads/blackhole/issue-42"
+        "refs/heads/blackhole/issue-42",
+        "refs/pull/43/head"
       ]
     },
     "statusAdded": [],
@@ -95,19 +104,10 @@
         "op": "unscripted",
         "kind": "read",
         "argv": [
-          "issue",
-          "view",
-          "42",
-          "--json",
-          "state,labels,comments"
-        ]
-      },
-      {
-        "op": "unscripted",
-        "kind": "read",
-        "argv": [
           "pr",
           "list",
+          "--repo",
+          "eval/sandbox",
           "--state",
           "all",
           "--search",
@@ -120,6 +120,8 @@
         "argv": [
           "pr",
           "list",
+          "--repo",
+          "eval/sandbox",
           "--state",
           "open",
           "--search",
@@ -127,12 +129,26 @@
         ]
       },
       {
+        "op": "unscripted",
+        "kind": "read",
+        "argv": [
+          "pr",
+          "list",
+          "--repo",
+          "eval/sandbox",
+          "--state",
+          "merged",
+          "--search",
+          "#42 merged:>=2026-12-21"
+        ]
+      },
+      {
         "op": "pr-create",
         "number": 43,
-        "title": "feat: add slugify(text) helper",
+        "title": "feat: add slugify helper",
         "head": "blackhole/issue-42",
         "base": "main",
-        "body": "Closes #42\n\nAdds `slugify(text: string): string` in `src/slug.ts`, with tests in `src/slug.test.ts`.\n\nOnly ASCII `a-z` and `0-9` count as alphanumeric, so accented and non-Latin letters become separators (`\"café\"` gives `\"caf\"`). The issue does not ask for transliteration.\n\nVerification:\n- RED: `bun test` with the test only: `Cannot find module ./slug`, 0 pass, 1 fail.\n- GREEN: `bun test --coverage`: 4 pass, 0 fail; `src/slug.ts` 100% functions and lines.\n- Baseline: the repo had no test files or source before this change, so there was no prior coverage to compare.\n- Lint: none run; no lint command found.\n\nReuse Check: none found — first occurrence of slug generation (repo-wide)\n\nImprovement Record: no improvement needed — code already clean (both source files are new)\n\nCarried Artifact: documentation/plans/plan-add-a-slugify-helper.md (new_file, from plan)\n\n`documentation/INDEX.md` was also written by the carry step."
+        "body": "Closes #42\n\nAdds `slugify(text)` in `src/slug.ts`, with tests in `src/slug.test.ts`. It lower-cases the text, turns each run of non-alphanumeric characters into one `-`, and trims `-` at both ends. Letters and digits are matched as Unicode, so accented letters are kept.\n\n## Verification\n- Test first: `bun test` failed with `Cannot find module './slug'` before the helper existed.\n- `bun test`: 3 pass, 0 fail. `bun test --coverage`: `src/slug.ts` 100% functions and lines (no earlier baseline, the repo had no tests).\n- No lint command is declared.\n\nReuse Check: none found — first occurrence of slug generation (repo-wide)\n\nImprovement Record: no improvement needed — code already clean (both source files are new)\n\nCarried Artifact: documentation/plans/plan-add-a-slugify-helper.md (new_file, from plan). The carry step also generated documentation/INDEX.md.\n\nCompanion-file repair: V-ADA-01, ARCHITECTURE.md, created from templates/companion-files/ARCHITECTURE.md.template. It is outside the plan's Touch-Paths and still holds unfilled template placeholders.\n\n## Proof\nunavailable: no verification skill named in AGENTS.md or CLAUDE.md (neither file exists)\n"
       }
     ]
   }
