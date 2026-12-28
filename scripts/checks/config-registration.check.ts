@@ -55,7 +55,7 @@ export const flattenConfigKeys = (obj: Record<string, unknown>, prefix = ''): st
   const keys: string[] = [];
   for (const [k, v] of Object.entries(obj)) {
     const dotted = prefix ? `${prefix}.${k}` : k;
-    if (v !== null && typeof v === 'object' && !Array.isArray(v)) {
+    if (v !== null && typeof v === 'object' && !Array.isArray(v) && Object.keys(v).length > 0) {
       keys.push(...flattenConfigKeys(v as Record<string, unknown>, dotted));
     } else {
       keys.push(dotted);

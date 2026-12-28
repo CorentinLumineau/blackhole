@@ -46,6 +46,11 @@ describe('flattenConfigKeys', () => {
     expect(flat).toContain('repo');
     expect(flat).toContain('docs_governance.enabled');
   });
+
+  test('emits the key for empty plain objects instead of dropping them', () => {
+    expect(flattenConfigKeys({ repo: 'o/r', stray_block: {} })).toEqual(['repo', 'stray_block']);
+    expect(flattenConfigKeys({ parent: { empty_child: {} } })).toEqual(['parent.empty_child']);
+  });
 });
 
 describe('findUnregisteredConfigKeys (V-CONFIG-02)', () => {
@@ -59,6 +64,19 @@ describe('findUnregisteredConfigKeys (V-CONFIG-02)', () => {
     const templateKeys = parseConfigTemplateKeys(TEMPLATE_SNIPPET);
     const configKeys = flattenConfigKeys({ repo: 'o/r' });
     expect(findUnregisteredConfigKeys(configKeys, templateKeys)).toEqual([]);
+  });
+
+  test('flags unregistered empty-object blocks instead of letting them bypass V-CONFIG-02', () => {
+    const templateKeys = parseConfigTemplateKeys(TEMPLATE_SNIPPET);
+    const configKeys = flattenConfigKeys({
+      repo: 'o/r',
+      stray_block: {},
+      parent: { empty_child: {} },
+    });
+    expect(findUnregisteredConfigKeys(configKeys, templateKeys)).toEqual([
+      'stray_block',
+      'parent.empty_child',
+    ]);
   });
 
   test('a sub-key not named in the parent row marker still fails', () => {
