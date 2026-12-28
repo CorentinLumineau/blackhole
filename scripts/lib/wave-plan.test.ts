@@ -421,6 +421,10 @@ describe('checkProposal R6 per-initiative budget', () => {
     expect(rules(at('plan'))).not.toContain('R6');
   });
 
+  test('a group may hold more plan tasks than the limit of one issue', () => {
+    expect(r6(PR_SIZING_DEFAULTS, true, { 'r#1': { files: 1, domains: 1, tasks: 13 } })).toBe('');
+  });
+
   test('a milestone of one issue is not refused on its plan', () => {
     const plans = { 'r#1': { files: 13, domains: 4, tasks: 13 } };
     expect(rules(checkProposal(milestone(true, [1]), { units: [unit(1, 'implement')] }, { sizing: PR_SIZING_DEFAULTS, plans }))).not.toContain('R6');

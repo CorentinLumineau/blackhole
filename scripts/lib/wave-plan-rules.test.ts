@@ -240,21 +240,26 @@ describe('checkR6UnitSizing', () => {
 
 describe('checkProposal coordinator equivalence', () => {
   test('emits violations in exact R1..R6 order matching direct per-rule validators', () => {
-    const input = makeInput(
-      {
-        '1': openPr(1, 'NEEDS_CHANGES'),
-        '2': ready({ pareto: p(10, 1) }),
-        '3': ready({ pareto: p(5, 1), route: { needs_design: true } }),
-        '4': ready({ pareto: p(4, 1), phase: 'implement' }),
-      },
-      { parallelMax: 2, resource: { verdict: 'defer', batch_size: 0, reasons: [] } as unknown as WaveInput['resource'] },
-    );
+    const grouped = { pareto: p(4, 1), phase: 'implement', initiative: 'a', milestone_id: 'M1' };
+    const issues: Record<string, QueueIssue> = {
+      '1': openPr(1, 'NEEDS_CHANGES'),
+      '2': ready({ pareto: p(10, 1) }),
+      '3': ready({ pareto: p(5, 1), route: { needs_design: true } }),
+      '4': ready(grouped),
+      '5': ready(grouped),
+    };
+    const initiatives: Record<string, Initiative> = { a: { topic: 't', status: 'active', milestones: [{ id: 'M1', issues: [4, 5], status: 'pending' }] } };
+    const input = makeInput(issues, {
+      campaigns: [{ repo: 'r', issues, initiatives }],
+      parallelMax: 2,
+      resource: { verdict: 'defer', batch_size: 0, reasons: [] } as unknown as WaveInput['resource'],
+    });
     const proposal: Proposal = {
-      units: [unit(3, 'plan', generic), unit(4, 'implement', generic), unit(99, 'plan', generic)],
+      units: [unit(3, 'plan', generic), unit(4, 'implement', generic), unit(5, 'implement', generic), unit(99, 'plan', generic)],
       actions: [{ id: 'r#1', action: 'merge-gate' }],
       skips: [{ id: 'r#2', reason: 'bad-reason' }],
     };
-    const size: SizeContext = { sizing: PR_SIZING_DEFAULTS, plans: { 'r#4': { files: 99, domains: 1, tasks: 1 } } };
+    const size: SizeContext = { sizing: PR_SIZING_DEFAULTS };
     const result = checkProposal(input, proposal, size);
     const ctx = buildProposalCheckContext(input, proposal, result.expected, size);
     const combined = [
