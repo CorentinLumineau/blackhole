@@ -454,6 +454,7 @@
 | plans/plan-kaizen-loop-silent-catches.md | [Kaizen] loop silent-catches | plan | archived | on issue-close #2810 |
 | plans/plan-kaizen-n-1-git-update-ref-subprocesses-per-open-pr-in-originpullheads-plus-uncac.md | The fake forge reads the heads and writes the refs of all open pull requests with a fixed number of git processes | plan | archived | on issue-close #3277 |
 | plans/plan-kaizen-nested-o-i-m-loop-in-closecandidates-compiles-regexp-and-re-parses-every.md | closeCandidates reads each merged pull request once instead of once per open issue | plan | archived | on issue-close #3225 |
+| plans/plan-kaizen-planfrontmattervalue-fails-on-crlf-line-endings-and-yaml-quoted-scalars-s.md | [Kaizen] planFrontmatterValue fails on CRLF line endings and YAML-quoted scalars, silently dropping required audit modules | plan | archived | on issue-close #3845 |
 | plans/plan-kaizen-prune-ignored-directories-and-avoid-redundant-monorepo-re-traversal-in-sc.md | [Kaizen] Prune ignored directories and avoid redundant monorepo re-traversal in scripts/detect-frontend.sh | plan | archived | on issue-close #3302 |
 | plans/plan-kaizen-regeneraterootdocindex-reads-documentation-index-md-before-realpathrefusa.md | [Kaizen] regenerateRootDocIndex reads documentation/INDEX.md before realPathRefusal security gate, crashing on symlink-to-directory targets | plan | archived | on issue-close #3844 |
 | plans/plan-kaizen-release-cadence-decide-whether-the-model-token-for-release-notes-goes-awa.md | [Kaizen] release-cadence: decide whether the model token for release notes goes away | plan | archived | on issue-close #2750 |
@@ -917,6 +918,7 @@
 | reviews/review-kaizen-n-1-git-ls-remote-network-round-trip-per-merged-branch-inside-sweepmerged.md | Review artifact for issue #3223 (LGTM) | review | current | on file change |
 | reviews/review-kaizen-n-1-git-update-ref-subprocesses-per-open-pr-in-originpullheads-plus-uncac.md | Review artifact for issue #3277 (LGTM) | review | current | on file change |
 | reviews/review-kaizen-nested-o-i-m-loop-in-closecandidates-compiles-regexp-and-re-parses-every.md | Review artifact for issue #3225 (LGTM) | review | current | on file change |
+| reviews/review-kaizen-planfrontmattervalue-fails-on-crlf-line-endings-and-yaml-quoted-scalars-s.md | Review artifact for issue #3845 (LGTM) | review | current | on file change |
 | reviews/review-kaizen-prune-ignored-directories-and-avoid-redundant-monorepo-re-traversal-in-sc.md | Review artifact for issue #3302 (LGTM) | review | current | on file change |
 | reviews/review-kaizen-regeneraterootdocindex-reads-documentation-index-md-before-realpathrefusa.md | Review artifact for issue #3844 (LGTM) | review | current | on file change |
 | reviews/review-kaizen-release-cadence-publish-a-pushed-tag-that-has-no-release.md | Review artifact for issue #2760 (LGTM) | review | current | on file change |
