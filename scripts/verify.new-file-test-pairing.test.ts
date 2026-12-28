@@ -143,6 +143,28 @@ describe('findUnpairedNewSourceFiles — JavaScript and TypeScript module extens
   });
 });
 
+describe('deriveTestPairingConvention — only .ts sources establish a convention', () => {
+  test('a same-stem non-.ts twin does not turn one test into a convention', () => {
+    const baseTree = ['dirX/cfg.ts', 'dirX/cfg.cjs', 'dirX/cfg.test.ts'];
+    expect(deriveTestPairingConvention('dirX', baseTree)).toBeNull();
+    expect(findUnpairedNewSourceFiles(['dirX/new.ts'], ['dirX/new.ts'], baseTree)).toEqual([]);
+  });
+
+  test('.js files sharing stems with tests of another directory derive nothing', () => {
+    const baseTree = [
+      'flows/chains/context.js',
+      'flows/chains/plan.js',
+      'lib/other/context.ts',
+      'lib/other/context.test.ts',
+      'lib/other/plan.ts',
+      'lib/other/plan.test.ts',
+    ];
+    expect(deriveTestPairingConvention('flows/chains', baseTree)).toBeNull();
+    const added = ['flows/chains/newfrag.js'];
+    expect(findUnpairedNewSourceFiles(added, added, baseTree)).toEqual([]);
+  });
+});
+
 describe('findUnpairedNewSourceFiles — co-located fallback', () => {
   test('a same-directory <stem>.test.ts sibling counts as paired even off the dominant convention', () => {
     // scripts/checks-shaped corpus where the dominant convention is scripts/verify.<name>.test.ts,

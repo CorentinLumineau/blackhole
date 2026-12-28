@@ -69,11 +69,13 @@ const matchPrefix = (testFile: string, stem: string): string | null => {
 // a lone match, a tie between two equally-sized candidate shapes, or a directory with no existing
 // files at all all resolve to `null` ("no decidable convention") rather than guessing — same
 // discipline as module 23's own heuristic.
+// Only `.ts` sources count toward a convention: it is read from `.test.ts` files, so a same-stem
+// non-`.ts` file would count one test twice or claim an unrelated directory's tests.
 export const deriveTestPairingConvention = (
   sourceDir: string,
   baseTreeFiles: string[],
 ): TestPairingConvention | null => {
-  const sourceFiles = baseTreeFiles.filter((f) => path.dirname(toPosix(f)) === sourceDir && isPairingSource(f));
+  const sourceFiles = baseTreeFiles.filter((f) => path.dirname(toPosix(f)) === sourceDir && isSourceFile(f));
   const testFiles = baseTreeFiles.filter(isTestFile);
 
   // Nested by testDir then prefix (no joined-string key) so a directory or prefix value can
