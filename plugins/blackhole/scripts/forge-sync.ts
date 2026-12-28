@@ -489,7 +489,8 @@ export async function runForgeSync(
     const decisions = readDecisions(campaignDir, true);
     const holds = openPrs && prHolds({ ...synced.queue, initiatives: rules.initiatives }, decisions, openPrs, config, { loops, lane });
     const { initiatives: drained, drains } = holds ? settleDrains(rules.initiatives, { open: openPrs, ...holds, now, lane }, synced.queue.issues) : { ...rules, drains: [] };
-    const { initiatives, ...settled } = settleInitiatives(drained, withAnsweredHolds({ ...synced.queue, initiatives: drained }, decisions, loops).issues ?? {}, (id) => loops.some((l) => l.manifest.initiative.id === id), ownerHoldLabelsOf(config));
+    const judged = withAnsweredHolds({ ...synced.queue, initiatives: drained }, decisions, loops).issues ?? {};
+    const { initiatives, ...settled } = settleInitiatives(drained, synced.queue.issues, (id) => loops.some((l) => l.manifest.initiative.id === id), ownerHoldLabelsOf(config), judged);
     const members = initiativeMembers(synced.queue.issues, initiatives, loops);
     const openOf = (id: string): number[] => Object.entries(synced.queue.issues).flatMap(([n, e]) => (members.get(n) === id && !DONE_STATUSES.includes(e.status ?? '') ? [Number(n)] : []));
     return { ...synced, queue: { ...synced.queue, initiatives }, ...(paused.length ? { paused: paused.map((id) => ({ id, issues: openOf(id) })) } : {}), ...(drains.length ? { drains } : {}), ...(Object.values(settled).some((l) => l.length) ? { settled } : {}) };

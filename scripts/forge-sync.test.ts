@@ -1449,6 +1449,19 @@ describe('forge-sync repairs what its worker or its issues left behind', () => {
     ]);
     expect((await sync()).settled?.replan).toEqual(['a']);
   });
+
+  test('an abandoned in-flight milestone with a foreign-lane issue still returns to pending under a paused initiative or an answered Hold', async () => {
+    const foreign = issue(1, { labels: [{ name: 'in-progress:cursor' }] });
+    const entry1 = { title: 'Issue 1', status: 'blocked', phase: 'handle', notes: 'another lane: in-progress:cursor', labels: ['in-progress:cursor'] };
+    seed({ '1': entry1 }, { a: { topic: 'T', status: 'paused', pause_reason: 'r', milestones: [{ id: 'M1', issues: [1], status: 'in-flight' }] } });
+    const paused = await runForgeSync(campaign(), { adapter: forge([foreign]), now: NOW, signs });
+    expect(paused.settled?.moved).toEqual([{ initiative: 'a', milestone: 'M1', status: 'pending' }]);
+
+    seed({ '1': entry1 }, { a: { topic: 'T', status: 'active', milestones: [{ id: 'M1', issues: [1], status: 'in-flight' }] } });
+    fs.writeFileSync(path.join(campaign(), 'owner-decisions.json'), JSON.stringify({ decisions: [{ id: 'PD-1', date: '2026-11-17', text: 'hold #1', answer: 'Hold', refs: [1] }] }));
+    const held = await runForgeSync(campaign(), { adapter: forge([foreign]), now: NOW, signs });
+    expect(held.settled?.moved).toEqual([{ initiative: 'a', milestone: 'M1', status: 'pending' }]);
+  });
 });
 
 describe('forge-sync agent wait record', () => {
