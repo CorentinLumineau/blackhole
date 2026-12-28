@@ -102,6 +102,11 @@ describe('hasPostAcceptanceAmendmentSection / hasPostAcceptanceAmendmentCitingIs
     }
   });
 
+  test('an issueRef padded with spaces matches like the bare one', () => {
+    expect(hasPostAcceptanceAmendmentCitingIssue(AMENDED_ADR, ' 712 ')).toBe(true);
+    expect(hasPostAcceptanceAmendmentCitingIssue(AMENDED_ADR, ' #712')).toBe(true);
+  });
+
   test('empty, blank, or bare-# issueRef does not match', () => {
     expect(hasPostAcceptanceAmendmentCitingIssue(AMENDED_ADR, '')).toBe(false);
     expect(hasPostAcceptanceAmendmentCitingIssue(AMENDED_ADR, '   ')).toBe(false);
