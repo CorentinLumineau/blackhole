@@ -26,12 +26,54 @@ describe('findTestHygieneViolations (V-TESTHYG-01)', () => {
     expect(errors[0]).toContain('Bun.sleep');
   });
 
-  test('flags hardcoded /tmp/ paths', () => {
-    const files: TestFile[] = [{ path: 'scripts/b.test.ts', content: 'const p = "/tmp/my-sentinel-file";\n' }];
+  test('flags hardcoded /tmp/ paths in strings and template literals', () => {
+    const files: TestFile[] = [
+      { path: 'scripts/b.test.ts', content: 'const p = "/tmp/my-sentinel-file";\n' },
+      { path: 'scripts/b2.test.ts', content: "const p = '/tmp/foo';\n" },
+      { path: 'scripts/b3.test.ts', content: 'const p = `/tmp/${x}`;\n' },
+    ];
     const errors = findTestHygieneViolations(files, []);
-    expect(errors).toHaveLength(1);
+    expect(errors).toHaveLength(3);
     expect(errors[0]).toContain('scripts/b.test.ts:1');
     expect(errors[0]).toContain('/tmp/');
+    expect(errors[1]).toContain('scripts/b2.test.ts:1');
+    expect(errors[1]).toContain('/tmp/');
+    expect(errors[2]).toContain('scripts/b3.test.ts:1');
+    expect(errors[2]).toContain('/tmp/');
+  });
+
+  test('reports the line of each /tmp/ inside a literal, also a multi-line or an escaped one', () => {
+    const lines = (content: string): (string | undefined)[] =>
+      findTestHygieneViolations([{ path: 'a.test.ts', content }], []).map((e) => /a\.test\.ts:(\d+)/.exec(e)?.[1]);
+    expect(lines("const a = 1;\nconst p = '/tmp/x';\n")).toEqual(['2']);
+    expect(lines('const s = `first\n/tmp/a\nthird\n/tmp/b`;\n')).toEqual(['2', '4']);
+    expect(lines("const a = 1;\nconst p = '\\/tmp\\/x';\n")).toEqual(['2']);
+  });
+
+  test('does not match /tmp/ in a trailing comment after a string literal (#3852)', () => {
+    const files: TestFile[] = [
+      { path: 'scripts/comment-tmp.test.ts', content: "const x = 'ok'; // replaced /tmp/old\n" },
+    ];
+    expect(findTestHygieneViolations(files, [])).toEqual([]);
+  });
+
+  test('does not let commented-out cleanup bypass no-uncleaned-tempdir (#3852)', () => {
+    const files: TestFile[] = [
+      {
+        path: 'scripts/commented-cleanup.test.ts',
+        content: '// TODO: finally { rmSync(d) }\nconst d = fs.mkdtempSync(p);\n',
+      },
+      {
+        path: 'scripts/string-cleanup.test.ts',
+        content: "const note = 'afterEach(() => rmSync(d))';\nconst d = fs.mkdtempSync(p);\n",
+      },
+    ];
+    const errors = findTestHygieneViolations(files, []);
+    expect(errors).toHaveLength(2);
+    expect(errors[0]).toContain('scripts/commented-cleanup.test.ts:2');
+    expect(errors[0]).toContain('mkdtempSync/makeTempDir');
+    expect(errors[1]).toContain('scripts/string-cleanup.test.ts:2');
+    expect(errors[1]).toContain('mkdtempSync/makeTempDir');
   });
 
   test('flags mkdtempSync without cleanup', () => {
