@@ -1030,6 +1030,25 @@ describe('forge-sync recheck of blocked entries', () => {
     expect(summaryLine(r, {})).toContain('1 rechecked (#78)');
   });
 
+  test('a comment that accepts the text and answers a decision below it releases the parked entry', async () => {
+    seed({ '78': { notes: 'awaiting-owner-on-return' } });
+    const forge = fakeForge({ issues: [issue(78, { updatedAt: NOW })], prs: { all: [] }, comments: { 78: [comment(2, 'Owner decision PD-0\n\nOwner decision PD-78: go with option A')] } });
+    const r = await runForgeSync(campaign(), { adapter: forge, now: NOW });
+    expect(r.rechecked).toEqual([{ issue: 78, reason: 'owner-decision', ref: 'PD-78' }]);
+  });
+
+  test('an acceptance alone answers no decision, so an older answer still counts', async () => {
+    seed({ '78': { notes: 'awaiting-owner-on-return' }, '79': { notes: 'awaiting-owner-on-return' } });
+    const forge = fakeForge({
+      issues: [issue(78, { updatedAt: NOW }), issue(79, { updatedAt: NOW })],
+      prs: { all: [] },
+      comments: { 78: [comment(1, 'Owner decision PD-78: go with option A'), comment(2, 'Owner decision PD-0')], 79: [comment(3, 'Owner decision PD-0')] },
+    });
+    const r = await runForgeSync(campaign(), { adapter: forge, now: NOW });
+    expect(r.rechecked).toEqual([{ issue: 78, reason: 'owner-decision', ref: 'PD-78' }]);
+    expect(entry(79)).toMatchObject({ status: 'blocked' });
+  });
+
   test('an Owner decision comment from an account without write access does not release the entry', async () => {
     seed({ '78': { notes: 'awaiting-owner-on-return' } });
     const forge = fakeForge({ issues: [issue(78, { updatedAt: NOW })], prs: { all: [] }, comments: { 78: [comment(2, 'Owner decision PD-9999', 'NONE'), comment(3, 'Owner decision PD-9998', null), comment(4, 'Owner decision PD-9997', 'CONTRIBUTOR')] } });

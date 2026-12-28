@@ -195,9 +195,13 @@ async function readLandings(prs: number[], read: (pr: number) => PrLanding | nul
   return out;
 }
 
+/** The first decision a comment answers. One comment may accept the text (`ACCEPT_DECISION`) and answer a decision below it. */
+const answeredDecision = (body: string): string | undefined =>
+  [...body.matchAll(new RegExp(OWNER_DECISION_COMMENT, 'gi'))].map((m) => m[1]!.toUpperCase()).find((id) => id !== ACCEPT_DECISION);
+
 /**
  * The owner-decision recheck's reads: the latest `Owner decision PD-NN` comment of each selected
- * blocked entry's issue, read serially, from an owner, member or collaborator only (`OWNER_ASSOCIATIONS`;
+ * blocked entry's issue, read serially, from an owner, member or collaborator only (`isOwnerAssociation`;
  * the repo may be public, and a bot in `trusted_authors` files issues but decides nothing), and not `ACCEPT_DECISION`, which
  * answers `readAcceptances` alone. Entries a pending decision blocks are not read. Fails closed: a read that throws,
  * an adapter without `issueComments` (nothing is read, the pending holds still apply) and a malformed
@@ -223,9 +227,12 @@ async function readOwnerDecisions(adapter: ForgeAdapter, campaignDir: string, qu
     try {
       const comments = await (readComments as NonNullable<typeof readComments>)(n);
       read.add(String(n));
-      const idIn = (body: string): string | undefined => OWNER_DECISION_COMMENT.exec(body)?.[1].toUpperCase();
-      const latest = [...comments].reverse().find((c) => isOwnerAssociation(c.authorAssociation) && ![undefined, ACCEPT_DECISION].includes(idIn(c.body)));
-      if (latest) ownerDecisions[String(n)] = { id: idIn(latest.body) as string, at: latest.createdAt };
+      for (const c of [...comments].reverse()) {
+        const id = isOwnerAssociation(c.authorAssociation) ? answeredDecision(c.body) : undefined;
+        if (!id) continue;
+        ownerDecisions[String(n)] = { id, at: c.createdAt };
+        break;
+      }
     } catch (error) {
       console.error(`forge-sync: comments of #${n} not read, so it stays blocked until the next sync: ${oneLine(error instanceof Error ? error.message : String(error))}`);
     }

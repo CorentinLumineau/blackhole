@@ -1,5 +1,5 @@
+import { isOwnerAssociation } from '../author-trust.ts';
 import type { IssueComment } from '../forge-adapter/types.ts';
-import { OWNER_ASSOCIATIONS } from '../forge-sync.ts';
 
 // The pull request comment that shows a recorded review verdict to a session that lacks the campaign
 // state. Its first line is a marker built from what `record-review.ts` recorded, never typed by an agent.
@@ -29,7 +29,7 @@ export const renderReviewComment = (input: { head: string; status: string; revie
 /** The newest review mark among `comments` (oldest first), or null. Anyone can comment on a public repository, so only an author with a role in it counts. */
 export const latestReviewMark = (comments: readonly IssueComment[]): ReviewMark | null => {
   for (const comment of [...comments].reverse()) {
-    if (!OWNER_ASSOCIATIONS.has((comment.authorAssociation ?? '').toUpperCase())) continue;
+    if (!isOwnerAssociation(comment.authorAssociation)) continue;
     const match = MARKER.exec(comment.body);
     if (match) return { head_sha: match[1], status: match[2], reviewer: match[3] === 'unknown' ? null : match[3] };
   }
