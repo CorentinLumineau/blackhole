@@ -66,13 +66,57 @@ export const callMatchesCli = (
   return (mode === 'shell' || mode === 'any') && shellArgMatchesCli(tokens[parenIdx + 1], cli);
 };
 
+const OBJECT_TYPE_PREFIX_PUNCT = new Set([':', '|', '&', '=>', '?']);
+const OBJECT_TYPE_PREFIX_KEYWORDS = new Set(['extends', 'keyof', 'readonly']);
+const RETURN_TYPE_STOP_KEYWORDS = new Set([
+  'function', 'class', 'const', 'let', 'var', 'export', 'return', 'if', 'for', 'while', 'switch', 'try', 'throw',
+]);
+
+const isObjectTypeLiteralBrace = (tokens: TsToken[], braceIdx: number): boolean => {
+  const prev = tokens[braceIdx - 1];
+  if (!prev) return false;
+  if (prev.kind === 'template_head' || prev.kind === 'template_middle') return true;
+  if (prev.kind === 'punct') return OBJECT_TYPE_PREFIX_PUNCT.has(prev.value);
+  if (prev.kind !== 'ident') return false;
+  if (OBJECT_TYPE_PREFIX_KEYWORDS.has(prev.value)) return true;
+  return prev.value === 'is' && tokens[braceIdx - 2]?.kind === 'ident';
+};
+
+const findFunctionBodyBrace = (tokens: TsToken[], afterParen: number): number => {
+  const next = tokens[afterParen];
+  if (!next) return -1;
+  if (next.value === '{') return afterParen;
+  if (next.value !== ':') return -1;
+  for (let j = afterParen + 1, depth = 0; j < tokens.length; j++) {
+    const t = tokens[j];
+    if (depth === 0 && t.kind === 'ident' && RETURN_TYPE_STOP_KEYWORDS.has(t.value)) return -1;
+    if (t.kind !== 'punct') continue;
+    if (depth === 0 && t.value === '{') {
+      if (!isObjectTypeLiteralBrace(tokens, j)) return j;
+      const close = findMatchingClose(tokens, j);
+      if (close === -1) return -1;
+      j = close;
+      continue;
+    }
+    if ('([{<'.includes(t.value)) {
+      depth++;
+    } else if (')]}>'.includes(t.value)) {
+      if (depth === 0) return -1;
+      depth--;
+    } else if (depth === 0 && t.value === ';') {
+      return -1;
+    }
+  }
+  return -1;
+};
+
 export const parseFunctionDeclBody = (tokens: TsToken[], i: number): NamedBody | null => {
   const t = tokens[i];
   if (t.kind !== 'ident' || t.value !== 'function' || tokens[i + 1]?.kind !== 'ident') return null;
   const openParen = scanTopLevelPunct(tokens, i + 2, '(');
   const closeParen = findMatchingClose(tokens, openParen);
   if (closeParen === -1) return null;
-  const openBrace = scanTopLevelPunct(tokens, closeParen + 1, '{');
+  const openBrace = findFunctionBodyBrace(tokens, closeParen + 1);
   if (openBrace === -1) return null;
   const closeBrace = findMatchingClose(tokens, openBrace);
   return closeBrace === -1 ? null : { name: tokens[i + 1].value, start: openBrace, end: closeBrace };
