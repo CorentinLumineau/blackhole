@@ -239,15 +239,14 @@ const mergeMilestones = (base: unknown, winner: unknown, other: unknown): unknow
     const rawBase = baseMap?.get(wm.id);
     const bm = rawBase && isDeepStrictEqual(rawBase.issues, wm.issues) ? rawBase : undefined;
     const merged = isDeepStrictEqual(wm, om) ? wm : bm ? mergeRecord3Way(bm, wm, om) : wm;
-    return keepEndedMilestone(merged, om);
+    return keepEndedMilestone(keepEndedMilestone(merged, wm), om);
   });
 };
 
 /**
  * One initiative of both copies. The copy that changed since `base` wins, local when both did, since a plan mixed from two
- * designs is no plan; when both kept the same milestone plan (same ids and `issues`), milestones merge three-way by `id` so
- * independent claims survive. What ended in either copy stays ended, and a pause only one copy knows holds until its owner
- * resumes it.
+ * designs is no plan; `mergeMilestones` holds the one exception. What ended in either copy stays ended, and a pause only one
+ * copy knows holds until its owner resumes it.
  */
 const mergeInitiative = (b: unknown, l: unknown, r: unknown): unknown => {
   if (!isPlainObject(l) || !isPlainObject(r)) return l ?? r;

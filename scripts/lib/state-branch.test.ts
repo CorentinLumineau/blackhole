@@ -643,6 +643,18 @@ describe('state branch store (ADR-049)', () => {
       expect(merge(base, claimed2, claimed1).milestones).toEqual(expected);
     });
 
+    test('a milestone that ended before both copies changed the initiative is not reopened by a stale copy', () => {
+      const ini = (m1: string, m2: string) => ({ topic: 't', status: 'active', milestones: [{ id: 'M1', issues: [1], status: m1 }, { id: 'M2', issues: [2], status: m2 }] });
+      for (const ended of ['merged', 'closed']) {
+        const base = ini(ended, 'pending');
+        const claimed = ini(ended, 'in-flight');
+        for (const stale of [ini('pending', 'pending'), ini('in-flight', 'pending')]) {
+          expect(merge(base, claimed, stale).milestones).toEqual(claimed.milestones);
+          expect(merge(base, stale, claimed).milestones).toEqual(claimed.milestones);
+        }
+      }
+    });
+
     test('a redesigned milestone plan wins whole over an in-flight claim on the old plan (#3723)', () => {
       const ini = (milestones: object[]) => ({ topic: 't', status: 'active', milestones });
       const base = ini([{ id: 'M1', issues: [1], status: 'pending' }, { id: 'M2', issues: [2], status: 'pending' }]);
