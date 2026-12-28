@@ -93,7 +93,7 @@ type ParsedTokens = {
   mode: StatusMode;
   usage: string | null;
   now: number | null;
-  summaryMode: 'run' | 'catchup';
+  summaryMode: 'run' | 'catchup' | null;
   summaryFlags: Record<string, string>;
   repeated: string[];
   unknown: string[];
@@ -124,8 +124,9 @@ const VALUE_PARSERS = new Map<string, (tokens: ParsedTokens, value: string | und
     t.usage = value;
   }],
   ['--now', (t, value) => {
+    if (value === undefined || !/^\d+$/.test(value)) throw new Error(`--now requires epoch seconds. ${USAGE}`);
     const n = Number(value);
-    if (!Number.isInteger(n) || n < 0) throw new Error(`--now requires epoch seconds. ${USAGE}`);
+    if (!Number.isSafeInteger(n)) throw new Error(`--now requires epoch seconds. ${USAGE}`);
     t.now = n;
   }],
   ['--mode', (t, value) => {
@@ -152,6 +153,7 @@ const OUTPUT_MODES: ReadonlyArray<readonly [StatusMode, (t: ParsedTokens) => boo
   ['db-batch', (t) => t.dbBatchDir !== null],
   ['stale-check', (t) => t.staleCheck],
   ['record-refresh', (t) => t.recordRefreshFile !== null],
+  ['config-summary', (t) => t.mode === 'config-summary'],
 ];
 
 const LOCAL_SECURITY_MODES = new Set<StatusMode>(['json', 'dashboard']);
@@ -186,7 +188,7 @@ const tokenizeStatusArgs = (argv: string[]): ParsedTokens => {
     mode: 'dashboard',
     usage: null,
     now: null,
-    summaryMode: 'run',
+    summaryMode: null,
     summaryFlags: {},
     repeated: [],
     unknown: [],
@@ -219,13 +221,14 @@ const tokenizeStatusArgs = (argv: string[]): ParsedTokens => {
 };
 
 const hasSummaryConflict = (t: ParsedTokens): boolean =>
-  [t.html, t.dataDir, t.dbBatchDir, t.staleCheck, t.recordRefreshFile, t.outPath, t.mode === 'config-summary'].some(Boolean);
+  [t.html, t.dataDir, t.dbBatchDir, t.versionsDir, t.staleCheck, t.recordRefreshFile, t.outPath, t.mode === 'config-summary'].some(Boolean);
 
 const validateSummaryModeFlags = (t: ParsedTokens): boolean => {
+  const summaryMode = t.summaryMode ?? 'run';
   const given = Object.keys(t.summaryFlags);
-  const runLaunch = t.summaryMode === 'run' && t.unattended;
+  const runLaunch = summaryMode === 'run' && t.unattended;
   if (runLaunch && t.repeated.length) throw new Error(`${t.repeated.join(', ')} given more than once. ${USAGE}`);
-  if (t.summaryMode === 'catchup') {
+  if (summaryMode === 'catchup') {
     const strayRun = given.filter((f) => RUN_LAUNCH_FLAGS.has(f));
     if (strayRun.length) throw new Error(`${strayRun.join(', ')} are run-mode flags: they do not apply to --mode catchup. ${USAGE}`);
     if (t.usage !== null) throw new Error(`--usage (inline) is not accepted with --mode catchup: pass --usage-file <path>. ${USAGE}`);
@@ -245,13 +248,13 @@ const validateSummaryModeFlags = (t: ParsedTokens): boolean => {
 const assertSummaryAbsent = (t: ParsedTokens): void => {
   if (t.unattended) throw new Error(`--unattended requires --summary. ${USAGE}`);
   if (t.usage !== null || t.now !== null) throw new Error(`--usage and --now require --summary. ${USAGE}`);
-  if (t.summaryMode !== 'run') throw new Error(`--mode requires --summary. ${USAGE}`);
+  if (t.summaryMode !== null) throw new Error(`--mode requires --summary. ${USAGE}`);
   validateSummaryModeFlags(t);
 };
 
 const validateSummaryArgs = (t: ParsedTokens): StatusArgs | null => {
   if (t.summary && hasSummaryConflict(t)) {
-    throw new Error(`--summary cannot be combined with --html, --out, --data, --db-batch, --stale-check, --record-refresh or config-summary. ${USAGE}`);
+    throw new Error(`--summary cannot be combined with --html, --out, --data, --db-batch, --versions, --stale-check, --record-refresh or config-summary. ${USAGE}`);
   }
   const unknown = t.summary && t.includeSecurityText ? [...t.unknown, '--include-security-text'] : t.unknown;
   if (unknown.length) {
@@ -286,7 +289,7 @@ const validateOutputModeArgs = (t: ParsedTokens): StatusArgs => {
   if (t.versionsDir && !t.dbBatchDir) throw new Error(`--versions requires --db-batch. ${USAGE}`);
   const activeModes = OUTPUT_MODES.filter(([, active]) => active(t)).map(([name]) => name);
   if (activeModes.length > 1) {
-    throw new Error(`Pass only one of --json, --html, --data, --db-batch, --stale-check or --record-refresh. ${USAGE}`);
+    throw new Error(`Pass only one of --json, --html, --data, --db-batch, --stale-check, --record-refresh or config-summary. ${USAGE}`);
   }
   if (t.outPath && !t.html) throw new Error(`--out requires --html. ${USAGE}`);
   const mode: StatusMode = activeModes[0] ?? t.mode;
