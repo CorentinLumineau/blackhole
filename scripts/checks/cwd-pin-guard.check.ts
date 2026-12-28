@@ -1,4 +1,5 @@
 import { buildInputModuleDirs, escapeRegExp, listFiles } from '../lib/check-common.ts';
+import { CWD_FLAG } from '../lib/script-invocations.ts';
 import { read, type CheckResult } from './check-utils.ts';
 
 // Issue #798 — cwd-pin-guard.check.ts: matches verify.cwd-pin-guard.test.ts.
@@ -19,29 +20,19 @@ const TARGET_SCRIPTS = [
   'scripts/plan-quality-gate.ts',
 ];
 
-// Optional `--cwd <value>` clause immediately after `bun run`. `<value>` may be a single
-// non-space token, or a `<...>`/`` `...` ``-bracketed placeholder that itself contains spaces
-// (e.g. `<abs repo-root>`, `<this worktree's absolute path>`) — a plain `\S+` cannot span those.
-const CWD_CLAUSE = String.raw`(?:--cwd\s+(?:<[^>]*>|\`[^\`]*\`|\S+)\s+)?`;
+// A call without a pin has nothing between `bun run` and the script path. This keeps a prose mention (e.g.
+// this check's own V-CWDPIN-01 table row, "bun run invocation of check-review-artifact.ts, ... or
+// scripts/lib/companion-file-sync.ts") from matching.
+const unpinnedCallRegex = (script: string): RegExp => new RegExp(String.raw`bun run\s+${escapeRegExp(script)}\b`);
 
-// A real invocation requires the (optional) `--cwd` clause to sit directly between `bun run`
-// and the script path — nothing else. This is what keeps a prose mention (e.g. this check's own
-// V-CWDPIN-01 table row, "bun run invocation of check-review-artifact.ts, ... or
-// scripts/lib/companion-file-sync.ts") from matching: the words between "bun run" and the
-// script literal there aren't a `--cwd` clause, so the regex never anchors on that line at all.
-const invocationRegex = (script: string): RegExp =>
-  new RegExp(`bun run\\s+(${CWD_CLAUSE})${escapeRegExp(script)}\\b`);
-
-// Scans `content` line-by-line for a `bun run scripts/<one of TARGET_SCRIPTS>` invocation and
-// flags any line whose captured clause is empty — i.e. `--cwd` is not the token immediately
-// following `bun run`, before the script path.
+// Scans `content` line-by-line and flags every line that calls one of TARGET_SCRIPTS without a `--cwd`
+// pin, also when another call on the line has one.
 export const findMissingCwdPin = (content: string, label: string): string[] => {
   const lines = content.split('\n');
   const violations: string[] = [];
   lines.forEach((line, idx) => {
     for (const script of TARGET_SCRIPTS) {
-      const match = invocationRegex(script).exec(line);
-      if (match && match[1] === '') violations.push(`${label}:${idx + 1}`);
+      if (unpinnedCallRegex(script).test(line)) violations.push(`${label}:${idx + 1}`);
     }
   });
   return violations;
@@ -50,7 +41,7 @@ export const findMissingCwdPin = (content: string, label: string): string[] => {
 // Bun resolves the script path against `--cwd`, and the compiled script path starts with the plugin
 // root already: a placeholder filled with a relative root doubles it and the module is not found. The
 // variable form keeps the current directory when unset.
-const PLACEHOLDER_CWD_RE = /--cwd\s+["`']?<plugin[ -]root>/;
+const PLACEHOLDER_CWD_RE = new RegExp(`${CWD_FLAG}["\`']?<plugin[ -]root>`);
 
 export const findPlaceholderCwdPin = (content: string, label: string): string[] =>
   content.split('\n').flatMap((line, idx) => (PLACEHOLDER_CWD_RE.test(line) ? [`${label}:${idx + 1}`] : []));

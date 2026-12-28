@@ -1,5 +1,5 @@
 import { read, type CheckResult } from './check-utils.ts';
-import { walkMdFiles } from '../lib/check-common.ts';
+import { lineNumberAt, walkMdFiles } from '../lib/check-common.ts';
 
 // Issue #723 — config-template.md's gate-resolution clause ("absent block, absent field, or
 // explicit `false`") was copy-pasted verbatim at 9 call sites across 6 files instead of being
@@ -21,8 +21,7 @@ export const findDuplicatedResolutionClauses = (
     const pattern = new RegExp(RESOLUTION_CLAUSE_PATTERN.source, RESOLUTION_CLAUSE_PATTERN.flags);
     let match: RegExpExecArray | null;
     while ((match = pattern.exec(content)) !== null) {
-      const line = content.slice(0, match.index).split('\n').length;
-      hits.push({ file, line });
+      hits.push({ file, line: lineNumberAt(content, match.index) });
     }
   }
   return hits;

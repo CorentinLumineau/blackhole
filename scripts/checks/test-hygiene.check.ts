@@ -1,6 +1,7 @@
 import * as fs from 'fs';
 import * as path from 'path';
 import { root, type CheckResult } from './check-utils.ts';
+import { lineNumberAt } from '../lib/check-common.ts';
 import { stripTsCommentsAndStrings, tokenizeTsSpans, type TsTokenKind } from '../lib/ts-tokens.ts';
 
 // V-TESTHYG-01 — test-suite hygiene gate. Scans every `*.test.ts` file in the repository for
@@ -49,14 +50,6 @@ export const testFiles = (): TestFile[] => {
   }
   paths.sort();
   return paths.map((p) => ({ path: p, content: fs.readFileSync(path.join(root, p), 'utf-8') }));
-};
-
-const lineNumberAt = (src: string, offset: number): number => {
-  let line = 1;
-  for (let i = 0; i < offset; i++) {
-    if (src.charCodeAt(i) === 10) line++;
-  }
-  return line;
 };
 
 const findLineRuleViolations = (file: TestFile): Array<{ rule: TestHygieneRule; detail: string }> => {
