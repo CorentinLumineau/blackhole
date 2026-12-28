@@ -6,7 +6,7 @@ import { buildInputModuleDirs, listFiles } from '../lib/check-common.ts';
 // incidental: a fenced code block in `src/agents/*.md` containing a `cat <<` heredoc that
 // writes (directly or via `mv`) into `documentation/` or `.blackhole/staged/` is flagged.
 
-const CAT_HEREDOC = /cat\s*<</;
+const CAT_HEREDOC = /cat\s*<<(-)?\s*(?:'([^']+)'|"([^"]+)"|\\?([A-Za-z_][\w-]*))/;
 const FLAGGED_REDIRECT = /(>{1,2}|mv\s+\S+\s+)\s*['"]?[^\s'"]*(documentation\/|\.blackhole\/staged\/)/;
 
 // Fence-scoped and redirect-line-scoped, not whole-block substring matching: the word
@@ -17,18 +17,54 @@ export const findHeredocDocWrites = (mdContent: string): number[] => {
   const hits: number[] = [];
   let inFence = false;
   let pendingHeredocLine: number | null = null;
+  let heredocDelim: string | null = null;
+  let heredocStripTabs = false;
+  let pendingDelim: string | null = null;
+  let pendingStripTabs = false;
 
   for (let i = 0; i < lines.length; i++) {
     const line = lines[i];
     if (/^```/.test(line.trim())) {
       inFence = !inFence;
-      if (!inFence) pendingHeredocLine = null;
+      if (!inFence) {
+        pendingHeredocLine = null;
+        heredocDelim = null;
+        heredocStripTabs = false;
+        pendingDelim = null;
+        pendingStripTabs = false;
+      }
       continue;
     }
     if (!inFence) continue;
 
-    if (pendingHeredocLine === null && CAT_HEREDOC.test(line)) {
+    if (heredocDelim !== null) {
+      const candidate = heredocStripTabs ? line.trim() : line;
+      if (candidate === heredocDelim) {
+        heredocDelim = null;
+        heredocStripTabs = false;
+      }
+      continue;
+    }
+
+    const heredocMatch = CAT_HEREDOC.exec(line);
+    if (heredocMatch) {
       pendingHeredocLine = i + 1;
+      const delim = heredocMatch[2] ?? heredocMatch[3] ?? heredocMatch[4] ?? null;
+      const stripTabs = heredocMatch[1] === '-';
+      if (delim !== null) {
+        if (/\\\s*$/.test(line)) {
+          pendingDelim = delim;
+          pendingStripTabs = stripTabs;
+        } else {
+          heredocDelim = delim;
+          heredocStripTabs = stripTabs;
+        }
+      }
+    } else if (pendingDelim !== null && !/\\\s*$/.test(line)) {
+      heredocDelim = pendingDelim;
+      heredocStripTabs = pendingStripTabs;
+      pendingDelim = null;
+      pendingStripTabs = false;
     }
 
     if (pendingHeredocLine !== null && FLAGGED_REDIRECT.test(line)) {

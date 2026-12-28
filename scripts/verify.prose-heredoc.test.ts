@@ -57,6 +57,76 @@ describe('findHeredocDocWrites', () => {
     ].join('\n');
     expect(findHeredocDocWrites(md)).toEqual([]);
   });
+
+  test('issue-3851: safe /tmp heredoc with markdown blockquote referencing documentation/ in body is 0 hits', () => {
+    const md = [
+      '```bash',
+      "cat <<'EOF' > /tmp/msg.md",
+      '> documentation/guide.md was updated',
+      'EOF',
+      '```',
+    ].join('\n');
+    expect(findHeredocDocWrites(md)).toEqual([]);
+  });
+
+  test('issue-3851: safe /tmp heredoc followed by offending heredoc in same fence reports second heredoc line', () => {
+    const md = [
+      '```bash',
+      "cat <<'EOF' > /tmp/ok.md",
+      'ok',
+      'EOF',
+      "cat <<'EOF' > documentation/bad.md",
+      'bad',
+      'EOF',
+      '```',
+    ].join('\n');
+    expect(findHeredocDocWrites(md)).toEqual([5]);
+  });
+
+  test('issue-3851: <<-EOF indented delimiter ignores body blockquote and ends heredoc on trimmed delimiter', () => {
+    const safeMd = [
+      '```bash',
+      'cat <<-EOF > /tmp/msg.md',
+      '\t> documentation/guide.md was updated',
+      '\tEOF',
+      '```',
+    ].join('\n');
+    expect(findHeredocDocWrites(safeMd)).toEqual([]);
+
+    const flaggedAfterMd = [
+      '```bash',
+      'cat <<-EOF > /tmp/msg.md',
+      '\t> documentation/guide.md was updated',
+      '\tEOF',
+      'mv /tmp/msg.md documentation/guide.md',
+      '```',
+    ].join('\n');
+    expect(findHeredocDocWrites(flaggedAfterMd)).toEqual([2]);
+  });
+
+  test('issue-3851: << (non-dash) requires exact delimiter match and does not end on indented delimiter', () => {
+    const md = [
+      '```bash',
+      "cat <<'EOF' > /tmp/msg.md",
+      '  EOF',
+      '> documentation/guide.md was updated',
+      'EOF',
+      '```',
+    ].join('\n');
+    expect(findHeredocDocWrites(md)).toEqual([]);
+  });
+
+  test('issue-3851: multiline continuation on cat << header checks redirect before entering heredoc body', () => {
+    const md = [
+      '```bash',
+      "cat <<'EOF' \\",
+      '  > documentation/foo.md',
+      'body',
+      'EOF',
+      '```',
+    ].join('\n');
+    expect(findHeredocDocWrites(md)).toEqual([2]);
+  });
 });
 
 describe('prose-heredoc runChecks() live tree', () => {
