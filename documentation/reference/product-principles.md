@@ -46,7 +46,7 @@ rulings_revision: 11
 | Date | Conflict | Disposition |
 |------|----------|-------------|
 | 2026-08-06 | ADR-021 § D3 persisted less than mercure — plan on Standard/Design track only, review only on a deferred BLOCK, on proportionality grounds | **amend** — D3 rewritten to unconditional promotion for both classes. Doc-tree volume is reassigned to D6's health machinery, with D6 made a hard prerequisite for D3 rather than a parallel track |
-| 2026-12-28 | R-001 against the owner decision of 2026-12-25 that a pull request comment is enough for a review (#3575, #3576) | **sign-off, reviews only** — a review verdict is persisted as one pull request comment that names the head commit; a file under `documentation/reviews/` is no longer required. Plans, decision records and every other artifact stay under R-001. ADR-021 § D3 and the merge steps that still require the file change with ADR-147 |
+| 2026-12-28 | R-001 against a pull request comment as the record of a review (#3575, #3576); [owner answer](https://github.com/CorentinLumineau/blackhole/pull/3916#issuecomment-8154131245) | **sign-off, reviews only** — a review verdict is persisted as one pull request comment that names the head commit; a file under `documentation/reviews/` is no longer required. Plans, decision records and every other artifact stay under R-001. ADR-021 § D3 and the merge steps that still require the file change with ADR-147 |
 
 ## Ruling: merge-mode-no-default
 
@@ -242,7 +242,7 @@ rulings_revision: 11
 - **Interpretation**: a campaign on this repository starts no hunt wave by itself. Its
   `kaizen.trigger` is `manual`, so only the `hunt` mode, started by the owner, runs one. This is a
   setting of this repository, not a plugin default (R-008): other repositories keep their own
-  choice. It narrows the 2026-12-25 decision to limit hunts to bugs, which did not lower the
+  choice. It goes further than limiting hunts to bugs, which did not lower the
   volume: 313 of the 358 issues opened from 2026-12-25 to 2026-12-28 came from hunts.
 - **Surfaces**: `.blackhole/config.json`; `src/references/phase-loop.md`
 - **Keywords**: kaizen, hunt, trigger, `max_waves`, backlog volume

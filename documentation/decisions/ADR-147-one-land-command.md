@@ -186,8 +186,8 @@ says when a migration or deploy check is owed and carries each child's `review_c
 
 - **The build in the main clone (step 3).** CI verifies the same commit. A repository without CI loses its only build check here
   and must add one as a required check.
-- **Promotion of the review file (step 2.5) and the CI wait it causes (step 2.7).** The owner decided on 2026-12-25 that a
-  pull request comment is enough. The review gate reads the recorded verdict for the head commit. The independence check stays.
+- **Promotion of the review file (step 2.5) and the CI wait it causes (step 2.7).** The owner answered on 2026-12-28 that a
+  pull request comment is enough ([R-001 reviews answer](https://github.com/CorentinLumineau/blackhole/pull/3916#issuecomment-8154131245)). The review gate reads the recorded verdict for the head commit. The independence check stays.
   The promotion step is also what removes the `review:pending` label today, so the engine takes that over (§ 4).
 
 ## Principles check
@@ -275,5 +275,5 @@ To undo steps 4 or 5, revert that pull request: the old procedure works on the s
 
 | Record | Change |
 |--------|--------|
-| ADR-021 D3 | The review file is no longer required in the pull request (owner, 2026-12-25). Plans are unchanged |
+| ADR-021 D3 | The review file is no longer required in the pull request ([R-001, owner answer of 2026-12-28](https://github.com/CorentinLumineau/blackhole/pull/3916#issuecomment-8154131245)). Plans are unchanged |
 | ADR-005, ADR-026, ADR-051 | Rules unchanged; they run as gates instead of prose steps |

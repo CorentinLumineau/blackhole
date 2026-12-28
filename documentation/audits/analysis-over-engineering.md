@@ -75,8 +75,8 @@ None of these needs a ruling.
 **Withdrawn on re-check**: the build check does not miss `references/`, because no such root folder is built. Dissolving a native
 stack with `DELETE` is deliberate: the script re-reads membership and never trusts the call's own answer.
 
-**The 2026-12-30 deadline is gone** ✔. The owner decided on 2026-12-25 that a pull request comment is enough, and #3578 removed
-the check from `pr-lint`.
+**The 2026-12-30 deadline is gone** ✔. #3578 removed the check from `pr-lint`, and the owner answered on 2026-12-28 that a pull
+request comment is enough ([R-001](https://github.com/CorentinLumineau/blackhole/pull/3916#issuecomment-8154131245)).
 
 ## Smaller findings
 
@@ -119,7 +119,7 @@ the check from `pr-lint`.
 | Ruling | Question |
 |---|---|
 | Hunt setting | Answered 2026-12-28: no automatic hunts on this repository (R-009) |
-| R-001 | Reviews: answered 2026-12-25 and recorded in the rulings ledger. Open: must every plan stay a committed file? |
+| R-001 | Reviews: [answered 2026-12-28](https://github.com/CorentinLumineau/blackhole/pull/3916#issuecomment-8154131245) and recorded in the rulings ledger. Open: must every plan stay a committed file? |
 | R-005 | Must stacking apply where PRs merge immediately? |
 | R-006 | Do you still want the published status page? |
 | ADR-053, ADR-135 | Is full V-code proof coverage still the goal, given the backlog? |
