@@ -65,7 +65,7 @@ const CITATION_PATH_RE = /(?:\$\{CLAUDE_PLUGIN_ROOT\})?[\w./-]*skills\/blackhole
 export const extractAgentDirCitations = (content: string): string[] => {
   const found = new Set<string>();
   for (const match of content.matchAll(CITATION_PATH_RE)) {
-    const cleaned = match[0].replace(/['"§,)]+$/g, '');
+    const cleaned = match[0].replace(/[.'"§,)]+$/g, '');
     if (cleaned.includes('skills/blackhole/')) found.add(cleaned);
   }
   return [...found];
