@@ -458,6 +458,7 @@
 | plans/plan-kaizen-findinlineatomicjsonwritebypasses-misses-path-join-first-args-and-same-li.md | [Kaizen] findInlineAtomicJsonWriteBypasses misses path.join(...) first args and same-line writeFileSync/renameSync pairs | plan | archived | on issue-close #3850 |
 | plans/plan-kaizen-findlineruleviolations-matches-hardcoded-tmp-re-into-trailing-comments-an.md | [Kaizen] findLineRuleViolations matches HARDCODED_TMP_RE into trailing comments and lets commented cleanup bypass no-uncleaned-tempdir | plan | archived | on issue-close #3852 |
 | plans/plan-kaizen-findvcodenamespacedrift-captures-trailing-cell-padding-bypassing-retired.md | [Kaizen] findVcodeNamespaceDrift captures trailing cell padding, bypassing retired-ID check and falsely failing padded Markdown tables | plan | archived | on issue-close #3871 |
+| plans/plan-kaizen-gitleaks-scan-sh-git-quoted-paths-bypass-gitleaksignore-gitleaks-toml-ref.md | [Kaizen] gitleaks-scan.sh: git-quoted paths bypass .gitleaksignore/.gitleaks.toml refusal | plan | archived | on issue-close #3892 |
 | plans/plan-kaizen-haspostacceptanceamendmentcitingissue-uses-substring-includes-allowing-71.md | [Kaizen] hasPostAcceptanceAmendmentCitingIssue uses substring includes(), allowing #7120 to satisfy a supersession check for #712 | plan | archived | on issue-close #3849 |
 | plans/plan-kaizen-loop-silent-catches.md | [Kaizen] loop silent-catches | plan | archived | on issue-close #2810 |
 | plans/plan-kaizen-n-1-git-update-ref-subprocesses-per-open-pr-in-originpullheads-plus-uncac.md | The fake forge reads the heads and writes the refs of all open pull requests with a fixed number of git processes | plan | archived | on issue-close #3277 |
@@ -932,6 +933,7 @@
 | reviews/review-kaizen-findinlineatomicjsonwritebypasses-misses-path-join-first-args-and-same-li.md | Review artifact for issue #3850 (LGTM) | review | current | on file change |
 | reviews/review-kaizen-findlineruleviolations-matches-hardcoded-tmp-re-into-trailing-comments-an.md | Review artifact for issue #3852 (LGTM) | review | current | on file change |
 | reviews/review-kaizen-findvcodenamespacedrift-captures-trailing-cell-padding-bypassing-retired.md | Review artifact for issue #3871 (LGTM) | review | current | on file change |
+| reviews/review-kaizen-gitleaks-scan-sh-git-quoted-paths-bypass-gitleaksignore-gitleaks-toml-ref.md | Review artifact for issue #3892 (LGTM) | review | current | on file change |
 | reviews/review-kaizen-guardfor-re-reads-queue-json-and-re-spawns-git-for-each-ref-per-issue-in.md | Review artifact for issue #3251 (LGTM) | review | current | on file change |
 | reviews/review-kaizen-haspostacceptanceamendmentcitingissue-uses-substring-includes-allowing-71.md | Review artifact for issue #3849 (LGTM) | review | current | on file change |
 | reviews/review-kaizen-liveops-createissue-in-audit-route-ts-spawns-gh-label-create-force-on-eve.md | Review artifact for issue #3263 (LGTM) | review | current | on file change |
