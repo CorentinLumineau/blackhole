@@ -1,6 +1,6 @@
 import * as fs from 'fs';
 import * as path from 'path';
-import { flagValues, parseFlags, unknownFlagKeys } from './lib/argv-flags.ts';
+import { flagValues, parseFlags, unknownFlagKeys, validateFlagShape } from './lib/argv-flags.ts';
 import { resolveProjectName, templatePath } from './lib/companion-file-sync.ts';
 import { activeMercureRoot } from './lib/mercure-install.ts';
 import { appendRuling, parseRulingLayout, RULINGS_LEDGER_PATH, type RulingInput, type RulingLayout } from './lib/rulings-ledger.ts';
@@ -29,16 +29,8 @@ export const parseCliArgs = (
   const unknown = unknownFlagKeys(flags, [...KNOWN_FLAGS]);
   if (unknown.length) onError(`unknown flag: ${unknown.join(', ')}`);
 
-  for (let i = 0; i < argv.length; i += 1) {
-    const arg = argv[i]!;
-    if (arg === '--' || !arg.startsWith('--')) onError(`unexpected argument: ${arg}`);
-    const key = arg.slice(2);
-    const next = argv[i + 1];
-    if (next === undefined || next.startsWith('--') || next.trim() === '') {
-      onError(`--${key} requires a non-empty value`);
-    }
-    i += 1;
-  }
+  const shapeError = validateFlagShape(argv, { valueFlags: KNOWN_FLAGS });
+  if (shapeError) onError(shapeError);
 
   const required = (key: (typeof REQUIRED_FLAGS)[number]): string => {
     const value = flags[key];

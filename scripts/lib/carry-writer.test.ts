@@ -103,6 +103,56 @@ describe('regenerateRootDocIndex', () => {
       expect(fs.readFileSync(path.join(repoRoot, 'hooks/INDEX.md'), 'utf-8')).toBe('keep\n');
     });
   });
+
+  test.skipIf(!supportsSymlinks())('refuses symlinked documentation/INDEX.md pointing to a directory outside repoRoot without throwing EISDIR', () => {
+    withTempDir('carry-writer-regen-symlink-outside-dir', (outsideDir) => {
+      withTempDir('carry-writer-regen-symlink-repo', (repoRoot) => {
+        fs.mkdirSync(path.join(repoRoot, 'documentation'));
+        fs.symlinkSync(outsideDir, path.join(repoRoot, 'documentation/INDEX.md'));
+
+        const carriedPaths: string[] = [];
+        const skipped: Array<{ index: number; reason: string }> = [];
+        regenerateRootDocIndex(repoRoot, undefined, DEFAULT_ARCHIVE_RULE, carriedPaths, skipped);
+
+        expect(carriedPaths).toEqual([]);
+        expect(skipped).toHaveLength(1);
+        expect(skipped[0]!.index).toBe(-1);
+        expect(skipped[0]!.reason).toContain('symlink');
+      });
+    });
+  });
+
+  test.skipIf(!supportsSymlinks())('refuses symlinked documentation/INDEX.md pointing to a protected directory without throwing EISDIR', () => {
+    withTempDir('carry-writer-regen-symlink-protected-dir', (repoRoot) => {
+      fs.mkdirSync(path.join(repoRoot, 'documentation'));
+      fs.mkdirSync(path.join(repoRoot, 'hooks'));
+      fs.symlinkSync('../hooks', path.join(repoRoot, 'documentation/INDEX.md'));
+
+      const carriedPaths: string[] = [];
+      const skipped: Array<{ index: number; reason: string }> = [];
+      regenerateRootDocIndex(repoRoot, undefined, DEFAULT_ARCHIVE_RULE, carriedPaths, skipped);
+
+      expect(carriedPaths).toEqual([]);
+      expect(skipped).toHaveLength(1);
+      expect(skipped[0]!.index).toBe(-1);
+      expect(skipped[0]!.reason).toContain('symlink');
+    });
+  });
+
+  test('records a skipped entry with index -1 when documentation/INDEX.md is a directory', () => {
+    withTempDir('carry-writer-regen-dir', (repoRoot) => {
+      fs.mkdirSync(path.join(repoRoot, 'documentation/INDEX.md'), { recursive: true });
+
+      const carriedPaths: string[] = [];
+      const skipped: Array<{ index: number; reason: string }> = [];
+      regenerateRootDocIndex(repoRoot, undefined, DEFAULT_ARCHIVE_RULE, carriedPaths, skipped);
+
+      expect(carriedPaths).toEqual([]);
+      expect(skipped).toHaveLength(1);
+      expect(skipped[0]!.index).toBe(-1);
+      expect(skipped[0]!.reason).toContain('read failed for target_path "documentation/INDEX.md"');
+    });
+  });
 });
 
 describe('executeCarryPlan', () => {

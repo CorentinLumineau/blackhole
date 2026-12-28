@@ -111,15 +111,31 @@ describe.skipIf(IS_WINDOWS)('gitleaks-scan.sh offline guards', () => {
     });
   });
 
-  test('a lookalike file name is not refused', () => {
-    withTempDir('gitleaks-lookalike', (dir) => {
-      const base = initRepo(dir);
-      const head = commitFile(dir, 'docs/.gitleaksignore.bak');
-      const r = scanPastGuards(dir, base, head);
-      expect(r.stderr).not.toContain('refused');
-      expect(r.status).toBe(CURL_STUB_EXIT);
+  for (const rel of ['caf\u00e9/.gitleaksignore', 'a\\b/.gitleaks.toml', 'q"/.gitleaksignore']) {
+    test(`a range adding git-quoted ${rel} is refused with exit 1`, () => {
+      withTempDir('gitleaks-refuse-quoted', (dir) => {
+        const base = initRepo(dir);
+        const head = commitFile(dir, rel);
+        const listed = git(dir, 'log', '--name-only', '--format=', `${base}..${head}`);
+        expect(listed.startsWith('"') && listed.endsWith('"')).toBe(true);
+        const r = scanPastGuards(dir, base, head);
+        expect(r.status).toBe(1);
+        expect(r.stderr).toContain('refused');
+      });
     });
-  });
+  }
+
+  for (const rel of ['docs/.gitleaksignore.bak', 'caf\u00e9/.gitleaksignore.bak', 'caf\u00e9/x.gitleaksignore', '.gitleaksignore"', '".gitleaksignore']) {
+    test(`a lookalike file name (${rel}) is not refused`, () => {
+      withTempDir('gitleaks-lookalike', (dir) => {
+        const base = initRepo(dir);
+        const head = commitFile(dir, rel);
+        const r = scanPastGuards(dir, base, head);
+        expect(r.stderr).not.toContain('refused');
+        expect(r.status).toBe(CURL_STUB_EXIT);
+      });
+    });
+  }
 
   const fullScan = (dir: string, base: string, env: Record<string, string> = {}, programs: Record<string, string> = {}) =>
     runWithStub(dir, [base, git(dir, 'rev-parse', 'HEAD')], env, programs);
