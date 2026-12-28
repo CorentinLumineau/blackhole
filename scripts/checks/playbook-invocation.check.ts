@@ -1,6 +1,6 @@
 import * as path from 'path';
 import { buildInputModuleDirs, escapeRegExp, listFiles } from '../lib/check-common.ts';
-import { listInvokedScripts } from '../lib/script-invocations.ts';
+import { CWD_CLAUSE, listInvokedScripts } from '../lib/script-invocations.ts';
 import { read, root, type CheckResult } from './check-utils.ts';
 
 // V-INVOKE-01 (ADR-056): playbook prose runs bundled scripts by source path
@@ -30,7 +30,7 @@ export const flaggedAliases = (scripts: Record<string, string>): string[] =>
 // The trailing lookahead keeps `status-page` or `verify:x` from matching a shorter alias.
 const aliasRegex = (aliases: string[]): RegExp =>
   new RegExp(
-    String.raw`\b(?:bun(?:\s+run(?:\s+--cwd\s+(?:<[^>]*>|\`[^\`]*\`|"[^"]*"|\S+))?)?|npm\s+run)\s+(?:${aliases
+    String.raw`\b(?:bun(?:\s+run(?:\s+${CWD_CLAUSE})?)?|npm\s+run)\s+(?:${aliases
       .map(escapeRegExp)
       .join('|')})(?![\w:./-])`,
   );
@@ -41,8 +41,9 @@ export const findAliasInvocations = (content: string, label: string, aliases: st
 };
 
 // A bundled-script call, optionally after `VAR=value` words or a `cd <dir> &&`.
-const SCRIPT_CALL_RE =
-  /^\s*(?:(?:[A-Za-z_]\w*=\S*|cd\s+\S+\s*&&)\s+)*bun(?:\s+run(?:\s+--cwd\s+(?:<[^>]*>|`[^`]*`|"[^"]*"|\S+))?)?\s+scripts\/[\w./-]+\.ts\b/;
+const SCRIPT_CALL_RE = new RegExp(
+  String.raw`^\s*(?:(?:[A-Za-z_]\w*=\S*|cd\s+\S+\s*&&)\s+)*bun(?:\s+run(?:\s+${CWD_CLAUSE})?)?\s+scripts\/[\w./-]+\.ts\b`,
+);
 
 // Index of the `)` closing the `$(` at `open`, or -1 when the line ends first.
 const closingParen = (line: string, open: number): number => {
@@ -98,7 +99,10 @@ export const findExpandedScopeArgs = (content: string, label: string): string[] 
   content.split('\n').flatMap((line, idx) => (SCOPE_ARGS_SUBSTITUTION_RE.test(line) ? [`${label}:${idx + 1}`] : []));
 
 // A bundled-script call, over wrapped lines, up to the end of its backticked span or shell block line.
-const SCRIPT_SPAN_RE = /\bbun(?:\s+run(?:\s+--cwd\s+(?:<[^>]*>|"[^"]*"|\S+))?)?\s+scripts\/[\w./-]+\.ts\b(?:[^`\n]|\n(?=[ \t]*\S)(?!\s*(?:bun|```)))*/g;
+const SCRIPT_SPAN_RE = new RegExp(
+  String.raw`\bbun(?:\s+run(?:\s+${CWD_CLAUSE})?)?\s+scripts\/[\w./-]+\.ts\b(?:[^\`\n]|\n(?=[ \t]*\S)(?!\s*(?:bun|\`{3})))*`,
+  'g',
+);
 // Text a person wrote on the forge, as a template placeholder.
 const FORGE_TEXT_PLACEHOLDER_RE = /<(?:(?:issue|pr|comment)[ _-])?(?:title|body|summary)>/i;
 
@@ -137,8 +141,9 @@ export const findUnbundledBareCalls = (content: string, label: string, bundled: 
 // `SHELL_INVOCATION_RE`, so the build never bundles the script and never rewrites the root expression
 // for each target harness (`--cwd "$BLACKHOLE_PLUGIN_ROOT" scripts/...` keeps bare `scripts/...`
 // and is unaffected).
-const HARDCODED_PLUGIN_ROOT_INVOCATION_RE =
-  /\b(?:bun(?:\s+run(?:\s+--cwd\s+(?:<[^>]*>|`[^`]*`|"[^"]*"|\S+))?)?|bash)\s+["']?\$(?:\{BLACKHOLE_PLUGIN_ROOT(?:[:+\-?=#%](?:[^{}]|\{[^}]*\})*)?\}|BLACKHOLE_PLUGIN_ROOT)["']?\/scripts\/[\w./-]+\.(?:ts|sh)\b/;
+const HARDCODED_PLUGIN_ROOT_INVOCATION_RE = new RegExp(
+  String.raw`\b(?:bun(?:\s+run(?:\s+${CWD_CLAUSE})?)?|bash)\s+["']?\$(?:\{BLACKHOLE_PLUGIN_ROOT(?:[:+\-?=#%](?:[^{}]|\{[^}]*\})*)?\}|BLACKHOLE_PLUGIN_ROOT)["']?\/scripts\/[\w./-]+\.(?:ts|sh)\b`,
+);
 
 /**
  * `<label>:<line>` sites where source markdown runs a script through a hardcoded
