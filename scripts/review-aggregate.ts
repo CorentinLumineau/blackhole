@@ -1,7 +1,7 @@
 import { execFileSync } from 'child_process';
 import * as fs from 'fs';
 import { readJsonFile } from './lib/fs.ts';
-import { parseFlags } from './lib/argv-flags.ts';
+import { booleanFlag, parseFlags, unknownFlagKeys } from './lib/argv-flags.ts';
 import { decide, gitIo } from './lib/slop-citation/slop-citation-check.mjs';
 import { OUTCOME_STATUSES, SEVERITIES, normalizeSeverity, normalizeStatus, severityRank } from './lib/worker-json/constants.ts';
 import { validateArrayOf, validateCriterionRow, validateRecheckArray, validateVerificationArray } from './lib/worker-json/shared-validators.ts';
@@ -266,8 +266,23 @@ function reopenNotFixed(rows: Finding[], recheck: RecheckEntry[]): { prior: Find
 /** A legacy spelling reads as its tier, so the blocker count below sees it. */
 const withTier = (finding: Finding): Finding => ({ ...finding, severity: normalizeSeverity(finding.severity) });
 
+function mergeConfidence(a: unknown, b: unknown): number | undefined {
+  const ca = clampConfidence(a);
+  const cb = clampConfidence(b);
+  if (ca === undefined || cb === undefined) return undefined;
+  return Math.max(ca, cb);
+}
+
+function mergeOrigin(primary: Finding['origin'], secondary: Finding['origin']): Finding['origin'] {
+  if (primary !== undefined && primary !== 'pre-existing') return primary;
+  if (secondary !== undefined && secondary !== 'pre-existing') return secondary;
+  if (primary === undefined || secondary === undefined) return undefined;
+  return 'pre-existing';
+}
+
 // Same root cause in one file is one finding (review-core.md § Review convergence rule 3):
-// distinct occurrences are folded into the first finding's `locations[]`.
+// distinct occurrences are folded into `locations[]` while keeping the highest severity's
+// metadata, highest confidence (undefined = 100), and non-pre-existing origin.
 function mergeSameRootCause(findings: Finding[]): Finding[] {
   const byKey = new Map<string, Finding>();
   for (const f of findings) {
@@ -277,15 +292,23 @@ function mergeSameRootCause(findings: Finding[]): Finding[] {
       byKey.set(key, f);
       continue;
     }
-    const locations = existing.locations ?? [{ file: existing.file, line: existing.line }];
-    if (!locations.some((l) => l.file === f.file && l.line === f.line)) {
-      locations.push({ file: f.file, line: f.line });
+    const locations = [...(existing.locations ?? [{ file: existing.file, line: existing.line }])];
+    for (const loc of f.locations ?? [{ file: f.file, line: f.line }]) {
+      if (!locations.some((l) => l.file === loc.file && l.line === loc.line)) {
+        locations.push({ file: loc.file, line: loc.line });
+      }
     }
-    byKey.set(key, {
-      ...existing,
-      locations,
-      severity: severityRank(f.severity) > severityRank(existing.severity) ? f.severity : existing.severity,
-    });
+    const promoteIncoming = severityRank(f.severity) > severityRank(existing.severity);
+    const base = promoteIncoming ? f : existing;
+    const other = promoteIncoming ? existing : f;
+    const confidence = mergeConfidence(existing.confidence, f.confidence);
+    const origin = mergeOrigin(base.origin, other.origin);
+    const merged: Finding = { ...base, locations };
+    if (confidence === undefined) delete merged.confidence;
+    else merged.confidence = confidence;
+    if (origin === undefined) delete merged.origin;
+    else merged.origin = origin;
+    byKey.set(key, merged);
   }
   return [...byKey.values()];
 }
@@ -450,13 +473,15 @@ export function aggregateReview(input: {
 
   const reported = input.reviewer.findings.map(({ status: _status, recheck: _recheck, ...f }) => withTier(f));
   const recheck = input.reviewer.recheck ?? [];
+  const ledgerRows = (input.priorFindings ?? []).map((f) => withTier(f.status === undefined ? f : { ...f, status: normalizeStatus(f.status) }));
+  // A prior row with no status is open; it is written out only where a settled row could absorb it. `reopening.live` holds
+  // the rows themselves, so a row must not be copied after `reopenNotFixed`.
+  const settledKeys = new Set(ledgerRows.filter(isSettled).map(dedupKey));
   const reopening = reopenNotFixed(
-    (input.priorFindings ?? []).map((f) => withTier(f.status === undefined ? f : { ...f, status: normalizeStatus(f.status) })),
+    ledgerRows.map((f) => (f.status === undefined && settledKeys.has(dedupKey(f)) ? { ...f, status: 'open' } : f)),
     recheck,
   );
-  // A prior row with no status is open; it is written out only where a settled row could absorb it.
-  const settledKeys = new Set(reopening.prior.filter(isSettled).map(dedupKey));
-  const prior = reopening.prior.map((f) => (f.status === undefined && settledKeys.has(dedupKey(f)) ? { ...f, status: 'open' } : f));
+  const { prior } = reopening;
   // Only a live row must name a tier: a closed one may keep its own words.
   const untiered = [...reported, ...prior.filter((f) => !isSettled(f))].filter((f) => !isKnownSeverity(f.severity));
   if (untiered.length > 0) {
@@ -474,8 +499,11 @@ export function aggregateReview(input: {
 
   const stampedIssueRef = stampIssueRef(reported, input.issueRef);
   const stamped = stampPrRef(stampedIssueRef, input.prRef ?? null);
+  const exclusions = resolveRecheckExclusions(prior, recheck, reopening.live);
+  const { resolvedPrior } = exclusions;
+  const unresolved = [...exclusions.unresolved, ...reopening.unresolved];
   const { kept: fresh, rechecked } = input.convergence
-    ? dropRepeatsOfPrior(stamped, prior)
+    ? dropRepeatsOfPrior(stamped, resolvedPrior)
     : { kept: stamped, rechecked: [] };
   const verifiedDowngrades = applySlopCitationCheck(
     input.verification?.length ? applyVerificationDowngrades(fresh, input.verification) : fresh,
@@ -484,9 +512,6 @@ export function aggregateReview(input: {
   const { findings: verified, unverified } = input.convergence
     ? applyConvergenceSeverity(verifiedDowngrades, input.verification)
     : { findings: verifiedDowngrades, unverified: [] as string[] };
-  const exclusions = resolveRecheckExclusions(prior, recheck, reopening.live);
-  const { resolvedPrior } = exclusions;
-  const unresolved = [...exclusions.unresolved, ...reopening.unresolved];
   const closes = input.members ?? [];
   const memberSet = [...new Set([...closes, ...(input.groupMembers ?? [])])];
   const criteriaGaps = auditMemberCriteria({
@@ -570,13 +595,54 @@ export function commitMessages(cwd: string, base: string, head: string): { sourc
   }
 }
 
+const USAGE =
+  'Usage: bun run scripts/review-aggregate.ts --reviewer-file <path> --issue-ref <N> [--pr-ref <P>] [--prior-file <ledger-rows.json>] [--verification-file <verification-entries.json>] [--review-iteration <N>] [--base-ref <PR base ref>] [--repo-dir <PR checkout>] [--head <PR head ref>] [--pr-body-file <path>] [--group-members <a,b,...>] [--plan-file <path>] --audit-context-file <audit-context.json> --reviewer-agent <agent type spawned> [--direct-review]';
+
+const STRING_FLAGS = [
+  'reviewer-file',
+  'issue-ref',
+  'pr-ref',
+  'prior-file',
+  'verification-file',
+  'review-iteration',
+  'base-ref',
+  'repo-dir',
+  'head',
+  'audit-context-file',
+  'pr-body-file',
+  'group-members',
+  'plan-file',
+  'reviewer-agent',
+] as const;
+
+const KNOWN_FLAGS = [...STRING_FLAGS, 'direct-review'] as const;
+
+function usageError(message: string): never {
+  console.error(`${message}\n${USAGE}`);
+  process.exit(2);
+}
+
+function parsePositiveInt(raw: string): number | null {
+  const trimmed = raw.trim();
+  if (!/^[1-9]\d*$/.test(trimmed)) return null;
+  const n = Number(trimmed);
+  return Number.isSafeInteger(n) ? n : null;
+}
+
+function parseNonNegativeInt(raw: string): number | null {
+  const trimmed = raw.trim();
+  if (!/^\d+$/.test(trimmed)) return null;
+  const n = Number(trimmed);
+  return Number.isSafeInteger(n) ? n : null;
+}
+
 function parseArgs(argv: string[]): {
   reviewerFile?: string;
-  issueRef?: string;
-  prRef?: string;
+  issueRef?: number;
+  prRef: number | null;
   priorFile?: string;
   verificationFile?: string;
-  reviewIteration?: string;
+  reviewIteration?: number;
   baseRef?: string;
   repoDir?: string;
   head?: string;
@@ -588,22 +654,72 @@ function parseArgs(argv: string[]): {
   directReview: boolean;
 } {
   const flags = parseFlags(argv.slice(2));
+  const unknown = unknownFlagKeys(flags, [...KNOWN_FLAGS]);
+  if (unknown.length > 0) {
+    usageError(`Unknown flag(s): ${unknown.map((k) => `--${k}`).join(', ')}`);
+  }
+  const directReview = booleanFlag(flags, 'direct-review', usageError);
+  const stringFlag = (name: (typeof STRING_FLAGS)[number]): string | undefined => {
+    const value = flags[name];
+    if (value === undefined) return undefined;
+    if (typeof value !== 'string' || value.trim() === '') {
+      usageError(`--${name} requires a non-empty value`);
+    }
+    return value;
+  };
+
+  const reviewerFile = stringFlag('reviewer-file');
+  const issueRefRaw = stringFlag('issue-ref');
+  const prRefRaw = stringFlag('pr-ref');
+  const priorFile = stringFlag('prior-file');
+  const verificationFile = stringFlag('verification-file');
+  const reviewIterationRaw = stringFlag('review-iteration');
+  const baseRef = stringFlag('base-ref');
+  const repoDir = stringFlag('repo-dir');
+  const head = stringFlag('head');
+  const auditContextFile = stringFlag('audit-context-file');
+  const prBodyFile = stringFlag('pr-body-file');
+  const groupMembers = stringFlag('group-members');
+  const planFile = stringFlag('plan-file');
+  const reviewerAgent = stringFlag('reviewer-agent');
+
+  let issueRef: number | undefined;
+  if (issueRefRaw !== undefined) {
+    const parsed = parsePositiveInt(issueRefRaw);
+    if (parsed === null) usageError(`--issue-ref must be a positive integer, got: ${issueRefRaw}`);
+    issueRef = parsed;
+  }
+
+  let prRef: number | null = null;
+  if (prRefRaw !== undefined) {
+    const parsed = parsePositiveInt(prRefRaw);
+    if (parsed === null) usageError(`--pr-ref must be a positive integer, got: ${prRefRaw}`);
+    prRef = parsed;
+  }
+
+  let reviewIteration: number | undefined;
+  if (reviewIterationRaw !== undefined) {
+    const parsed = parseNonNegativeInt(reviewIterationRaw);
+    if (parsed === null) usageError(`--review-iteration must be a non-negative integer, got: ${reviewIterationRaw}`);
+    reviewIteration = parsed;
+  }
+
   return {
-    reviewerFile: typeof flags['reviewer-file'] === 'string' ? flags['reviewer-file'] : undefined,
-    issueRef: typeof flags['issue-ref'] === 'string' ? flags['issue-ref'] : undefined,
-    prRef: typeof flags['pr-ref'] === 'string' ? flags['pr-ref'] : undefined,
-    priorFile: typeof flags['prior-file'] === 'string' ? flags['prior-file'] : undefined,
-    verificationFile: typeof flags['verification-file'] === 'string' ? flags['verification-file'] : undefined,
-    reviewIteration: typeof flags['review-iteration'] === 'string' ? flags['review-iteration'] : undefined,
-    baseRef: typeof flags['base-ref'] === 'string' ? flags['base-ref'] : undefined,
-    repoDir: typeof flags['repo-dir'] === 'string' ? flags['repo-dir'] : undefined,
-    head: typeof flags['head'] === 'string' ? flags['head'] : undefined,
-    auditContextFile: typeof flags['audit-context-file'] === 'string' ? flags['audit-context-file'] : undefined,
-    prBodyFile: typeof flags['pr-body-file'] === 'string' ? flags['pr-body-file'] : undefined,
-    groupMembers: typeof flags['group-members'] === 'string' ? flags['group-members'] : undefined,
-    planFile: typeof flags['plan-file'] === 'string' ? flags['plan-file'] : undefined,
-    reviewerAgent: typeof flags['reviewer-agent'] === 'string' ? flags['reviewer-agent'] : undefined,
-    directReview: flags['direct-review'] === true,
+    reviewerFile,
+    issueRef,
+    prRef,
+    priorFile,
+    verificationFile,
+    reviewIteration,
+    baseRef,
+    repoDir,
+    head,
+    auditContextFile,
+    prBodyFile,
+    groupMembers,
+    planFile,
+    reviewerAgent,
+    directReview,
   };
 }
 
@@ -631,26 +747,9 @@ function refuseWrongEntries(source: string, errors: string[]): void {
 if (import.meta.main) {
   const { reviewerFile, issueRef, prRef, priorFile, verificationFile, reviewIteration, baseRef, repoDir, head, auditContextFile, prBodyFile, groupMembers, planFile, reviewerAgent, directReview } = parseArgs(process.argv);
 
-  if (!reviewerFile || !issueRef) {
-    console.error(
-      'Usage: bun run scripts/review-aggregate.ts --reviewer-file <path> --issue-ref <N> [--pr-ref <P>] [--prior-file <ledger-rows.json>] [--verification-file <verification-entries.json>] [--review-iteration <N>] [--base-ref <PR base ref>] [--repo-dir <PR checkout>] [--head <PR head ref>] [--pr-body-file <path>] [--group-members <a,b,...>] [--plan-file <path>] --audit-context-file <audit-context.json> --reviewer-agent <agent type spawned> [--direct-review]',
-    );
+  if (!reviewerFile || issueRef === undefined) {
+    console.error(USAGE);
     process.exit(1);
-  }
-
-  const issueRefNum = Number(issueRef);
-  if (!Number.isInteger(issueRefNum)) {
-    console.error(`--issue-ref must be an integer, got: ${issueRef}`);
-    process.exit(1);
-  }
-
-  let prRefNum: number | null = null;
-  if (prRef !== undefined) {
-    prRefNum = Number(prRef);
-    if (!Number.isInteger(prRefNum)) {
-      console.error(`--pr-ref must be an integer, got: ${prRef}`);
-      process.exit(1);
-    }
   }
 
   try {
@@ -716,11 +815,7 @@ if (import.meta.main) {
         'warning: --review-iteration omitted — convergence rules (rethink, no-repeat, same-root-cause merge, BLOCK verification) are not applied',
       );
     } else {
-      const n = Number(reviewIteration);
-      if (!Number.isInteger(n) || n < 0) {
-        throw new Error(`--review-iteration must be a non-negative integer, got: ${reviewIteration}`);
-      }
-      convergence = { reviewIteration: n };
+      convergence = { reviewIteration };
       if (!verificationFile) {
         console.error(
           'warning: --verification-file omitted on a convergence run — every BLOCK stays BLOCK (fail-closed, unverified)',
@@ -775,8 +870,8 @@ if (import.meta.main) {
       slopCheck,
       convergence,
       reviewer: reviewerRaw,
-      issueRef: issueRefNum,
-      prRef: prRefNum,
+      issueRef,
+      prRef,
       priorFindings,
       verification,
     });

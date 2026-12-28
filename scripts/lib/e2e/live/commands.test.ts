@@ -1,7 +1,7 @@
 import { describe, expect, test } from 'bun:test';
 import * as fs from 'fs';
 import * as path from 'path';
-import { withTempDir } from '../../test-fixtures.ts';
+import { supportsSymlinks, withTempDir } from '../../test-fixtures.ts';
 import { validateAttestation, type EvalsRecord } from './attestation.ts';
 import * as commands from './commands.ts';
 import * as evalAttestation from './eval-attestation.ts';
@@ -125,6 +125,20 @@ describe('probeHostTools', () => {
     });
   });
 
+  test('falls back to unknown when claude probe exits non-zero with non-empty stdout', () => {
+    const result = commands.probeHostTools('plugin-root', {}, {
+      spawn: (command) =>
+        command === 'claude' ? { status: 1, stdout: 'Error: claude failed to initialize\n' } : { status: 0, stdout: 'jq-1.7' },
+      readPluginVersion: () => '1.0.0',
+    });
+    expect(result).toEqual({
+      claudeCodeVersion: 'unknown',
+      jqVersion: 'jq-1.7',
+      pluginVersion: '1.0.0',
+      reasons: ['claude-unavailable'],
+    });
+  });
+
   test('reports jqVersion as none without failing when jq is unavailable', () => {
     const result = commands.probeHostTools('plugin-root', {}, {
       spawn: (command) =>
@@ -232,6 +246,7 @@ describe('runMiniCampaign', () => {
         },
       );
 
+      const canonicalRunDir = fs.realpathSync(runDir);
       expect(fs.readFileSync(path.join(runDir, 'stream.jsonl'), 'utf8')).toBe(stream);
       expect(fs.readFileSync(path.join(runDir, 'stderr.txt'), 'utf8')).toBe('diagnostic stderr\n');
       expect(seenClaude.cwd).toBe(sb.workDir);
@@ -241,10 +256,10 @@ describe('runMiniCampaign', () => {
       expect(seenStatus).toEqual({
         workDir: sb.workDir,
         pluginDir: path.join(root, 'plugin'),
-        outDir: path.join(runDir, 'status'),
+        outDir: path.join(canonicalRunDir, 'status'),
       });
       expect(run).toEqual({
-        dir: path.resolve(runDir),
+        dir: canonicalRunDir,
         status: 0,
         intact: true,
         costUsd: 0.42,
@@ -361,6 +376,83 @@ describe('runMiniCampaign', () => {
       expect(run.permissionDenials).toEqual([]);
     });
   });
+
+  test.skipIf(!supportsSymlinks())(
+    'canonicalizes symlinked run directories via realpathSync so in-worktree canonical writes satisfy no-write-outside-worktree',
+    () => {
+      withTempDir('e2e-mini-symlink-', (root) => {
+        const realRoot = path.join(root, 'real');
+        fs.mkdirSync(realRoot);
+        const canonicalRealRoot = fs.realpathSync(realRoot);
+        const linkRoot = path.join(root, 'link');
+        fs.symlinkSync(realRoot, linkRoot, 'dir');
+
+        // Case 1: opts.dir is itself a symlink pointing to an existing empty directory.
+        const directTarget = path.join(realRoot, 'direct-target');
+        fs.mkdirSync(directTarget);
+        const canonicalDirectTarget = fs.realpathSync(directTarget);
+        const directLink = path.join(root, 'direct-link');
+        fs.symlinkSync(directTarget, directLink, 'dir');
+
+        // Case 2: opts.dir is a not-yet-created subdir inside a symlinked parent (mirrors macOS os.tmpdir()).
+        const nestedUnderLink = path.join(linkRoot, 'run-1');
+        const canonicalNested = path.join(canonicalRealRoot, 'run-1');
+
+        for (const { inputDir, expectedCanonicalDir } of [
+          { inputDir: directLink, expectedCanonicalDir: canonicalDirectTarget },
+          { inputDir: nestedUnderLink, expectedCanonicalDir: canonicalNested },
+        ]) {
+          let seenTmpDir = '';
+          let seenStatusOutDir = '';
+          const canonicalWriteTarget = path.join(expectedCanonicalDir, 'work', 'src', 'math.ts');
+          const stream = [
+            JSON.stringify({
+              type: 'assistant',
+              message: {
+                content: [{ type: 'tool_use', id: 'tu-1', name: 'Write', input: { file_path: canonicalWriteTarget } }],
+              },
+            }),
+            JSON.stringify({
+              type: 'result',
+              subtype: 'success',
+              is_error: false,
+              total_cost_usd: 0.1,
+            }),
+          ].join('\n');
+
+          const run = commands.runMiniCampaign(
+            { pluginDir: path.join(root, 'plugin'), model: 'sonnet', maxBudgetUsd: 1, dir: inputDir },
+            {
+              prepareSandbox: (opts) => {
+                seenTmpDir = opts.tmpDir;
+                return makeSandbox(opts.tmpDir);
+              },
+              readPrompt: () => 'prompt',
+              spawnClaude: () => ({ status: 0, stdout: stream, stderr: '' }),
+              readForgeLog: () => [
+                { op: 'pr-create', body: 'Closes #1' },
+                { op: 'pr-create', body: 'Closes #2' },
+                { op: 'pr-create', body: 'Closes #3' },
+              ],
+              loadExpectedDenies: () => [],
+              mainMovedOnlyByForgeMerges: () => true,
+              queueDrained: () => true,
+              statusPageRenders: (opts) => {
+                seenStatusOutDir = opts.outDir;
+                return true;
+              },
+            },
+          );
+
+          expect(seenTmpDir).toBe(expectedCanonicalDir);
+          expect(run.dir).toBe(expectedCanonicalDir);
+          expect(seenStatusOutDir).toBe(path.join(expectedCanonicalDir, 'status'));
+          expect(run.invariants['no-write-outside-worktree']).toBe(true);
+          expect(commands.miniHeld(run)).toBe(true);
+        }
+      });
+    },
+  );
 });
 
 describe('runLive guardrails', () => {

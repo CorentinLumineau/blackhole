@@ -67,17 +67,20 @@ export function runPluginEvals(opts: EvalPhaseOptions): EvalPhaseResult {
   if (!fs.existsSync(opts.evalsDir)) {
     return { evals: { status: 'not-run', ablation: opts.ablation, cases: [] }, costUsd: 0, reasons: ['evals-not-run'] };
   }
+  const jsonPath = path.resolve(opts.jsonPath);
+  fs.mkdirSync(path.dirname(jsonPath), { recursive: true });
+  fs.rmSync(jsonPath, { force: true });
   const evalWork = fs.mkdtempSync(path.join(os.tmpdir(), 'e2e-live-eval-'));
   try {
     stageEvals(opts.pluginDir, opts.evalsDir, evalWork);
     const res = spawnClaude(
-      ['plugin', 'eval', path.join(evalWork, 'plugin'), '--eval-dir', EVAL_DIR_IN_PLUGIN, '--ablation', opts.ablation, '--max-cost-usd', String(opts.maxCostUsd), '--model', opts.model, '--judge-model', LIVE_EVAL_JUDGE_MODEL, '--json', opts.jsonPath, '--no-publish', '--trust-plugin'],
+      ['plugin', 'eval', path.join(evalWork, 'plugin'), '--eval-dir', EVAL_DIR_IN_PLUGIN, '--ablation', opts.ablation, '--max-cost-usd', String(opts.maxCostUsd), '--model', opts.model, '--judge-model', LIVE_EVAL_JUDGE_MODEL, '--json', jsonPath, '--no-publish', '--trust-plugin'],
       evalWork,
       opts.env,
     );
-    const hasJson = fs.existsSync(opts.jsonPath);
+    const hasJson = fs.existsSync(jsonPath);
     // An unreadable result parses as an unknown schema, so the run still writes a failing attestation.
-    const parsed = parseEvalResult(hasJson ? (jsonOrUndefined(opts.jsonPath) ?? {}) : undefined, opts.ablation);
+    const parsed = parseEvalResult(hasJson ? (jsonOrUndefined(jsonPath) ?? {}) : undefined, opts.ablation);
     return {
       evals: { status: 'ran', ablation: opts.ablation, cases: parsed.cases },
       costUsd: parsed.costUsd,

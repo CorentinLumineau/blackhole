@@ -48,17 +48,78 @@ describe('route-artifacts CLI — usage', () => {
   test('missing --issue exits 2', async () => {
     expect((await run(['--campaign-dir', dir, '--phase', 'dispatch'])).code).toBe(2);
   });
-  test('non-numeric --issue exits 2', async () => {
-    expect((await run(['--issue', 'x', '--campaign-dir', dir, '--phase', 'dispatch'])).code).toBe(2);
+  test('valueless --issue exits 2 and does not coerce true to issue #1', async () => {
+    config({ enabled: false });
+    write('findings-ledger.json', { routing_decisions: [{ id: 'R-00001', issue_ref: 1, route: {} }] });
+
+    for (const args of [
+      ['--issue', '--campaign-dir', dir, '--phase', 'dispatch'],
+      ['--campaign-dir', dir, '--phase', 'dispatch', '--issue'],
+    ]) {
+      const r = await run(args);
+      expect(r.code).toBe(2);
+      expect(r.stdout).toBe('');
+      expect(r.stderr).toContain('Usage:');
+      expect(r.stderr).not.toContain('issue #1');
+    }
+  });
+  test.each(['', '   ', '0', '-1', '1.5', 'abc', 'x'])('invalid --issue %j exits 2', async (badIssue) => {
+    config({ enabled: false });
+    write('findings-ledger.json', { routing_decisions: [{ id: 'R-00001', issue_ref: 1, route: {} }] });
+    const r = await run(['--issue', badIssue, '--campaign-dir', dir, '--phase', 'dispatch']);
+    expect(r.code).toBe(2);
+    expect(r.stderr).toContain('Usage:');
   });
   test('missing --campaign-dir exits 2', async () => {
     expect((await run(['--issue', '7', '--phase', 'dispatch'])).code).toBe(2);
+  });
+  test('valueless or blank --campaign-dir exits 2', async () => {
+    for (const args of [
+      ['--issue', '7', '--campaign-dir', '--phase', 'dispatch'],
+      ['--issue', '7', '--campaign-dir', '', '--phase', 'dispatch'],
+      ['--issue', '7', '--campaign-dir', '   ', '--phase', 'dispatch'],
+    ]) {
+      const r = await run(args);
+      expect(r.code).toBe(2);
+      expect(r.stderr).toContain('Usage:');
+    }
   });
   test('invalid --phase exits 2', async () => {
     expect((await run(['--issue', '7', '--campaign-dir', dir, '--phase', 'merge'])).code).toBe(2);
   });
   test('--phase pr without --diff-file exits 2', async () => {
     expect((await run(['--issue', '7', '--campaign-dir', dir, '--phase', 'pr'])).code).toBe(2);
+  });
+  test('valueless or blank --diff-file exits 2 in pr and dispatch phases', async () => {
+    config({ enabled: false });
+    route();
+    for (const args of [
+      ['--issue', '7', '--campaign-dir', dir, '--phase', 'pr', '--diff-file'],
+      ['--issue', '7', '--campaign-dir', dir, '--diff-file', '--phase', 'pr'],
+      ['--issue', '7', '--campaign-dir', dir, '--phase', 'pr', '--diff-file', ''],
+      ['--issue', '7', '--campaign-dir', dir, '--phase', 'pr', '--diff-file', '   '],
+      ['--issue', '7', '--campaign-dir', dir, '--phase', 'dispatch', '--diff-file'],
+      ['--issue', '7', '--campaign-dir', dir, '--phase', 'dispatch', '--diff-file', ''],
+      ['--issue', '7', '--campaign-dir', dir, '--phase', 'dispatch', '--diff-file', '   '],
+    ]) {
+      const r = await run(args);
+      expect(r.code).toBe(2);
+      expect(r.stderr).toContain('Usage:');
+    }
+  });
+  test('valueless or blank --base-ref exits 2', async () => {
+    config({ enabled: false });
+    route();
+    for (const args of [
+      ['--issue', '7', '--campaign-dir', dir, '--phase', 'dispatch', '--base-ref'],
+      ['--issue', '7', '--campaign-dir', dir, '--base-ref', '--phase', 'dispatch'],
+      ['--issue', '7', '--campaign-dir', dir, '--phase', 'dispatch', '--base-ref', ''],
+      ['--issue', '7', '--campaign-dir', dir, '--phase', 'dispatch', '--base-ref', '   '],
+    ]) {
+      const r = await run(args);
+      expect(r.code).toBe(2);
+      expect(r.stderr).toContain('Usage:');
+    }
   });
 });
 

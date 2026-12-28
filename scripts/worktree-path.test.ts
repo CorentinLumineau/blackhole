@@ -85,6 +85,28 @@ describe('worktree-path run', () => {
     expect(run(['--issue', '12', '--campaign-dir', campaign], tmp).code).toBe(1);
   });
 
+  test.each([
+    ['plain directory', false],
+    ['directory with an empty .git', true],
+  ])('refuses a non-empty %s inside this repo', (_, hasEmptyGitDir) => {
+    const campaign = makeClone(path.join(tmp, 'a'), { scratchpad_dir: '.blackhole/.tmp' });
+    const wt = path.join(campaign, '.tmp', 'wt-12');
+    fs.mkdirSync(wt, { recursive: true });
+    fs.writeFileSync(path.join(wt, 'f'), 'x');
+    if (hasEmptyGitDir) fs.mkdirSync(path.join(wt, '.git'));
+    const r = run(['--issue', '12', '--campaign-dir', campaign], tmp);
+    expect(r).toMatchObject({ code: 1, err: expect.stringContaining('not a git checkout') });
+  });
+
+  test('refuses a file at the worktree path', () => {
+    const shared = path.join(tmp, 'shared');
+    const campaign = makeClone(path.join(tmp, 'a'), { scratchpad_dir: shared });
+    fs.mkdirSync(shared);
+    fs.writeFileSync(path.join(shared, 'wt-12'), 'x');
+    const r = run(['--issue', '12', '--campaign-dir', campaign], tmp);
+    expect(r).toMatchObject({ code: 1, err: expect.stringContaining('not a directory') });
+  });
+
   test('resolveWorktreeRoot resolves scratchpad_dir against the clone top', () => {
     expect(resolveWorktreeRoot({ scratchpad_dir: 'scratch' }, '/r/clone/.blackhole', '/t')).toBe(path.resolve('/r/clone', 'scratch'));
   });

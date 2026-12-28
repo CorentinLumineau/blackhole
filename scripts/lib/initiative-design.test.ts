@@ -32,11 +32,18 @@ describe('candidates', () => {
     ['claimed', { dispatch: { receipt_id: 'r', role: 'planner', step: 'plan', at: 't' } }],
     ['claimed', { park_kind: 'owner' }],
     ['claimed', { labels: ['in-progress:lane-a'] }],
-    ['claimed', { labels: ['agent:bot'] }],
     ['held', { notes: 'awaiting-user' }],
     ['held', { notes: 'another lane: x' }],
   ])('%s excludes the entry', (reason, over) => {
     expect(reasonOf(over)).toBe(reason);
+  });
+  test('agent:* routing labels remain design candidates while in-progress:* still excludes as claimed', () => {
+    const r = candidatesOf(queue({ 1: { labels: ['agent:lane-a'] }, 2: { labels: ['in-progress:lane-a'] } }));
+    expect(r).toEqual({ candidates: [1], excluded: [{ issue: 2, reason: 'claimed' }] });
+    const p = designInitiative(queue({ 1: { labels: ['agent:lane-a'] }, 2: { labels: ['in-progress:lane-a'] } }), sizing);
+    expect(p.candidates).toEqual([1]);
+    expect(ids(p)).toEqual([[1]]);
+    expect(p.excluded).toEqual([{ issue: 2, reason: 'claimed' }]);
   });
   test('an unmet dependency on a non-candidate excludes the dependent, transitively', () => {
     const r = candidatesOf(queue({ 1: { depends_on: [9] }, 2: { depends_on: [1] }, 3: {}, 9: { status: 'blocked' } }));

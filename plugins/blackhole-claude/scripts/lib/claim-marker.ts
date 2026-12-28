@@ -1,4 +1,4 @@
-import { OWNER_ASSOCIATIONS } from './forge-sync.ts';
+import { isOwnerAssociation } from './author-trust.ts';
 import type { IssueComment } from './forge-adapter/types.ts';
 import { HOST_SESSION_ENV } from '../peer-campaigns.ts';
 
@@ -38,7 +38,7 @@ export function otherMarkerHolder(comments: IssueComment[], lane: string, sessio
   const live = comments.flatMap(({ id, body, createdAt, authorAssociation, authorLogin }) => {
     const [, markedLane, markedSession] = MARKER.exec(body) ?? [];
     const at = Date.parse(createdAt ?? '');
-    const counts = authorAssociation === null || OWNER_ASSOCIATIONS.has(authorAssociation.toUpperCase()) || trusted.has(authorLogin?.toLowerCase() ?? '');
+    const counts = authorAssociation === null || isOwnerAssociation(authorAssociation) || trusted.has(authorLogin?.toLowerCase() ?? '');
     return markedLane === lane && counts && now - at <= MARKER_LIVE_MS ? [{ id, at, session: markedSession }] : [];
   });
   const [winner] = live.sort((a, b) => a.at - b.at || a.id - b.id);

@@ -1,5 +1,5 @@
 import { probeGt, runGtApiJson, type GtApiMethod, type GtTarget } from './gt-cli.ts';
-import { claimIssue, latestClosingPrActivity, releaseIssue, type ClaimOps } from './claim.ts';
+import { claimIssue, readClosingPrActivity, releaseIssue, type ClaimOps } from './claim.ts';
 import {
   clearPhase as clearTargetPhase,
   setPhase as setTargetPhase,
@@ -22,6 +22,7 @@ import {
   type ForgeAdapter,
   type ForgeDependencies,
   type SubIssueList,
+  type ForgeAuthor,
   type ForgeAuthStatus,
   type ForgeCheck,
   type ForgeIssue,
@@ -53,6 +54,7 @@ type GiteaApiIssueRow = {
   closed_at?: string | null;
   updated_at?: string | null;
   assignees?: Array<{ login?: string }> | null;
+  user?: { login?: string } | null;
   pull_request?: unknown;
 };
 
@@ -73,6 +75,7 @@ type GiteaApiPrRow = {
   deletions?: number;
   changed_files?: number;
   labels?: Array<{ name: string }> | null;
+  user?: { login?: string } | null;
   head: { ref: string; sha: string; repo?: { full_name: string } | null };
   base: { ref: string; repo?: { full_name: string } | null };
 };
@@ -129,6 +132,7 @@ export const mapGiteaApiPr = (row: GiteaApiPrRow): ForgePr => {
     headRefOid: row.head.sha,
     baseRefName: row.base.ref,
     headRepoIsFork: baseRepo && row.head.repo !== undefined ? row.head.repo === null || row.head.repo.full_name !== baseRepo : undefined,
+    ...(row.user?.login ? { author: { login: row.user.login } } : {}),
     draft: row.draft,
     createdAt: row.created_at,
     ...(row.updated_at ? { updatedAt: row.updated_at } : {}),
@@ -177,6 +181,7 @@ function mapIssue(row: GiteaApiIssueRow): ForgeIssue {
     ...(assignees ? { assignees } : {}),
     ...(row.updated_at ? { updatedAt: row.updated_at } : {}),
     ...(row.closed_at ? { closedAt: row.closed_at } : {}),
+    ...(row.user?.login ? { author: { login: row.user.login } } : {}),
   };
 }
 
@@ -546,18 +551,26 @@ export class GiteaForgeAdapter implements ForgeAdapter {
   }
 
   /**
-   * Gitea comments carry no author-association field, so it comes from the author's permission on
+   * No Gitea row carries an author-association field, so it comes from the author's permission on
    * this repo (one lookup per distinct author). The name in front of the repo proves nothing: it stays
    * the old owner's after a transfer. A 404 means "not a collaborator" (`NONE`). Only a repo admin may
    * ask about somebody else: a 403 falls back to `writers`, and where that cannot tell either, the read throws, or
    * answers `null` with `unknownAccess`. Any other failure throws, so the caller never treats an unread permission as an owner's.
    */
-  async issueComments(issue: number, wants: (body: string) => boolean = () => true, unknownAccess = false): Promise<IssueComment[]> {
+  associationReader(): (author: ForgeAuthor) => Promise<string> {
+    const read = this.permissionReader();
+    return async ({ login }) => read(login);
+  }
+
+  /** `null` only with `unknownAccess`: without it an unreadable permission throws. */
+  private permissionReader(): (login: string) => string;
+  private permissionReader(unknownAccess: boolean): (login: string) => string | null;
+  private permissionReader(unknownAccess = false): (login: string) => string | null {
     const owner = this.apiSlug().split('/')[0].toLowerCase();
     const associations = new Map<string, string | null>();
     let writers: Set<string> | null | undefined;
     const lookup = (login: string): string | null => {
-      if (writers === undefined) {
+      if (writers === undefined || (writers === null && !unknownAccess)) {
         try {
           const permission = this.api<{ permission?: string }>('GET', `repos/${this.apiSlug()}/collaborators/${encodeURIComponent(login)}/permission`).data?.permission;
           return GITEA_PERMISSION_ASSOCIATION[permission ?? ''] ?? 'NONE';
@@ -569,15 +582,20 @@ export class GiteaForgeAdapter implements ForgeAdapter {
       }
       if (writers === null) {
         if (unknownAccess) return null;
-        throw new Error(`the permission of a comment author on ${this.repo} is not readable: the gt account needs admin access to this organization repository`);
+        throw new Error(`the permission of an author on ${this.repo} is not readable: the gt account needs admin access to this organization repository`);
       }
       if (!writers.has(login.toLowerCase())) return 'NONE';
       return login.toLowerCase() === owner ? 'OWNER' : 'COLLABORATOR';
     };
-    const associationOf = (login: string): string | null => {
+    return (login) => {
       if (!associations.has(login)) associations.set(login, lookup(login));
       return associations.get(login) ?? null;
     };
+  }
+
+  /** Every comment of an issue, oldest first, with each author's association from `permissionReader`. */
+  async issueComments(issue: number, wants: (body: string) => boolean = () => true, unknownAccess = false): Promise<IssueComment[]> {
+    const associationOf = this.permissionReader(unknownAccess);
     return this.listCommentsRaw(issue).filter((c) => wants(c.body ?? '')).map((c) => ({
       id: c.id,
       body: c.body ?? '',
@@ -649,7 +667,7 @@ export class GiteaForgeAdapter implements ForgeAdapter {
         const mapped = mapIssue(row);
         return { state: mapped.state, labels: mapped.labels.map((l) => l.name), assignees: mapped.assignees ?? [], updatedAt: mapped.updatedAt };
       },
-      prActivity: async (issue) => latestClosingPrActivity(this.listPrsRest('open', 100), issue),
+      prActivity: async (issue, trusted) => readClosingPrActivity(this.listPrsRest('open', 100), issue, this.associationReader(), trusted),
       ensureLabel: async (label) => this.ensureLabel(label, undefined, index),
       labelAdd: async (issue, label) => this.addLabels({ type: 'issue', number: issue }, [label], index),
       labelRemove: async (issue, label) => this.removeLabels({ type: 'issue', number: issue }, [label]),

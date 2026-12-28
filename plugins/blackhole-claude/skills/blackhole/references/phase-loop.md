@@ -495,7 +495,7 @@ with no hunter spawned and `hunt_state` untouched, and report the error it print
 2. **Dedup.** Against the ledger idempotency key `(vcode, file, line, issue_ref)` **and** open
    forge issues (title/`file:line` match) — a `CONFIRMED` finding matching an existing ledger
    row or an already-open `[Kaizen]` issue for the same `file:line` is dropped before gating,
-   never re-filed. Then set apart what was chosen on purpose (ADR-142): save the `CONFIRMED` findings that are left as
+   never re-filed. An issue that waits for acceptance is no match (`trusted-authors.md`). Then set apart what was chosen on purpose (ADR-142): save the `CONFIRMED` findings that are left as
    `{"findings": [...]}` and run
    `bun run --cwd "$BLACKHOLE_PLUGIN_ROOT" "${BLACKHOLE_PLUGIN_ROOT:-${CLAUDE_PLUGIN_ROOT:?blackhole plugin root unset, see blackhole#1269}}"/scripts/lib/deviations.ts --repo-root <abs repo-root> --findings <abs file>`.
    Each finding it prints is covered by the deviation journal: write its ledger row with `status: intentional` and the
@@ -530,11 +530,10 @@ with no hunter spawned and `hunt_state` untouched, and report the error it print
      from heuristic 3 in `hunt/backlog.md` (`file: "issue:<number>"`, `line: 0`) that survived
      dedup, the orchestrator (not the hunter) appends a forge comment and mirrors a queue note so
      Handle/confidence gates have material on the next turn — still on the same kaizen turn, before
-     § Next batch step 2 builds the ready set:
+     § Next batch step 2 builds the ready set (skip an entry with `awaiting_acceptance` or `accepted_text`, and an issue with no entry):
      1. Post `gh issue comment <number> --body "<!-- blackhole:enrichment -->\n<structured draft from finding rationale>"` — the HTML comment delimiter makes re-runs idempotent (skip if an existing comment already contains `<!-- blackhole:enrichment -->`).
      2. Append a one-line summary to `queue.json` `issues.<number>.notes` via the normal write
-        protocol (`blackhole-state.md` § Write protocol) when the issue is already in the queue;
-        issues not yet ingested rely on the forge comment alone until the next forge sync.
+        protocol (`blackhole-state.md` § Write protocol).
      Duplicate and stale-referent backlog findings follow the ordinary `[Kaizen]` filing path above;
      only low-info findings use this enrichment pass instead of (or in addition to) filing.
 4. **Cap.** File at most `10` issues this wave. Excess `CONFIRMED`,

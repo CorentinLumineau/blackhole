@@ -25,7 +25,8 @@ const splitLines = (content: string): string[] => {
 // section's line count spans from its boundary line up to (not including) the next boundary
 // line, or EOF. Lines inside ``` / ~~~ fences never count as a boundary (`fencedLineMask`). A
 // section ends at the next boundary of any level, unlike `sectionEnd`, so only the fence scan
-// is shared.
+// is shared. A taken key gets ` (line N)` (1-based) appended until it is free, so a later section
+// never overwrites an earlier one, even when a heading already reads like a suffixed key.
 export const parseSectionLineCounts = (
   content: string,
   boundaryPattern: RegExp = /^## /,
@@ -38,7 +39,9 @@ export const parseSectionLineCounts = (
   for (let k = 0; k < headerIdx.length; k++) {
     const start = headerIdx[k];
     const end = k + 1 < headerIdx.length ? headerIdx[k + 1] : lines.length;
-    sections[lines[start]] = end - start;
+    let key = lines[start];
+    while (Object.hasOwn(sections, key)) key = `${key} (line ${start + 1})`;
+    sections[key] = end - start;
   }
   return sections;
 };

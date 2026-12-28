@@ -11,7 +11,7 @@ export type ParsedEval = {
   /** The run stopped on its cost ceiling. */
   partial: boolean;
   schemaKnown: boolean;
-  /** A case has no score, or no run in the `with` arm; or there is no case at all. */
+  /** A case has no score or passRate, or no run in the `with` arm; or there is no case at all. */
   noResult: boolean;
 };
 
@@ -27,10 +27,23 @@ const asObj = (v: unknown): Obj => (isObj(v) ? v : {});
 const num = (v: unknown): number | undefined => (typeof v === 'number' && Number.isFinite(v) ? v : undefined);
 const numOrZero = (v: unknown): number => num(v) ?? 0;
 const runs = (arm: unknown): Obj[] => (Array.isArray(arm) ? arm.filter(isObj) : []);
-const mean = (rs: Obj[]): number => rs.reduce((sum, r) => sum + numOrZero(r.score), 0) / rs.length;
+const meanScore = (rs: Obj[]): number | null => {
+  if (rs.length === 0) return null;
+  let sum = 0;
+  for (const r of rs) {
+    const score = num(r.score);
+    if (score === undefined) return null;
+    sum += score;
+  }
+  return sum / rs.length;
+};
 const sumJudgeCost = (rs: Obj[]): number => rs.reduce((sum, r) => sum + numOrZero(r.judgeCostUsd), 0);
-const computeBaselineDelta = (ablation: Ablation, withRuns: Obj[], withoutRuns: Obj[]): number | null =>
-  ablation === 'with-without' && withRuns.length > 0 && withoutRuns.length > 0 ? mean(withRuns) - mean(withoutRuns) : null;
+const computeBaselineDelta = (ablation: Ablation, withRuns: Obj[], withoutRuns: Obj[]): number | null => {
+  if (ablation !== 'with-without') return null;
+  const withMean = meanScore(withRuns);
+  const withoutMean = meanScore(withoutRuns);
+  return withMean !== null && withoutMean !== null ? withMean - withoutMean : null;
+};
 
 export function parseEvalCase(rawCase: Obj, ablation: Ablation): ParsedEvalCase {
   const arms = asObj(rawCase.arms);
@@ -38,15 +51,16 @@ export function parseEvalCase(rawCase: Obj, ablation: Ablation): ParsedEvalCase 
   const withoutRuns = runs(arms.without);
   const aggregates = asObj(rawCase.aggregates);
   const score = num(aggregates.score);
+  const passRate = num(aggregates.passRate);
   return {
     evalCase: {
       name: String(rawCase.name ?? 'unnamed'),
       score: score ?? 0,
-      pass_rate: numOrZero(aggregates.passRate),
+      pass_rate: passRate ?? 0,
       baseline_delta: computeBaselineDelta(ablation, withRuns, withoutRuns),
     },
     judgeCost: sumJudgeCost([...withRuns, ...withoutRuns]),
-    missingResult: score === undefined || withRuns.length === 0,
+    missingResult: score === undefined || passRate === undefined || withRuns.length === 0,
   };
 }
 

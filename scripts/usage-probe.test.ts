@@ -108,6 +108,22 @@ describe('eventsToRateLimits', () => {
     );
   });
 
+  const withFiveHour = (window: unknown) => {
+    const input = event({ seven_day: week });
+    Object.assign(input.rate_limit_event.internal_anthropic_catchall.rate_limit_info.unifiedWindows, { five_hour: window });
+    return input;
+  };
+
+  test('a null window is absent, and the other one is kept', () => {
+    const input = withFiveHour(null);
+    expect(eventsToRateLimits(JSON.stringify(input), NOW).limits).toEqual({ seven_day: { used_percentage: 21, resets_at: NOW + 3 * DAY } });
+  });
+
+  test('a window that is not an object is refused', () => {
+    const input = withFiveHour(5);
+    expect(() => eventsToRateLimits(JSON.stringify(input), NOW)).toThrow(/five_hour must be an object/);
+  });
+
   test('utilization outside 0-1 is refused', () => {
     expect(() => eventsToRateLimits(JSON.stringify(event({ seven_day: { ...week, utilization: 21 } })), NOW)).toThrow(/utilization/);
   });

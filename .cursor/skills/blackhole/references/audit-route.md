@@ -8,6 +8,7 @@ tests it with the deterministic predicate before the Plan phase, never by judgme
 bun run "${BLACKHOLE_PLUGIN_ROOT:-.cursor}"/scripts/audit-route.ts route --issue-file <issue.json> --config-file <abs .blackhole/config.json>
 ```
 
+`<issue.json>` is the output of `scripts/issue-text.ts … --json` (`trusted-authors.md`), here and in every step below.
 `{"route":"audit"}` sends the issue here; `feature` leaves the normal pipeline untouched. No field
 is added to `route{}`: the predicate reads the audit label the ingest already keys on.
 

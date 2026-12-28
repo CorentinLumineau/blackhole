@@ -91,6 +91,9 @@ describe('the CLI arguments', () => {
     ['spike --check', '--check'],
     ['spike --print --check <captures>', '--print'],
     ['spike --check <captures> --print', '--print'],
+    ['spike --', '--'],
+    ['spike -- --model opus', '--'],
+    ['run --out <temp> --model sonnet --max-cost-usd 5 -- --ablation with-without', '--'],
   ])('%p exits 2, names %p and spawns nothing', (args, named) => {
     const res = cli(args.split(' '));
     expect(res).toMatchObject({ status: 2, spawned: false });
@@ -278,12 +281,15 @@ describe('spikePrintCommand', () => {
     expect(cmd).toContain('--max-budget-usd 0.25');
     expect(cmd).toContain('--model sonnet');
     expect(cmd).toContain('e2e/live/sandbox/repo');
-    expect(cmd.match(/--plugin-dir "\$PLUGIN"/g)).toHaveLength(1);
+    const claudeLines = cmd.split('\n').filter((l) => l.startsWith('claude '));
+    expect(claudeLines).toHaveLength(2);
+    expect(claudeLines[0]).not.toContain('--plugin-dir');
+    expect(claudeLines[1]).toContain('--plugin-dir "$PLUGIN"');
   });
   test('records each exit code in a file and hands both captures to --check', () => {
     expect(cmd).toContain('spike-baseline.exit');
     expect(cmd).toContain('spike-plugin.exit');
-    expect(cmd).toContain('spike --check spike-baseline.jsonl spike-plugin.jsonl');
+    expect(cmd).toContain('spike --check spike-baseline.jsonl spike-plugin.jsonl --plugin-dir "$PLUGIN"');
   });
   test('the CLI prints it for `spike --print` without spawning claude', () => {
     const res = spawnSync(process.execPath, ['run', path.join(CHECKOUT_ROOT, 'scripts', 'e2e-live.ts'), 'spike', '--print'], { encoding: 'utf8', env: { ...process.env, PATH: '/nonexistent-bin:/usr/bin:/bin' }, cwd: CHECKOUT_ROOT });
@@ -702,6 +708,7 @@ describe('runLive with a stub claude', () => {
       const log = path.join(tmp, 'args.log');
       const { opts } = base(tmp, { STUB_ARGS_LOG: log, STUB_STREAM: writeStream(tmp, PLUGIN_STREAM), STUB_EVAL_JSON: evalJson(tmp) }, { evals: true });
       runLive(opts);
+      const realTmp = fs.realpathSync(tmp);
       const campaign = invocations(log).filter((l) => l.includes('--plugin-dir'));
       expect(campaign).toHaveLength(3);
       for (const l of campaign) {
@@ -709,8 +716,8 @@ describe('runLive with a stub claude', () => {
         expect(l).toContain('--permission-mode dontAsk');
         expect(l).toContain('--allowedTools Read,Glob,Grep,Agent,Skill,Bash --settings');
         expect(l).toContain('"autoAllowBashIfSandboxed":true');
-        expect(l).toContain(`"allowWrite":["${tmp}/run-`);
-        expect(l).toContain(`"allow":["Edit(/${tmp}/run-`);
+        expect(l).toContain(`"allowWrite":["${realTmp}/run-`);
+        expect(l).toContain(`"allow":["Edit(/${realTmp}/run-`);
         expect(l).not.toMatch(/bypass|dangerously/i);
       }
     });
@@ -721,10 +728,11 @@ describe('runLive with a stub claude', () => {
       const log = path.join(tmp, 'args.log');
       const { opts } = base(tmp, { STUB_ARGS_LOG: log, GH_TOKEN: 'owner-gh', GITHUB_TOKEN: 'owner-github', GH_CONFIG_DIR: '/host/gh', STUB_STREAM: writeStream(tmp, PLUGIN_STREAM), STUB_EVAL_JSON: evalJson(tmp) }, { evals: true });
       runLive(opts);
+      const realTmp = fs.realpathSync(tmp);
       const campaign = invocations(log).filter((l) => l.includes('--plugin-dir'));
       for (const l of campaign) {
         expect(l).toContain('GH_TOKEN= GITHUB_TOKEN= GH_CONFIG_DIR=');
-        expect(l).toContain(`GH_CONFIG_DIR=${tmp}/run-`);
+        expect(l).toContain(`GH_CONFIG_DIR=${realTmp}/run-`);
         expect(l).not.toContain('owner-');
       }
     });

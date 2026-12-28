@@ -3,7 +3,7 @@ import * as fs from 'fs';
 import * as path from 'path';
 import { makeTempDir } from './lib/fs.ts';
 import { readWorkerContext } from './lib/worker-context-report.ts';
-import { formatWorkerContextReport, runWorkerContextReport } from './worker-context-report.ts';
+import { formatWorkerContextReport, runCli, runWorkerContextReport } from './worker-context-report.ts';
 
 const dirs: string[] = [];
 afterEach(() => {
@@ -66,5 +66,125 @@ describe('formatWorkerContextReport', () => {
     expect(text).toContain('median first-turn cache creation   100000 tokens');
     expect(text).toContain('spawns per merged PR               2.00 (1 merged issues with workers)');
     expect(text).toContain('1 (1 cache-warm, 0 cold)');
+  });
+});
+
+const captureCli = (argv: string[]): { code: number; stdout: string; stderr: string } => {
+  const out: string[] = [];
+  const err: string[] = [];
+  const code = runCli(argv, {
+    stdout: (line) => out.push(line),
+    stderr: (line) => err.push(line),
+  });
+  return { code, stdout: out.join('\n'), stderr: err.join('\n') };
+};
+
+describe('runCli', () => {
+  test('prints human-readable report by default and JSON when --json is passed', () => {
+    const f = fixture();
+    const text = captureCli(['--transcripts', f.transcripts, '--campaign-dir', f.campaignDir]);
+    expect(text.code).toBe(0);
+    expect(text.stderr).toBe('');
+    expect(text.stdout).toContain('Worker context (runtime, 3 transcripts, 1 without an issue number)');
+    expect(fs.existsSync(path.join(f.campaignDir, 'worker-context.json'))).toBe(false);
+
+    const json = captureCli(['--transcripts', f.transcripts, '--campaign-dir', f.campaignDir, '--since', '2026-11-26T00:00:00.000Z', '--json', '--record']);
+    expect(json.code).toBe(0);
+    expect(json.stderr).toBe('');
+    expect(JSON.parse(json.stdout)).toMatchObject({ workers: 0 });
+    expect(fs.existsSync(path.join(f.campaignDir, 'worker-context.json'))).toBe(true);
+  });
+
+  test('exits 2 on valueless or blank --campaign-dir without falling back to default .blackhole/', () => {
+    const f = fixture();
+    const fakeCwd = makeTempDir('wcr-cwd');
+    dirs.push(fakeCwd);
+    const prevCwd = process.cwd();
+    process.chdir(fakeCwd);
+    try {
+      for (const argv of [
+        ['--transcripts', f.transcripts, '--campaign-dir', '--record'],
+        ['--transcripts', f.transcripts, '--campaign-dir'],
+        ['--transcripts', f.transcripts, '--campaign-dir', '', '--record'],
+        ['--transcripts', f.transcripts, '--campaign-dir', '   ', '--record'],
+      ]) {
+        const res = captureCli(argv);
+        expect(res.code).toBe(2);
+        expect(res.stdout).toBe('');
+        expect(res.stderr).toContain('--campaign-dir requires a non-empty value');
+        expect(res.stderr).toContain('usage: worker-context-report.ts');
+        expect(fs.existsSync(path.join(fakeCwd, '.blackhole', 'worker-context.json'))).toBe(false);
+        expect(fs.existsSync(path.join(fakeCwd, 'worker-context.json'))).toBe(false);
+      }
+    } finally {
+      process.chdir(prevCwd);
+    }
+  });
+
+  test('exits 2 on missing, valueless, or blank --transcripts', () => {
+    const missing = captureCli([]);
+    expect(missing.code).toBe(2);
+    expect(missing.stderr).toContain('missing --transcripts <dir>');
+    expect(missing.stderr).toContain('usage: worker-context-report.ts');
+
+    for (const argv of [
+      ['--transcripts'],
+      ['--transcripts', '--record'],
+      ['--transcripts', ''],
+      ['--transcripts', '   '],
+    ]) {
+      const res = captureCli(argv);
+      expect(res.code).toBe(2);
+      expect(res.stdout).toBe('');
+      expect(res.stderr).toContain('--transcripts requires a non-empty value');
+      expect(res.stderr).toContain('usage: worker-context-report.ts');
+    }
+  });
+
+  test('exits 2 on valueless or blank --since', () => {
+    const f = fixture();
+    for (const argv of [
+      ['--transcripts', f.transcripts, '--campaign-dir', f.campaignDir, '--since', '--json'],
+      ['--transcripts', f.transcripts, '--campaign-dir', f.campaignDir, '--since'],
+      ['--transcripts', f.transcripts, '--campaign-dir', f.campaignDir, '--since', ''],
+      ['--transcripts', f.transcripts, '--campaign-dir', f.campaignDir, '--since', '   '],
+    ]) {
+      const res = captureCli(argv);
+      expect(res.code).toBe(2);
+      expect(res.stdout).toBe('');
+      expect(res.stderr).toContain('--since requires a non-empty value');
+      expect(res.stderr).toContain('usage: worker-context-report.ts');
+    }
+  });
+
+  test('exits 2 on unknown flags', () => {
+    const f = fixture();
+    for (const argv of [
+      ['--transcripts', f.transcripts, '--bogus'],
+      ['--bogus', 'value'],
+    ]) {
+      const res = captureCli(argv);
+      expect(res.code).toBe(2);
+      expect(res.stdout).toBe('');
+      expect(res.stderr).toContain('unknown flag(s): --bogus');
+      expect(res.stderr).toContain('usage: worker-context-report.ts');
+    }
+  });
+
+  test('exits 2 when boolean switches --record or --json are given a value', () => {
+    const f = fixture();
+    for (const [flag, val] of [
+      ['record', 'true'],
+      ['record', 'false'],
+      ['json', 'false'],
+      ['json', 'true'],
+    ] as const) {
+      const res = captureCli(['--transcripts', f.transcripts, '--campaign-dir', f.campaignDir, `--${flag}`, val]);
+      expect(res.code).toBe(2);
+      expect(res.stdout).toBe('');
+      expect(res.stderr).toContain(`--${flag} takes no value`);
+      expect(res.stderr).toContain('usage: worker-context-report.ts');
+      expect(fs.existsSync(path.join(f.campaignDir, 'worker-context.json'))).toBe(false);
+    }
   });
 });

@@ -15,14 +15,37 @@ export async function runCli(argv: string[], scenariosDir: string = SCENARIOS_DI
     console.error(`Unknown flag(s): ${unknown.join(', ')}\n${USAGE}`);
     return 2;
   }
-  const known = listScenarios(scenariosDir);
-  const update = typeof flags.update === 'string' ? flags.update : null;
-  const positional = argv.filter((arg, i) => !arg.startsWith('--') && argv[i - 1] !== '--update');
-  if (flags.update === true) {
-    console.error(`--update needs a scenario id\n${USAGE}`);
+  let update: string | null = null;
+  const positional: string[] = [];
+  for (let i = 0; i < argv.length; i++) {
+    const arg = argv[i];
+    if (arg === '--') {
+      positional.push(...argv.slice(i + 1));
+      break;
+    }
+    if (arg === '--update') {
+      const next = argv[i + 1];
+      if (next === undefined || next.startsWith('--') || next.trim() === '') {
+        console.error(`--update needs a scenario id\n${USAGE}`);
+        return 2;
+      }
+      if (update !== null) {
+        console.error(`--update accepts a single scenario id\n${USAGE}`);
+        return 2;
+      }
+      update = next;
+      i++;
+      continue;
+    }
+    positional.push(arg);
+  }
+  if (update !== null && positional.length > 0) {
+    console.error(`--update does not accept extra positional arguments: ${positional.join(', ')}\n${USAGE}`);
     return 2;
   }
-  const ids = update ? [update] : positional.length ? positional : known;
+
+  const known = listScenarios(scenariosDir);
+  const ids = update !== null ? [update] : positional.length ? positional : known;
   const missing = ids.filter((id) => !known.includes(id));
   if (missing.length) {
     console.error(`No such scenario: ${missing.join(', ')} (known: ${known.join(', ')})`);

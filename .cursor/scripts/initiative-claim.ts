@@ -2,9 +2,11 @@
 import { spawnSync } from 'child_process';
 import * as path from 'path';
 import { parseFlags, unknownFlagKeys } from './lib/argv-flags.ts';
+import { readTrustedAuthors, waitsOnForge } from './lib/author-trust.ts';
 import type { QueueJson } from './lib/campaign-status/types.ts';
 import { acquireClaims, claimHolder, gitClaimStore, releaseClaims, type ClaimStore } from './lib/claim-ref.ts';
 import { claimAdapter, loadClaimConfig, resolveCampaignDir, runClaimCli, UsageError } from './lib/claim-cli.ts';
+import { errorLine } from './lib/error-line.ts';
 import type { ForgeAdapter } from './lib/forge-adapter/types.ts';
 import { readJsonFile } from './lib/fs.ts';
 import { gitFailureText, gitSpawnGuard } from './lib/git-network.ts';
@@ -21,7 +23,7 @@ import { installStateFile } from './lib/state-write-guard.ts';
 // (`lib/claim-ref.ts`; `warning` in the output when the forge takes none), labels the survivors
 // `in-progress:<lane>` under the host lane (`--lane`, `catchup.lane`, else `claude`, treating the host lane's
 // own `agent:*`/`in-progress:*` labels as own), logs each drop and prints one JSON line
-// `{initiative, milestone, claimed, dropped, unsynced, reuse, brief?}`, `brief` being the text for its workers' prompts. `--release` gives the milestone back: it removes that
+// `{initiative, milestone, claimed, dropped, unsynced, unaccepted?, reuse, brief?}`, `unaccepted` being the issues that wait for the owner to accept them and `brief` the text for its workers' prompts. `--release` gives the milestone back: it removes that
 // `in-progress:<lane>` label from the entries nobody works on, clears their claim fields and sets the milestone `pending` (`releaseMilestone`);
 // an issue with a worker or an open pull request is listed under `kept` and holds the milestone.
 // Both read the per-session claim markers (`lib/claim-marker.ts`) as `--session`, else the harness session id from the env:
@@ -74,9 +76,9 @@ export async function runInitiativeClaim(argv: string[], deps: Deps = {}): Promi
   const me = claimHolder(campaignDir, claimLane);
   const store = deps.store ?? (deps.adapter ? null : gitClaimStore(path.dirname(campaignDir)));
   const session = typeof flags.session === 'string' ? flags.session : sessionFromEnv(deps.env ?? process.env);
-  const trusted = readMarkerAuthors(config);
+  const markerAuthors = readMarkerAuthors(config);
   const heldByMarker = async (n: number): Promise<boolean> =>
-    adapter.issueComments !== undefined && otherMarkerHolder(await adapter.issueComments(n, hasClaimMarker, true), claimLane, session, Date.now(), trusted) !== null;
+    adapter.issueComments !== undefined && otherMarkerHolder(await adapter.issueComments(n, hasClaimMarker, true), claimLane, session, Date.now(), markerAuthors) !== null;
   const install = (sections: Pick<QueueJson, 'issues' | 'initiatives'>, at: string): string | null => {
     const written = installStateFile({ livePath: queuePath, archiveDir: path.join(campaignDir, 'archive'), content: `${JSON.stringify({ ...queue, refreshed_at: at, ...sections }, null, 2)}\n`, entityKey: 'issues' });
     return written.ok ? null : written.reason;
@@ -101,9 +103,11 @@ export async function runInitiativeClaim(argv: string[], deps: Deps = {}): Promi
   }
   const user = typeof flags.user === 'string' ? flags.user : await adapter.viewerLogin();
   const args = { issues: queue.issues ?? {}, initiatives: queue.initiatives ?? {}, initiative, milestone };
+  const trusted = readTrustedAuthors(config);
+  const unread = (n: number) => (what: string, error: unknown) => console.error(`initiative-claim: ${what} was not read, so #${n} waits for the owner: ${errorLine(error)}`);
   const outcome = await claimMilestone(
-    { claim: (i, l, u, lease) => adapter.claim(i, l, u, lease), remoteBranches: deps.remoteBranches ?? lsRemoteHeads, heldByMarker, ...(store ? { refs: { me, acquire: (issues) => acquireClaims(store, issues, me, Date.now()), release: (issues) => void releaseClaims(store, issues, me, Date.now()) } } : {}) },
-    { ...args, user, hostLane },
+    { claim: (i, l, u, lease) => adapter.claim(i, l, u, lease), waits: (n, entry) => waitsOnForge(adapter, n, entry, trusted, unread(n)), remoteBranches: deps.remoteBranches ?? lsRemoteHeads, heldByMarker, ...(store ? { refs: { me, acquire: (issues) => acquireClaims(store, issues, me, Date.now()), release: (issues) => void releaseClaims(store, issues, me, Date.now()) } } : {}) },
+    { ...args, user, hostLane, trusted },
   );
   const at = new Date().toISOString();
   const refused = install(applyClaim(args, outcome, at), at);

@@ -28,15 +28,17 @@ window, then run the heuristics below against that slice only.
 
 A `backlog` wave walks **open scoped issues** as primary territory. Every candidate is
 read-verified before it is reported (`hunter.md` § Verification pass): `CONFIRMED` means the
-duplicate pair, missing referent, or low-info body was re-checked against fresh `gh issue` output
+duplicate pair, missing referent, or low-info body was re-checked against a fresh `scripts/issue-text.ts` read
 and/or current repo Glob/Grep state — never a hunch from stale cache.
 
 **Data sources** (read-only):
 
-1. `bun "${BLACKHOLE_PLUGIN_ROOT:-.cursor}"/scripts/forge-scope.ts list gh issue list --state open --json number,title,body,labels --limit 1000`
+1. `bun "${BLACKHOLE_PLUGIN_ROOT:-.cursor}"/scripts/forge-scope.ts list gh issue list --state open --json number,labels --limit 1000`
    (without `--limit` the forge CLI returns the 30 newest). A list of exactly `1000` rows is truncated:
-   raise the limit and read it again before you compare anything.
-2. `queue.json` for `touch_paths`, `phase`, `status` (read only — not for post-merge signals)
+   raise the limit and read it again before you compare anything. Then read title and body, with
+   `scripts/issue-text.ts` (`trusted-authors.md`), of the issues that have a queue entry with neither
+   `awaiting_acceptance` nor `accepted_text`, and of no other. Leave out one it prints no text of.
+2. `queue.json` for `touch_paths`, `phase`, `status`, `awaiting_acceptance` and `accepted_text` (read only — not for post-merge signals)
 3. Repo Glob/Grep for stale-referent verification
 
 ### Heuristic 1 — Duplicate open issues
@@ -48,7 +50,7 @@ Flag pair `(A, B)` when **both**:
 2. `touch_paths` intersection non-empty **or** both bodies cite a common backtick-quoted path
    prefix (longest shared path segment ≥ 3 path components).
 
-**Verification (`V-HUNT-01`)**: re-fetch both issue bodies via `gh issue view`; recompute scores;
+**Verification (`V-HUNT-01`)**: read both issues again with the same command; recompute scores;
 only `CONFIRMED` when both predicates hold on the fresh read.
 
 **Filing**: propose consolidation via `[Kaizen]` issue (link both issues, recommend keep/close
@@ -72,7 +74,7 @@ reappears.
 
 ### Heuristic 3 — Low-information
 
-**Trigger**: open issue in `phase: handle` (or not yet in `queue.json`) where body length
+**Trigger**: open issue whose text may be read (source 1) in `phase: handle` where body length
 < **400** characters **and** no markdown checklist (`- [ ]`) **and** the router would flag low
 `confidence.plan_mode` if routed today.
 
