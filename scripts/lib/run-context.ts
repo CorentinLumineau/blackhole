@@ -233,11 +233,16 @@ export const routeRunContext = (
   const warnings: string[] = [];
   if (ctx.host.value === 'unknown') missing.push(`host: pass --host ${HOST_CHOICES_PIPE}`);
   if (ctx.fan_out.value === 'none') missing.push('fan-out: an Agent/Task or Workflow tool to spawn workers');
-  const forge = (['gh', 'rest', 'mcp'] as const).find((c) => ctx.forge_channels.value.includes(c)) ?? null;
+  // GitHub's MCP tools are no channel to another forge.
+  const usable = options.nonGithubForge ? (['gh', 'rest'] as const) : (['gh', 'rest', 'mcp'] as const);
+  const forge = usable.find((c) => ctx.forge_channels.value.includes(c)) ?? null;
   if (!forge && options.nonGithubForge) {
     warnings.push(`forge: ${options.nonGithubForge} repo; gh porcelain commands cannot reach it, use the ${options.nonGithubForge} adapter and its forge-channels.md rows`);
-  } else if (!forge) missing.push('forge: an authenticated gh, a GitHub token, or GitHub MCP tools');
-  if (forge && forge !== 'gh') warnings.push(`forge: gh porcelain commands are unavailable; run each forge step through its ${forge} row in forge-channels.md`);
+  } else if (!forge) missing.push('forge: an authenticated gh or a GitHub token');
+  if (forge === 'mcp') {
+    missing.push('forge: GitHub MCP tools alone; the sync, the claim and the issue read are scripts and cannot use them, so give the session an authenticated gh or a GitHub token');
+  }
+  if (forge === 'rest') warnings.push('forge: gh porcelain commands are unavailable; run each forge step through its rest row in forge-channels.md');
 
   // C3 (a foreground question channel) is the third precondition; chat counts, nobody does not.
   const adapter = getHostAdapter(ctx.host.value);

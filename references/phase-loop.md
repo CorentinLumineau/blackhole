@@ -85,8 +85,7 @@ parent has landed is never read from git ancestry: `stack-repair.ts parent-lande
 Gate (V-STACK-02): once the decision above is applied, run `bun run "${BLACKHOLE_PLUGIN_ROOT:-.agents/skills/blackhole}"/scripts/stack-check.ts --pr <P>
 --repo-slug <owner/repo> --repo-root <abs> --forge <config.forge> --queue <abs queue.json>` at the same four points. Exit 1 means the PR still
 overlaps an open PR it is not stacked on: do not request review and STOP this issue's merge for the
-turn. A `keep` decision passes (exit 0) and its message names each `also-overlaps:#<N>`. Exit 3 means the check could not run, which is never read as clear. Over the `mcp` channel
-pass the snapshot with `--open-prs <json>`. `--fix` prints the restack command.
+turn. A `keep` decision passes (exit 0) and its message names each `also-overlaps:#<N>`. Exit 3 means the check could not run, which is never read as clear. `--fix` prints the restack command.
 
 A parent idle for 72 hours, or in `needs-chef` or `blocked`, can be left through an owner-approved
 unstack: `AskQuestion` (`clarify-gates.md` § Gate Content Contract, R-003) with the choice to wait

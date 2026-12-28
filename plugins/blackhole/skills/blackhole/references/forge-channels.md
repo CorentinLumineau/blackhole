@@ -8,14 +8,20 @@ records which one this run uses (`route.forge_channel`, `run-context.md`). The d
 |---------|------|---------------|
 | `gh` | `gh auth status` succeeds | The GitHub CLI, logged in |
 | `rest` | `gh auth status` fails but a token works (cloud sessions, Project threads, CI) | The `gh` binary and `GH_TOKEN`/`GITHUB_TOKEN`; only `gh api` is used |
-| `mcp` | No working `gh`, but GitHub MCP tools (`mcp__github__*`) are in the agent's tool list | The MCP tools; the agent makes each call itself |
+| `mcp` | No working `gh`, but GitHub MCP tools (`mcp__github__*`) are in the agent's tool list | The MCP tools; the agent makes each call itself. **No campaign runs on it** (below) |
 
 **Scripts** (`scripts/**`) make every GitHub call as a REST call through `gh api`
 (`scripts/lib/forge-adapter/github.ts`), so they work on both the `gh` and `rest` channels. On
-`mcp` they cannot reach the forge. Run them with their no-forge option (`campaign-status.ts
---no-gh`) and make the call from the table below yourself. Exception: `forge-scope.ts list|create`
+`mcp` they cannot reach the forge. Exception: `forge-scope.ts list|create`
 runs the CLI command you give it; off the `gh` channel read the flags with `list-args`/`create-args`. A second one: when an issue's
 text was last edited is stated in GraphQL alone, so where that is blocked no acceptance is read (`trusted-authors.md`).
+
+**A campaign needs `gh` or `rest`.** The forge sync, the claim and the issue read (`issue-text.ts`) are scripts, so on `mcp`
+alone no worker could start and every issue would come back as not read. `run-context.ts` therefore exits 1 with the line
+`missing: forge: GitHub MCP tools alone; …`. The owner logs `gh` in, or gives the session a `GH_TOKEN` or `GITHUB_TOKEN`. Never pass
+a script an issue that an MCP tool returned: the author in it would be the agent's word and no longer the forge's
+(`trusted-authors.md`). The `mcp` column below serves a single step done by hand outside a campaign; run a script there with its
+no-forge option (`campaign-status.ts --no-gh`, `stack-check.ts --open-prs <json>`).
 
 **Prose commands.** The playbooks write forge steps as `gh` porcelain commands (`gh pr view`,
 `gh issue list`, …). Those commands use GraphQL. GraphQL is blocked in Claude Code cloud

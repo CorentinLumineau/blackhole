@@ -15,7 +15,7 @@
     "missing": [
       "host: pass --host claude|cursor|antigravity|grokbot|unharnessed|pi|generic",
       "fan-out: an Agent/Task or Workflow tool to spawn workers",
-      "forge: an authenticated gh, a GitHub token, or GitHub MCP tools"
+      "forge: an authenticated gh or a GitHub token"
     ],
     "warnings": []
   }

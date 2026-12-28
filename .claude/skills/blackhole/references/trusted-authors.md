@@ -3,7 +3,9 @@
 An issue becomes work only when the forge says who filed it and that author is trusted: association `OWNER`, `MEMBER` or
 `COLLABORATOR`, or a login in `trusted_authors` (`config-template.md`; bots have no association, so a repo lists its own there).
 GitHub states the association on each row; on Gitea and GitLab the sync reads each author's access once per run. An unknown author,
-a missing association or a failed read is not trusted. No scope label, milestone or audit label makes an author trusted.
+a missing association or a failed read is not trusted. The author comes from the forge through a script, never from what an agent
+read with a tool, so a session with only the GitHub MCP tools starts no campaign: it needs `gh` or a token (`forge-channels.md`).
+No scope label, milestone or audit label makes an author trusted.
 
 Any other issue is an entry with `awaiting_acceptance: true`, `status: blocked` and a note that says what the owner does:
 
