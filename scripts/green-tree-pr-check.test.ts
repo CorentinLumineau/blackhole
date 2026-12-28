@@ -2,10 +2,11 @@ import { afterEach, beforeEach, describe, expect, test } from 'bun:test';
 import * as fs from 'fs';
 import * as os from 'os';
 import * as path from 'path';
+import { classifyMergeRisk } from './lib/merge-gate/merge-risk.ts';
 import { IS_WINDOWS } from './lib/test-fixtures.ts';
 
 const REPO_ROOT = path.resolve(import.meta.dir, '..');
-const SCRIPT = path.resolve(import.meta.dir, 'green-tree-pr-check.sh');
+const SCRIPT = path.join(REPO_ROOT, '.github', 'actions', 'green-tree', 'green-tree-pr-check.sh');
 const ACTION_YML = path.join(REPO_ROOT, '.github', 'actions', 'green-tree', 'action.yml');
 const VERIFY_YML = path.join(REPO_ROOT, '.github', 'workflows', 'verify.yml');
 
@@ -204,7 +205,7 @@ const runCheck = (fixtures: FakeFixtures, envOverrides: Record<string, string | 
   };
 };
 
-// POSIX-only: spawns bash with #!/usr/bin/env bash stubs to execute scripts/green-tree-pr-check.sh.
+// POSIX-only: spawns bash with #!/usr/bin/env bash stubs to execute .github/actions/green-tree/green-tree-pr-check.sh.
 describe.skipIf(IS_WINDOWS)('green-tree-pr-check.sh', () => {
   test('exact tree match + latest github-actions check-run success -> hit=true (PR #2373 shape)', () => {
     const r = runCheck({
@@ -609,8 +610,21 @@ describe('green-tree push fallback wiring in action.yml and verify.yml', () => {
     expect(actionYaml).toContain('GH_TOKEN: ${{ github.token }}');
     expect(actionYaml).toContain('WORKFLOW_REF: ${{ github.workflow_ref }}');
     expect(actionYaml).toContain("inputs.mode == 'check' && steps.restore.outputs.cache-hit != 'true' && github.event_name == 'push' && inputs.check_name != ''");
-    expect(actionYaml).toContain('bash scripts/green-tree-pr-check.sh');
+    expect(actionYaml).toContain('bash "$GITHUB_ACTION_PATH/green-tree-pr-check.sh"');
     expect(actionYaml).toContain("value: ${{ (steps.restore.outputs.cache-hit == 'true' || steps.pr_check.outputs.hit == 'true') && 'true' || 'false' }}");
+  });
+
+  test('merge-risk holds changes to the green-tree check script as github-workflows (#3356)', () => {
+    const rel = path.relative(REPO_ROOT, SCRIPT).replace(/\\/g, '/');
+    expect(rel).toBe('.github/actions/green-tree/green-tree-pr-check.sh');
+    expect(fs.existsSync(SCRIPT)).toBe(true);
+    const verdict = classifyMergeRisk({
+      files: [{ path: rel, status: 'M' }],
+      headRef: 'blackhole/issue-3356',
+    });
+    expect(verdict.low_risk).toBe(false);
+    expect(verdict.automerge).toBe(false);
+    expect(verdict.reasons).toEqual([{ category: 'github-workflows', paths: [rel] }]);
   });
 
   test.each([

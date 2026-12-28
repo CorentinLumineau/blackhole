@@ -9,11 +9,11 @@ import {
   validateEntries,
   type Manifest,
 } from './carry-staged-artifacts.ts';
-import { conceptApprovalsFor, parseConceptApproval, type ConceptApproval } from './concept-approval.ts';
+import { conceptApprovalsIn, parseConceptApproval, type ConceptApproval } from './concept-approval.ts';
 import { isAdrPath, unquote } from './doc-status-vocabulary.ts';
 import { FORGE_CLI_MAX_BUFFER } from './forge-adapter/spawn.ts';
 import { readJsonFile } from './fs.ts';
-import { checkCampaignPlanBase } from './plan-base.ts';
+import { checkCampaignPlanBase, resolveTargetBranch } from './plan-base.ts';
 import { designFlagText, needsDesign } from './route-flags.ts';
 import { NOTE_KINDS, planBody, stagedPlanIsStale } from './stage-document.ts';
 import { bareSize } from './unit-size.ts';
@@ -217,11 +217,36 @@ export type CampaignDispatchState = DispatchVerdict & {
   manifest: Manifest | null;
 };
 
+type CampaignFiles = { docsGovernance: () => boolean; targetBranch: () => string; json: (name: string) => any };
+
+/** What every issue shares, each value read when first asked for and then kept. A read that fails is not kept. */
+const campaignFiles = (campaignDir: string): CampaignFiles => {
+  const kept = new Map<string, unknown>();
+  const once = <T>(key: string, read: () => T): T => {
+    if (!kept.has(key)) kept.set(key, read());
+    return kept.get(key) as T;
+  };
+  return {
+    docsGovernance: () => once('docs_governance', () => resolveDocsGovernanceActive(path.join(campaignDir, 'config.json'))),
+    targetBranch: () => once('target_branch', () => resolveTargetBranch(campaignDir)),
+    json: (name) => once(name, () => readCampaignJsonIfPresent(campaignDir, name)),
+  };
+};
+
+/** `evaluateCampaignDispatch` for many issues of one campaign: the verdicts share the values read from the campaign-wide files. */
+export const campaignDispatchEvaluator = (campaignDir: string): ((issue: number) => CampaignDispatchState) => {
+  const files = campaignFiles(campaignDir);
+  return (issue) => evaluateDispatch(campaignDir, issue, files);
+};
+
 /** Assembles the dispatch inputs from `.blackhole` state and returns the verdict with them. */
-export const evaluateCampaignDispatch = (campaignDir: string, issue: number): CampaignDispatchState => {
-  const docsGovernance = resolveDocsGovernanceActive(path.join(campaignDir, 'config.json'));
-  const queue = readCampaignJsonIfPresent(campaignDir, 'queue.json');
-  const route = latestRoute(readCampaignJsonIfPresent(campaignDir, 'findings-ledger.json'), queue, issue);
+export const evaluateCampaignDispatch = (campaignDir: string, issue: number): CampaignDispatchState =>
+  campaignDispatchEvaluator(campaignDir)(issue);
+
+const evaluateDispatch = (campaignDir: string, issue: number, files: CampaignFiles): CampaignDispatchState => {
+  const docsGovernance = files.docsGovernance();
+  const queue = files.json('queue.json');
+  const route = latestRoute(files.json('findings-ledger.json'), queue, issue);
   const unaccepted = awaitsAcceptance(queue?.issues?.[String(issue)]) ? [`issue #${issue} waits for the owner to accept it (trusted-authors.md)`] : [];
   const manifest = docsGovernance
     ? loadManifest(path.join(campaignDir, 'staged', String(issue), 'manifest.json'))
@@ -231,9 +256,9 @@ export const evaluateCampaignDispatch = (campaignDir: string, issue: number): Ca
     investigation: hasNonEmptyNote(campaignDir, issue, 'investigation'),
     analysis: hasNonEmptyNote(campaignDir, issue, 'analysis'),
   };
-  const approvals = conceptApprovalsFor(campaignDir, issue);
+  const approvals = conceptApprovalsIn(files.json('owner-decisions.json'), issue);
   const verdict = dispatchVerdict({ route, manifest, docsGovernance, investigatorNotes, approvals, issue });
-  const planBase = checkCampaignPlanBase(campaignDir, issue);
+  const planBase = checkCampaignPlanBase(campaignDir, issue, { targetBranch: files.targetBranch });
   const stageable = docsGovernance ? unstagedDocuments(campaignDir, issue, verdict.reasons) : [];
   const plan = manifest?.entries.find((e) => e.route === 'plan' && e.target_kind === 'new_file');
   const stale = plan && stagedPlanIsStale(campaignDir, issue, plan.staged_path) ? [`the staged plan is older than its working copy: run scripts/stage-document.ts plan --issue ${issue}`] : [];
