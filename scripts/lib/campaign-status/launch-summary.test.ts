@@ -181,7 +181,69 @@ describe('usageCapsPatch', () => {
   });
   test('names the pre-existing key that makes the merged block invalid', () => {
     expect(() => usageCapsPatch({ enabled: true, stopWorkersAt: 50, targetAtReset: null }, { weekly: { no_new_starts_at: 0 } })).toThrow(/no_new_starts_at/);
-    expect(() => usageCapsPatch({ enabled: true, stopWorkersAt: null, targetAtReset: 90 }, { weekly: { stop_campaign_at: 80 } })).toThrow(/stop_campaign_at/);
+    expect(() => usageCapsPatch({ enabled: true, stopWorkersAt: null, targetAtReset: 90 }, { weekly: { stop_campaign_at: 101 } })).toThrow(/stop_campaign_at/);
+    expect(() => usageCapsPatch({ enabled: true, stopWorkersAt: null, targetAtReset: 85 }, { weekly: { no_new_starts_at: 95, stop_campaign_at: 90 } })).toThrow(/no_new_starts_at/);
+    expect(() => usageCapsPatch({ enabled: true, stopWorkersAt: null, targetAtReset: null }, { weekly: { no_new_starts_at: 95, stop_campaign_at: 90 } })).toThrow(/no_new_starts_at/);
+  });
+  test('raises existing weekly stop lines below a new target_at_reset up to the target (#3813)', () => {
+    expect(
+      usageCapsPatch({ enabled: true, stopWorkersAt: null, targetAtReset: 90 }, { enabled: true, weekly: { no_new_starts_at: 78, stop_campaign_at: 80 } }),
+    ).toEqual({
+      enabled: true,
+      weekly: { no_new_starts_at: 90, stop_campaign_at: 90, target_at_reset: 90 },
+    });
+    expect(
+      usageCapsPatch({ enabled: true, stopWorkersAt: null, targetAtReset: 90 }, { weekly: { no_new_starts_at: 78, stop_campaign_at: 95 } }),
+    ).toEqual({
+      enabled: true,
+      weekly: { no_new_starts_at: 90, stop_campaign_at: 95, target_at_reset: 90 },
+    });
+    expect(
+      usageCapsPatch({ enabled: true, stopWorkersAt: null, targetAtReset: 90 }, { weekly: { stop_campaign_at: 80 } }),
+    ).toEqual({
+      enabled: true,
+      weekly: { stop_campaign_at: 90, target_at_reset: 90 },
+    });
+    expect(
+      usageCapsPatch({ enabled: true, stopWorkersAt: null, targetAtReset: 80 }, { weekly: { no_new_starts_at: 90, target_at_reset: 90 } }),
+    ).toEqual({
+      enabled: true,
+      weekly: { no_new_starts_at: 90, stop_campaign_at: 90, target_at_reset: 80 },
+    });
+  });
+  test('drops conflicting weekly stop lines when clearing target_at_reset to null (#3813)', () => {
+    expect(
+      usageCapsPatch({ enabled: true, stopWorkersAt: null, targetAtReset: null }, { enabled: true, weekly: { no_new_starts_at: 85, stop_campaign_at: 85, target_at_reset: 85 } }),
+    ).toEqual({
+      enabled: true,
+      weekly: { target_at_reset: null },
+    });
+    expect(
+      usageCapsPatch({ enabled: true, stopWorkersAt: null, targetAtReset: null }, { weekly: { no_new_starts_at: 85, target_at_reset: 85 } }),
+    ).toEqual({
+      enabled: true,
+      weekly: { target_at_reset: null },
+    });
+    expect(
+      usageCapsPatch({ enabled: true, stopWorkersAt: null, targetAtReset: null }, { weekly: { stop_campaign_at: 70, target_at_reset: 70 } }),
+    ).toEqual({
+      enabled: true,
+      weekly: { target_at_reset: null },
+    });
+  });
+  test('preserves existing weekly stop lines that already satisfy the target invariant (#3813)', () => {
+    expect(
+      usageCapsPatch({ enabled: true, stopWorkersAt: null, targetAtReset: 85 }, { weekly: { no_new_starts_at: 92, stop_campaign_at: 95 } }),
+    ).toEqual({
+      enabled: true,
+      weekly: { no_new_starts_at: 92, stop_campaign_at: 95, target_at_reset: 85 },
+    });
+    expect(
+      usageCapsPatch({ enabled: true, stopWorkersAt: null, targetAtReset: null }, { weekly: { no_new_starts_at: 78, stop_campaign_at: 85, target_at_reset: 75 } }),
+    ).toEqual({
+      enabled: true,
+      weekly: { no_new_starts_at: 78, stop_campaign_at: 85, target_at_reset: null },
+    });
   });
   test('rejects a target outside (0, 100]', () => {
     expect(() => usageCapsPatch({ enabled: true, stopWorkersAt: null, targetAtReset: 0 }, {})).toThrow(/target_at_reset/);

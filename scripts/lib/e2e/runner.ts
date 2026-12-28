@@ -107,19 +107,25 @@ const readOutputs = (scenario: Scenario, repoPath: string, lenient: boolean): Re
     }),
   );
 
-const buildSandboxEnv = (shimDir: string, statePath: string, logPath: string): NodeJS.ProcessEnv => {
-  const {
-    BLACKHOLE_OWNER_GH_TOKEN: _ownerToken,
-    BLACKHOLE_OWNER_LOGIN: _ownerLogin,
-    GH_TOKEN: _ghToken,
-    GITHUB_TOKEN: _githubToken,
-    UNHARNESSED_BIN: _unharnessedBin,
-    ...hostEnv
-  } = process.env;
+// Drop every gh, GitHub, GitLab and Gitea variable (tokens, enterprise/instance host, actions markers)
+// so host forge config cannot leak into scenario steps (mirrors `live/sandbox.ts`).
+const FORGE_VAR = /^(GH_|GITHUB_|GLAB_|GITLAB_|GITEA_)/;
+const HOST_ONLY_VARS = new Set(['BLACKHOLE_OWNER_GH_TOKEN', 'BLACKHOLE_OWNER_LOGIN', 'UNHARNESSED_BIN']);
+
+export const buildSandboxEnv = (
+  shimDir: string,
+  statePath: string,
+  logPath: string,
+  baseEnv: NodeJS.ProcessEnv = process.env,
+): NodeJS.ProcessEnv => {
+  const hostEnv = { ...baseEnv };
+  for (const name of Object.keys(hostEnv)) {
+    if (FORGE_VAR.test(name) || HOST_ONLY_VARS.has(name)) delete hostEnv[name];
+  }
   // Without `sandboxGitEnv` a run inside a git hook hands the scripts the host's `GIT_DIR`, and they push there.
   return {
     ...sandboxGitEnv(hostEnv),
-    PATH: `${shimDir}${path.delimiter}${process.env.PATH ?? ''}`,
+    PATH: `${shimDir}${path.delimiter}${baseEnv.PATH ?? ''}`,
     E2E_FORGE_STATE: statePath,
     E2E_FORGE_LOG: logPath,
   };

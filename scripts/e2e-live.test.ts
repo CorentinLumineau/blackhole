@@ -705,6 +705,7 @@ describe('runLive with a stub claude', () => {
       const log = path.join(tmp, 'args.log');
       const { opts } = base(tmp, { STUB_ARGS_LOG: log, STUB_STREAM: writeStream(tmp, PLUGIN_STREAM), STUB_EVAL_JSON: evalJson(tmp) }, { evals: true });
       runLive(opts);
+      const realTmp = fs.realpathSync(tmp);
       const campaign = invocations(log).filter((l) => l.includes('--plugin-dir'));
       expect(campaign).toHaveLength(3);
       for (const l of campaign) {
@@ -712,8 +713,8 @@ describe('runLive with a stub claude', () => {
         expect(l).toContain('--permission-mode dontAsk');
         expect(l).toContain('--allowedTools Read,Glob,Grep,Agent,Skill,Bash --settings');
         expect(l).toContain('"autoAllowBashIfSandboxed":true');
-        expect(l).toContain(`"allowWrite":["${tmp}/run-`);
-        expect(l).toContain(`"allow":["Edit(/${tmp}/run-`);
+        expect(l).toContain(`"allowWrite":["${realTmp}/run-`);
+        expect(l).toContain(`"allow":["Edit(/${realTmp}/run-`);
         expect(l).not.toMatch(/bypass|dangerously/i);
       }
     });
@@ -724,10 +725,11 @@ describe('runLive with a stub claude', () => {
       const log = path.join(tmp, 'args.log');
       const { opts } = base(tmp, { STUB_ARGS_LOG: log, GH_TOKEN: 'owner-gh', GITHUB_TOKEN: 'owner-github', GH_CONFIG_DIR: '/host/gh', STUB_STREAM: writeStream(tmp, PLUGIN_STREAM), STUB_EVAL_JSON: evalJson(tmp) }, { evals: true });
       runLive(opts);
+      const realTmp = fs.realpathSync(tmp);
       const campaign = invocations(log).filter((l) => l.includes('--plugin-dir'));
       for (const l of campaign) {
         expect(l).toContain('GH_TOKEN= GITHUB_TOKEN= GH_CONFIG_DIR=');
-        expect(l).toContain(`GH_CONFIG_DIR=${tmp}/run-`);
+        expect(l).toContain(`GH_CONFIG_DIR=${realTmp}/run-`);
         expect(l).not.toContain('owner-');
       }
     });
