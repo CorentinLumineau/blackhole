@@ -10,9 +10,8 @@ import {
   isEvidence,
   isNumber,
   isNumberArray,
-  isObject,
   isString,
-  pushEnumError,
+  optionalEnumField,
   requireField,
 } from '../predicates.ts';
 import {
@@ -20,7 +19,7 @@ import {
   validateCompanionRepairsArray,
   validateConflictHunksArray,
   validateDecisionRecordsArray,
-  validatePartialResult,
+  validateRoleEnvelope,
   validateVisualEvidenceArray,
 } from '../shared-validators.ts';
 
@@ -36,29 +35,66 @@ function validateImplementerCompleteFields(data: Record<string, unknown>, errors
     isEvidence,
     'object { command: string, result: string } with non-empty command and result',
   );
-  if ('execution_mode' in data) {
-    if (!isString(data.execution_mode)) {
-      errors.push('execution_mode: expected string');
-    } else {
-      pushEnumError(errors, 'execution_mode', data.execution_mode, EXECUTION_MODES);
+  optionalEnumField(errors, data, 'execution_mode', EXECUTION_MODES);
+}
+
+function validateImplementerBlockedFields(data: Record<string, unknown>, errors: string[]): void {
+  if (optionalEnumField(errors, data, 'escalation_trigger', ESCALATION_TRIGGERS)) {
+    if (data.escalation_trigger === 'merge_conflict_semantic') {
+      if (!Array.isArray(data.conflict_hunks) || data.conflict_hunks.length === 0) {
+        errors.push(
+          'conflict_hunks: required non-empty array when escalation_trigger is merge_conflict_semantic',
+        );
+      }
     }
   }
 }
 
-function validateImplementerBlockedFields(data: Record<string, unknown>, errors: string[]): void {
-  if ('escalation_trigger' in data) {
-    if (!isString(data.escalation_trigger)) {
-      errors.push('escalation_trigger: expected string');
-    } else {
-      pushEnumError(errors, 'escalation_trigger', data.escalation_trigger, ESCALATION_TRIGGERS);
-      if (data.escalation_trigger === 'merge_conflict_semantic') {
-        if (!Array.isArray(data.conflict_hunks) || data.conflict_hunks.length === 0) {
-          errors.push(
-            'conflict_hunks: required non-empty array when escalation_trigger is merge_conflict_semantic',
-          );
-        }
-      }
-    }
+const OPTIONAL_FIELD_CHECKS: ReadonlyArray<
+  readonly [field: string, predicate: (value: unknown) => boolean, typeLabel: string]
+> = [
+  ['new_findings', Array.isArray, 'array'],
+  ['filed_issues', isNumberArray, 'number[]'],
+  ['blocked_step', isString, 'string'],
+];
+
+const POST_CONTRACT_ARRAY_VALIDATORS: ReadonlyArray<
+  readonly [field: string, validate: (value: unknown, field: string) => string[]]
+> = [
+  ['ac_results', validateAcResultsArray],
+  ['visual_evidence', validateVisualEvidenceArray],
+  ['companion_repairs', validateCompanionRepairsArray],
+  ['conflict_hunks', validateConflictHunksArray],
+];
+
+function validateOptionalField(
+  errors: string[],
+  data: Record<string, unknown>,
+  field: string,
+  predicate: (value: unknown) => boolean,
+  typeLabel: string,
+): void {
+  if (field in data && data[field] !== undefined && !predicate(data[field])) {
+    errors.push(`${field}: expected ${typeLabel}`);
+  }
+}
+
+function validateOptionalWith(
+  errors: string[],
+  data: Record<string, unknown>,
+  field: string,
+  validate: (value: unknown, name: string) => string[],
+): void {
+  if (field in data && data[field] !== undefined) {
+    errors.push(...validate(data[field], field));
+  }
+}
+
+function validateSprintContractFields(data: Record<string, unknown>, errors: string[]): void {
+  if (!optionalEnumField(errors, data, 'sprint_contract_status', SPRINT_CONTRACT_STATUSES)) return;
+  if (data.sprint_contract_status === 'N/A') return;
+  if (!Array.isArray(data.ac_results) || data.ac_results.length === 0) {
+    errors.push('ac_results: required non-empty array when sprint_contract_status is not N/A');
   }
 }
 
@@ -72,86 +108,36 @@ function validateImplementerOptionalFields(data: Record<string, unknown>, errors
     );
   }
 
-  if ('task_type' in data) {
-    if (!isString(data.task_type)) {
-      errors.push('task_type: expected string');
-    } else {
-      pushEnumError(errors, 'task_type', data.task_type, TASK_TYPES);
-    }
-  }
+  optionalEnumField(errors, data, 'task_type', TASK_TYPES);
 
-  if ('new_findings' in data && data.new_findings !== undefined && !Array.isArray(data.new_findings)) {
-    errors.push('new_findings: expected array');
+  for (const [field, predicate, typeLabel] of OPTIONAL_FIELD_CHECKS) {
+    validateOptionalField(errors, data, field, predicate, typeLabel);
   }
-
-  if ('filed_issues' in data && data.filed_issues !== undefined && !isNumberArray(data.filed_issues)) {
-    errors.push('filed_issues: expected number[]');
-  }
-
-  if ('blocked_step' in data && data.blocked_step !== undefined && !isString(data.blocked_step)) {
-    errors.push('blocked_step: expected string');
-  }
-
-  if ('decision_records' in data && data.decision_records !== undefined) {
-    errors.push(...validateDecisionRecordsArray(data.decision_records, 'decision_records'));
-  }
-
-  if ('sprint_contract_status' in data) {
-    if (!isString(data.sprint_contract_status)) {
-      errors.push('sprint_contract_status: expected string');
-    } else {
-      pushEnumError(errors, 'sprint_contract_status', data.sprint_contract_status, SPRINT_CONTRACT_STATUSES);
-      if (data.sprint_contract_status !== 'N/A') {
-        if (!Array.isArray(data.ac_results) || data.ac_results.length === 0) {
-          errors.push('ac_results: required non-empty array when sprint_contract_status is not N/A');
-        }
-      }
-    }
-  }
-
-  if ('ac_results' in data && data.ac_results !== undefined) {
-    errors.push(...validateAcResultsArray(data.ac_results, 'ac_results'));
-  }
-
-  if ('visual_evidence' in data && data.visual_evidence !== undefined) {
-    errors.push(...validateVisualEvidenceArray(data.visual_evidence, 'visual_evidence'));
-  }
-
-  if ('companion_repairs' in data && data.companion_repairs !== undefined) {
-    errors.push(...validateCompanionRepairsArray(data.companion_repairs, 'companion_repairs'));
-  }
-
-  if ('conflict_hunks' in data && data.conflict_hunks !== undefined) {
-    errors.push(...validateConflictHunksArray(data.conflict_hunks, 'conflict_hunks'));
+  validateOptionalWith(errors, data, 'decision_records', validateDecisionRecordsArray);
+  validateSprintContractFields(data, errors);
+  for (const [field, validate] of POST_CONTRACT_ARRAY_VALIDATORS) {
+    validateOptionalWith(errors, data, field, validate);
   }
 }
 
 export function validateImplementer(data: unknown): string[] {
-  const errors: string[] = [];
-  if (!isObject(data)) {
-    return ['payload: expected object'];
-  }
-
-  requireField(errors, data, 'status', isString, 'string');
-  if (isString(data.status)) {
-    pushEnumError(errors, 'status', data.status, IMPLEMENTER_STATUSES);
-  }
-
-  if (data.status === 'complete') {
-    validateImplementerCompleteFields(data, errors);
-  }
-
-  if (data.status === 'blocked') {
-    validateImplementerBlockedFields(data, errors);
-  }
-
   // Issue #492 — stop --now leg B: a completed worker's answer to the Flush Request
-  // (`worker-schemas.md` § Partial result), structurally exclusive with `complete`/`blocked`.
-  if (data.status === 'partial') {
-    errors.push(...validatePartialResult(data));
-  }
+  // (`worker-schemas.md` § Partial result), structurally exclusive with `complete`/`blocked`,
+  // while still validating top-level optional fields on partial returns.
+  return validateRoleEnvelope(
+    data,
+    IMPLEMENTER_STATUSES,
+    (payload, errors) => {
+      if (payload.status === 'complete') {
+        validateImplementerCompleteFields(payload, errors);
+      }
 
-  validateImplementerOptionalFields(data, errors);
+      if (payload.status === 'blocked') {
+        validateImplementerBlockedFields(payload, errors);
+      }
 
-  return errors;
+      validateImplementerOptionalFields(payload, errors);
+    },
+    { runBodyOnPartial: true },
+  );
 }

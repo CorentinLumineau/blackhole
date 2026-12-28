@@ -1,6 +1,19 @@
 import { afterEach, beforeEach, describe, expect, spyOn, test } from 'bun:test';
-import { claimAdapter, runClaimCli, UsageError } from './claim-cli.ts';
+import * as path from 'path';
+import { claimAdapter, resolveCampaignDir, runClaimCli, UsageError } from './claim-cli.ts';
 import type { ForgeAdapter } from './forge-adapter/types.ts';
+
+describe('resolveCampaignDir', () => {
+  test('defaults to .blackhole when omitted and resolves non-empty paths', () => {
+    expect(resolveCampaignDir(undefined)).toBe(path.resolve(process.cwd(), '.blackhole'));
+    expect(resolveCampaignDir('custom/dir')).toBe(path.resolve(process.cwd(), 'custom/dir'));
+  });
+
+  test.each(['', '   ', '\t\n', true, false] as const)('rejects empty, blank, or boolean value %p with UsageError', (value) => {
+    expect(() => resolveCampaignDir(value)).toThrow(UsageError);
+    expect(() => resolveCampaignDir(value)).toThrow('--campaign-dir needs a value');
+  });
+});
 
 describe('claimAdapter', () => {
   test.each(['read', 'written'] as const)('throws naming the config path when there is no repo (%s)', (verb) => {

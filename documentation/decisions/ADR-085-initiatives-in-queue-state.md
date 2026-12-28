@@ -5,7 +5,7 @@ summary: "queue.json gains an optional root-level initiatives section (topic, st
 status: accepted
 review_trigger: "on a change to the initiatives schema or its guard rule, on a second state file for initiatives being proposed, or on the pilot comparison of issue-unit and milestone-unit waves"
 created: 2026-12-11
-last_updated: 2026-12-23
+last_updated: 2026-12-28
 related:
   - documentation/decisions/ADR-004-adaptive-phase-routing.md
 ---
@@ -71,9 +71,9 @@ a refused write; exit 2 for `--apply` without `--activate` (or the reverse), wit
 them, an empty `--topic`, or a `--topic` that renames an existing initiative. The CLI holds no sign-off logic.
 
 - **Candidates**: `ready` entries with no `initiative`/`milestone_id`, `pr`, `dispatch`, `park_kind`,
-  `in-progress:*`/`agent:*` label or hold. Other `ready` entries are `excluded` (`has-initiative`,
-  `has-pr`, `claimed`, `held`, `unmet-dependency`, `started-milestone`); a dependency on an open non-candidate excludes
-  transitively.
+  `in-progress:*` label or hold (an `agent:*` label is no claim, see § Post-acceptance amendments). Other `ready`
+  entries are `excluded` (`has-initiative`, `has-pr`, `claimed`, `held`, `unmet-dependency`, `started-milestone`); a
+  dependency on an open non-candidate excludes transitively.
 - **Topic**: `epic:<epic_parent>`, else `plan:<milestone_plan_id>`, else the `app:*` labels with the
   `kind/*` labels. Pass 1 packs each topic by the group budgets alone (keeping singletons in their
   topic so distinct explicit topics never merge); pass 2 joins topic-less issues by the `pr_sizing`
@@ -195,6 +195,10 @@ joins it with the queue. Example, after the first milestone shipped:
 
 ## Post-acceptance amendments
 
+- 2026-12-28 (#3839): § Design step no longer excludes an issue for its `agent:*` label. That label routes an issue to a
+  lane and claims nothing, so a backlog that is routed first had no candidate. A milestone can therefore hold issues of
+  several lanes; `scripts/initiative-claim.ts` drops the foreign ones when it claims. A `--lane` filter in the design was
+  the other option: it needs new CLI surface for what the claim step already does.
 - 2026-12-23 (#2724): § Plan file. It reverses the second half of point 6 for a linked initiative only: the milestone's
   result is written in the pull request that ships it. The orchestrator is still the only writer of `queue.json`. The other
   option was to write the result on the default branch after the merge. It was rejected because it needs a push to a branch

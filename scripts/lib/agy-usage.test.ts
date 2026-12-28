@@ -1,11 +1,13 @@
 import { describe, expect, test } from 'bun:test';
 import {
   formatAgyNotFoundReason,
+  mergeNormalizedWindows,
   parseAgyUsage,
   parseAgyUsageGroups,
   resolveAgyBin,
   resolveAgyUsageGroup,
   runAgyUsage,
+  type WindowMap,
 } from './agy-usage.ts';
 
 const NOW = 1_800_000_000;
@@ -451,8 +453,70 @@ describe('payload field variants', () => {
     ['boolean', { used_pct: true }],
     ['non-numeric text', { used_pct: 'lots' }],
     ['out of range', { used_pct: 250, remaining_fraction: 7, remaining_pct: -1 }],
+    ['empty remaining_fraction', { remaining_fraction: '' }],
+    ['whitespace remaining_fraction', { remaining_fraction: '   ' }],
+    ['bare percent remaining_fraction', { remaining_fraction: '%' }],
+    ['padded percent remaining_fraction', { remaining_fraction: ' % ' }],
+    ['empty remainingFraction', { remainingFraction: '' }],
+    ['empty remaining_pct', { remaining_pct: '' }],
+    ['whitespace remaining_pct', { remaining_pct: '   ' }],
+    ['bare percent remaining_pct', { remaining_pct: '%' }],
+    ['padded percent remainingPercent', { remainingPercent: ' % ' }],
+    ['empty used_pct', { used_pct: '' }],
+    ['whitespace used_pct', { used_pct: '   ' }],
+    ['bare percent used_pct', { used_pct: '%' }],
+    ['empty utilization', { utilization: '' }],
+    ['bare percent utilization', { utilization: '%' }],
   ])('drops a window whose usage is %s', (_label, fields) => {
     expect(only({ ...fields, resets_at: NOW + 60 })).toEqual([]);
+  });
+
+  test('blank remaining_fraction does not trigger false 100% exhaustion (issue #3532)', () => {
+    const parsed = parseAgyUsage(
+      JSON.stringify({ quotas: [{ name: '5h', remaining_fraction: '', resets_at: NOW + 3600 }] }),
+      '',
+      NOW,
+    );
+    expect(parsed.windows).toEqual([]);
+    expect(parsed.reason).toContain('no five_hour or seven_day');
+  });
+
+  test.each([
+    ['empty used_pct falls through to used_percentage', { used_pct: '', used_percentage: 42 }, 42],
+    ['whitespace used_pct falls through to remaining_fraction', { used_pct: '   ', remaining_fraction: 0.25 }, 75],
+    ['bare % used_pct falls through to remaining_pct', { used_pct: '%', remaining_pct: '80%' }, 20],
+    ['padded % used_pct falls through to utilization', { used_pct: ' % ', utilization: 0.35 }, 35],
+    ['empty remaining_fraction falls through to remaining_pct', { remaining_fraction: '', remaining_pct: 70 }, 30],
+  ])('%s', (_label, fields, expectedUsed) => {
+    expect(only({ ...fields, resets_at: NOW + 3600 }).map((w) => w.used_pct)).toEqual([expectedUsed]);
+  });
+
+  test.each([
+    ['1% utilization string', { utilization: '1%' }, 1],
+    ['padded 1% utilization string', { utilization: ' 1% ' }, 1],
+    ['0.5% utilization string', { utilization: '0.5%' }, 0.5],
+    ['1.5% utilization string', { utilization: '1.5%' }, 1.5],
+    ['0% utilization string', { utilization: '0%' }, 0],
+    ['50% utilization string', { utilization: '50%' }, 50],
+    ['100% utilization string', { utilization: '100%' }, 100],
+    ['ratio string 0.5 utilization', { utilization: '0.5' }, 50],
+    ['ratio string 1 utilization', { utilization: '1' }, 100],
+    ['ratio number 1 utilization', { utilization: 1 }, 100],
+    ['ratio number 1.2 utilization', { utilization: 1.2 }, 120],
+    ['1% remaining_fraction string', { remaining_fraction: '1%' }, 99],
+    ['0.5% remaining_fraction string', { remaining_fraction: '0.5%' }, 99.5],
+    ['1.5% remaining_fraction string', { remaining_fraction: '1.5%' }, 98.5],
+    ['80% remaining_fraction string', { remaining_fraction: '80%' }, 20],
+    ['genuine zero used_pct string', { used_pct: '0' }, 0],
+    ['genuine zero remaining_fraction string', { remaining_fraction: '0' }, 100],
+    ['genuine zero remaining_pct percent string', { remaining_pct: '0%' }, 100],
+  ])('parses %s without mis-scaling (issue #3532)', (_label, fields, expectedUsed) => {
+    const parsed = parseAgyUsage(
+      JSON.stringify({ quotas: [{ name: '5h', ...fields, resets_at: NOW + 3600 }] }),
+      '',
+      NOW,
+    );
+    expect(parsed.windows).toEqual([{ name: 'five_hour', used_pct: expectedUsed, resets_at: NOW + 3600 }]);
   });
 
   test.each([
@@ -481,5 +545,74 @@ describe('resolveAgyUsageGroup', () => {
     [{}, null],
   ])('%o resolves to %s', (env, group) => {
     expect(resolveAgyUsageGroup(env)).toBe(group);
+  });
+});
+
+describe('mergeNormalizedWindows', () => {
+  test('merges five_hour and seven_day windows and ignores per-model windows', () => {
+    const windows: WindowMap = {};
+    mergeNormalizedWindows(
+      {
+        plan: 'max',
+        windows: [
+          { name: 'five_hour', used_pct: 25, resets_at: NOW + 3600 },
+          { name: 'seven_day', used_pct: 60, resets_at: NOW + 86400 * 3 },
+          { name: 'seven_day_opus', used_pct: 90, resets_at: NOW + 86400 * 3 },
+        ],
+      },
+      windows,
+    );
+    expect(windows).toEqual({
+      five_hour: { name: 'five_hour', used_pct: 25, resets_at: NOW + 3600 },
+      seven_day: { name: 'seven_day', used_pct: 60, resets_at: NOW + 86400 * 3 },
+    });
+  });
+
+  test('merges desktop rate_limits payloads into WindowMap', () => {
+    const windows: WindowMap = {};
+    mergeNormalizedWindows(
+      {
+        rate_limits: {
+          five_hour: { utilization: 0.35, resets_at: NOW + 1800 },
+          seven_day: { used_percentage: 15, resetsAt: NOW + 86400 * 2 },
+        },
+      },
+      windows,
+    );
+    expect(windows).toEqual({
+      five_hour: { name: 'five_hour', used_pct: 35, resets_at: NOW + 1800 },
+      seven_day: { name: 'seven_day', used_pct: 15, resets_at: NOW + 86400 * 2 },
+    });
+  });
+
+  test('ignores UsageFileError for non-normalized payloads without mutating windows', () => {
+    const existing = { name: 'five_hour', used_pct: 12, resets_at: NOW + 600 };
+    const windows: WindowMap = { five_hour: existing };
+    mergeNormalizedWindows({ unrelated: true }, windows);
+    mergeNormalizedWindows({ windows: [{ name: 'five_hour', used_pct: 999, resets_at: NOW + 60 }] }, windows);
+    expect(windows).toEqual({ five_hour: existing });
+  });
+
+  test('rethrows non-UsageFileError exceptions from payload inspection', () => {
+    const hostile = Object.defineProperty({}, 'plan', {
+      enumerable: true,
+      get() {
+        throw new TypeError('unexpected getter failure');
+      },
+    });
+    expect(() => mergeNormalizedWindows(hostile, {})).toThrow(new TypeError('unexpected getter failure'));
+  });
+
+  test('parseAgyUsage skips normalized-window merge when scoped to a group', () => {
+    const payload = JSON.stringify({
+      plan: 'pro',
+      windows: [{ name: 'five_hour', used_pct: 40, resets_at: NOW + 3600 }],
+    });
+    expect(parseAgyUsage(payload, '', NOW).windows).toEqual([
+      { name: 'five_hour', used_pct: 40, resets_at: NOW + 3600 },
+    ]);
+    const scoped = parseAgyUsage(payload, '', NOW, { group: 'gemini' });
+    expect(scoped.windows).toEqual([]);
+    expect(scoped.reason).toContain('group "gemini"');
   });
 });

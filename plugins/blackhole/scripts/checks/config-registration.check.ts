@@ -1,7 +1,10 @@
+import { spawnSync } from 'child_process';
 import * as fs from 'fs';
 import * as path from 'path';
 import { read, root, type CheckResult } from './check-utils.ts';
 import { readJsonFile } from '../lib/fs.ts';
+import { gitFailureText, gitSpawnGuard } from '../lib/git-network.ts';
+import { isObject } from '../lib/worker-json/predicates.ts';
 
 // ADR-007 T5/R2' — config-registration.check.ts: matches verify.config-registration.test.ts.
 //
@@ -49,12 +52,13 @@ export const parseConfigTemplateKeys = (content: string): Set<string> => {
   return keys;
 };
 
+/** Dotted key of every leaf in `obj`; an empty object counts as a leaf. */
 export const flattenConfigKeys = (obj: Record<string, unknown>, prefix = ''): string[] => {
   const keys: string[] = [];
   for (const [k, v] of Object.entries(obj)) {
     const dotted = prefix ? `${prefix}.${k}` : k;
-    if (v !== null && typeof v === 'object' && !Array.isArray(v)) {
-      keys.push(...flattenConfigKeys(v as Record<string, unknown>, dotted));
+    if (isObject(v) && Object.keys(v).length > 0) {
+      keys.push(...flattenConfigKeys(v, dotted));
     } else {
       keys.push(dotted);
     }
@@ -62,21 +66,61 @@ export const flattenConfigKeys = (obj: Record<string, unknown>, prefix = ''): st
   return keys;
 };
 
-/** A retired key (`retired-config-keys.json`) is tolerated in a legacy config: it is ignored, never reported as unregistered. */
-export const findUnregisteredConfigKeys = (configKeys: string[], templateKeys: Set<string>, retiredKeys: readonly string[] = []): string[] =>
-  configKeys.filter((k) => !templateKeys.has(k) && !retiredKeys.some((r) => k === r || k.startsWith(`${r}.`)));
+/** Dotted key of every empty object in `obj`. */
+export const collectEmptyObjectKeys = (obj: Record<string, unknown>, prefix = ''): string[] =>
+  Object.entries(obj).flatMap(([k, v]) => {
+    const dotted = prefix ? `${prefix}.${k}` : k;
+    if (!isObject(v)) return [];
+    return Object.keys(v).length === 0 ? [dotted] : collectEmptyObjectKeys(v, dotted);
+  });
 
-const configPath = path.join(root, '.blackhole', 'config.json');
+/**
+ * A retired key (`retired-config-keys.json`) is tolerated in a legacy config: it is ignored, never reported as unregistered.
+ * An empty block (`emptyBlocks`) has no leaf to look up, so it is registered when the template lists a key under it;
+ * a scalar at that same key is still reported.
+ */
+export const findUnregisteredConfigKeys = (
+  configKeys: string[],
+  templateKeys: Set<string>,
+  retiredKeys: readonly string[] = [],
+  emptyBlocks: readonly string[] = [],
+): string[] =>
+  configKeys.filter(
+    (k) =>
+      !templateKeys.has(k) &&
+      !retiredKeys.some((r) => k === r || k.startsWith(`${r}.`)) &&
+      !(emptyBlocks.includes(k) && [...templateKeys].some((t) => t.startsWith(`${k}.`))),
+  );
 
-const checkConfigRegistration = (): CheckResult => {
+const CONFIG_REL_PATH = '.blackhole/config.json';
+
+/** Whether git tracks the campaign config. Throws when git cannot tell, so a git failure never downgrades the check to a warning. */
+export const isConfigTracked = (repoRoot: string): boolean => {
+  const args = ['ls-files', '--error-unmatch', '--', CONFIG_REL_PATH];
+  const res = spawnSync('git', args, { cwd: repoRoot, encoding: 'utf-8', ...gitSpawnGuard(args) });
+  if (res.status !== 0 && res.status !== 1) {
+    throw new Error(`git ls-files failed in ${repoRoot}: ${gitFailureText(res)}`);
+  }
+  return res.status === 0;
+};
+
+export const checkConfigRegistration = (repoRoot: string = root): CheckResult => {
   const templateKeys = parseConfigTemplateKeys(read('src/references/config-template.md'));
+  const configPath = path.join(repoRoot, CONFIG_REL_PATH);
   if (!fs.existsSync(configPath)) {
     return { id: 'V-CONFIG-02', ok: true };
   }
   const config = readJsonFile(configPath, configPath) as Record<string, unknown>;
   const retired = (readJsonFile(path.join(root, 'src/references/retired-config-keys.json'), 'retired-config-keys.json') as { keys: string[] }).keys;
-  const unregistered = findUnregisteredConfigKeys(flattenConfigKeys(config), templateKeys, retired);
+  const unregistered = findUnregisteredConfigKeys(flattenConfigKeys(config), templateKeys, retired, collectEmptyObjectKeys(config));
   if (unregistered.length) {
+    if (!isConfigTracked(repoRoot)) {
+      return {
+        id: 'V-CONFIG-02',
+        ok: true,
+        detail: `keys in untracked local .blackhole/config.json absent from config-template.md: ${unregistered.join(', ')}`,
+      };
+    }
     return {
       id: 'V-CONFIG-02',
       ok: false,

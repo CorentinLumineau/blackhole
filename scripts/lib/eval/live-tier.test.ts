@@ -25,9 +25,25 @@ describe('live-tier statistical helpers', () => {
 
   it('classifies verdicts as PASS, FAIL, or INCONCLUSIVE against PASS_RATE_FLOOR', () => {
     expect(PASS_RATE_FLOOR).toBe(0.8);
+    expect(verdict(1, 1)).toBe('PASS');
     expect(verdict(5, 5)).toBe('PASS');
     expect(verdict(2, 10)).toBe('FAIL');
     expect(verdict(4, 5)).toBe('INCONCLUSIVE');
+  });
+
+  it('rejects invalid trial counts and pass counts in verdict, even when passes === k', () => {
+    expect(() => verdict(0, 0)).toThrow('exactInterval: trials k must be a positive integer');
+    expect(() => verdict(-1, -1)).toThrow('exactInterval: trials k must be a positive integer');
+    expect(() => verdict(1.5, 1.5)).toThrow('exactInterval: trials k must be a positive integer');
+    expect(() => verdict(Number.POSITIVE_INFINITY, Number.POSITIVE_INFINITY)).toThrow(
+      'exactInterval: trials k must be a positive integer',
+    );
+    expect(() => verdict(Number.NaN, Number.NaN)).toThrow(
+      'exactInterval: trials k must be a positive integer',
+    );
+    expect(() => verdict(-1, 5)).toThrow('exactInterval: passes must be an integer from 0 to k');
+    expect(() => verdict(6, 5)).toThrow('exactInterval: passes must be an integer from 0 to k');
+    expect(() => verdict(1.5, 5)).toThrow('exactInterval: passes must be an integer from 0 to k');
   });
 
   it('reports what each effort costs per run and per held run, and n/a where no cost or no pass is known', () => {

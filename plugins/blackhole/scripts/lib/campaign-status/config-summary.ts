@@ -1,6 +1,6 @@
 import { readScope } from '../../forge-scope.ts';
 import { writeGovernanceActive } from '../merge-gate/review-artifact.ts';
-import { parallelMaxOf } from './budget.ts';
+import { incidentArmed, parallelMaxOf } from './budget.ts';
 import { formatScopeLabel } from './scope-label.ts';
 import type { ConfigSummaryInput } from './types.ts';
 
@@ -27,6 +27,6 @@ export function renderConfigSummary(config: ConfigSummaryInput): string {
     `**Parallel max:** ${parallelMaxOf(config)}`,
     `**Kaizen:** ${enabledLabel(kz, false)}`,
     `**Docs governance:** ${enabledLabel(writeGovernanceActive(config.docs_governance), true)}`,
-    `**Incident mode:** ${enabledLabel(config.incident_mode?.enabled, false)}`,
+    `**Incident mode:** ${enabledLabel(incidentArmed(config), false)}`,
   ].join('\n');
 }

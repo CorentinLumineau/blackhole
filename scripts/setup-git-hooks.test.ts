@@ -153,4 +153,58 @@ describe.skipIf(IS_WINDOWS)('install-hook.sh', () => {
       expect(fs.existsSync(hook)).toBe(true);
     });
   });
+
+  test('refuses a copy that has no repository of its own, and leaves the outer hook alone', () => {
+    withRepo(({ repo }) => {
+      const copy = path.join(repo, 'vendor', 'blackhole');
+      fs.mkdirSync(path.join(copy, 'scripts'), { recursive: true });
+      fs.copyFileSync(INSTALL, path.join(copy, 'scripts', 'install-hook.sh'));
+      const outerHook = path.join(repo, '.git', 'hooks', 'pre-commit');
+      activeHook(outerHook);
+      const r = spawnSync('bash', [path.join(copy, 'scripts', 'install-hook.sh')], { cwd: copy, encoding: 'utf-8', env: { ...cleanGitEnv(), GIT_CONFIG_GLOBAL: '/dev/null', GIT_CONFIG_NOSYSTEM: '1' } });
+      expect(r.status).toBe(1);
+      expect(r.stderr).toContain('is not the top level of a git repository');
+      expect(fs.readFileSync(outerHook, 'utf-8')).toBe('#!/bin/sh\n');
+    });
+  });
+
+  test('resolves the common hooks dir when run from a linked git worktree', () => {
+    withRepo(({ repo, git }) => {
+      const linked = path.join(repo, '..', 'linked');
+      git('worktree', 'add', '-q', '-b', 'linked', linked);
+      fs.mkdirSync(path.join(linked, 'scripts'));
+      fs.copyFileSync(INSTALL, path.join(linked, 'scripts', 'install-hook.sh'));
+
+      const commonHooks = path.join(repo, '.git', 'hooks');
+      const hook = path.join(commonHooks, 'pre-commit');
+      const install = () =>
+        spawnSync('bash', [path.join(linked, 'scripts', 'install-hook.sh')], {
+          cwd: linked,
+          encoding: 'utf-8',
+          env: { ...cleanGitEnv(), GIT_CONFIG_GLOBAL: '/dev/null', GIT_CONFIG_NOSYSTEM: '1' },
+        });
+
+      // (a) unset core.hooksPath installs pre-commit into the common hooks dir (even if missing)
+      fs.rmSync(commonHooks, { recursive: true, force: true });
+      const unsetRes = install();
+      expect(unsetRes.status).toBe(0);
+      expect(fs.existsSync(hook)).toBe(true);
+      expect(fs.statSync(hook).mode & 0o111).not.toBe(0);
+
+      // (b) core.hooksPath set to the common hooks dir succeeds (also when dir is absent)
+      fs.rmSync(commonHooks, { recursive: true, force: true });
+      git('config', 'core.hooksPath', commonHooks);
+      const sameRes = install();
+      expect(sameRes.status).toBe(0);
+      expect(fs.existsSync(hook)).toBe(true);
+
+      // (c) core.hooksPath set to a different directory still refuses with exit 1
+      fs.rmSync(hook);
+      git('config', 'core.hooksPath', '.githooks');
+      const diffRes = install();
+      expect(diffRes.status).toBe(1);
+      expect(diffRes.stderr).toContain('core.hooksPath is set to another directory');
+      expect(fs.existsSync(hook)).toBe(false);
+    });
+  });
 });

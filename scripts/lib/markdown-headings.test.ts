@@ -22,6 +22,23 @@ describe('markdownHeadings()', () => {
   test('a `#` with no following space is not a heading', () => {
     expect(markdownHeadings(['#hashtag', '#### Four'])).toEqual([{ line: 1, level: 4, text: 'Four' }]);
   });
+
+  test('inline backtick code spans at line start do not open a fence (CommonMark § 4.5)', () => {
+    const lines = [
+      '# Plan',
+      '',
+      '```inline``` code span',
+      '````four```` code span',
+      '```lang`bad',
+      '',
+      '## Touch-Paths',
+      '- `src/a.ts`',
+    ];
+    expect(markdownHeadings(lines)).toEqual([
+      { line: 0, level: 1, text: 'Plan' },
+      { line: 6, level: 2, text: 'Touch-Paths' },
+    ]);
+  });
 });
 
 describe('fencedLineMask() — CommonMark closing-fence rule', () => {
@@ -44,6 +61,12 @@ describe('fencedLineMask() — CommonMark closing-fence rule', () => {
   test('an unterminated fence runs to the end of the file', () => {
     expect(fencedLineMask(['# A', '```', 'code'])).toEqual([false, true, true]);
   });
+
+  test('a backtick fence info string cannot contain backticks, but a tilde fence info string can (CommonMark § 4.5)', () => {
+    expect(fencedLineMask(['```code```', 'after'])).toEqual([false, false]);
+    expect(fencedLineMask(['```ts', '# in', '```', 'after'])).toEqual([true, true, true, false]);
+    expect(fencedLineMask(['~~~ `foo`', '# in', '~~~', 'after'])).toEqual([true, true, true, false]);
+  });
 });
 
 describe('openFenceAtEnd()', () => {
@@ -54,6 +77,12 @@ describe('openFenceAtEnd()', () => {
 
   test('returns null when every fence is closed', () => {
     expect(openFenceAtEnd(['```', 'x', '```', ''])).toBeNull();
+  });
+
+  test('ignores inline backtick code spans at line start while tracking genuine backtick and tilde fences', () => {
+    expect(openFenceAtEnd(['# Plan', '```inline``` code span', '## Touch-Paths'])).toBeNull();
+    expect(openFenceAtEnd(['```ts', 'const x = 1;'])).toBe('```');
+    expect(openFenceAtEnd(['~~~ `foo`', 'code'])).toBe('~~~');
   });
 });
 
@@ -87,5 +116,16 @@ describe('headingSectionsOnce()', () => {
 
   test('no primary heading returns null and no sections', () => {
     expect(headingSectionsOnce(doc, () => false, isStop)).toEqual({ primary: null, others: [] });
+  });
+
+  test('inline triple-backtick code span before a heading does not hide its section', () => {
+    const plan = ['# Plan', '', '```inline``` code span', '', '## Touch-Paths', '- `src/a.ts`', '## Notes', 'ok'].join('\n');
+    const result = headingSectionsOnce(
+      plan,
+      (h) => h.text === 'Touch-Paths',
+      (h) => h.text === 'Notes',
+    );
+    expect(result.primary?.text).toBe('## Touch-Paths\n- `src/a.ts`');
+    expect(result.others.map((s) => s.text)).toEqual(['## Notes\nok']);
   });
 });

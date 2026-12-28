@@ -12,15 +12,15 @@ import {
   isGainEffortScore,
   isNonEmptyString,
   isNumber,
-  isObject,
   isString,
   isStringArray,
-  pushEnumError,
+  optionalEnumField,
+  requireEnumField,
   requireField,
   validateObjectAt,
 } from '../predicates.ts';
 import { validateReformulation } from '../../reformulation-surface.ts';
-import { validateArrayOf, validatePartialResult } from '../shared-validators.ts';
+import { validateArrayOf, validateRoleEnvelope } from '../shared-validators.ts';
 
 // Issue #422 — ruling watermark + phase-gate re-validation. `R-NNN` is #417's stable per-ruling
 // citation handle, never the kebab slug.
@@ -35,10 +35,7 @@ function validateRulingConflictEntry(value: unknown, path: string): string[] {
 
     requireField(errors, entry, 'summary', isNonEmptyString, 'non-empty string');
 
-    requireField(errors, entry, 'suggested_disposition', isString, 'string');
-    if (isString(entry.suggested_disposition)) {
-      pushEnumError(errors, 'suggested_disposition', entry.suggested_disposition, RULING_DISPOSITIONS);
-    }
+    requireEnumField(errors, entry, 'suggested_disposition', RULING_DISPOSITIONS);
   });
 }
 
@@ -74,23 +71,14 @@ export function validateBrainstormChild(value: unknown, path: string): string[] 
       errors.push('acceptance_criteria: expected non-empty string[]');
     }
 
-    requireField(errors, child, 'size_estimate', isString, 'string');
-    if (isString(child.size_estimate)) {
-      pushEnumError(errors, 'size_estimate', child.size_estimate, SIZE_ESTIMATES);
-    }
+    requireEnumField(errors, child, 'size_estimate', SIZE_ESTIMATES);
 
     if (!('suggested_route' in child)) {
       errors.push('suggested_route: required');
     } else {
       errors.push(...validateObjectAt(child.suggested_route, 'suggested_route', (routeErrors, route) => {
-        requireField(routeErrors, route, 'task_type', isString, 'string');
-        if (isString(route.task_type)) {
-          pushEnumError(routeErrors, 'task_type', route.task_type, TASK_TYPES);
-        }
-        requireField(routeErrors, route, 'plan_mode', isString, 'string');
-        if (isString(route.plan_mode)) {
-          pushEnumError(routeErrors, 'plan_mode', route.plan_mode, PLAN_MODES);
-        }
+        requireEnumField(routeErrors, route, 'task_type', TASK_TYPES);
+        requireEnumField(routeErrors, route, 'plan_mode', PLAN_MODES);
       }));
     }
 
@@ -117,10 +105,7 @@ function validatePlannerReadyBrainstormFields(data: Record<string, unknown>, err
 
 function validatePlannerReadyFields(data: Record<string, unknown>, errors: string[]): void {
   requireField(errors, data, 'plan_path', isString, 'string');
-  requireField(errors, data, 'track', isString, 'string');
-  if (isString(data.track)) {
-    pushEnumError(errors, 'track', data.track, TRACKS);
-  }
+  requireEnumField(errors, data, 'track', TRACKS);
   if (data.track === 'brainstorm') {
     validatePlannerReadyBrainstormFields(data, errors);
   }
@@ -145,17 +130,12 @@ function validatePlannerBlockedFields(data: Record<string, unknown>, errors: str
     errors.push('failing_checks: expected string[]');
   }
   requireField(errors, data, 'clarification_markers', isNumber, 'number');
-  if ('track' in data) {
-    if (!isString(data.track)) {
-      errors.push('track: expected string');
-    } else {
-      pushEnumError(errors, 'track', data.track, TRACKS);
-      if (data.track === 'design') {
-        validatePlannerBlockedDesignFields(data, errors);
-      }
-      if (data.track === 'brainstorm') {
-        validatePlannerBlockedBrainstormFields(data, errors);
-      }
+  if (optionalEnumField(errors, data, 'track', TRACKS)) {
+    if (data.track === 'design') {
+      validatePlannerBlockedDesignFields(data, errors);
+    }
+    if (data.track === 'brainstorm') {
+      validatePlannerBlockedBrainstormFields(data, errors);
     }
   }
   validateRulingConflicts(data, errors);
@@ -167,24 +147,11 @@ function validatePlannerBlockedFields(data: Record<string, unknown>, errors: str
 }
 
 export function validatePlanner(data: unknown): string[] {
-  const errors: string[] = [];
-  if (!isObject(data)) {
-    return ['payload: expected object'];
-  }
-
-  requireField(errors, data, 'status', isString, 'string');
-  if (isString(data.status)) {
-    pushEnumError(errors, 'status', data.status, PLANNER_STATUSES);
-  }
-
-  if (data.status === 'ready') {
-    validatePlannerReadyFields(data, errors);
-  } else if (data.status === 'blocked') {
-    validatePlannerBlockedFields(data, errors);
-  } else if (data.status === 'partial') {
-    // Issue #492 — stop --now leg B (`worker-schemas.md` § Partial result).
-    errors.push(...validatePartialResult(data));
-  }
-
-  return errors;
+  return validateRoleEnvelope(data, PLANNER_STATUSES, (payload, errors) => {
+    if (payload.status === 'ready') {
+      validatePlannerReadyFields(payload, errors);
+    } else if (payload.status === 'blocked') {
+      validatePlannerBlockedFields(payload, errors);
+    }
+  });
 }

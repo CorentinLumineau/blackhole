@@ -1,40 +1,16 @@
 import * as fs from 'fs';
 import * as path from 'path';
-import { walkFilesAbs } from '../fs.ts';
-import { REWRITABLE_EXTENSIONS, isRewritableFile, missingBundledTemplateErrors, rewritableFiles, rewriteBundledTemplatePaths, unrewrittenTemplatePathErrors } from './bundled-templates.ts';
-import { root, SKILLS_PLUGIN_ROOT_TOKEN, srcDir } from './paths.ts';
 import { INVOCATION_RE, SHELL_INVOCATION_RE, listInvokedScripts } from '../script-invocations.ts';
-import { CURSOR_HOOK_FRAGMENTS, copyCursorHookFragments } from './cursor-hook-fragments.ts';
-import { importMetaReadErrors } from './import-meta-reads.ts';
+import { rewritableFiles, rewriteBundledTemplatePaths } from './bundled-templates.ts';
+import { root, srcDir } from './paths.ts';
 import { copySensitiveFilePatterns, copyTemplatesDir } from './trees.ts';
 
-export { CURSOR_HOOK_FRAGMENTS, REWRITABLE_EXTENSIONS, isRewritableFile };
-
-// Shared runtime script-closure, invocation-rewriting, and parity-check helpers used by all
-// harness plugin targets (Claude, Antigravity and Cursor).
+// Shared runtime script-closure, invocation-rewriting, and bundle-finalization primitives used by
+// all harness plugin targets (Claude, Antigravity, Cursor, and skills.sh root).
+// Parity validators live in `plugin-runtime-checks.ts`; target-specific constants and finalizers
+// live in `{claude,antigravity,cursor,skills}-plugin-runtime.ts`.
 
 export const DEFAULT_PLUGIN_ROOT_SHELL_EXPR = '"${BLACKHOLE_PLUGIN_ROOT:-.}"';
-export const CURSOR_PLUGIN_ROOT_SHELL_EXPR = '"${BLACKHOLE_PLUGIN_ROOT:-.cursor}"';
-export const SKILLS_PLUGIN_ROOT_SHELL_EXPR = `"${SKILLS_PLUGIN_ROOT_TOKEN}"`;
-
-/** Repo-root outputs a skills.sh (or Unharnessed) install loads. */
-export const SKILLS_ROOT_TREES = ['SKILL.md', 'references', 'agents', 'rules', 'skills/blackhole'] as const;
-
-export const SKILLS_PLUGIN_ROOT_NOTE =
-  '\nScript invocations default to the project install, `.agents/skills/blackhole`. For any other install ' +
-  '(`-g`, Unharnessed), export `BLACKHOLE_PLUGIN_ROOT` as the directory that holds this `SKILL.md`.\n';
-
-/** Cursor SubagentStop hook scripts bundled into `.cursor/scripts/` even if prose references change. */
-export const CURSOR_HOOK_SCRIPT_ENTRYPOINTS = [
-  'scripts/validate-worker-json.ts',
-  'scripts/campaign-resume-signal.ts',
-] as const;
-
-export const CURSOR_PLUGIN_ROOT_NOTE =
-  '\nScript invocations default to `.cursor/scripts/...` via `"${BLACKHOLE_PLUGIN_ROOT:-.cursor}"`. ' +
-  'Set `BLACKHOLE_PLUGIN_ROOT` if this plugin is installed outside `.cursor/`.\n';
-
-export { INVOCATION_RE, SHELL_INVOCATION_RE };
 
 const RELATIVE_IMPORT_RE = /(?:\bfrom|\bimport)\s*\(?\s*['"](\.{1,2}\/[^'"]+)['"]/g;
 
@@ -141,126 +117,4 @@ export const finalizePluginRuntimeBundle = (opts: FinalizePluginRuntimeOptions):
   if (opts.skillPath && opts.skillNote) {
     injectSkillRootNote(opts.skillPath, opts.skillNote);
   }
-};
-
-/** Compiled `.md`/`.mdc`/`.yaml` lines under `dir` that still run a repo-relative `scripts/…` path. */
-export const unrewrittenInvocationErrorsForDir = (
-  dir: string,
-  label: string,
-  relBase: string = dir,
-): string[] => {
-  const errors: string[] = [];
-  for (const file of rewritableFiles(dir)) {
-    fs.readFileSync(file, 'utf-8').split('\n').forEach((line, i) => {
-      for (const match of [...line.matchAll(INVOCATION_RE), ...line.matchAll(SHELL_INVOCATION_RE)]) {
-        const rel = path.relative(relBase, file).split(path.sep).join('/');
-        errors.push(`${label}: ${rel}:${i + 1} runs repo-relative scripts/${match[2]}`);
-      }
-    });
-  }
-  return errors;
-};
-
-export interface PluginRuntimeCheckOptions {
-  label: string;
-  /** Bundle root where `scripts/` and `hooks/patterns/file-patterns.json` live. */
-  destRoot: string;
-  /** Directories scanned for unrewritten invocations and forbidden citations. Defaults to `[destRoot]`. */
-  scanDirs?: readonly string[];
-  /** Base directory for error relative paths. Defaults to `destRoot`. */
-  relBase?: string;
-  /** Source repo root. Defaults to blackhole's repo root. */
-  repoRoot?: string;
-  /** Additional script entrypoints required in `destRoot/scripts/`. */
-  extraEntrypoints?: readonly string[];
-  /** When true, a compiled `.md` file under `destRoot` that cites a bare bundled `templates/…` path is an error. */
-  checkBundledTemplates?: boolean;
-  /** Optional repo-relative prefix that must not be cited in compiled files. */
-  forbiddenCitationPrefix?: string;
-}
-
-/** Shared runtime parity validator: checks bundled scripts, `hooks/patterns/file-patterns.json`,
- * zero unrewritten invocations across `.md`/`.mdc`/`.yaml`, and optional forbidden repo-relative citations. */
-export const pluginRuntimeErrors = (opts: PluginRuntimeCheckOptions): string[] => {
-  const repoRoot = opts.repoRoot ?? root;
-  const relBase = opts.relBase ?? opts.destRoot;
-  const scanDirs = opts.scanDirs ?? [opts.destRoot];
-  const errors: string[] = [];
-
-  const required = [...new Set([...listRuntimeScriptEntrypoints(path.join(repoRoot, 'src')), ...(opts.extraEntrypoints ?? [])])];
-  for (const rel of required) {
-    if (!fs.existsSync(path.join(opts.destRoot, rel))) {
-      errors.push(`${opts.label}: missing runtime script ${rel}`);
-    }
-  }
-  const shipped = runtimeScriptClosure(required.filter((rel) => fs.existsSync(path.join(repoRoot, rel))), repoRoot);
-  errors.push(...importMetaReadErrors(opts.destRoot, opts.label, repoRoot, shipped.filter((rel) => rel.endsWith('.ts'))));
-  if (!fs.existsSync(path.join(opts.destRoot, 'hooks', 'patterns', 'file-patterns.json'))) {
-    errors.push(`${opts.label}: missing hooks/patterns/file-patterns.json`);
-  }
-  const citationRe = opts.forbiddenCitationPrefix
-    ? new RegExp(`${opts.forbiddenCitationPrefix.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}(?:agents|rules|skills)/`)
-    : null;
-  for (const dir of scanDirs) {
-    errors.push(...unrewrittenInvocationErrorsForDir(dir, opts.label, relBase));
-    if (citationRe && fs.existsSync(dir)) {
-      for (const file of walkFilesAbs(dir)) {
-        if (!isRewritableFile(file)) continue;
-        if (citationRe.test(fs.readFileSync(file, 'utf-8'))) {
-          const rel = path.relative(relBase, file).split(path.sep).join('/');
-          errors.push(`${opts.label}: ${rel} cites repo-relative ${opts.forbiddenCitationPrefix}`);
-        }
-      }
-    }
-  }
-  if (opts.checkBundledTemplates) {
-    errors.push(...missingBundledTemplateErrors(opts.destRoot, opts.label, repoRoot));
-    for (const dir of scanDirs) errors.push(...unrewrittenTemplatePathErrors(dir, opts.label, relBase));
-  }
-  return errors;
-};
-
-/** Finalizes `.cursor/`: bundles runtime scripts + Cursor hook scripts, copies file-patterns.json and templates, rewrites `.md`/`.mdc`, and adds SKILL.md note. */
-export const finalizeCursorBundle = (cursorRoot: string, repoRoot: string = root): void => {
-  copyCursorHookFragments(cursorRoot, repoRoot);
-  finalizePluginRuntimeBundle({
-    destRoot: cursorRoot,
-    shellExpr: CURSOR_PLUGIN_ROOT_SHELL_EXPR,
-    repoRoot,
-    extraEntrypoints: CURSOR_HOOK_SCRIPT_ENTRYPOINTS,
-    templateRootPrefix: '${BLACKHOLE_PLUGIN_ROOT:-.cursor}',
-    copyPatterns: true,
-    skillPath: path.join(cursorRoot, 'skills', 'blackhole', 'SKILL.md'),
-    skillNote: CURSOR_PLUGIN_ROOT_NOTE,
-  });
-};
-
-/** Points the root trees' script commands at the skills.sh install directory and notes the override in SKILL.md. */
-export const finalizeSkillsRootTrees = (repoRoot: string = root): void => {
-  for (const tree of SKILLS_ROOT_TREES) {
-    rewriteDirScriptInvocations(path.join(repoRoot, tree), SKILLS_PLUGIN_ROOT_SHELL_EXPR, SKILLS_PLUGIN_ROOT_TOKEN);
-  }
-  injectSkillRootNote(path.join(repoRoot, 'SKILL.md'), SKILLS_PLUGIN_ROOT_NOTE);
-};
-
-/** A `/hooks/…` path at the start of a word: a plugin-root placeholder that compiled to nothing. */
-const FILESYSTEM_ROOT_HOOKS_RE = /(?<![^\s`(])\/hooks\//;
-
-export const skillsRootInvocationErrors = (repoRoot: string = root): string[] => {
-  const label = 'skills.sh root';
-  return SKILLS_ROOT_TREES.flatMap((tree) => {
-    const target = path.join(repoRoot, tree);
-    const rootPaths = rewritableFiles(target).flatMap((file) =>
-      fs.readFileSync(file, 'utf-8').split('\n').flatMap((line, i) =>
-        FILESYSTEM_ROOT_HOOKS_RE.test(line)
-          ? [`${label}: ${path.relative(repoRoot, file).split(path.sep).join('/')}:${i + 1} cites /hooks/ at the filesystem root`]
-          : [],
-      ),
-    );
-    return [
-      ...unrewrittenInvocationErrorsForDir(target, label, repoRoot),
-      ...unrewrittenTemplatePathErrors(target, label, repoRoot),
-      ...rootPaths,
-    ];
-  });
 };

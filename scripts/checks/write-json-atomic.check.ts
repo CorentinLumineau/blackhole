@@ -2,16 +2,16 @@ import * as fs from 'fs';
 import * as path from 'path';
 import { root, type CheckResult } from './check-utils.ts';
 import { walkFilesAbs } from '../lib/fs.ts';
+import { scanTopLevelPunct, stripTsCommentsAndStrings, tokenizeTsSource } from '../lib/ts-tokens.ts';
 
 // V-JSONWRITE-01: pins the class of inline atomic JSON write bypasses across `scripts/**`.
 // Any inline temp-file write + rename pair that serializes JSON outside `scripts/lib/fs.ts`
 // bypasses `writeJsonAtomic` (V-INT-02) and risks diverging on formatting, directory creation,
 // or error cleanup. Modeled on `read-json-file.check.ts` (V-JSONREAD-01).
-const WRITE_SYNC_RE = /\b(?:fs\.)?writeFileSync\s*\(/;
+const WRITE_SYNC_RE = /\b(?:fs\.)?writeFileSync\s*\(/g;
 const RENAME_SYNC_RE = /\b(?:fs\.)?renameSync\s*\(/;
 const JSON_STRINGIFY_RE = /\bJSON\.stringify\s*\(/;
 const STATE_GUARD_RE = /\bvalidateStateWrite\s*\(/;
-const WRITE_SECOND_ARG_IDENT_RE = /\b(?:fs\.)?writeFileSync\s*\([^,]+,\s*([A-Za-z_$][\w$]*)\s*[,)]/;
 
 const scriptsDir = path.join(root, 'scripts');
 
@@ -20,59 +20,20 @@ const scriptsDir = path.join(root, 'scripts');
 // - `scripts/lib/state-write-guard.ts`: guarded state installer with archive snapshots and validation.
 const EXEMPT_REL_PATHS = new Set(['scripts/lib/fs.ts', 'scripts/lib/state-write-guard.ts']);
 
-// Strips comments and string literals from a single line while preserving `${...}` template
-// literal interpolation code so `` `${JSON.stringify(x)}\n` `` still registers as a JSON write.
-export const stripCommentsAndStringsPreservingTemplates = (line: string): string => {
-  let out = '';
-  let inString: '"' | "'" | '`' | null = null;
-  const templateBraceDepths: number[] = [];
+// Strips comments, strings, and regex literals while preserving `${...}` template interpolation
+// code so `` `${JSON.stringify(x)}\n` `` still registers as a JSON write.
+export const stripCommentsAndStringsPreservingTemplates = (line: string): string =>
+  stripTsCommentsAndStrings(line);
 
-  for (let i = 0; i < line.length; i++) {
-    const ch = line[i];
-    const next = line[i + 1];
-
-    if (inString) {
-      if (ch === '\\') {
-        i++;
-        continue;
-      }
-      if (inString === '`' && ch === '$' && next === '{') {
-        templateBraceDepths.push(0);
-        inString = null;
-        i++;
-        continue;
-      }
-      if (ch === inString) inString = null;
-      continue;
-    }
-
-    if (templateBraceDepths.length > 0) {
-      if (ch === '{') {
-        templateBraceDepths[templateBraceDepths.length - 1]++;
-      } else if (ch === '}') {
-        if (templateBraceDepths[templateBraceDepths.length - 1] === 0) {
-          templateBraceDepths.pop();
-          inString = '`';
-          continue;
-        }
-        templateBraceDepths[templateBraceDepths.length - 1]--;
-      }
-    }
-
-    if (ch === '"' || ch === "'" || ch === '`') {
-      inString = ch;
-      continue;
-    }
-    if (ch === '/' && next === '/') break;
-    if (ch === '/' && next === '*') {
-      const close = line.indexOf('*/', i + 2);
-      if (close === -1) break;
-      i = close + 1;
-      continue;
-    }
-    out += ch;
-  }
-  return out;
+// The second argument of the first `writeFileSync(...)` call when it is a plain identifier. A comma
+// nested in the first argument (`path.join(dir, tmpName)`) does not separate the two.
+const extractWriteSecondArgIdent = (src: string): string | undefined => {
+  const tokens = tokenizeTsSource(src);
+  const open = tokens.findIndex((t, i) => t.value === '(' && tokens[i - 1]?.value === 'writeFileSync');
+  const comma = open === -1 ? -1 : scanTopLevelPunct(tokens, open + 1, ',', false);
+  if (comma === -1) return undefined;
+  const [arg, next] = [tokens[comma + 1], tokens[comma + 2]];
+  return arg?.kind === 'ident' && (next?.value === ',' || next?.value === ')') ? arg.value : undefined;
 };
 
 const isAssignedFromJsonStringify = (codeLines: string[], lineIndex: number, ident: string): boolean => {
@@ -85,38 +46,41 @@ const isAssignedFromJsonStringify = (codeLines: string[], lineIndex: number, ide
   return false;
 };
 
+type Position = { line: number; column: number };
+
+// The first `renameSync` after `write`, on its line or one of the next eight.
+const findNearbyRename = (codeLines: string[], write: Position): Position | undefined => {
+  const last = Math.min(codeLines.length - 1, write.line + 8);
+  for (let line = write.line; line <= last; line++) {
+    const from = line === write.line ? write.column : 0;
+    const at = codeLines[line].slice(from).search(RENAME_SYNC_RE);
+    if (at !== -1) return { line, column: from + at };
+  }
+  return undefined;
+};
+
+const isInlineJsonWrite = (codeLines: string[], write: Position): boolean => {
+  const rename = findNearbyRename(codeLines, write);
+  if (!rename) return false;
+  const pairLines = codeLines.slice(write.line, rename.line + 1);
+  if (STATE_GUARD_RE.test(pairLines.join('\n'))) return false;
+
+  // From the start of the line, so a payload assigned just before the write on that line counts too.
+  const untilRename = [...pairLines.slice(0, -1), codeLines[rename.line].slice(0, rename.column)].join('\n');
+  if (JSON_STRINGIFY_RE.test(untilRename)) return true;
+  const payload = extractWriteSecondArgIdent(untilRename.slice(write.column));
+  return payload !== undefined && isAssignedFromJsonStringify(codeLines, write.line, payload);
+};
+
 // Scans `content` for inline `writeFileSync` + nearby `renameSync` pairs that serialize JSON,
 // returning `label:lineNumber` locations. Non-JSON writes (HTML/Markdown/raw rollback) and
 // `validateStateWrite`-guarded installs are ignored.
 export const findInlineAtomicJsonWriteBypasses = (content: string, label: string): string[] => {
-  const codeLines = content.split('\n').map(stripCommentsAndStringsPreservingTemplates);
-  const violations: string[] = [];
-
-  for (let i = 0; i < codeLines.length; i++) {
-    if (!WRITE_SYNC_RE.test(codeLines[i])) continue;
-
-    const maxLookahead = Math.min(codeLines.length - 1, i + 8);
-    let renameIdx = -1;
-    for (let j = i + 1; j <= maxLookahead; j++) {
-      if (RENAME_SYNC_RE.test(codeLines[j])) {
-        renameIdx = j;
-        break;
-      }
-    }
-    if (renameIdx === -1) continue;
-
-    const pairSlice = codeLines.slice(i, renameIdx + 1).join('\n');
-    if (STATE_GUARD_RE.test(pairSlice)) continue;
-
-    const inlineStringify = JSON_STRINGIFY_RE.test(codeLines.slice(i, renameIdx).join('\n'));
-    const secondArg = codeLines[i].match(WRITE_SECOND_ARG_IDENT_RE)?.[1];
-    const varStringify = secondArg !== undefined && isAssignedFromJsonStringify(codeLines, i, secondArg);
-
-    if (inlineStringify || varStringify) {
-      violations.push(`${label}:${i + 1}`);
-    }
-  }
-  return violations;
+  const codeLines = stripTsCommentsAndStrings(content).split('\n');
+  return codeLines.flatMap((code, line) => {
+    const writes = [...code.matchAll(WRITE_SYNC_RE)];
+    return writes.some((w) => isInlineJsonWrite(codeLines, { line, column: w.index })) ? [`${label}:${line + 1}`] : [];
+  });
 };
 
 const checkWriteJsonAtomic = (): CheckResult => {

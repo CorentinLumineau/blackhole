@@ -86,6 +86,17 @@ describe('validateFindingsEnvelope', () => {
   it('rejects a non-object input', () => {
     expect(validateFindingsEnvelope(null, contract).ok).toBe(false);
   });
+
+  it('accepts a finding with a valid non-empty string rule', () => {
+    const r = validateFindingsEnvelope({ findings: [finding({ rule: 'no-hardcoded-secrets' })] }, contract);
+    expect(r.ok).toBe(true);
+  });
+
+  it.each([[42], [null], [true], [[]], [''], ['   ']])('rejects invalid optional rule=%p', (rule) => {
+    const r = validateFindingsEnvelope({ findings: [{ ...finding(), rule }] }, contract);
+    expect(r.ok).toBe(false);
+    if (!r.ok) expect(r.errors).toContain('findings[0]: rule must be a non-empty string');
+  });
 });
 
 describe('computeDedupKey', () => {
@@ -100,6 +111,16 @@ describe('computeDedupKey', () => {
     const base = { dimension: 'security', file: 'a.ts', title: 't' };
     expect(computeDedupKey({ ...base, rule: 'R1' })).not.toBe(computeDedupKey(base));
     expect(computeDedupKey({ ...base, file: 'b.ts' })).not.toBe(computeDedupKey(base));
+  });
+
+  it('falls back to title when rule is blank or non-string so distinct findings do not collide', () => {
+    const a = { dimension: 'security', file: 'a.ts', title: 'Hardcoded token' };
+    const b = { dimension: 'security', file: 'a.ts', title: 'SQL injection' };
+    expect(computeDedupKey({ ...a, rule: '' })).toBe(computeDedupKey(a));
+    expect(computeDedupKey({ ...a, rule: '   ' })).toBe(computeDedupKey(a));
+    expect(computeDedupKey({ ...a, rule: 42 as unknown as string })).toBe(computeDedupKey(a));
+    expect(computeDedupKey({ ...a, rule: '' })).not.toBe(computeDedupKey({ ...b, rule: '' }));
+    expect(computeDedupKey({ ...a, rule: '   ' })).not.toBe(computeDedupKey({ ...b, rule: '   ' }));
   });
 });
 

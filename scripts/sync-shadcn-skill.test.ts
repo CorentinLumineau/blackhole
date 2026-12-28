@@ -12,6 +12,7 @@ import {
   extractSkillFromArchiveRoot,
   fetchAndExtract,
   listSkillFiles,
+  parseCliArgs,
   parseCommitSha,
   readUpstreamPin,
   shouldIncludeSkillRelPath,
@@ -166,6 +167,81 @@ describe('fetchAndExtract', () => {
     withStubbedCurl('cp "$(dirname "$0")/../fixture.tar.gz" "$4"', (work) => {
       makeTarball(work, 'other-root');
       expect(() => fetchAndExtract(PINNED, destIn(work))).toThrow(/ui-\* root directory/);
+    });
+  });
+});
+
+describe('parseCliArgs', () => {
+  test('accepts empty argv and valid --commit <40-hex-sha>', () => {
+    expect(parseCliArgs([])).toEqual({});
+    expect(parseCliArgs(['--commit', PINNED])).toEqual({ commit: PINNED });
+    expect(parseCliArgs(['--commit', PINNED.toUpperCase()])).toEqual({ commit: PINNED });
+  });
+
+  test('rejects unknown flags including --help, typos, and --commit=value', () => {
+    expect(() => parseCliArgs(['--help'])).toThrow(/unknown flag.*--help/i);
+    expect(() => parseCliArgs(['--comit', PINNED])).toThrow(/unknown flag.*--comit/i);
+    expect(() => parseCliArgs(['--commit=foo'])).toThrow(/unknown flag.*--commit=foo/i);
+    expect(() => parseCliArgs([`--commit=${PINNED}`])).toThrow(/unknown flag/i);
+  });
+
+  test('rejects valueless --commit including repeated valueless --commit', () => {
+    expect(() => parseCliArgs(['--commit'])).toThrow(/--commit/);
+    expect(() => parseCliArgs(['--commit', '--commit', PINNED])).toThrow(/--commit/);
+  });
+
+  test('rejects blank, whitespace, or invalid --commit values', () => {
+    expect(() => parseCliArgs(['--commit', ''])).toThrow(/--commit|40 hex/i);
+    expect(() => parseCliArgs(['--commit', '   '])).toThrow(/--commit|40 hex/i);
+    expect(() => parseCliArgs(['--commit', 'not-a-sha'])).toThrow(/40 hex/i);
+  });
+
+  test('rejects standalone -- and stray positional arguments', () => {
+    expect(() => parseCliArgs(['--'])).toThrow(/unexpected/i);
+    expect(() => parseCliArgs(['--commit', PINNED, '--'])).toThrow(/unexpected/i);
+    expect(() => parseCliArgs(['--', '--commit', PINNED])).toThrow(/unexpected/i);
+    expect(() => parseCliArgs(['foo'])).toThrow(/unexpected/i);
+    expect(() => parseCliArgs(['-h'])).toThrow(/unexpected/i);
+    expect(() => parseCliArgs(['--commit', PINNED, 'extra'])).toThrow(/unexpected/i);
+  });
+});
+
+describe('CLI entrypoint', () => {
+  test('exits 2 with usage and never invokes curl on invalid arguments', () => {
+    withTempDir('shadcn-cli', (work) => {
+      const bin = path.join(work, 'bin');
+      const marker = path.join(work, 'curl-invoked');
+      fs.mkdirSync(bin);
+      fs.writeFileSync(
+        path.join(bin, 'curl'),
+        `#!/bin/sh\necho invoked > "${marker}"\nexit 99\n`,
+        { mode: 0o755 }
+      );
+      const env = { ...process.env, PATH: `${bin}${path.delimiter}${process.env.PATH ?? ''}` };
+      const scriptPath = path.join(root, 'scripts', 'sync-shadcn-skill.ts');
+
+      for (const argv of [
+        ['--help'],
+        ['--comit', PINNED],
+        ['--commit'],
+        ['--commit', '--commit', PINNED],
+        ['--commit', ''],
+        // Bun strips the first `--` as its own option terminator; a second `--` reaches process.argv.
+        ['--', '--'],
+        ['--commit', PINNED, '--'],
+        ['foo'],
+        ['-h'],
+        ['--commit', PINNED, 'extra'],
+      ]) {
+        const res = spawnSync(process.execPath, [scriptPath, ...argv], {
+          cwd: root,
+          env,
+          encoding: 'utf-8',
+        });
+        expect(res.status).toBe(2);
+        expect(res.stderr).toContain('Usage: bun run scripts/sync-shadcn-skill.ts [--commit <sha>]');
+        expect(fs.existsSync(marker)).toBe(false);
+      }
     });
   });
 });

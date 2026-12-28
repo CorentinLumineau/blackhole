@@ -11,6 +11,7 @@ import {
   validateFinding,
   validateFindingsArray,
   validatePartialResult,
+  validateRoleEnvelope,
   validateVerificationLegEntry,
   validateVerificationLegsArray,
   validateVisualEvidenceArray,
@@ -94,5 +95,67 @@ describe('list validators refuse non-arrays, non-objects and bad enum values', (
   test('a partial result needs an object payload', () => {
     expect(validatePartialResult({ phase_reached: 'implement' })).toEqual(['partial_result: required']);
     expect(validatePartialResult({ phase_reached: 'implement', partial_result: 1 })).toEqual(['partial_result: expected object']);
+  });
+});
+
+describe('validateRoleEnvelope', () => {
+  const STATUSES = ['complete', 'error', 'partial'] as const;
+  const validPartial = {
+    status: 'partial',
+    phase_reached: 'implement',
+    partial_result: { work_done: 'a', work_remaining: 'b', worktree_disposition: 'clean', branch: null },
+  };
+
+  test('refuses a non-object payload before invoking checkBody', () => {
+    let called = false;
+    const errors = validateRoleEnvelope('not-an-object', STATUSES, () => {
+      called = true;
+    });
+    expect(errors).toEqual(['payload: expected object']);
+    expect(called).toBe(false);
+  });
+
+  test('validates required string status against allowedStatuses and still runs checkBody on non-partial', () => {
+    expect(validateRoleEnvelope({}, STATUSES, (_data, errors) => errors.push('body: checked'))).toEqual([
+      'status: required',
+      'body: checked',
+    ]);
+    expect(validateRoleEnvelope({ status: 42 }, STATUSES, (_data, errors) => errors.push('body: checked'))).toEqual([
+      'status: expected string',
+      'body: checked',
+    ]);
+    expect(validateRoleEnvelope({ status: 'bogus' }, STATUSES, (_data, errors) => errors.push('body: checked'))).toEqual([
+      'status: invalid enum value "bogus" (expected complete|error|partial)',
+      'body: checked',
+    ]);
+    expect(validateRoleEnvelope({ status: 'complete' }, STATUSES, (_data, errors) => errors.push('body: checked'))).toEqual([
+      'body: checked',
+    ]);
+  });
+
+  test('on partial, validates partial_result and skips checkBody by default', () => {
+    let called = false;
+    expect(
+      validateRoleEnvelope(validPartial, STATUSES, () => {
+        called = true;
+      }),
+    ).toEqual([]);
+    expect(called).toBe(false);
+
+    const invalid = validateRoleEnvelope({ status: 'partial' }, STATUSES, () => {
+      called = true;
+    });
+    expect(invalid).toEqual(['phase_reached: required', 'partial_result: required']);
+    expect(called).toBe(false);
+  });
+
+  test('on partial with runBodyOnPartial: true, runs checkBody after validatePartialResult in order', () => {
+    const errors = validateRoleEnvelope(
+      { status: 'partial' },
+      STATUSES,
+      (_data, errs) => errs.push('optional: checked'),
+      { runBodyOnPartial: true },
+    );
+    expect(errors).toEqual(['phase_reached: required', 'partial_result: required', 'optional: checked']);
   });
 });

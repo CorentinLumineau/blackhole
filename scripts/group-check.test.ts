@@ -7,8 +7,8 @@ import { withTempDir } from './lib/test-fixtures.ts';
 const SCRIPT = path.resolve(import.meta.dir, 'group-check.ts');
 const fixture = (name: string): string => path.join(import.meta.dir, 'lib', 'fixtures', 'group-plans', name);
 
-const run = (args: string[]) => {
-  const r = Bun.spawnSync(['bun', 'run', SCRIPT, ...args], { cwd: import.meta.dir });
+const run = (args: string[], cwd: string = import.meta.dir) => {
+  const r = Bun.spawnSync(['bun', 'run', SCRIPT, ...args], { cwd });
   return { code: r.exitCode, out: r.stdout.toString(), err: r.stderr.toString() };
 };
 
@@ -129,5 +129,116 @@ describe('group-check CLI', () => {
 
   test('an unreadable plan exits 2', () => {
     expect(run(['--plan-file', '/nonexistent/plan.md', '--members', '12,13']).code).toBe(2);
+  });
+
+  test('explicit nonexistent --config exits 2 instead of degrading to {} and bypassing solo_paths', () => {
+    withTempDir('group-check-', (dir) => {
+      const plan = path.join(dir, 'plan.md');
+      fs.writeFileSync(
+        plan,
+        '## Touch-Paths\n- `db/users.ts`\n- `src/c.md`\n## Issues\n### #12\n- #12.1: x - test: `a.test.ts`\n### #13\n- #13.1: z - test: `a.test.ts`\n## Group Size\n- loc: 10\n- files: 2\n- domains: 2\n'
+      );
+      const realConfig = path.join(dir, 'config.json');
+      fs.writeFileSync(realConfig, JSON.stringify({ wave_scheduling: { pr_sizing: { solo_paths: ['db/**'] } } }));
+      const enforced = run(['--plan-file', plan, '--members', '12,13', '--config', realConfig]);
+      expect(enforced.code).toBe(1);
+      expect(enforced.err).toContain('solo-path');
+
+      const missingConfig = path.join(dir, 'does-not-exist.json');
+      const missing = run(['--plan-file', plan, '--members', '12,13', '--config', missingConfig]);
+      expect(missing.code).toBe(2);
+      expect(missing.err).toContain(missingConfig);
+    });
+  });
+
+  test('explicit --config with malformed or non-object JSON exits 2', () => {
+    withTempDir('group-check-', (dir) => {
+      const badJson = path.join(dir, 'bad.json');
+      fs.writeFileSync(badJson, '{not-json');
+      expect(run(['--plan-file', fixture('complete.md'), '--members', '12,13', '--config', badJson]).code).toBe(2);
+
+      const arrayJson = path.join(dir, 'array.json');
+      fs.writeFileSync(arrayJson, '[]');
+      const arrResult = run(['--plan-file', fixture('complete.md'), '--members', '12,13', '--config', arrayJson]);
+      expect(arrResult.code).toBe(2);
+      expect(arrResult.err).toContain('expected a JSON object');
+
+      const nullJson = path.join(dir, 'null.json');
+      fs.writeFileSync(nullJson, 'null');
+      expect(run(['--plan-file', fixture('complete.md'), '--members', '12,13', '--config', nullJson]).code).toBe(2);
+    });
+  });
+
+  test('omitted --config allows absent default .blackhole/config.json and loads it when present', () => {
+    withTempDir('group-check-', (dir) => {
+      const plan = path.join(dir, 'plan.md');
+      fs.writeFileSync(
+        plan,
+        '## Touch-Paths\n- `db/users.ts`\n- `src/c.md`\n## Issues\n### #12\n- #12.1: x - test: `a.test.ts`\n### #13\n- #13.1: z - test: `a.test.ts`\n## Group Size\n- loc: 10\n- files: 2\n- domains: 2\n'
+      );
+      expect(run(['--plan-file', plan, '--members', '12,13'], dir).code).toBe(0);
+
+      fs.mkdirSync(path.join(dir, '.blackhole'), { recursive: true });
+      fs.writeFileSync(
+        path.join(dir, '.blackhole', 'config.json'),
+        JSON.stringify({ wave_scheduling: { pr_sizing: { solo_paths: ['db/**'] } } })
+      );
+      const enforced = run(['--plan-file', plan, '--members', '12,13'], dir);
+      expect(enforced.code).toBe(1);
+      expect(enforced.err).toContain('solo-path');
+    });
+  });
+
+  test('unknown flags, valueless flags, empty values, and positional args exit 2', () => {
+    withTempDir('group-check-', (dir) => {
+      const plan = fixture('complete.md');
+      const cfg = path.join(dir, 'config.json');
+      fs.writeFileSync(cfg, '{}');
+
+      const cases: string[][] = [
+        ['--plan-file', plan, '--members', '12,13', '--confg', cfg],
+        ['--plan-file', plan, '--members', '12,13', '--unknown'],
+        ['--plan-file', plan, '--members', '12,13', `--config=${cfg}`],
+        ['--plan-file', plan, '--members', '12,13', '--config'],
+        ['--plan-file', plan, '--config', '--members', '12,13'],
+        ['--plan-file', plan, '--config', '--config', cfg, '--members', '12,13'],
+        ['--plan-file', plan, '--members', '12,13', '--config', ''],
+        ['--plan-file', plan, '--members', '12,13', '--config', '   '],
+        ['--plan-file', '   ', '--members', '12,13'],
+        ['--plan-file', plan, '--members', '   '],
+        ['--plan-file', plan, '--members'],
+        ['--plan-file', '--members', '12,13'],
+        ['--plan-file', plan, '--members', '12,13', 'extra-positional'],
+        ['--plan-file', plan, '--members', '12,13', '-c', cfg],
+        ['--plan-file', plan, '--members', '12,13', '--'],
+      ];
+      for (const args of cases) {
+        const r = run(args, dir);
+        expect(r.code, `expected exit 2 for ${JSON.stringify(args)}`).toBe(2);
+      }
+    });
+  });
+
+  test('conflicting --members/--queue/--issue combinations and valueless --queue/--issue exit 2', () => {
+    withTempDir('group-check-', (dir) => {
+      const plan = fixture('complete.md');
+      const queue = path.join(dir, 'queue.json');
+      fs.writeFileSync(queue, JSON.stringify({ issues: { '12': { group_members: [12, 13] } } }));
+
+      const cases: string[][] = [
+        ['--plan-file', plan, '--members', '12,13', '--queue'],
+        ['--plan-file', plan, '--members', '12,13', '--issue', '12'],
+        ['--plan-file', plan, '--members', '12,13', '--issue'],
+        ['--plan-file', plan, '--members', '12,13', '--queue', queue, '--issue', '12'],
+        ['--plan-file', plan, '--queue', queue],
+        ['--plan-file', plan, '--queue', queue, '--issue'],
+        ['--plan-file', plan, '--queue', queue, '--issue', '   '],
+        ['--plan-file', plan, '--issue', '12'],
+      ];
+      for (const args of cases) {
+        const r = run(args, dir);
+        expect(r.code, `expected exit 2 for ${JSON.stringify(args)}`).toBe(2);
+      }
+    });
   });
 });

@@ -31,6 +31,8 @@ export interface TestPairingConvention {
 
 const isTestFile = (p: string): boolean => p.endsWith('.test.ts');
 
+const isSourceFile = (p: string): boolean => p.endsWith('.ts') && !p.endsWith('.d.ts') && !isTestFile(p);
+
 // Cross-directory stem: everything before the FIRST '.' in the basename. Strips a compound
 // extension wholesale (`foo.check.ts` -> `foo`) so a directory-move convention like this repo's
 // own `scripts/checks/<name>.check.ts` <-> `scripts/verify.<name>.test.ts` derives correctly.
@@ -69,7 +71,7 @@ export const deriveTestPairingConvention = (
   sourceDir: string,
   baseTreeFiles: string[],
 ): TestPairingConvention | null => {
-  const sourceFiles = baseTreeFiles.filter((f) => path.dirname(toPosix(f)) === sourceDir && !isTestFile(f));
+  const sourceFiles = baseTreeFiles.filter((f) => path.dirname(toPosix(f)) === sourceDir && isSourceFile(f));
   const testFiles = baseTreeFiles.filter(isTestFile);
 
   // Nested by testDir then prefix (no joined-string key) so a directory or prefix value can
@@ -119,7 +121,7 @@ export const coLocatedTestPath = (sourceFile: string): string =>
 // PR-scoped detector: which newly-added source files have a decidable test-pairing convention in
 // this repo (derived from `baseTreeFiles`) and no test at the derived or co-located path in
 // `touchedFiles`. Never flags a file whose directory has no decidable convention, and never
-// treats a newly-added test file itself as an unpaired source.
+// treats a newly-added test file or non-`.ts` / `.d.ts` file as an unpaired source.
 export const findUnpairedNewSourceFiles = (
   addedFiles: string[],
   touchedFiles: string[],
@@ -131,7 +133,7 @@ export const findUnpairedNewSourceFiles = (
 
   for (const added of addedFiles) {
     const addedPosix = toPosix(added);
-    if (isTestFile(addedPosix)) continue;
+    if (!isSourceFile(addedPosix)) continue;
 
     const dir = path.dirname(addedPosix);
     if (!conventionCache.has(dir)) conventionCache.set(dir, deriveTestPairingConvention(dir, baseTreeFiles));

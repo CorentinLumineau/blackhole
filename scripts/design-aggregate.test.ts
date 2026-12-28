@@ -412,6 +412,107 @@ describe('aggregateDesign — malformed/missing input (fail-safe default)', () =
     expect(result.reasons).toEqual(['malformed-input']);
     expect(result.detail).toMatch(/Risk/);
   });
+
+  // Regression (#3639): a critic omitting the runner-up option in a 3-option matrix used to
+  // compute dominance against a weaker third option and flip a blocked verdict to ready.
+  test('a critic omits the runner-up option from a 3-option matrix → blocked, malformed-input', () => {
+    const threeOptions: Record<string, ColumnScore> = {
+      'Option A': { Risk: 5 },
+      'Option B': { Risk: 3 },
+      'Option C': { Risk: 1 },
+    };
+    const result = aggregateDesign(
+      baseInput({
+        primary: basePrimaryInput({ per_option_scores: threeOptions }),
+        critics: [
+          baseCriticScore({ per_option_scores: threeOptions }),
+          baseCriticScore({
+            per_option_scores: {
+              'Option A': { Risk: 5 },
+              'Option C': { Risk: 1 }, // Option B omitted
+            },
+          }),
+        ],
+      }),
+    );
+    expect(result.status).toBe('blocked');
+    expect(result.winner).toBeNull();
+    expect(result.reasons).toEqual(['malformed-input']);
+    expect(result.detail).toContain('critic 1');
+    expect(result.detail).toContain('Option B');
+  });
+
+  test('a critic scores an extra unknown option not present in primary → blocked, malformed-input', () => {
+    const result = aggregateDesign(
+      baseInput({
+        critics: [
+          baseCriticScore({
+            per_option_scores: {
+              'Option A': { Risk: 5 },
+              'Option B': { Risk: 3 },
+              'Option C': { Risk: 1 }, // not in primary
+            },
+          }),
+          baseCriticScore(),
+        ],
+      }),
+    );
+    expect(result.status).toBe('blocked');
+    expect(result.winner).toBeNull();
+    expect(result.reasons).toEqual(['malformed-input']);
+    expect(result.detail).toContain('critic 0');
+    expect(result.detail).toContain('Option C');
+  });
+
+  test('non-plain-object (array / null) per_option_scores on primary or critic → blocked, malformed-input', () => {
+    const arrayScores = [{ Risk: 5 }, { Risk: 3 }] as unknown as Record<string, ColumnScore>;
+
+    const primaryArray = aggregateDesign(
+      baseInput({
+        primary: basePrimaryInput({ per_option_scores: arrayScores }),
+        critics: [
+          baseCriticScore({ per_option_scores: arrayScores }),
+          baseCriticScore({ per_option_scores: arrayScores }),
+        ],
+      }),
+    );
+    expect(primaryArray.status).toBe('blocked');
+    expect(primaryArray.reasons).toEqual(['malformed-input']);
+    expect(primaryArray.detail).toContain('primary.per_option_scores');
+
+    const primaryNull = aggregateDesign(
+      baseInput({
+        primary: basePrimaryInput({ per_option_scores: null as unknown as Record<string, ColumnScore> }),
+      }),
+    );
+    expect(primaryNull.status).toBe('blocked');
+    expect(primaryNull.reasons).toEqual(['malformed-input']);
+    expect(primaryNull.detail).toContain('primary.per_option_scores');
+
+    const criticArray = aggregateDesign(
+      baseInput({
+        critics: [
+          baseCriticScore(),
+          baseCriticScore({ per_option_scores: arrayScores }),
+        ],
+      }),
+    );
+    expect(criticArray.status).toBe('blocked');
+    expect(criticArray.reasons).toEqual(['malformed-input']);
+    expect(criticArray.detail).toContain('critic 1');
+
+    const criticNull = aggregateDesign(
+      baseInput({
+        critics: [
+          baseCriticScore({ per_option_scores: null as unknown as Record<string, ColumnScore> }),
+          baseCriticScore(),
+        ],
+      }),
+    );
+    expect(criticNull.status).toBe('blocked');
+    expect(criticNull.reasons).toEqual(['malformed-input']);
+    expect(criticNull.detail).toContain('critic 0');
+  });
 });
 
 describe('aggregateDesign — scorer_results shape', () => {

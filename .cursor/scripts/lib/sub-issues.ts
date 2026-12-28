@@ -1,4 +1,5 @@
 import { mapWithConcurrency } from './bounded-concurrency.ts';
+import { isSameRepoKey } from './campaign-status/queue.ts';
 import { DEFAULT_GH_CONCURRENCY, getGhConcurrencyLimit } from './forge-adapter/cli.ts';
 import type { ForgeAdapter, SubIssueList } from './forge-adapter/types.ts';
 
@@ -43,8 +44,8 @@ const live = (e: SubIssueEntry) => !SATISFIED.has(e.status ?? '');
 /** Every parent a live child names in the queue or recorded at the last sync, oldest read first, split at the read budget. */
 export function parentsToRead(issues: Record<string, SubIssueEntry>): { read: number[]; deferred: number[] } {
   const readAt = new Map<number, string>();
-  for (const e of Object.values(issues)) {
-    if (!live(e)) continue;
+  for (const [key, e] of Object.entries(issues)) {
+    if (!isSameRepoKey(key) || !live(e)) continue;
     for (const p of [e.epic_parent, e.forge_parent?.synced]) {
       if (p == null) continue;
       const at = e.forge_parent?.read_at ?? '';
@@ -64,7 +65,7 @@ export function parentsToRead(issues: Record<string, SubIssueEntry>): { read: nu
 export function planSubIssues(issues: Record<string, SubIssueEntry>, children: Record<string, number[]>, unread: Record<string, string> = {}): SubIssueRow[] {
   const rows: SubIssueRow[] = [];
   let writes = 0;
-  for (const [key, e] of Object.entries(issues).sort(([a], [b]) => Number(a) - Number(b))) {
+  for (const [key, e] of Object.entries(issues).filter(([k]) => isSameRepoKey(k)).sort(([a], [b]) => Number(a) - Number(b))) {
     if (!live(e)) continue;
     const child = Number(key);
     const queue = e.epic_parent ?? null;
@@ -78,7 +79,7 @@ export function planSubIssues(issues: Record<string, SubIssueEntry>, children: R
 
     const missing = [queue, last].find((p) => p !== null && children[String(p)] === undefined);
     const movedOn = queue !== null && missing !== queue && unread[String(missing)] !== undefined;
-    if (forge === null && missing != null && !movedOn) {
+    if (missing != null && !movedOn && (forge === null || missing === queue)) {
       const why = unread[String(missing)];
       rows.push(row('deferred', [], queue, last, why ? `#${missing} not read: ${why}` : 'parent read deferred by the per-sync read budget'));
       continue;
@@ -126,6 +127,33 @@ export type SubIssueSync = {
 };
 
 const message = (error: unknown): string => (error instanceof Error ? error.message : String(error));
+
+/**
+ * Applies `ops` in order against `adapter`, then reads back each touched parent and throws if any
+ * operation did not take effect on the forge.
+ */
+export async function applyAndVerifySubIssueOps(
+  adapter: Pick<ForgeAdapter, 'getSubIssues' | 'addSubIssue' | 'removeSubIssue'>,
+  ops: readonly SubIssueOp[],
+): Promise<void> {
+  for (const op of ops) {
+    await (op.op === 'add' ? adapter.addSubIssue(op.parent, op.child) : adapter.removeSubIssue(op.parent, op.child));
+  }
+  for (const parent of new Set(ops.map((o) => o.parent))) {
+    const res = await adapter.getSubIssues(parent);
+    if (!res.supported) {
+      throw new Error(`#${parent} read-back failed: native sub-issues are not supported`);
+    }
+    if (res.unread !== undefined) {
+      throw new Error(`#${parent} read-back failed: ${res.unread}`);
+    }
+    const back = res.children;
+    const mismatch = ops.find((op) => op.parent === parent && back.includes(op.child) !== (op.op === 'add'));
+    if (mismatch) {
+      throw new Error(`#${mismatch.child} did not read back as ${mismatch.op === 'add' ? 'a sub-issue' : 'removed'} of #${parent}`);
+    }
+  }
+}
 
 /**
  * Reads the parents (a read failure, a 403 included, aborts the run), plans, and with `next` set
@@ -181,13 +209,7 @@ export async function syncSubIssues(
       continue;
     }
     try {
-      for (const op of row.ops) await (op.op === 'add' ? adapter.addSubIssue(op.parent, op.child) : adapter.removeSubIssue(op.parent, op.child));
-      for (const parent of new Set(row.ops.map((o) => o.parent))) {
-        const back = (await adapter.getSubIssues(parent)).children;
-        for (const op of row.ops.filter((o) => o.parent === parent)) {
-          if (back.includes(op.child) !== (op.op === 'add')) throw new Error(`#${op.child} did not read back as ${op.op === 'add' ? 'a sub-issue' : 'removed'} of #${parent}`);
-        }
-      }
+      await applyAndVerifySubIssueOps(adapter, row.ops);
       row.applied = true;
       next[String(row.child)] = { ...next[String(row.child)], epic_parent: row.epicParent, forge_parent: { synced: row.synced, read_at: now } };
     } catch (error) {
@@ -197,6 +219,7 @@ export async function syncSubIssues(
   }
   // A child that needed no write was read too: without its new `read_at` the same oldest parents fill the read budget on every sync.
   for (const [key, entry] of Object.entries(next)) {
+    if (!isSameRepoKey(key)) continue;
     const named = [entry.epic_parent, entry.forge_parent?.synced].filter((p) => p != null);
     if (!live(entry) || !entry.forge_parent || named.length === 0 || named.some((p) => children[String(p)] === undefined && result.unread[String(p)] === undefined)) continue;
     next[key] = { ...entry, forge_parent: { ...entry.forge_parent, read_at: now } };

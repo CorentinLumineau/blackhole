@@ -51,6 +51,20 @@ describe('passesContextCheck', () => {
     expect(passesContextCheck('npm ERR! code ETIMEDOUT')).toBe(true);
     expect(passesContextCheck('error: expect(received).toBe(expected)')).toBe(true);
   });
+
+  test('judges a GitHub Actions line without its timestamp and colour prefix', () => {
+    const ts = '2026-08-12T10:00:04.0000000Z ';
+    for (const line of ['// network timeout in docs', '# example: ETIMEDOUT', 'fixture: no space left on device', '"ETIMEDOUT"']) {
+      expect(passesContextCheck(`${ts}${line}`)).toBe(false);
+      expect(passesContextCheck(`${ts}\u001b[31m${line}\u001b[0m`)).toBe(false);
+    }
+    expect(passesContextCheck(`${ts}npm ERR! code ETIMEDOUT`)).toBe(true);
+  });
+
+  test('keeps a GitHub Actions annotation and a BuildKit step line, which are not comments', () => {
+    expect(passesContextCheck('2026-08-12T10:00:04.0000000Z ##[error]connect ETIMEDOUT 10.0.0.1:443')).toBe(true);
+    expect(passesContextCheck('2026-08-12T10:00:04.0000000Z #8 ERROR: failed to fetch: i/o timeout')).toBe(true);
+  });
 });
 
 describe('pickFailedStep', () => {
@@ -154,6 +168,13 @@ describe('classifyStepLogs', () => {
     const log = '2026-08-12T10:00:03.1234567Z (pass) probe > returns null on ETIMEDOUT [0.20ms]\n2026-08-12T10:00:03.2234567Z (fail) login > keeps the session [2.10ms]';
     expect(classifyStepLogs([{ jobId: 1, jobName: 'test', stepName: 'Run tests', log }])).toBe('genuine');
     expect(classifyStepLogs([{ jobId: 1, jobName: 'test', stepName: 'Run tests', log: 'connect ETIMEDOUT 10.0.0.1:443' }])).toBe('environment');
+  });
+
+  test('a timestamped comment that names a network error does not make a failure environmental', () => {
+    const at = '2026-08-12T10:00:04.0000000Z ';
+    const classify = (log: string) => classifyStepLogs([{ jobId: 1, jobName: 'test', stepName: 'Run tests', log }]);
+    expect(classify(`${at}// network timeout in docs\n${at}(fail) login > keeps the session`)).toBe('genuine');
+    expect(classify(`${at}##[error]connect ETIMEDOUT 10.0.0.1:443`)).toBe('environment');
   });
 
   test('reads only the end of a step, so a retry a passing test logged earlier is not the cause', () => {

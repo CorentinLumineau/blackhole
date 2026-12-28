@@ -195,4 +195,44 @@ describe('what a release row saw', () => {
     expect(held(again)).toBe(true);
     expect(addDecision(again, ruling('go'))).toHaveLength(4);
   });
+
+  describe('a Hold on a PR or BR card, recorded in the text only', () => {
+    const card = (answer: string, extra: Partial<OwnerDecision> = {}): OwnerDecision => ({ date: '2026-12-18', text: `Approve owner-gated PR #9 (a → b)? → ${answer}`, refs: [7, 9], ...extra });
+    const record = (...rows: OwnerDecision[]) => rows.reduce<OwnerDecision[]>(addDecision, []);
+
+    test.each<[string, Partial<OwnerDecision>]>([
+      ['the same day', {}],
+      ['a later day', { date: '2026-12-19' }],
+    ])('releases no hold on %s, but the approval of the card does', (_name, extra) => {
+      expect(held(record(ruling('hold'), card('Hold', extra)))).toBe(true);
+      expect(held(record(ruling('hold'), card('Hold until Monday', extra)))).toBe(true);
+      expect(held(record(ruling('hold'), card('Hold', extra), card('Approve', extra)))).toBe(false);
+    });
+
+    test('does so also in a row an earlier version stamped as a release', () => {
+      const [hold, release] = record(ruling('hold'), card('Approve'));
+      expect(held([hold!, release!])).toBe(false);
+      expect(held([hold!, { ...release!, text: card('Hold').text }])).toBe(true);
+    });
+
+    test('holds nothing of its own', () => {
+      expect(answeredHolds(record(card('Hold')))(7, 9)).toBeUndefined();
+    });
+
+    test('is recorded once while it stands, and again after a ruling', () => {
+      const once = record(card('Hold'));
+      expect(addDecision(once, card('Hold'))).toBe(once);
+      const approved = addDecision(once, card('Approve'));
+      expect(approved).toHaveLength(2);
+      expect(addDecision(approved, card('Approve'))).toBe(approved);
+      const again = addDecision(approved, card('Hold'));
+      expect(again).toHaveLength(3);
+      expect(addDecision(again, card('Hold'))).toBe(again);
+      expect(addDecision(again, card('Approve'))).toHaveLength(4);
+    });
+
+    test.each(['Hold lifted, go on', 'Which one? → hold b)? → Approve', 'Which one? → Holding pattern is over'])('is not %p, which releases', (text) => {
+      expect(held(record(ruling('hold'), { date: '2026-12-18', text, refs: [7] }))).toBe(false);
+    });
+  });
 });

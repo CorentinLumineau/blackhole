@@ -12,7 +12,7 @@ Consumes `queue.json`'s `merge_hold` / `merge_after` fields (see `queue-dag.md` 
 
 Specification only — poll/retry/rerun mechanics stay in `phase-loop.md` § Merge protocol step 2, unchanged.
 
-- **The poller runs only with `ci_wait: poll` and `pipeline.ci_mode: blocking`; the CI verdict is required in every mode.** Under `async` nothing polls: the checks are read once, and a merge still needs them green on its exact head (`ci-pipeline.md`). With `ci_wait: pr-events` (run context) the wait is event-driven (`project-thread-mode.md` § CI wait). In each mode the verdict comes from `bun run "${BLACKHOLE_PLUGIN_ROOT:-.agents/skills/blackhole}"/scripts/ci-verdict.ts --checks <file> --runs <runs file>` (the head's `actions/runs`; a newer same-workflow run replaces an older failing or cancelled one, and a cancelled duplicate is dropped only when its own job's success is proved, gate and required names needing that very name), reading `merge_ready.required_checks` (`--required <name>` overrides). Nothing executed, or a required check missing/skipped, is `pending`; with no list any skipped gating check is `pending`, naming `merge_ready.required_checks`.
+- **The poller runs only with `ci_wait: poll` and `pipeline.ci_mode: blocking`; the CI verdict is required in every mode.** Under `async` nothing polls: the checks are read once, and a merge still needs them green on its exact head (`ci-pipeline.md`). With `ci_wait: pr-events` (run context) the wait is event-driven (`project-thread-mode.md` § CI wait). In each mode the verdict comes from `bun run "${BLACKHOLE_PLUGIN_ROOT:-.agents/skills/blackhole}"/scripts/ci-verdict.ts --checks <file> --runs <runs file>` (the head's `actions/runs`; a newer same-workflow run replaces an older failing or cancelled one; cancelled duplicates follow **PR readiness** below), reading `merge_ready.required_checks` (`--required <name>` overrides). Nothing executed, or a required check missing/skipped, is `pending`; with no list any skipped gating check is `pending`, naming `merge_ready.required_checks`.
 - **Interval**: poll `bun run "${BLACKHOLE_PLUGIN_ROOT:-.agents/skills/blackhole}"/scripts/pr-readiness.ts --json <n>` (only with `decisions.owner_gate.gate_workflow` set, else `gh pr checks <n>`; see `phase-loop.md` step 2) every 120s while the background CI-wait is outstanding (cadence floor: **Cadence** below); a `gate_run` of `"absent"` (the `gate-absent` reason) is not pending: the gate workflow never ran on that head.
 - **Cadence (canonical)**: Never run `gh run watch` without `--interval >= 120`; prefer one status read per turn or a background poll of at least 120 s; analyses over many runs or jobs go through a workflow or a cached export, never N REST calls.
 - **Cap**: 20 minutes total CI-wait per PR before `phase-loop.md` step 2's 2-retry/reclassify path takes over: above the `V-PARETO-01` foreground 10 min threshold (background wait), well under the 40-45 min waits flagged as excessive.
@@ -207,8 +207,7 @@ multi-PR operation. Compute the merge order and execute sequentially:
    stack on a red base.
 4. If the merged PR had open stacked children, run step 4.6's recovery (§ 7) for each of them
    inside this loop, before the next issue's turn. A recovered child gets a new head, so it must
-   re-reach CI green before its own turn in the batch. That costs one CI cycle per stack level;
-   collapsing a chain into one merge is a follow-up, not part of this procedure.
+   re-reach CI green before its own turn in the batch: one CI cycle per stack level.
 
 Persisting after each merge — rather than issuing every `gh pr merge` as one batch — makes a mid-batch failure resumable: the next orchestrator turn picks up `mergeEligible()` right where it left off (merged predecessors stay resolved), with no rollback logic needed for already-landed PRs.
 
@@ -217,24 +216,25 @@ Persisting after each merge — rather than issuing every `gh pr merge` as one b
 `bun run "${BLACKHOLE_PLUGIN_ROOT:-.agents/skills/blackhole}"/scripts/merge-train.ts step --queue <file> [--json] [--config <path>]` runs the per-PR
 loop above as one idempotent step per call, so a restart resumes from the queue file instead of
 from memory. `scripts/merge-train.ts` and `scripts/lib/merge-gate/merge-train.ts` are the SSOT
-for the lock, the classification (ready, waiting, stuck, blocked) and the state transitions.
+for the lock, the classification (ready, waiting, stuck, blocked) and the state transitions. `bun run "${BLACKHOLE_PLUGIN_ROOT:-.agents/skills/blackhole}"/scripts/merge-check.ts --pr <N> [--config <path>]` answers for one PR and is read-only: the same classification and target health, plus the required checks on the head and a recorded review of it (the comment of `phase-review.md`). It prints one object and exits 0 when the PR can merge, 1 when not, 2 on usage or config; its `not_checked` list names what the caller still owes.
 
 - **Queue file** (`.blackhole/merge-train.json`): `version`, `repo`, `merge_command` (an argv
   array with `{pr}` and `{head}`, spawned without a shell), optional `stuck_after_minutes`,
   `drift_exit_code`, `transient_exit_code` (opt-in, no default; must not collide with `drift_exit_code`
   or `124`) and `target_branch` (default `main`), and `prs[]` (an entry may carry `stacked_into`, § 8's
-  stacked-merge opt-in for that one PR; remove it once the child is retargeted to `target_branch`, or
-  the assertion refuses it). § 8 keeps that opt-in out of campaign state; the queue file holds it
-  because it names one PR and one base, and any other base is refused. The caller orders `prs[]`; `mergeNextOrder` can feed it.
+  stacked-merge opt-in for that one PR and that one base, which § 8 keeps out of campaign state; remove it once the child is
+  retargeted to `target_branch`, or the assertion refuses it). The caller orders `prs[]`; `mergeNextOrder` can feed it.
+- **Reads stop at the PR it merges**: a step reads the queue in order up to the first `ready` PR that is not the retry of an
+  expired block, if the target branch lets it merge. Later PRs get no forge read: they are reported `waiting` (`not read: #N merges first`), or
+  `blocked` or `stuck` with their stored reason, and a stuck timer starts only once a step reads its PR. A held target has the whole queue read.
 - **PR readiness & stuck timer**: `pr-readiness.ts` checks every configured gate workflow
-  (`gate_workflow` plus optional `gate_workflows`) and emits `checks-pending` by default whenever any
-  other non-ignored check run is not `COMPLETED` (configure `merge_ready.ignored_checks` to exclude
-  noisy checks). A non-gate check or workflow run that failed (`ci-verdict.ts` rules, ignored and
+  (`gate_workflow` plus optional `gate_workflows`) and emits `checks-pending` while any other check run
+  outside `merge_ready.ignored_checks` is not `COMPLETED`. A non-gate check or workflow run that failed (`ci-verdict.ts` rules, ignored and
   replaced runs excluded) is `checks-failed:<names>`, which `classifyPr` blocks. Cancelled counts as
-  failed, except when a successful run of the same workflow, event, branch and PR passed that job name, or
-  what an unexpanded name stands for. When only workflow runs are readable (check runs refused), a job the
-  successful run skipped is not seen, and a failed run does not block if every failed
-  job in it matches `ignored_checks`; if its jobs cannot be read, it blocks. `classifyPr` routes `gate-absent`, `checks-pending`, `checks-truncated`, and
+  failed, except when a successful run of the same workflow, event, branch and PR passed that job name or
+  what an unexpanded name stands for. A name in `merge_ready.cancelled_clears_on_later_skip` (default none) is also cleared by a later skip in such a run
+  (higher suite and check-run id); a gate or required name always needs its own success. When only workflow runs are readable (check runs refused), skipped jobs are not seen,
+  and a failed run does not block if every failed job in it matches `ignored_checks`; if its jobs cannot be read, it blocks. `classifyPr` routes `gate-absent`, `checks-pending`, `checks-truncated`, and
   `checks-unreadable` through `stuck_after_minutes` (`gate_absent_since`) so persistent stalls reach
   `stuck` rather than waiting forever.
 - **Target health**: before the write-ahead `merging` persist, `step` reads the check verdict of

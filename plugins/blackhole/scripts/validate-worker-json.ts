@@ -50,6 +50,10 @@ function printValidationErrors(errors: string[]) {
   }
 }
 
+/** A `planner` return is either a plan or a critic's return, which has a contract of its own. */
+const returnErrors = (validate: ValidateWorkerFn, role: Role, payload: unknown): string[] =>
+  (role === 'planner' ? criticReturnErrors(payload) : null) ?? validate(role, payload);
+
 async function runHook(validate: ValidateWorkerFn): Promise<number> {
   let raw: string;
   try {
@@ -89,7 +93,7 @@ async function runHook(validate: ValidateWorkerFn): Promise<number> {
     return 1;
   }
 
-  const errors = (role === 'planner' ? criticReturnErrors(workerJson) : null) ?? validate(role, workerJson);
+  const errors = returnErrors(validate, role, workerJson);
   if (errors.length > 0) {
     printValidationErrors(errors);
     return 1;
@@ -198,7 +202,7 @@ function parseCliArgs(argv: string[]) {
 export function reverifyDispatch(campaignDir: string, issue: number, payload: unknown): string[] {
   if (typeof payload !== 'object' || payload === null || Array.isArray(payload)) return [];
   const data = payload as Record<string, unknown>;
-  const claimsCompletion = data.status === 'complete' || ('pr_number' in data && data.pr_number !== undefined);
+  const claimsCompletion = data.status === 'complete' || (data.pr_number !== undefined && data.pr_number !== null);
   if (!claimsCompletion) return [];
 
   const verdict = evaluateCampaignDispatch(campaignDir, issue);
@@ -256,7 +260,7 @@ function dispatchErrors(role: Role, dispatch: DispatchCheck, payload: unknown): 
 }
 
 function runCli(validate: ValidateWorkerFn, role: Role, payload: unknown, dispatch: DispatchCheck, print: string | null): number {
-  const errors = validate(role, payload);
+  const errors = returnErrors(validate, role, payload);
   errors.push(...dispatchErrors(role, dispatch, payload));
   if (errors.length > 0) {
     printValidationErrors(errors);
@@ -316,7 +320,7 @@ function runRecoverTranscript(
     return 1;
   }
 
-  const errors = validate(role, workerJson);
+  const errors = returnErrors(validate, role, workerJson);
   errors.push(...dispatchErrors(role, dispatch, workerJson));
   if (errors.length > 0) {
     printValidationErrors(errors);

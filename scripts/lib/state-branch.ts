@@ -216,28 +216,68 @@ export const keepFinished = (merged: unknown, local: unknown, remote: unknown): 
   return { ...rest, status: finished.status, ...(finished.phase === undefined ? {} : { phase: finished.phase }) };
 };
 
+const milestoneMap = (list: unknown): Map<unknown, Record<string, unknown>> | null => {
+  if (!Array.isArray(list)) return null;
+  const map = new Map<unknown, Record<string, unknown>>();
+  for (const m of list) {
+    if (!isPlainObject(m) || m.id === undefined || map.has(m.id)) return null;
+    map.set(m.id, m);
+  }
+  return map;
+};
+
+const sameMilestonePlan = (a: Map<unknown, Record<string, unknown>>, b: Map<unknown, Record<string, unknown>>): boolean =>
+  a.size === b.size && [...a.entries()].every(([id, m]) => b.has(id) && isDeepStrictEqual(m.issues, b.get(id)!.issues));
+
+const keepEndedMilestone = (m: Record<string, unknown>, other: Record<string, unknown> | undefined): Record<string, unknown> =>
+  other && !terminalOf('milestone').includes(String(m.status)) && terminalOf('milestone').includes(String(other.status))
+    ? { ...m, status: other.status }
+    : m;
+
 /** The milestones of `winner`, each one the other copy saw end ended too; a milestone that lists other issues there is another plan. */
 const keepEndedMilestones = (winner: unknown, other: unknown): unknown => {
   if (!Array.isArray(winner) || !Array.isArray(other)) return winner;
   return winner.map((m) => {
-    const twin = isPlainObject(m) && !terminalOf('milestone').includes(String(m.status)) ? other.find((x) => isPlainObject(x) && x.id === m.id && isDeepStrictEqual(x.issues, m.issues)) : undefined;
-    return twin && terminalOf('milestone').includes(String(twin.status)) ? { ...m, status: twin.status } : m;
+    const twin = isPlainObject(m) ? other.find((x) => isPlainObject(x) && x.id === m.id && isDeepStrictEqual(x.issues, m.issues)) : undefined;
+    return isPlainObject(m) ? keepEndedMilestone(m, twin as Record<string, unknown> | undefined) : m;
+  });
+};
+
+/**
+ * Merges `winner` and `other` milestones. When both copies kept the same milestone plan (same ids and `issues`), each
+ * milestone merges three-way by `id` so independent claims and metadata edits survive; otherwise `winner`'s plan holds
+ * whole and only ended milestones from `other` carry over.
+ */
+const mergeMilestones = (base: unknown, winner: unknown, other: unknown): unknown => {
+  const winnerMap = milestoneMap(winner);
+  const otherMap = milestoneMap(other);
+  if (!winnerMap || !otherMap || !sameMilestonePlan(winnerMap, otherMap)) return keepEndedMilestones(winner, other);
+  const baseMap = milestoneMap(base);
+  return (winner as Record<string, unknown>[]).map((wm) => {
+    const om = otherMap.get(wm.id)!;
+    const rawBase = baseMap?.get(wm.id);
+    const bm = rawBase && isDeepStrictEqual(rawBase.issues, wm.issues) ? rawBase : undefined;
+    const merged = isDeepStrictEqual(wm, om) ? wm : bm ? mergeRecord3Way(bm, wm, om) : wm;
+    return keepEndedMilestone(keepEndedMilestone(merged, wm), om);
   });
 };
 
 /**
  * One initiative of both copies. The copy that changed since `base` wins, local when both did, since a plan mixed from two
- * designs is no plan. What ended in either copy stays ended, and a pause only one copy knows holds until its owner resumes it.
+ * designs is no plan; `mergeMilestones` holds the one exception, unless the write guard refuses its result (two edits of
+ * `depends_on` can close a cycle). What ended in either copy stays ended, and a pause only one copy knows holds until its
+ * owner resumes it.
  */
 const mergeInitiative = (b: unknown, l: unknown, r: unknown): unknown => {
   if (!isPlainObject(l) || !isPlainObject(r)) return l ?? r;
   const [winner, other] = isDeepStrictEqual(l, b) ? [r, l] : [l, r];
-  const milestones = keepEndedMilestones(winner.milestones, other.milestones);
   const baseStatus = isPlainObject(b) ? b.status : undefined;
   const isNews = other.status !== baseStatus && other.status !== winner.status;
   const statusOf = [winner, other].find((side) => terminalOf('initiative').includes(String(side.status))) ?? (isNews && (other.status === 'paused' || winner.status === baseStatus) ? other : winner);
   const { pause_reason: _reason, ...rest } = winner;
-  return { ...rest, milestones, status: statusOf.status, ...(statusOf.pause_reason === undefined ? {} : { pause_reason: statusOf.pause_reason }), ...(statusOf.resumed_at === undefined ? {} : { resumed_at: statusOf.resumed_at }) };
+  const withMilestones = (milestones: unknown) => ({ ...rest, milestones, status: statusOf.status, ...(statusOf.pause_reason === undefined ? {} : { pause_reason: statusOf.pause_reason }), ...(statusOf.resumed_at === undefined ? {} : { resumed_at: statusOf.resumed_at }) });
+  const merged = withMilestones(mergeMilestones(isPlainObject(b) ? b.milestones : undefined, winner.milestones, other.milestones));
+  return initiativeError({ initiatives: { merged } }) === null ? merged : withMilestones(keepEndedMilestones(winner.milestones, other.milestones));
 };
 
 const mergeInitiatives = (b: unknown, l: unknown, r: unknown): unknown => {

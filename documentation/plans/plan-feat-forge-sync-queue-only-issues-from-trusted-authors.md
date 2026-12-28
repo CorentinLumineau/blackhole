@@ -5,7 +5,7 @@ status: archived
 outcome: implemented
 review_trigger: "on issue-close #3214"
 created: 2026-12-24
-last_updated: 2026-12-25
+last_updated: 2026-12-28
 issue: "#3214"
 track: standard
 supersedes_adr: null
@@ -26,7 +26,14 @@ An issue becomes ready work only when its author is trusted. Any other issue sta
 - `scripts/lib/record-ci-fix.ts`, `scripts/lib/record-group.ts`, `scripts/lib/settle-review.ts`, `scripts/lib/lifecycle-move.ts`, `scripts/lifecycle.ts`, `scripts/lib/state-branch.ts` (write a note or a status under the hold)
 - `scripts/issue-text.ts` (new: how agents read an issue), `workflows/campaign-chains.js` (names it in every prompt), `scripts/lib/plan-critic.ts` (a critic that got no text has not run)
 - `src/SKILL.md`, `src/references/`, `src/agents/` (the pages that name these steps)
-- `e2e/scenarios/ingest-outside-author/`, `e2e/behaviours.md`
+- `scripts/lib/claim-cli.ts` (the config key `trusted_authors`), `scripts/lib/merge-gate/review-comment.ts` (reads a moved export, see below)
+- `scripts/lib/e2e/fake-forge.ts` (serves an author, an association and an edit time)
+- `e2e/scenarios/ingest-outside-author/`, `e2e/behaviours.md`, `fixtures/evals/fixtures.lock.json` (regenerated)
+
+## Consumers of moved exports
+`scripts/lib/author-trust.ts` now owns what `scripts/lib/forge-sync.ts` exported for the trust rule. Every reader imports it from there:
+- `OWNER_ASSOCIATIONS`: read through `isOwnerAssociation` by `scripts/forge-sync.ts` and `scripts/lib/merge-gate/review-comment.ts`, the merge gate's check of who wrote a review comment. The rule is the same one: owner, member or collaborator.
+- `ACCEPT_LABEL`, `OUTSIDE_AUTHOR`: before the move only `scripts/lib/forge-sync.ts` and its test read them.
 
 ## Documentation Impact
 - `src/references/trusted-authors.md` is the one description; the other pages point to it.

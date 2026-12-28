@@ -112,7 +112,8 @@
         "1.5"
       ],
       "expect_exit": 2
-    }
+    },
+    { "run": "merge-check", "args": ["--pr", "0"], "expect_exit": 2 }
   ],
   "assert": [
     {

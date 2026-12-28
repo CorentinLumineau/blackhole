@@ -22,6 +22,13 @@ see skills/blackhole/references/foo.md for details
       '.cursor/skills/blackhole/references/confidence-gates.md',
     ]);
   });
+
+  test('strips trailing sentence periods from plain citations', () => {
+    const content = 'See skills/blackhole/references/multitask-mode.md.';
+    expect(extractAgentDirCitations(content)).toEqual([
+      'skills/blackhole/references/multitask-mode.md',
+    ]);
+  });
 });
 
 describe('findCitationViolations', () => {
@@ -58,5 +65,24 @@ describe('findCitationViolations', () => {
     );
     expect(violations).toHaveLength(1);
     expect(violations[0].reason).toContain('expected prefix');
+  });
+
+  test('resolves plain sentence-ending citations cleanly while invalid paths still fail', () => {
+    expect(
+      findCitationViolations(
+        'See skills/blackhole/references/multitask-mode.md.',
+        'agents/coordinator.md',
+        'skills/blackhole/'
+      )
+    ).toEqual([]);
+
+    const violations = findCitationViolations(
+      'See skills/blackhole/references/nonexistent-citation-target.md.',
+      'agents/coordinator.md',
+      'skills/blackhole/'
+    );
+    expect(violations).toHaveLength(1);
+    expect(violations[0].citation).toBe('skills/blackhole/references/nonexistent-citation-target.md');
+    expect(violations[0].reason).toBe('path does not resolve on disk');
   });
 });

@@ -193,8 +193,13 @@ export function takeHold(campaignDir: string, persistentDisk: boolean, deps: Hol
     writeJsonAtomic(path.join(campaignDir, HOLD_FILE), record);
   } catch (err) {
     // An unrecorded inhibitor could never be released, so it does not outlive this call.
-    deps.kill(started.pid);
-    return `Keep-awake: not held — could not record pid ${started.pid}, inhibitor stopped: ${(err as Error).message}${stale}.`;
+    let stopNote = 'inhibitor stopped';
+    try {
+      deps.kill(started.pid);
+    } catch (killErr) {
+      stopNote = `could not stop inhibitor (${killErr instanceof Error ? killErr.message : String(killErr)})`;
+    }
+    return `Keep-awake: not held — could not record pid ${started.pid}, ${stopNote}: ${(err as Error).message}${stale}.`;
   }
   return `Keep-awake: held by ${inhibitor.tool} (pid ${started.pid}) until the campaign drains or stops${stale}.`;
 }
