@@ -381,6 +381,24 @@ describe('per-session claim markers', () => {
     expect(f.calls).toEqual([]);
   });
 
+  test('a marker of 4 h holds with a longer marker_lease_hours only, on claim and on release', async () => {
+    const f = withComments({ 1: [marker('other', 4 * 3600)] });
+    write();
+    expect(await run(f, args())).toMatchObject({ claimed: [1, 2] });
+    claimedQueue();
+    expect(await run(f, args('--release'))).toMatchObject({ released: [1, 2] });
+    write({}, {}, { marker_lease_hours: 6 });
+    expect(await run(f, args())).toMatchObject({ claimed: [2], dropped: [{ issue: 1, reason: 'claimed-elsewhere' }] });
+    expect(await run(f, args('--release'))).toMatchObject({ released: [2], label_kept: [1] });
+  });
+
+  test.each([0, -1, '6', [6]])('a marker_lease_hours of %p is refused with the key name, and labels nothing', async (marker_lease_hours) => {
+    write({}, {}, { marker_lease_hours });
+    const f = withComments({});
+    await expect(run(f, args())).rejects.toThrow('marker_lease_hours must be a number > 0');
+    expect(f.calls).toEqual([]);
+  });
+
   test('a claim never takes the ref of an issue a marker holds', async () => {
     write();
     const { store, refs } = memoryStore();

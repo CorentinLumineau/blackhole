@@ -1,5 +1,6 @@
 import * as fs from 'fs';
 import * as path from 'path';
+import type { MarkerConfig } from './claim-marker.ts';
 import { readClaimLabels } from './claim-release.ts';
 import { adapterForCampaign } from './forge-adapter/for-campaign.ts';
 import type { ForgeAdapter } from './forge-adapter/types.ts';
@@ -10,7 +11,7 @@ import { readJsonFile } from './fs.ts';
 
 export class UsageError extends Error {}
 
-export type ClaimConfig = { repo?: string; forge?: string; claim_labels?: unknown; trusted_authors?: unknown; catchup?: unknown; trusted_marker_authors?: unknown };
+export type ClaimConfig = { repo?: string; forge?: string; claim_labels?: unknown; trusted_authors?: unknown; catchup?: unknown } & MarkerConfig;
 
 /** The `--campaign-dir` flag value (default `.blackhole`) resolved to an absolute path. */
 export const resolveCampaignDir = (flag: string | boolean | undefined): string => {

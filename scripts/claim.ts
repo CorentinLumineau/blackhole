@@ -9,7 +9,7 @@ import { closedIssues } from './lib/campaign-status/merged.ts';
 import { readDecisions } from './lib/campaign-status/record.ts';
 import type { QueueIssue, QueueJson } from './lib/campaign-status/types.ts';
 import { acquireClaims, checkClaim, claimHolder, gitClaimStore, holderName, releaseClaims, standingOf, type ClaimStore } from './lib/claim-ref.ts';
-import { hasClaimMarker, otherMarkerHolder, readMarkerAuthors, SESSION_ID, sessionFromEnv } from './lib/claim-marker.ts';
+import { markerHolderReader, SESSION_ID, sessionFromEnv, type MarkerConfig } from './lib/claim-marker.ts';
 import { guardAfterClaim } from './lib/claim-sync.ts';
 import { errorLine } from './lib/error-line.ts';
 import { adapterForCampaign } from './lib/forge-adapter/for-campaign.ts';
@@ -60,7 +60,7 @@ const issueNumber = (value: string | true | undefined, flag: string): number | n
 const issueList = (value: string | true | undefined): number[] | null =>
   value === undefined ? null : [...new Set((typeof value === 'string' ? value.split(',') : [value]).map((part) => issueNumber(part, 'claim') as number))].sort((a, b) => a - b);
 
-type Config = { repo?: string; forge?: string; trusted_authors?: unknown; trusted_marker_authors?: unknown; catchup?: unknown; wave_scheduling?: unknown };
+type Config = { repo?: string; forge?: string; trusted_authors?: unknown; catchup?: unknown; wave_scheduling?: unknown } & MarkerConfig;
 
 /** Runs `git <args>` in `cwd`; stdout, or null when git fails or is absent. */
 export type GitRunner = (cwd: string, args: string[]) => string | null;
@@ -183,9 +183,7 @@ export async function runClaim(
     return found.verdict === 'LOST' ? { verdict: 'LOST', held_by: holderName(found.by), issue } : { ...found, issue };
   }
   const session = typeof flags.session === 'string' ? flags.session : sessionFromEnv(opts.env ?? process.env);
-  const markerAuthors = readMarkerAuthors(config);
-  const markerHolder = async (adapter: ForgeAdapter, n: number): Promise<string | null> =>
-    adapter.issueComments === undefined ? null : otherMarkerHolder(await adapter.issueComments(n, hasClaimMarker, true), markerLane, session, claimedAt, markerAuthors);
+  const markerHolder = (adapter: ForgeAdapter, n: number): Promise<string | null> => markerHolderReader(adapter, config, markerLane, session, () => claimedAt)(n);
 
   if (release !== null) {
     if (lane === null) {

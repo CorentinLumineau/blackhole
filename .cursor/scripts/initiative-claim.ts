@@ -12,7 +12,7 @@ import { errorLine } from './lib/error-line.ts';
 import type { ForgeAdapter } from './lib/forge-adapter/types.ts';
 import { readJsonFile } from './lib/fs.ts';
 import { gitFailureText, gitSpawnGuard } from './lib/git-network.ts';
-import { hasClaimMarker, otherMarkerHolder, readMarkerAuthors, SESSION_ID, sessionFromEnv } from './lib/claim-marker.ts';
+import { markerHolderReader, SESSION_ID, sessionFromEnv } from './lib/claim-marker.ts';
 import { renderBrief } from './lib/initiative-brief.ts';
 import { applyAnsweredHolds } from './lib/owner-hold.ts';
 import { claimHold, readInitiativePlan } from './lib/initiative-plan.ts';
@@ -79,9 +79,8 @@ export async function runInitiativeClaim(argv: string[], deps: Deps = {}): Promi
   const me = claimHolder(campaignDir, claimLane);
   const store = deps.store ?? (deps.adapter ? null : gitClaimStore(path.dirname(campaignDir)));
   const session = typeof flags.session === 'string' ? flags.session : sessionFromEnv(deps.env ?? process.env);
-  const markerAuthors = readMarkerAuthors(config);
-  const heldByMarker = async (n: number): Promise<boolean> =>
-    adapter.issueComments !== undefined && otherMarkerHolder(await adapter.issueComments(n, hasClaimMarker, true), claimLane, session, Date.now(), markerAuthors) !== null;
+  const markerHolder = markerHolderReader(adapter, config, claimLane, session);
+  const heldByMarker = async (n: number): Promise<boolean> => (await markerHolder(n)) !== null;
   const install = (sections: Pick<QueueJson, 'issues' | 'initiatives'>, at: string): string | null => {
     const written = installStateFile({ livePath: queuePath, archiveDir: path.join(campaignDir, 'archive'), content: `${JSON.stringify({ ...queue, refreshed_at: at, ...sections }, null, 2)}\n`, entityKey: 'issues' });
     return written.ok ? null : written.reason;

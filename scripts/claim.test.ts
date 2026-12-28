@@ -819,6 +819,24 @@ describe('per-session claim markers', () => {
     },
   );
 
+  test('a marker of 4 h holds with a longer marker_lease_hours only, on claim and on release', async () => {
+    const old = () => withComments({ 12: [marker('other', 4 * 3600)] });
+    writeConfig({ catchup: { lane: 'acct-a' } });
+    expect(await run(old(), ['--claim', '12'])).toMatchObject({ verdict: 'CLAIMED' });
+    expect(await run(old(), ['--release', '12'])).toMatchObject({ verdict: 'RELEASED' });
+    writeConfig({ catchup: { lane: 'acct-a' }, marker_lease_hours: 6 });
+    expect(await run(old(), ['--claim', '12'])).toMatchObject({ verdict: 'HELD', held_by: 'acct-a@other' });
+    expect(await run(old(), ['--release', '12'])).toMatchObject({ verdict: 'HELD', held_by: 'acct-a@other' });
+  });
+
+  test.each([0, -1, '6', null])('a marker_lease_hours of %p is refused with the key name, on claim and on release', async (marker_lease_hours) => {
+    writeConfig({ catchup: { lane: 'acct-a' }, marker_lease_hours });
+    const f = withComments({});
+    await expect(run(f, ['--claim', '12'])).rejects.toThrow('marker_lease_hours must be a number > 0');
+    await expect(run(f, ['--release', '12'])).rejects.toThrow('marker_lease_hours must be a number > 0');
+    expect(f.calls).toEqual([]);
+  });
+
   test('an issue awaiting owner acceptance stays awaiting-acceptance even when carrying another session\'s marker', async () => {
     writeConfig({ catchup: { lane: 'acct-a' } });
     writeQueue({ '12': { status: 'blocked', awaiting_acceptance: true } });
