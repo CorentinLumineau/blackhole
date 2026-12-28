@@ -92,7 +92,10 @@ export const appendConstraintBulletIfAbsent = (
   stagedBullet: string,
 ): { content: string; appended: boolean } => {
   const suffix = citationSuffix(stagedBullet);
-  const alreadyCarried = activeConstraintsBullets(architectureMd).some((bullet) => citationSuffix(bullet) === suffix);
+  const trimmedStaged = stagedBullet.trim();
+  const alreadyCarried = activeConstraintsBullets(architectureMd).some((bullet) =>
+    suffix !== null ? citationSuffix(bullet) === suffix : bullet === trimmedStaged,
+  );
   if (alreadyCarried) return { content: architectureMd, appended: false };
 
   const fileEol = architectureMd.includes('\r\n') ? '\r\n' : '\n';
