@@ -115,8 +115,9 @@ starting over. When the output carries a `brief` (the initiative's goals and not
 implementer and reviewer prompt of each claimed issue with it, unchanged: fix rounds, re-reviews and members planned
 alone included. For a round that no longer has the claim output, take the entry's `initiative` and run
 `bun run "${BLACKHOLE_PLUGIN_ROOT:-.agents/skills/blackhole}"/scripts/initiative-claim.ts --brief --initiative <id> --campaign-dir .blackhole`, which only reads the queue. Never
-re-run a claim only for the brief. Design proposals come from `bun run "${BLACKHOLE_PLUGIN_ROOT:-.agents/skills/blackhole}"/scripts/initiative-design.ts [--initiative <id>]`; pass
-`--initiative` on a re-run so a started milestone keeps its issues and ids.
+re-run a claim only for the brief. Design proposals come from `bun run "${BLACKHOLE_PLUGIN_ROOT:-.agents/skills/blackhole}"/scripts/initiative-design.ts [--initiative <id>]`. To add
+newly `ready` issues to an existing initiative, pass `--extend --initiative <id>`: without `--extend` its pending milestones are
+designed again (`phase-handle.md` § Initiative design step).
 
 When the entry's initiative has a `plan_file`, say so in the implementer's Objective, with the initiative and milestone id, and
 tell it to follow `references/initiative-outcome.md`: the pull request then carries the

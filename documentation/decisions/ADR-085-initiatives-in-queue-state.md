@@ -70,9 +70,28 @@ unchanged queue writes nothing. Exit 1 for a cycle, an over-budget milestone, no
 a refused write; exit 2 for `--apply` without `--activate` (or the reverse), without `--initiative`, `--topic` without
 them, an empty `--topic`, or a `--topic` that renames an existing initiative. The CLI holds no sign-off logic.
 
+`--extend --initiative <id>` (`designExtension`, `applyExtension`) adds the free issues to an initiative without designing
+it again; designing again is for when the grouping itself should change. Every existing milestone keeps its id, place, issues
+and `depends_on`, and one that takes nothing is not changed. The surface rule below sees the not started, non-drain `pending`
+milestones as groups it never merges or shortens (`FixedGroup`): a candidate tries them first, the closest link winning, and
+joins one while the budgets hold for the issues it still reserves, else it goes to a new milestone numbered after the highest
+existing one. A milestone with an issue that stays alone, one missing from the queue, or two topics takes nothing, and nor does one
+whose issues have all left. One that lists a dropped issue which is free again takes others, not that one, which goes to a new
+milestone. An issue that an open milestone lists counts as that milestone's, for what depends on it and for its edges, even when
+a drain or a milestone that is over lists it too; one that two open milestones list counts for both. A dependency on a member of a `pending` milestone can be met, so its dependent is a candidate
+(the member itself is `excluded` as `pending-milestone`). A join that would make a milestone wait on itself, counting
+milestone-level edges (the open drains a new milestone waits on included, and those of a milestone whose issues have all left)
+and issue-level edges, is refused. A free issue whose new milestone would still close a cycle through an existing one is
+left out and the rest is proposed. The run then tries the issues still free again on its own result, until none finds a place, so
+a second run adds nothing; what is left by then is `excluded` as `would-cycle`. `cycles` and the budgets judge only what the run
+proposes. An issue held elsewhere stays reserved in an open milestone only. The output adds `extended`, and `milestones` holds the new ones. A run with nothing to add writes nothing (`applied: false`). Exit 1 also for
+a `paused` or plan-file initiative, printing included; exit 2 for an unknown initiative or with `--topic`, `--perpetual`,
+`--brief`, `--stop-rules`, `--drain` or `--resume`.
+
 - **Candidates**: `ready` entries with no `initiative`/`milestone_id`, `pr`, `dispatch`, `park_kind`,
   `in-progress:*` label or hold (an `agent:*` label is no claim, see § Post-acceptance amendments). Other `ready`
-  entries are `excluded` (`has-initiative`, `has-pr`, `claimed`, `held`, `unmet-dependency`, `started-milestone`); a
+  entries are `excluded` (`has-initiative`, `has-pr`, `claimed`, `held`, `unmet-dependency`, `started-milestone`,
+  `pending-milestone` and `would-cycle` under `--extend`); a
   dependency on an open non-candidate excludes transitively.
 - **Topic**: `epic:<epic_parent>`, else `plan:<milestone_plan_id>`, else the `app:*` labels with the
   `kind/*` labels, else none. Two topics never share a milestone.
@@ -92,7 +111,7 @@ A `ready` entry carrying a label of `ownerHoldLabelsOf` is excluded as `held`, a
 
 A milestone that is not `pending`, or whose issues already carry its `milestone_id`, is started: a re-run
 never proposes its issues again (`started-milestone`) and new ids continue after the highest started one; a pending
-milestone is re-designed, so its id is reused.
+milestone is re-designed, so its id is reused. `--extend` keeps the pending ones too.
 `scripts/initiative-design.ts --initiative <id>` reads that initiative's milestones; without the flag it reads every initiative's.
 
 ### Claim timing
@@ -204,6 +223,10 @@ joins it with the queue. Example, after the first milestone shipped:
 
 ## Post-acceptance amendments
 
+- 2026-12-28 (#3927): § Design step gains `--extend`. Designing again was the only way to put newly `ready` issues into
+  milestones, and it plans every pending one anew: ids pass to other issues and groups an owner signed off break up. Example:
+  with `M1` and `M2` pending, a new issue on the surface of `M1` now joins `M1`, or opens `M3` when `M1` is full. Making the
+  plain re-run keep pending milestones was the other option: it would leave no way to regroup.
 - 2026-12-28 (#3190): the size checks refuse only a unit of two or more issues, by owner ruling. One issue is no longer
   refused at the implement step because its plan is large; the overrun, the 12 plan tasks of the amendment below included,
   stays an advisory at plan time. The splitting rule says that size alone never splits a single concern, and the refusal
