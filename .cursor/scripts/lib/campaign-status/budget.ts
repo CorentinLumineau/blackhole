@@ -90,8 +90,8 @@ export const NOT_PROBED: BudgetPanel = {
 
 const targetOf = (config: Record<string, unknown>): number | null => resolveBudgetSettings(config).budget?.weekly.target_at_reset ?? null;
 
-/** Catchup floor, preset overrides, and optional per-invocation worker cap for `verdictFor`. */
-export type CatchupBudgetInput = { floor: number; preset: CatchupConfig; parallelMax: number | null };
+/** Catchup floor, preset overrides, optional per-invocation worker cap, and pinned-floor flag for `verdictFor`. */
+export type CatchupBudgetInput = { floor: number; preset: CatchupConfig; parallelMax: number | null; pinned?: boolean };
 
 /** The verdict the usage-budget CLI returns for this reading: `unavailable` when the budget is off or its config is invalid. */
 function verdictFor(
@@ -107,7 +107,7 @@ function verdictFor(
     const base = settings.invalid === null ? settings.budget : DEFAULT_USAGE_BUDGET;
     const budget = override ?? floorBudget(base, catchup.preset, catchup.floor);
     return {
-      verdict: workersAtFloor(limits, now, base, catchup.parallelMax, catchup.floor, catchup.preset, {}, reason),
+      verdict: workersAtFloor(limits, now, base, catchup.parallelMax, catchup.floor, catchup.preset, {}, reason, catchup.pinned === true),
       budget,
     };
   }
