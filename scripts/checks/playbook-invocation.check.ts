@@ -1,5 +1,5 @@
 import * as path from 'path';
-import { buildInputModuleDirs, escapeRegExp, listFiles } from '../lib/check-common.ts';
+import { buildInputModuleDirs, escapeRegExp, lineNumberAt, listFiles } from '../lib/check-common.ts';
 import { CWD_CLAUSE, listInvokedScripts } from '../lib/script-invocations.ts';
 import { read, root, type CheckResult } from './check-utils.ts';
 
@@ -112,7 +112,7 @@ const FORGE_TEXT_PLACEHOLDER_RE = /<(?:(?:issue|pr|comment)[ _-])?(?:title|body|
  */
 export const findForgeTextArguments = (content: string, label: string): string[] =>
   [...content.matchAll(SCRIPT_SPAN_RE)].flatMap((match) =>
-    FORGE_TEXT_PLACEHOLDER_RE.test(match[0]) ? [`${label}:${content.slice(0, match.index).split('\n').length}`] : [],
+    FORGE_TEXT_PLACEHOLDER_RE.test(match[0]) ? [`${label}:${lineNumberAt(content, match.index)}`] : [],
   );
 
 // Maintainer-only scripts: prose cites them as a command for a maintainer in a blackhole checkout
@@ -132,7 +132,7 @@ export const findUnbundledBareCalls = (content: string, label: string, bundled: 
   [...content.matchAll(BARE_CALL_RE)].flatMap((match) => {
     const script = match[1];
     if (bundled.has(script) || MAINTAINER_SCRIPTS.has(script)) return [];
-    const line = content.slice(0, match.index).split('\n').length;
+    const line = lineNumberAt(content, match.index);
     return [`${label}:${line} (bare \`${script}\` call ships no script: prefix it with \`bun run \`)`];
   });
 

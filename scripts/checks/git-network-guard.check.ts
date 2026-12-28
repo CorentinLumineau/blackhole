@@ -1,6 +1,7 @@
 import * as fs from 'fs';
 import * as path from 'path';
 import { root, type CheckResult } from './check-utils.ts';
+import { lineNumberAt } from '../lib/check-common.ts';
 import { walkFilesAbs } from '../lib/fs.ts';
 import { gitSubcommand, isGitNetworkCommand } from '../lib/git-network.ts';
 import { findMatchingClose, tokenizeTsSpans, type TsToken, type TsTokenSpan } from '../lib/ts-tokens.ts';
@@ -180,7 +181,7 @@ export const findUnguardedRemoteGitSpawns = (content: string, label: string): st
     const callTokens = tokens.slice(i + 1, closeIdx === -1 ? tokens.length : closeIdx + 1);
     const argv = extractGitArgv(callTokens);
     if (!argv || !isRemoteCapable(argv, fileHasNetworkArgv) || hasGuardToken(callTokens)) continue;
-    const lineNo = content.slice(0, start).split('\n').length;
+    const lineNo = lineNumberAt(content, start);
     if (!isLocalOnlyAt(lines, lineNo)) violations.push(`${label}:${lineNo}`);
   }
   return violations;
