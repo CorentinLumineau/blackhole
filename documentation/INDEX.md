@@ -486,6 +486,7 @@
 | plans/plan-kaizen-runspike-passes-relative-plugindir-unresolved-to-temp-sb-workdir-and-spik.md | [Kaizen] runSpike passes relative pluginDir unresolved to temp sb.workDir and spikePrintCommand corrupts absolute paths | plan | archived | on issue-close #3830 |
 | plans/plan-kaizen-schema-check-ts-crashes-with-uncaught-syntaxerror-when-fixtures-queue-exa.md | [Kaizen] schema.check.ts crashes with uncaught SyntaxError when fixtures/queue.example.json has invalid JSON | plan | archived | on issue-close #3879 |
 | plans/plan-kaizen-sleep-choke-point-check-ts-and-stop-mode-check-ts-scan-src-references-non.md | [Kaizen] sleep-choke-point.check.ts and stop-mode.check.ts scan src/references non-recursively, skipping 6 nested subdirectories | plan | archived | on issue-close #3876 |
+| plans/plan-kaizen-split-tag-only-release-notes-gate-out-of-420-line-verify-yml-and-extract.md | [Kaizen] Split tag-only release-notes-gate out of 420-line verify.yml and extract duplicated build/verify steps | plan | archived | on issue-close #3342 |
 | plans/plan-kaizen-the-forge-adapter-exports-command-runners-nobody-imports-from-it.md | The forge adapter index exports only what is imported from it, and runGtText is gone | plan | archived | on issue-close #3173 |
 | plans/plan-kaizen-the-status-page-is-called-current-after-a-question-was-parked-or-the-scop.md | The status page is stale when a parked question, the config or the checkpoint is newer than it | plan | archived | on issue-close #3172 |
 | plans/plan-kaizen-unbounded-closed-issue-pagination-loop-in-confirmclosedissues-with-no-max.md | The read of closed issues stops after 50 pages | plan | archived | on issue-close #3226 |
@@ -979,6 +980,7 @@
 | reviews/review-kaizen-runspike-passes-relative-plugindir-unresolved-to-temp-sb-workdir-and-spik.md | Review artifact for issue #3830 (LGTM) | review | current | on file change |
 | reviews/review-kaizen-schema-check-ts-crashes-with-uncaught-syntaxerror-when-fixtures-queue-exa.md | Review artifact for issue #3879 (LGTM) | review | current | on file change |
 | reviews/review-kaizen-sleep-choke-point-check-ts-and-stop-mode-check-ts-scan-src-references-non.md | Review artifact for issue #3876 (LGTM) | review | current | on file change |
+| reviews/review-kaizen-split-tag-only-release-notes-gate-out-of-420-line-verify-yml-and-extract.md | Review artifact for issue #3342 (LGTM) | review | current | on file change |
 | reviews/review-kaizen-the-forge-adapter-exports-command-runners-nobody-imports-from-it.md | Review artifact for issue #3173 (LGTM) | review | current | on file change |
 | reviews/review-kaizen-the-status-page-is-called-current-after-a-question-was-parked-or-the-scop.md | Review artifact for issue #3172 (LGTM) | review | current | on file change |
 | reviews/review-kaizen-unbounded-closed-issue-pagination-loop-in-confirmclosedissues-with-no-max.md | Review artifact for issue #3226 (LGTM) | review | current | on file change |

@@ -1,0 +1,42 @@
+name: Release notes gate
+
+on:
+  push:
+    tags: ['v*']
+
+permissions:
+  contents: read
+
+jobs:
+  release-notes-gate:
+    name: Release Notes Gate
+    # Checkout plus a shell existence check — seconds of real work, not worth a heavier job.
+    # Stays GitHub-hosted: it gates a release tag, and a release must not depend on the Mac mini being online.
+    runs-on: ubuntu-latest
+    # The ceiling is here to bound a hang, not to pace the work.
+    timeout-minutes: 10
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+
+      - name: Verify release notes file exists
+        run: |
+          TAG="${GITHUB_REF#refs/tags/}"
+          if ! echo "$TAG" | grep -Eq '^v[0-9]+\.[0-9]+\.[0-9]+$'; then
+            echo "Skipping gate for non-semver tag: $TAG"
+            exit 0
+          fi
+          if [ "$(git cat-file -t "refs/tags/$TAG" 2>/dev/null || echo missing)" != "tag" ]; then
+            echo "Skipping gate for lightweight tag: $TAG"
+            exit 0
+          fi
+          if [ ! -f ".github/releases/${TAG}.md" ]; then
+            echo "Error: Missing .github/releases/${TAG}.md for annotated tag ${TAG}."
+            echo "Releases are cut by release-cadence.yml; see documentation/runbooks/release-cadence.md"
+            echo "See: .claude/skills/prj-create-release/SKILL.md"
+            exit 1
+          fi
+          echo "Release notes file present for ${TAG}"
