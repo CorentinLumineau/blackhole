@@ -14,6 +14,8 @@ import {
   findPipeTableViolations,
   findTableBlock,
   isAdrIndexHeader,
+  isSourceFile,
+  JS_TS_EXTENSIONS,
   lineNumberAt,
   parseIndexTableRows,
   readIndexColumns,
@@ -63,6 +65,39 @@ describe('lineNumberAt', () => {
 // vcode-severity-sync.check.ts and vcode-citation.check.ts (V-INT-02 — one parser, not two
 // divergent ones). Same pipe-table row idiom as adr-status.check.ts's parseIndexStatusMap and
 // ground-truth.check.ts's parseVcodeEnforcementSites.
+describe('isSourceFile', () => {
+  test.each([
+    ['scripts/foo.ts', true, true],
+    ['scripts/foo.check.ts', true, true],
+    ['foo.tsx', false, true],
+    ['foo.mts', false, true],
+    ['foo.cts', false, true],
+    ['foo.js', false, true],
+    ['foo.jsx', false, true],
+    ['foo.mjs', false, true],
+    ['foo.cjs', false, true],
+    ['foo.test.ts', false, false],
+    ['foo.test.tsx', false, false],
+    ['foo.test.mjs', false, false],
+    ['foo.d.ts', false, false],
+    ['foo.d.mts', false, false],
+    ['foo.d.cts', false, false],
+    ['foo.d.js', false, true],
+    ['foo.json', false, false],
+    ['foo.sh', false, false],
+    ['foo.ts.md', false, false],
+    ['foots', false, false],
+  ])('%s: by default %p, with every JS and TS extension %p', (file, byDefault, wide) => {
+    expect(isSourceFile(file)).toBe(byDefault);
+    expect(isSourceFile(file, JS_TS_EXTENSIONS)).toBe(wide);
+  });
+
+  test('takes another extension from the caller', () => {
+    expect(isSourceFile('src/a.md', ['.md'])).toBe(true);
+    expect(isSourceFile('src/a.ts', ['.md'])).toBe(false);
+  });
+});
+
 describe('parseVcodeTableRows', () => {
   const FIXTURE_TABLE = `| Code | Rule | Severity | Primary enforcement site |
 |------|------|----------|--------------------------|

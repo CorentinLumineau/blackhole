@@ -221,6 +221,14 @@ export const findAdrFileByNumber = (decisionsDir: string, adrRef: string): strin
 /** Escapes `value` for literal use inside a `RegExp` source. */
 export const escapeRegExp = (value: string): string => value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 
+export const JS_TS_EXTENSIONS: readonly string[] = ['.ts', '.tsx', '.mts', '.cts', '.js', '.jsx', '.mjs', '.cjs'];
+
+const TEST_OR_DECLARATION = /\.(?:test\.[cm]?[jt]sx?|d\.[cm]?ts)$/;
+
+/** By name only: a file with one of `extensions` that is neither a test nor a type declaration. */
+export const isSourceFile = (file: string, extensions: readonly string[] = ['.ts']): boolean =>
+  extensions.includes(path.extname(file)) && !TEST_OR_DECLARATION.test(file);
+
 export const listFiles = (dir: string, ext = '.md'): string[] => {
   const full = path.join(root, dir);
   if (!fs.existsSync(full)) return [];

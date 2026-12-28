@@ -72,7 +72,19 @@ describe('deriveTestPairingConvention', () => {
     expect(deriveTestPairingConvention('dirY', SIBLING_BASE_TREE)).toBeNull();
   });
 
-  test('does not count non-.ts or .d.ts siblings toward the 2-pair threshold', () => {
+  test('foo.ts and foo.cjs with one test are not two pairs', () => {
+    expect(
+      deriveTestPairingConvention('dirX', ['dirX/foo.ts', 'dirX/foo.cjs', 'dirX/foo.test.ts']),
+    ).toBeNull();
+  });
+
+  test('script names that match tests in another folder by chance decide no convention', () => {
+    expect(
+      deriveTestPairingConvention('parts', ['parts/plan.js', 'parts/run.js', 'lib/plan.ts', 'lib/plan.test.ts', 'lib/run.ts', 'lib/run.test.ts']),
+    ).toBeNull();
+  });
+
+  test('does not count non-source or .d.ts siblings toward the 2-pair threshold', () => {
     expect(
       deriveTestPairingConvention('dirX', ['dirX/cfg.ts', 'dirX/cfg.json', 'dirX/cfg.test.ts']),
     ).toBeNull();
@@ -101,7 +113,7 @@ describe('findUnpairedNewSourceFiles — no decidable convention never flags', (
     expect(findUnpairedNewSourceFiles(addedFiles, touchedFiles, SIBLING_BASE_TREE)).toEqual([]);
   });
 
-  test('non-.ts and .d.ts files in a conventioned directory are never flagged', () => {
+  test('non-source and .d.ts files in a conventioned directory are never flagged', () => {
     const baseTree = [
       'scripts/checks/aaa.check.ts',
       'scripts/verify.aaa.test.ts',
@@ -123,6 +135,23 @@ describe('findUnpairedNewSourceFiles — no decidable convention never flags', (
     expect(findUnpairedNewSourceFiles(mixed, mixed, baseTree)).toEqual([
       'scripts/checks/unpaired.check.ts',
     ]);
+  });
+});
+
+describe('findUnpairedNewSourceFiles — every JS and TS extension', () => {
+  test.each(['cjs', 'mjs', 'js', 'jsx', 'tsx', 'mts', 'cts'])('a new .%s file is flagged without a test only', (ext) => {
+    const file = `dirX/bar.${ext}`;
+    const unpaired = (touched: string[]) => findUnpairedNewSourceFiles([file], [file, ...touched], SIBLING_BASE_TREE);
+    expect(unpaired([])).toEqual([file]);
+    expect(unpaired(['dirX/tests/bar.test.ts'])).toEqual([]);
+    expect(unpaired(['dirX/bar.test.ts'])).toEqual([]);
+    expect(unpaired([`dirX/bar.test.${ext}`])).toEqual([]);
+    expect(unpaired([`dirX/other.test.${ext}`])).toEqual([file]);
+  });
+
+  test('a new test or type declaration of any flavour is never flagged', () => {
+    const files = ['dirX/new.test.mjs', 'dirX/new.test.tsx', 'dirX/new.d.mts', 'dirX/new.d.cts'];
+    expect(findUnpairedNewSourceFiles(files, files, SIBLING_BASE_TREE)).toEqual([]);
   });
 });
 

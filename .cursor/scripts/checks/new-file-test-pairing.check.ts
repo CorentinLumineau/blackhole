@@ -1,6 +1,6 @@
 import * as path from 'path';
 import { read, type CheckResult } from './check-utils.ts';
-import { findMissingGateMarkers } from '../lib/check-common.ts';
+import { findMissingGateMarkers, isSourceFile, JS_TS_EXTENSIONS } from '../lib/check-common.ts';
 
 // Review-time mechanical backstop for "new file, no test, weak rationalization accepted": gives
 // the reviewer a computable fact for whether a newly-added file has a decidable test-pairing
@@ -31,7 +31,8 @@ export interface TestPairingConvention {
 
 const isTestFile = (p: string): boolean => p.endsWith('.test.ts');
 
-const isSourceFile = (p: string): boolean => p.endsWith('.ts') && !p.endsWith('.d.ts') && !isTestFile(p);
+// A test written in another JS or TS flavour (`foo.test.mjs`) pairs its source as `foo.test.ts` does.
+const asTsTestPath = (p: string): string => p.replace(/\.test\.[cm]?[jt]sx?$/, '.test.ts');
 
 // Cross-directory stem: everything before the FIRST '.' in the basename. Strips a compound
 // extension wholesale (`foo.check.ts` -> `foo`) so a directory-move convention like this repo's
@@ -40,12 +41,12 @@ const isSourceFile = (p: string): boolean => p.endsWith('.ts') && !p.endsWith('.
 // itself.
 const crossDirStem = (p: string): string => path.basename(p).split('.')[0];
 
-// Co-located stem: only the trailing '.ts' is stripped, so a compound extension like `.check.ts`
+// Co-located stem: only the last extension is stripped, so a compound extension like `.check.ts`
 // is preserved (`foo.check.ts` -> `foo.check`) — this is what lets the co-located fallback below
 // resolve `foo.check.ts` <-> `foo.check.test.ts` (this repo's own accepted legacy exception,
 // `pareto-filing-gate.check.ts` <-> `pareto-filing-gate.check.test.ts`) without needing to know
 // about that specific pair in advance.
-const colocatedStem = (p: string): string => path.basename(p).replace(/\.ts$/, '');
+const colocatedStem = (p: string): string => path.parse(p).name;
 
 const toPosix = (p: string): string => p.split(path.sep).join('/');
 
@@ -71,6 +72,8 @@ export const deriveTestPairingConvention = (
   sourceDir: string,
   baseTreeFiles: string[],
 ): TestPairingConvention | null => {
+  // `.ts` only: `foo.ts` and `foo.js` with one test would count as two pairs, and script names in a
+  // folder without tests match tests elsewhere by chance.
   const sourceFiles = baseTreeFiles.filter((f) => path.dirname(toPosix(f)) === sourceDir && isSourceFile(f));
   const testFiles = baseTreeFiles.filter(isTestFile);
 
@@ -121,19 +124,19 @@ export const coLocatedTestPath = (sourceFile: string): string =>
 // PR-scoped detector: which newly-added source files have a decidable test-pairing convention in
 // this repo (derived from `baseTreeFiles`) and no test at the derived or co-located path in
 // `touchedFiles`. Never flags a file whose directory has no decidable convention, and never
-// treats a newly-added test file or non-`.ts` / `.d.ts` file as an unpaired source.
+// treats a newly-added test, a type declaration or a file that is not JS or TS as an unpaired source.
 export const findUnpairedNewSourceFiles = (
   addedFiles: string[],
   touchedFiles: string[],
   baseTreeFiles: string[],
 ): string[] => {
-  const touchedSet = new Set(touchedFiles.map(toPosix));
+  const touchedSet = new Set(touchedFiles.map((f) => asTsTestPath(toPosix(f))));
   const conventionCache = new Map<string, TestPairingConvention | null>();
   const unpaired: string[] = [];
 
   for (const added of addedFiles) {
     const addedPosix = toPosix(added);
-    if (!isSourceFile(addedPosix)) continue;
+    if (!isSourceFile(addedPosix, JS_TS_EXTENSIONS)) continue;
 
     const dir = path.dirname(addedPosix);
     if (!conventionCache.has(dir)) conventionCache.set(dir, deriveTestPairingConvention(dir, baseTreeFiles));

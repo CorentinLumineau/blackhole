@@ -2,6 +2,7 @@ import * as fs from 'fs';
 import * as path from 'path';
 import { root, type CheckResult } from './check-utils.ts';
 import { QUEUE_STATUSES, QUEUE_NOTES, HUNT_KINDS, PLATFORM_TARGETS } from '../lib/build/facts.ts';
+import { isSourceFile } from '../lib/check-common.ts';
 import { walkFilesAbs } from '../lib/fs.ts';
 import { SEVERITIES } from '../lib/worker-json/constants.ts';
 
@@ -158,7 +159,7 @@ const scanSrcMd = (extractor: (content: string) => string[]): string[] =>
 // for extractPlatformTargets' own test coverage — those are not real declarations to check.
 const scanScriptsTs = (extractor: (content: string) => string[]): string[] =>
   walkFilesAbs(scriptsDir)
-    .filter((f) => f.endsWith('.ts') && !f.endsWith('.test.ts'))
+    .filter((f) => isSourceFile(f))
     .flatMap((f) => extractor(readAll(f)));
 
 export type VocabSpec = {
