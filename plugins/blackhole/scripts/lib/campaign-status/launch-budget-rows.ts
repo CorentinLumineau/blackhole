@@ -1,4 +1,4 @@
-import { adjustPacing, type CatchupConfig, type Pacing } from '../catchup.ts';
+import { adjustPacing, MIN_FIT_GAP_PCT, type CatchupConfig, type Pacing } from '../catchup.ts';
 import { FIVE_HOUR_MINUTES, WEEK_HOURS } from '../pace-floor.ts';
 import { capWorkersByRoute } from '../run-context.ts';
 import { DEFAULT_USAGE_BUDGET, type UsageBudgetConfig } from '../usage-budget.ts';
@@ -10,10 +10,11 @@ import type { BudgetPanel, GateOption, LaunchRow } from './types.ts';
 
 /** The catchup launch inputs (ADR-054 C2): the effective preset after the invocation's overrides, the
  * effective floor (null when usage is unreadable), the pace reading and the floor budget the Budget
- * row judges by; or the invalid-block message, shown on the Pacing row instead of a throw. */
+ * row judges by; or the invalid-block message, shown on the Pacing row instead of a throw. `pinned` marks
+ * a floor the owner set, as for `workersAtFloor`. */
 export type CatchupInput =
   | { invalid: string }
-  | { preset: CatchupConfig; floorPct: number | null; pacing: Pacing; budget: UsageBudgetConfig; overridden?: string[]; parallelMax?: number | null };
+  | { preset: CatchupConfig; floorPct: number | null; pacing: Pacing; budget: UsageBudgetConfig; overridden?: string[]; parallelMax?: number | null; pinned?: boolean };
 
 const pct = (x: number): string => `${Number(x.toFixed(2))}%`;
 /** The `usage_budget` the rows show: the resolved one, or the defaults when it is invalid (then `invalid` says why). */
@@ -32,9 +33,9 @@ const NO_LIMIT_OPTIONS: GateOption[] = [
   { label: 'Run with no limit', description: 'Leave usage_budget as it is: workers run up to parallel_max whatever the usage; recorded as your decision.' },
 ];
 
-type BudgetState = { b: BudgetPanel; settings: UsageBudgetConfig; invalid: string | null; workers: number; parallelMax: number; catchup: boolean; catchupCap: number | null };
+type BudgetState = { b: BudgetPanel; settings: UsageBudgetConfig; invalid: string | null; workers: number; parallelMax: number; catchup: boolean; catchupCap: number | null; pinned: boolean };
 
-function budgetConsequence({ b, settings, invalid, workers, parallelMax, catchup, catchupCap }: BudgetState): string {
+function budgetConsequence({ b, settings, invalid, workers, parallelMax, catchup, catchupCap, pinned }: BudgetState): string {
   if (catchup && (!b.probed || b.verdict === 'unavailable' || b.verdict === null || b.verdict === 'SKIP' || b.weekly_pct === null)) {
     return 'Usage unreadable: the catchup skips and spawns nothing (fail-closed).';
   }
@@ -61,7 +62,9 @@ function budgetConsequence({ b, settings, invalid, workers, parallelMax, catchup
     case 'NO-NEW-STARTS':
       return 'No new chain starts this week; in-flight chains finish.';
     case 'STOP-CAMPAIGN':
-      return `The campaign drains and stops: weekly usage is at or past ${t.stop_campaign_at}%.`;
+      return b.weekly_pct !== null && b.weekly_pct < t.stop_campaign_at
+        ? `The campaign drains and stops: weekly usage is ${pct(b.weekly_pct)} and no worker fits under the ${pinned ? 'pinned ' : ''}${pct(t.stop_campaign_at)} line.`
+        : `The campaign drains and stops: weekly usage is at or past ${t.stop_campaign_at}%.`;
     case 'PACE-WAIT':
       return catchup
         ? 'Autoscaled to 0 now: waits until a worker fits both pace lines, then scales to the smaller gap.'
@@ -85,7 +88,7 @@ function forecastText(b: BudgetPanel, stopAt: number): string {
 }
 
 /** The Budget row, from the status page's panel plus the thresholds `config.json` sets. */
-export function budgetRow(b: BudgetPanel, config: Record<string, unknown>, floorBudget?: UsageBudgetConfig, catchupCap: number | null = null, workerCap: number | null = null): LaunchRow {
+export function budgetRow(b: BudgetPanel, config: Record<string, unknown>, floorBudget?: UsageBudgetConfig, catchupCap: number | null = null, workerCap: number | null = null, pinned = false): LaunchRow {
   const catchup = floorBudget !== undefined;
   const { settings, invalid } = floorBudget ? { settings: floorBudget, invalid: null } : rowSettings(config);
   const { workers: parallelMax, note: capNote } = cappedParallelMax(config, workerCap);
@@ -122,9 +125,16 @@ export function budgetRow(b: BudgetPanel, config: Record<string, unknown>, floor
     ...(target_at_reset === null ? [] : [`target ${target_at_reset}% at weekly reset`]),
     ...(b.probed ? [forecastText(b, stop_campaign_at)] : []),
   ].filter(Boolean);
-  const consequence = budgetConsequence({ b, settings, invalid, workers, parallelMax, catchup, catchupCap });
+  const consequence = budgetConsequence({ b, settings, invalid, workers, parallelMax, catchup, catchupCap, pinned });
   const options = noLimit(b, invalid, settings, catchup) ? { options: NO_LIMIT_OPTIONS } : {};
   return { key: 'budget', label: 'Budget', header: 'Budget', value: parts.join(' · '), consequence, adjustable: true, ...options };
+}
+
+/** What a catchup does under a pinned weekly line, by the room `workersAtFloor` asks for. The line never rises, so only the five-hour one is worth a wait. */
+function pinnedConsequence(line: string, weekGap: number, fiveGap: number | null, noSpawnAt: number): string {
+  if (weekGap < MIN_FIT_GAP_PCT) return `The catchup stops at the pinned ${line} line: no worker fits under it, and it never rises.`;
+  if (fiveGap !== null && fiveGap < MIN_FIT_GAP_PCT) return `Usage leaves no room under the five-hour line: the catchup waits for that one, then stops at the pinned ${line} line.`;
+  return `Spends up to ${Number(weekGap.toFixed(2))} weekly points on backlog work, then stops at the pinned ${line} line; 5h spawns stop at ${noSpawnAt}%.`;
 }
 
 const PACING_BASE = { key: 'pacing' as const, label: 'Pacing', header: 'Pacing', adjustable: true };
@@ -165,8 +175,10 @@ export function pacingRow(input: CatchupInput): LaunchRow {
     `override: ${input.overridden?.length ? input.overridden.join(', ') : 'none'}`,
   ].join(' · ');
   const fits = shortfall > 0 && (!hasFive || (pacing.five_hour_gap_pct as number) > 0);
-  const consequence = fits
-    ? `Spends up to ${Number(shortfall.toFixed(2))} weekly points on backlog work, then waits at the line; 5h spawns stop at ${preset.five_hour.no_spawn_at}%.`
-    : 'Usage is at or above a line: the catchup spawns nothing now and waits for the line to rise.';
+  const consequence = input.pinned
+    ? pinnedConsequence(pct(floorPct), shortfall, pacing.five_hour_gap_pct, preset.five_hour.no_spawn_at)
+    : fits
+      ? `Spends up to ${Number(shortfall.toFixed(2))} weekly points on backlog work, then waits at the line; 5h spawns stop at ${preset.five_hour.no_spawn_at}%.`
+      : 'Usage is at or above a line: the catchup spawns nothing now and waits for the line to rise.';
   return { ...PACING_BASE, value, consequence };
 }

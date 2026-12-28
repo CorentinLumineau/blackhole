@@ -1,9 +1,9 @@
 import { describe, expect, test } from 'bun:test';
-import { DEFAULT_CATCHUP, floorBudget } from '../catchup.ts';
+import { DEFAULT_CATCHUP, floorBudget, readPacing } from '../catchup.ts';
 import type { RateLimits } from '../rate-limit-cache.ts';
 import { DEFAULT_USAGE_BUDGET } from '../usage-budget.ts';
 import { buildBudgetPanel, NOT_PROBED } from './budget.ts';
-import { budgetRow } from './launch-budget-rows.ts';
+import { budgetRow, pacingRow } from './launch-budget-rows.ts';
 import { gateCards, MAX_CONSEQUENCE_CHARS } from './launch-summary.ts';
 import type { BudgetPanel } from './types.ts';
 
@@ -193,5 +193,35 @@ describe('the Budget row without a usage limit', () => {
       expect(risingPanel.verdict).toBe('PACE-WAIT');
       expect(budgetRow(risingPanel, config, budget).value).toStartWith('PACE-WAIT ·');
     }
+  });
+
+  test('STOP-CAMPAIGN below the line says that no worker fits under it', () => {
+    const stopped = (weekly: number): BudgetPanel => ({ ...NOT_PROBED, probed: true, reason: null, verdict: 'STOP-CAMPAIGN', workers_allowed: 0, weekly_pct: weekly, windows: ['seven_day'] });
+    const budget = floorBudget(DEFAULT_USAGE_BUDGET, DEFAULT_CATCHUP, 40);
+    const text = (weekly: number, pinned?: boolean) => budgetRow(stopped(weekly), {}, budget, null, null, pinned).consequence;
+    expect(text(39.5, true)).toBe('The campaign drains and stops: weekly usage is 39.5% and no worker fits under the pinned 40% line.');
+    expect(text(39.5)).toBe('The campaign drains and stops: weekly usage is 39.5% and no worker fits under the 40% line.');
+    expect(text(40, true)).toBe('The campaign drains and stops: weekly usage is at or past 40%.');
+  });
+});
+
+describe('the Pacing row of a catchup', () => {
+  test('a pinned floor makes the Pacing row stop at the line, never wait for it to rise', () => {
+    const consequence = (weekly: number, fiveHour: number | null, pinned: boolean) => {
+      const windows = [
+        { name: 'seven_day', used_pct: weekly, resets_at: NOW + 100 * HOUR },
+        ...(fiveHour === null ? [] : [{ name: 'five_hour', used_pct: fiveHour, resets_at: NOW + HOUR }]),
+      ];
+      const report = { plan: 'max', windows, extra_usage: null, source: 'usage-file', provider: 'usage-file', read_at: NOW, reason: null } as Parameters<typeof readPacing>[0];
+      return pacingRow({ preset: DEFAULT_CATCHUP, floorPct: 40, pacing: readPacing(report, DEFAULT_CATCHUP, NOW), budget: floorBudget(DEFAULT_USAGE_BUDGET, DEFAULT_CATCHUP, 40), pinned }).consequence;
+    };
+    const stops = 'The catchup stops at the pinned 40% line: no worker fits under it, and it never rises.';
+    for (const weekly of [39.5, 40, 45]) expect(consequence(weekly, null, true)).toBe(stops);
+    expect(consequence(40, 100, true)).toBe(stops);
+    expect(consequence(30, null, true)).toContain('Spends up to 10 weekly points on backlog work, then stops at the pinned 40% line');
+    expect(consequence(30, 100, true)).toBe('Usage leaves no room under the five-hour line: the catchup waits for that one, then stops at the pinned 40% line.');
+    for (const five of [null, 100]) expect(consequence(30, five, true).length).toBeLessThanOrEqual(MAX_CONSEQUENCE_CHARS);
+    expect(consequence(40, null, false)).toContain('waits for the line to rise');
+    expect(consequence(39.5, null, false)).toContain('then waits at the line');
   });
 });
