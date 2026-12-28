@@ -136,7 +136,7 @@ if (args.includes('DELETE')) {
   require('fs').writeFileSync(file, JSON.stringify(queue));
 }
 const issue = { number: 12, title: 'x', body: '', state: 'open', labels: [{ name: 'in-progress:${lane}' }], assignees: [], updated_at: '2026-12-01T00:00:00Z' };
-console.log(JSON.stringify(/(^| )user( |$)/.test(args) ? { login: 'me' } : args.includes('labels') ? [] : issue));`,
+console.log(JSON.stringify(/(^| )user( |$)/.test(args) ? { login: 'me' } : args.includes('labels') || args.includes('comments') ? [] : issue));`,
     );
     const r = await run(['--campaign-dir', campaign, '--split', '12', ...extra], { PATH: prependPath(bin) });
     expect(r.stderr).toBe('');
