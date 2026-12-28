@@ -77,13 +77,9 @@ export const validateAgentToolPolicyFrontmatter = (
 ): string[] => {
   const errors: string[] = [];
 
-  if (/^tools:/m.test(fmBody)) {
-    errors.push(`${file}: has tools: allowlist (use deny-list only)`);
-  }
-
-  if (expected === undefined) {
-    errors.push(`${file}: no row in agents.check.ts AGENT_TOOL_POLICY_DENY_MATRIX`);
-  } else if (expected === null) {
+  if (/^tools:/m.test(fmBody)) errors.push(`${file}: has tools: allowlist (use deny-list only)`);
+  if (expected === undefined) errors.push(`${file}: no row in agents.check.ts AGENT_TOOL_POLICY_DENY_MATRIX`);
+  else if (expected === null) {
     // implementer: disallowedTools must be absent (full access by design — AGENT_TOOL_POLICY_DENY_MATRIX is the SSOT)
     if (/^disallowedTools:/m.test(fmBody)) {
       errors.push(`${file}: must NOT have disallowedTools (implementer requires full tool access)`);
