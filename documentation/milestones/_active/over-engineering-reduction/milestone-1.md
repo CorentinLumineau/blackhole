@@ -118,6 +118,21 @@ needs at least one readable stop since the oldest counted landing: without a sto
 **Prose added: 1 line net.** One sentence joins the last line of step 0 in `phase-loop.md` (line 66), because § Merge protocol is
 at its cap of 267 lines (`lib/build/content-gate-facts.ts:37`). One table row goes to `blackhole-state.md` (513 of 606 lines).
 
+### Known differences from today's procedure
+
+The review of pull request A found these. Each shows as `stricter` in the log. Decide each one before M5.
+
+| Case | `land` | Today | To do |
+|------|--------|-------|-------|
+| Stacked merge into the parent, with no `merge_after` on it | waits (gate 1) | merges | T5: add `stackedInto` to the input. When it is the parent's branch, ignore the stack edge and a `depends_on` that names the parent. Holds and `merge_after` still count |
+| Review carried over by a stack repair | waits (gate 2) | keeps the verdict | Before M5: write the new head into `last_review.head_sha` together with the note |
+| External approval with no campaign review | waits (gate 2) | merges | Before M5: the scheduler plans a review for it. Accepting the label instead is the owner's decision |
+| Refusal label older than the head | waits (gate 3) | merges | Decide before M5 |
+| Unrelated CI fix ahead, open `depends_on`, `blocked` for another reason | waits (gate 1) | merges | Decide before M5 which of them stay merge conditions |
+
+T5 also tests that the composed list holds every gate of `GATE_ORDER`, without `hold` in `leave-open` and without `target` outside
+`gated-batch`: the engine answers `merge` for whatever list it is given.
+
 ## Codebase Conventions
 
 | Touchpoint | Pattern to follow | Source | V-code |
