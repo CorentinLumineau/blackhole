@@ -42,7 +42,7 @@ const INTERNAL_TYPES = new Set(['perf', 'refactor', 'docs', 'chore', 'test', 'te
 
 const JARGON: readonly RegExp[] = [
   /#\d+/,
-  /\bV-[A-Z]+-\d+/,
+  /\bV-[A-Z][A-Z0-9-]*-\d+/,
   /\bADR-\d+/i,
   /`/,
   /\/pull\//,
