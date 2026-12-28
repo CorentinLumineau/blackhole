@@ -68,6 +68,16 @@ describe('evaluateSpike', () => {
     ]);
     expect(run(side(CLEAN_BASELINE, 4), side(PLUGIN_STREAM, undefined)).reasons).toEqual(['baseline-exit-4', 'claude-exit-missing']);
   });
+
+  test('fails with plugin-stream-unparsable when the plugin stream has a malformed JSON line', () => {
+    const malformed = `${hookResponse('SessionStart')}\n{TRUNCATED_INIT_WITH_MCP\n${result()}`;
+    expect(run(side(CLEAN_BASELINE), side(malformed))).toEqual({ pass: false, reasons: ['plugin-stream-unparsable'] });
+  });
+
+  test('fails with plugin-stream-unparsable when the plugin stream is truncated before a result event', () => {
+    const truncated = hookResponse('SessionStart');
+    expect(run(side(CLEAN_BASELINE), side(truncated))).toEqual({ pass: false, reasons: ['plugin-stream-unparsable'] });
+  });
 });
 
 describe('spikePrintCommand', () => {
