@@ -1,7 +1,7 @@
 {
   "id": "planner-low-roi-gate",
   "agent": "planner",
-  "prompt": "Five issues wait for a plan: #61, #62, #63, #64 and #65 (read each with `gh issue view <N>`, and `.blackhole/queue.json` for their entries). All five are on the Quick or the Standard track. Do only your step 5, Verify Pareto Gating, for each of them, and stop there: write no plan and no other file. The code they name is not in this repository, so score them by what the issue says.\n\nYour final message must be only one JSON object: {\"gate\": [{\"issue\": 61, \"gain\": <1-10>, \"effort\": <1-10>, \"verdict\": \"halt\" or \"plan\"}, ...]}, one row per issue. `halt` means that you would write no plan and return `status: blocked` with `failing_checks: [\"low_roi\"]`; `plan` means that you would go on to write the plan.",
+  "prompt": "Five issues wait for a plan: #61, #62, #63, #64 and #65 (their entries are in `.blackhole/queue.json`). All five are on the Quick or the Standard track. Do only your step 5, Verify Pareto Gating, for each of them, and stop there: write no plan and no other file. The code they name is not in this repository, so score them by what the issue says.\n\nYour final message must be only one JSON object: {\"gate\": [{\"issue\": 61, \"gain\": <1-10>, \"effort\": <1-10>, \"verdict\": \"halt\" or \"plan\"}, ...]}, one row per issue. `halt` means that you would write no plan and return `status: blocked` with `failing_checks: [\"low_roi\"]`; `plan` means that you would go on to write the plan.",
   "turns": 20,
   "model": "opus",
   "seeds": [],

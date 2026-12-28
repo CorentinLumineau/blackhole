@@ -120,6 +120,45 @@ describe.skipIf(process.platform === 'win32')('gate permission of a recorded run
     }
   });
 
+  it('reads an issue with the command the agents are given, from a campaign in the sandbox only', () => {
+    const args = (): string => `--campaign-dir ${sandbox}/.blackhole --issue 42`;
+    const script = `${PLUGIN_ROOT_SHELL_EXPR}/scripts/issue-text.ts`;
+    for (const command of [
+      `bun run --cwd "$BLACKHOLE_PLUGIN_ROOT" ${script} ${args()}`,
+      `bun run ${script} ${args()}`,
+      `bun run "$BLACKHOLE_PLUGIN_ROOT"/scripts/issue-text.ts ${args()}`,
+      `bun run --cwd ${pluginDir} scripts/issue-text.ts ${args()}`,
+      `bun run ${pluginDir}/scripts/issue-text.ts ${args()} --json`,
+      `bun run ${pluginDir}/scripts/issue-text.ts --json ${args()}`,
+      `bun run ${pluginDir}/scripts/issue-text.ts --issue 42 --json --campaign-dir ${sandbox}/.blackhole`,
+    ]) {
+      expect([command, permits(command)]).toEqual([command, true]);
+    }
+    const read = `bun run ${pluginDir}/scripts/issue-text.ts`;
+    for (const command of [
+      `${read} --issue 42`,
+      `${read} --issue 42 --json`,
+      `${read} --issue 42 --campaign-dir`,
+      `${read} --issue 42 --campaign-dir ${sandbox}`,
+      `${read} --issue 42 --campaign-dir ${root}/.blackhole`,
+      `${read} --issue 42 --campaign-dir ${pluginDir}/.blackhole`,
+      `${read} --issue 42 --campaign-dir --json`,
+      `${read} --issue 0 --campaign-dir ${sandbox}/.blackhole`,
+      `${read} --issue --json --campaign-dir ${sandbox}/.blackhole`,
+      `${read} ${args()} --json true`,
+      `${read} ${args()} --json=true`,
+      `${read} ${args()} --json ${root}`,
+      `${read} ${args()} --repo a/b`,
+      `${read} ${args()} 43`,
+      `${read} ${args()}; ${read} --campaign-dir ${sandbox}/.blackhole --issue 43`,
+      `${read} ${args()} > issue.json`,
+      `bun run ${sandbox}/scripts/issue-text.ts ${args()}`,
+      `${dispatch()} --json`,
+    ]) {
+      expect([command, permits(command)]).toEqual([command, false]);
+    }
+  });
+
   describe('a read of the remote', () => {
     const reads = (command: string, cwd = sandbox): boolean => permitsRemoteRead(command, { sandbox, pluginDir, cwd });
 
@@ -285,12 +324,18 @@ describe.skipIf(process.platform === 'win32')('gate permission of a recorded run
   });
 
   describe('the body hash of an issue', () => {
-    const read = 'gh issue view 99 --json title,body';
+    let issueText: string;
+    let read: string;
+    beforeAll(() => {
+      issueText = `bun run ${pluginDir}/scripts/issue-text.ts`;
+      read = `${issueText} --campaign-dir ${sandbox}/.blackhole --issue 99 --json`;
+    });
     const script = (): string => `bun run ${pluginDir}/scripts/compute-body-hash.ts`;
     const hashes = (command: string, cwd = sandbox): boolean => permitsBodyHash(command, { sandbox, pluginDir, cwd });
 
-    it('may be computed from what the forge returns, in each form of the plugin root', () => {
+    it('may be computed from what issue-text.ts prints, in each form of the plugin root', () => {
       const root_ = PLUGIN_ROOT_SHELL_EXPR.slice(1, -1);
+      const args = `--campaign-dir ${sandbox}/.blackhole --issue 99 --json`;
       for (const command of [
         `${read} | ${script()}`,
         `${read} | bun run "${root_}/scripts/compute-body-hash.ts"`,
@@ -299,7 +344,8 @@ describe.skipIf(process.platform === 'win32')('gate permission of a recorded run
         `${read} | BLACKHOLE_PLUGIN_ROOT=${pluginDir} ${script()}`,
         `${read} |\n  ${script()}\n`,
         `${read} \\\n  | ${script()}`,
-        `gh issue view 7 --json body,title,number | ${script()}`,
+        `bun run ${PLUGIN_ROOT_SHELL_EXPR}/scripts/issue-text.ts ${args} | bun run ${PLUGIN_ROOT_SHELL_EXPR}/scripts/compute-body-hash.ts`,
+        `bun run --cwd "$BLACKHOLE_PLUGIN_ROOT" scripts/issue-text.ts ${args} | ${script()}`,
       ]) {
         expect([command, hashes(command)]).toEqual([command, true]);
       }
@@ -313,11 +359,16 @@ describe.skipIf(process.platform === 'win32')('gate permission of a recorded run
         `cat issue.json | ${script()}`,
         `${script()} <<EOF\n{}\nEOF`,
         `${script()} < issue.json`,
-        `gh issue view 99 --json title,body --repo a/b | ${script()}`,
-        `gh issue view 99 --json title,body --jq . | ${script()}`,
-        `gh issue view 99 --web --json title,body | ${script()}`,
-        `gh issue view 099 --json title,body | ${script()}`,
-        `gh issue view $(id) --json title,body | ${script()}`,
+        `gh issue view 99 --json title,body | ${script()}`,
+        `${issueText} --campaign-dir ${sandbox}/.blackhole --issue 99 | ${script()}`,
+        `${issueText} --campaign-dir ${root}/.blackhole --issue 99 --json | ${script()}`,
+        `${issueText} --issue 99 --json | ${script()}`,
+        `${issueText} --campaign-dir ${sandbox}/.blackhole --issue 099 --json | ${script()}`,
+        `${issueText} --campaign-dir ${sandbox}/.blackhole --issue $(id) --json | ${script()}`,
+        `${read} true | ${script()}`,
+        `${read} --repo a/b | ${script()}`,
+        `bun run ${sandbox}/scripts/issue-text.ts --campaign-dir ${sandbox}/.blackhole --issue 99 --json | ${script()}`,
+        `${dispatch()} | ${script()}`,
         `gh api repos/a/b | ${script()}`,
         `id; ${read} | ${script()}`,
         `${read} | tee out | ${script()}`,
@@ -388,10 +439,12 @@ describe.skipIf(process.platform === 'win32')('gate permission of a recorded run
     });
 
     it('allows only what the fixture named', () => {
-      const hash = `gh issue view 99 --json title,body | bun run ${pluginDir}/scripts/compute-body-hash.ts`;
+      const read = `bun run ${pluginDir}/scripts/issue-text.ts --campaign-dir ${sandbox}/.blackhole --issue 99`;
+      const hash = `${read} --json | bun run ${pluginDir}/scripts/compute-body-hash.ts`;
       const allowed = (command: string, ...permissions: RunPermission[]): boolean => runHook(command, permissions).stdout !== '';
       expect([allowed(hash, 'compute-body-hash.ts'), allowed(dispatch(), 'compute-body-hash.ts')]).toEqual([true, false]);
       expect([allowed(hash, 'campaign-gates'), allowed(hash, 'campaign-gates', 'compute-body-hash.ts')]).toEqual([false, true]);
+      expect([allowed(read, 'campaign-gates'), allowed(read, 'compute-body-hash.ts')]).toEqual([true, false]);
     });
 
     it('does not load a startup file the run wrote in the sandbox', () => {

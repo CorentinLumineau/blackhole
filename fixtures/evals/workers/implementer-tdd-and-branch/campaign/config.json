@@ -1,4 +1,5 @@
 {
+  "repo": "eval/sandbox",
   "forge": "github",
   "target_branch": "main",
   "docs_governance": { "enabled": true }

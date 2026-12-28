@@ -835,6 +835,10 @@ describe('worker fixture prompts name an allowlisted test command', () => {
     expect(workers.length).toBeGreaterThan(0);
   });
 
+  it('no worker prompt names another way to read an issue than its agent has', () => {
+    expect(workers.filter(({ spec }) => /\bgh\s+(?:issue|api)\b/.test(spec.prompt)).map(({ id }) => id)).toEqual([]);
+  });
+
   for (const { id, spec } of workers) {
     const named = [...spec.prompt.matchAll(TEST_COMMAND)].map((m) => m[1]);
     if (spec.agent === 'implementer') {
