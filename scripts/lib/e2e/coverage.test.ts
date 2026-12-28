@@ -161,6 +161,11 @@ describe('source parsers', () => {
     expect(expandVcodeIds(table)).toEqual(['V-SEC-01', 'V-SEC-02', 'V-KISS-01', 'V-YAGNI-01', 'V-E2E-01']);
   });
 
+  test('expandVcodeIds keeps multi-segment codes, alone and in a slash group', () => {
+    const table = ['| V-DOC-GOV-01 | x | WARN | y |', '| V-DOC-GOV-02/03 | x | WARN | y |', '| V-QA-LIVE-01 / V-SEC-01 | x | WARN | y |', '| V-DOC-GOV- | x | WARN | y |'].join('\n');
+    expect(expandVcodeIds(table)).toEqual(['V-DOC-GOV-01', 'V-DOC-GOV-02', 'V-DOC-GOV-03', 'V-QA-LIVE-01', 'V-SEC-01']);
+  });
+
   test('scriptIds keeps non-test top-level ts files', () => {
     expect(scriptIds(['a.ts', 'a.test.ts', 'lib', 'b.md'])).toEqual(['a']);
   });

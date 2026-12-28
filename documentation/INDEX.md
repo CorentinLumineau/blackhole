@@ -460,6 +460,7 @@
 | plans/plan-kaizen-detect-monorepo-sh-go-work-parser-emits-go-comments-and-double-quotes-as.md | The go.work reader drops comments and quotes from package paths | plan | archived | on issue-close #3896 |
 | plans/plan-kaizen-doc-health-verify-passes-a-documentation-index-whose-rows-are-out-of-orde.md | [Kaizen] doc-health: verify passes a documentation index whose rows are out of order | plan | archived | on issue-close #2825 |
 | plans/plan-kaizen-e2e-live-refuse-an-unknown-flag-before-a-paid-run.md | [Kaizen] e2e-live: refuse an unknown flag before a paid run | plan | archived | on issue-close #2802 |
+| plans/plan-kaizen-expandcodecell-drops-multi-hyphen-v-codes-v-doc-gov-v-qa-live-01-from-e2e.md | [Kaizen] expandCodeCell drops multi-hyphen V-codes (V-DOC-GOV-*, V-QA-LIVE-01) from E2E coverage inventory | plan | archived | on issue-close #3822 |
 | plans/plan-kaizen-extract-bounded-stream-collector-and-kill-timeout-helpers-out-of-124-line.md | [Kaizen] Extract bounded stream collector and kill-timeout helpers out of 124-line runGhAsync | plan | archived | on issue-close #3355 |
 | plans/plan-kaizen-extract-budget-and-catchup-pacing-row-builders-out-of-479-line-launch-sum.md | [Kaizen] Extract budget and catchup pacing row builders out of 479-line launch-summary.ts | plan | archived | on issue-close #3351 |
 | plans/plan-kaizen-extract-os-process-table-inspection-and-bounded-execution-helpers-out-of.md | [Kaizen] Extract OS process-table inspection and bounded execution helpers out of 414-line scripts/lib/test-ci.ts | plan | archived | on issue-close #3318 |
@@ -963,6 +964,7 @@
 | reviews/review-kaizen-decompose-830-line-e2e-fake-forge-into-argv-porcelain-and-route-modules.md | Review artifact for issue #3369 (LGTM) | review | current | on file change |
 | reviews/review-kaizen-detect-doc-schema-sh-frontmatter-mode-misclassifies-body-horizontal-rules.md | Review artifact for issue #3895 (LGTM) | review | current | on file change |
 | reviews/review-kaizen-detect-monorepo-sh-go-work-parser-emits-go-comments-and-double-quotes-as.md | Review artifact for issue #3896 (LGTM) | review | current | on file change |
+| reviews/review-kaizen-expandcodecell-drops-multi-hyphen-v-codes-v-doc-gov-v-qa-live-01-from-e2e.md | Review artifact for issue #3822 (LGTM) | review | current | on file change |
 | reviews/review-kaizen-extract-bounded-stream-collector-and-kill-timeout-helpers-out-of-124-line.md | Review artifact for issue #3355 (LGTM) | review | current | on file change |
 | reviews/review-kaizen-extract-budget-and-catchup-pacing-row-builders-out-of-479-line-launch-sum.md | Review artifact for issue #3351 (LGTM) | review | current | on file change |
 | reviews/review-kaizen-extract-os-process-table-inspection-and-bounded-execution-helpers-out-of.md | Review artifact for issue #3318 (LGTM) | review | current | on file change |
