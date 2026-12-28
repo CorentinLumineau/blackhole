@@ -68,8 +68,6 @@ describe('parseSectionLineCounts (markdown default)', () => {
     expect(parseSectionLineCounts('no headers here\njust prose')).toEqual({});
   });
 
-  // Issue #3874: duplicate headings under different parents (or repeated in the same file) must
-  // not overwrite an earlier section's LOC count, which would silently bypass V-CONTENTGATE-01/02.
   test('preserves duplicate headings by disambiguating later occurrences with 1-based line numbers', () => {
     const content = [
       '## A',
@@ -105,6 +103,13 @@ describe('parseSectionLineCounts (markdown default)', () => {
     expect(warnings).toHaveLength(1);
     expect(warnings[0]).toContain('### Rules');
     expect(warnings[0]).toContain('201/220 LOC');
+  });
+
+  test('a heading that already reads like a suffixed key keeps its count', () => {
+    const content = ['## A (line 204)', ...Array.from({ length: 200 }, () => 'x'), '## A', 'y', '## A', 'z'].join('\n');
+    const sections = parseSectionLineCounts(content);
+    expect(sections).toEqual({ '## A (line 204)': 201, '## A': 2, '## A (line 204) (line 204)': 2 });
+    expect(findContentGateViolations('some/file.md', sections, 205, { maxSectionLoc: 186, maxFileLoc: 1000 })).toHaveLength(1);
   });
 
   test('disambiguates three or more identical headings and reports violations on later duplicates', () => {

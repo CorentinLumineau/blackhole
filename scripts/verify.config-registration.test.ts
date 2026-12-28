@@ -3,6 +3,7 @@ import * as fs from 'fs';
 import * as path from 'path';
 import {
   checkConfigRegistration,
+  collectEmptyObjectKeys,
   findUnregisteredConfigKeys,
   flattenConfigKeys,
   isConfigTracked,
@@ -77,6 +78,15 @@ describe('findUnregisteredConfigKeys (V-CONFIG-02)', () => {
       'stray_block',
       'parent.empty_child',
     ]);
+  });
+
+  test('an empty block is registered when the template lists a key under it, a scalar there is not', () => {
+    const templateKeys = parseConfigTemplateKeys(TEMPLATE_SNIPPET);
+    const find = (config: Record<string, unknown>) =>
+      findUnregisteredConfigKeys(flattenConfigKeys(config), templateKeys, [], collectEmptyObjectKeys(config));
+    expect(find({ docs_governance: {} })).toEqual([]);
+    expect(find({ docs_governance: true })).toEqual(['docs_governance']);
+    expect(find({ stray_block: {}, parent: { empty_child: {} } })).toEqual(['stray_block', 'parent.empty_child']);
   });
 
   test('a sub-key not named in the parent row marker still fails', () => {
