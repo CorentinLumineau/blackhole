@@ -94,6 +94,40 @@ describe('parseVcodeTableRows', () => {
       },
     ]);
   });
+
+  test('issue #3848: handles escaped pipes (\\|) in Rule and Site cells without shifting severity or site', () => {
+    const table = `| Code | Rule | Severity | Primary enforcement site |
+|------|------|----------|--------------------------|
+| V-FAKE-10 | Must be \`a \\| b\` or \`c \\| d\` | BLOCK | fake.md §1 (mode \`x \\| y\`) |
+| V-FAKE-11 | Trailing backslash before delimiter \\\\| WARN | fake.md §2 |
+`;
+    expect(parseVcodeTableRows(table)).toEqual([
+      {
+        code: 'V-FAKE-10',
+        rule: 'Must be `a | b` or `c | d`',
+        severity: 'BLOCK',
+        site: 'fake.md §1 (mode `x | y`)',
+        line: 3,
+        rawLine: '| V-FAKE-10 | Must be `a \\| b` or `c \\| d` | BLOCK | fake.md §1 (mode `x \\| y`) |',
+      },
+      {
+        code: 'V-FAKE-11',
+        rule: 'Trailing backslash before delimiter \\\\',
+        severity: 'WARN',
+        site: 'fake.md §2',
+        line: 4,
+        rawLine: '| V-FAKE-11 | Trailing backslash before delimiter \\\\| WARN | fake.md §2 |',
+      },
+    ]);
+  });
+
+  test('skips rows with fewer than 4 data cells even when a cell contains an escaped pipe', () => {
+    const malformed = `| Code | Rule | Severity | Primary enforcement site |
+|------|------|----------|--------------------------|
+| V-FAKE-99 | Has \`a \\| b\` | BLOCK |
+`;
+    expect(parseVcodeTableRows(malformed)).toEqual([]);
+  });
 });
 
 // Issue #573: shared `documentation/**/INDEX.md` 5-column row parser reused by

@@ -1,7 +1,7 @@
 import * as fs from 'fs';
 import * as path from 'path';
 import { parseMdFrontmatter, parseFrontmatterFields } from '../lib/build/content.ts';
-import { findAdrFileByNumber, walkMdFilesAbs } from '../lib/check-common.ts';
+import { escapeRegExp, findAdrFileByNumber, walkMdFilesAbs } from '../lib/check-common.ts';
 import { ROOT_COMPANION_MD_FILES } from '../lib/companion-file-sync.ts';
 import { root, type CheckResult } from './check-utils.ts';
 
@@ -31,8 +31,10 @@ export const hasPostAcceptanceAmendmentSection = (adrContent: string): boolean =
 export const hasPostAcceptanceAmendmentCitingIssue = (adrContent: string, issueRef: string): boolean => {
   const body = sectionBody(adrContent, POST_ACCEPTANCE_HEADING);
   if (body === null) return false;
-  const normalized = issueRef.startsWith('#') ? issueRef : `#${issueRef}`;
-  return body.includes(normalized);
+  const trimmed = issueRef.trim();
+  if (!trimmed || trimmed === '#') return false;
+  const normalized = trimmed.startsWith('#') ? trimmed : `#${trimmed}`;
+  return new RegExp(`${escapeRegExp(normalized)}(?!\\d)`).test(body);
 };
 
 // --- Leg 1: declared `supersedes_adr` plan frontmatter (plan-template.md) ---
