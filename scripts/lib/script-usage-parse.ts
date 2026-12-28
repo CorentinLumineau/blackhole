@@ -137,7 +137,8 @@ const EDGE = Number.POSITIVE_INFINITY;
 
 /**
  * The nesting level of each character: 0 outside, and a higher number of its own for each quoted text and `$(...)`. One opens only
- * when it also closes before the next backtick, so an apostrophe or a stray quote in prose nests nothing.
+ * when it also closes before the next backtick, so an apostrophe or a stray quote in prose nests nothing. An escaped character is
+ * plain text of its level, except in single quotes, where the shell knows no escape.
  */
 const nestingLevels = (text: string): number[] => {
   const levels: number[] = [];
@@ -145,14 +146,26 @@ const nestingLevels = (text: string): number[] => {
   let last = 0;
   for (let i = 0; i < text.length; i += 1) {
     const { level, closer } = open.at(-1)!;
+    if (text[i] === '\\' && closer !== "'" && i + 1 < text.length) {
+      levels.push(level, level);
+      i += 1;
+      continue;
+    }
     if (text[i] === closer) {
       open.pop();
-      levels.push(EDGE);
+      // A subshell inside `$(...)` shares its level, so its closer is not an edge.
+      levels.push(open.at(-1)!.level === level ? level : EDGE);
+      continue;
+    }
+    if (text[i] === '(' && closer === ')') {
+      open.push({ level, closer });
+      levels.push(level);
       continue;
     }
     const opener = closer === "'" ? null : text.startsWith('$(', i) ? '$(' : (text[i] === '"' && closer !== '"') || (text[i] === "'" && closer !== '"' && !/\w/.test(text[i - 1] ?? '')) ? text[i]! : null;
     const ends = opener === '$(' ? ')' : opener;
-    if (opener === null || !text.slice(i + opener.length).split('`')[0]!.includes(ends!)) {
+    const ahead = opener === null ? '' : text.slice(i + opener.length).split('`')[0]!;
+    if (opener === null || !(ends === "'" ? ahead : ahead.replace(/\\./g, '')).includes(ends!)) {
       levels.push(level);
       continue;
     }

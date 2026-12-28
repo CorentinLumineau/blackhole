@@ -214,6 +214,8 @@ describe('several calls on one line', () => {
     ['a quoted command substitution', '"$(bun run scripts/a.ts)"'],
     ['a double-quoted text', '"bun run scripts/a.ts"'],
     ['a single-quoted text', "'bun run scripts/a.ts'"],
+    ['an escaped quote', '"say \\"bun run scripts/a.ts\\" now"'],
+    ['a substitution that holds a subshell', '$( (cd x) && bun run scripts/a.ts)'],
   ])('a call inside %s leaves the later flags to the outer call', (_case, nested) => {
     const drifts = (...lines: string[]) => scanScriptCalls(fence(...lines), usage).drifts;
     expect(drifts(`bun run scripts/tool.ts --must 1 --note ${nested} --one`)).toEqual(['md:2 scripts/tool.ts: unknown flag --note, --one']);
@@ -224,6 +226,16 @@ describe('several calls on one line', () => {
   test('a call inside another one keeps its own flags', () => {
     const calls = extractScriptCalls(fence('bun run scripts/tool.ts --id $(bun run scripts/a.ts --one) --must 1'));
     expect(calls.map((c) => [c.script, c.flags])).toEqual([['tool', ['--id', '--must']], ['a', ['--one']]]);
+  });
+
+  test.each([
+    ['a JSON string', (args: string) => `"command": "bun run \\"\${ROOT:-.cursor}\\"/scripts/tool.ts ${args}",`],
+    ['a bash -c text', (args: string) => `bash -c "bun run \\"$ROOT\\"/scripts/tool.ts ${args}"`],
+  ])('a call with an escaped quote in %s is read whole', (_case, line) => {
+    const drifts = (args: string) => scanScriptCalls(fence(line(args)), usage).drifts;
+    expect(drifts('--must 1')).toEqual([]);
+    expect(drifts('--must 1 --bogus')).toEqual(['md:2 scripts/tool.ts: unknown flag --bogus']);
+    expect(drifts('')).toEqual(['md:2 scripts/tool.ts: missing required flag --must']);
   });
 
   test('an apostrophe or a stray quote in prose hides no call and no flag', () => {
