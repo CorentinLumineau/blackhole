@@ -136,4 +136,28 @@ describe('waiveManifestEntries', () => {
       expect(() => waiveManifestEntries(p, 8, 'x')).toThrow('manifest is for issue 7, not 8');
     });
   });
+
+  test('drops non-object entries via loadManifest, names the refused index, and still waives the valid entry', () => {
+    withTempDir('stage-manifest', (dir) => {
+      const p = path.join(dir, 'manifest.json');
+      const valid = entry();
+      fs.writeFileSync(p, JSON.stringify({ issue: 7, updated_at: '2026-11-26T10:00:00.000Z', entries: [null, valid] }));
+      const messages: string[] = [];
+      const err = spyOn(console, 'error').mockImplementation((msg: unknown) => {
+        messages.push(String(msg));
+      });
+      try {
+        expect(waiveManifestEntries(p, 7, 'superseded')).toEqual({ waived: 1, entries: 1 });
+        expect(read(p).entries).toEqual([{ ...valid, waiver_reason: 'superseded' }]);
+        expect(messages.some((m) => m.includes('entries[0]') && m.includes('null'))).toBe(true);
+
+        messages.length = 0;
+        fs.writeFileSync(p, JSON.stringify({ issue: 7, updated_at: '2026-11-26T10:00:00.000Z', entries: [null] }));
+        expect(waiveManifestEntries(p, 7, 'superseded')).toEqual({ waived: 0, entries: 0 });
+        expect(messages.some((m) => m.includes('entries[0]') && m.includes('null'))).toBe(true);
+      } finally {
+        err.mockRestore();
+      }
+    });
+  });
 });

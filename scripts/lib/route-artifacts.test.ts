@@ -1,4 +1,4 @@
-import { describe, expect, test } from 'bun:test';
+import { describe, expect, spyOn, test } from 'bun:test';
 import type { Manifest } from './carry-staged-artifacts.ts';
 import * as fs from 'fs';
 import * as path from 'path';
@@ -455,5 +455,42 @@ describe('evaluateCampaignDispatch', () => {
     withCampaign({ ...files, 'staged/7/plan.md': 'new body\n' }, (dir) => {
       expect(evaluateCampaignDispatch(dir, 7)).toMatchObject({ ok: true, reasons: [] });
     });
+  });
+
+  test('drops a null entry in the manifest, names its index, and still uses the valid plan entry', () => {
+    const files = {
+      'config.json': { docs_governance: { enabled: true } },
+      'findings-ledger.json': ledger({}),
+      'staged/7/manifest.json': { issue: 7, updated_at: 'x', entries: [null, planEntry] },
+      'plans/issue-7.md': '---\nsize: s\n---\nnew body\n',
+      'staged/7/plan.md': 'new body\n',
+    };
+    const messages: string[] = [];
+    const err = spyOn(console, 'error').mockImplementation((msg: unknown) => {
+      messages.push(String(msg));
+    });
+    try {
+      withCampaign(files, (dir) => {
+        expect(evaluateCampaignDispatch(dir, 7)).toMatchObject({ ok: true, reasons: [] });
+        expect(messages.some((m) => m.includes('entries[0]') && m.includes('null'))).toBe(true);
+      });
+      messages.length = 0;
+      withCampaign({ ...files, 'staged/7/plan.md': 'old body\n' }, (dir) => {
+        expect(evaluateCampaignDispatch(dir, 7).reasons).toEqual([
+          'the staged plan is older than its working copy: run scripts/stage-document.ts plan --issue 7',
+        ]);
+        expect(messages.some((m) => m.includes('entries[0]') && m.includes('null'))).toBe(true);
+      });
+      messages.length = 0;
+      withCampaign({ ...files, 'staged/7/manifest.json': { issue: 7, updated_at: 'x', entries: [null] } }, (dir) => {
+        expect(evaluateCampaignDispatch(dir, 7).reasons).toEqual([
+          'route "plan" has no staged manifest entry',
+          'its working copy exists: run scripts/stage-document.ts plan --issue 7',
+        ]);
+        expect(messages.some((m) => m.includes('entries[0]') && m.includes('null'))).toBe(true);
+      });
+    } finally {
+      err.mockRestore();
+    }
   });
 });

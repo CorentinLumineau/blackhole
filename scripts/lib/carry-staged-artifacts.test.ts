@@ -2000,4 +2000,41 @@ describe('carryManifest — normalized target_path dispatch for append_row and n
       expect(fs.existsSync(path.join(repoRoot, 'documentation/reference/bad-doc.md'))).toBe(false);
     });
   });
+
+  test('carryManifest preserves original indices for refused non-object entries and malformed siblings loaded via loadManifest', () => {
+    withTempDir('carry-loaded-null-entry', (repoRoot) => {
+      const stagedRel = '.blackhole/staged/3902/plan.md';
+      fs.mkdirSync(path.join(repoRoot, path.dirname(stagedRel)), { recursive: true });
+      fs.writeFileSync(path.join(repoRoot, stagedRel), '# Plan\n');
+      const manifestPath = path.join(repoRoot, '.blackhole/staged/3902/manifest.json');
+      fs.writeFileSync(
+        manifestPath,
+        JSON.stringify({
+          issue: 3902,
+          updated_at: '2026-12-28T00:00:00.000Z',
+          entries: [
+            null,
+            { route: 'plan', sub_mode: null, produced_by: 'planner', declared_at: '2026-12-28T00:00:00.000Z' },
+            {
+              route: 'plan',
+              sub_mode: null,
+              produced_by: 'planner',
+              declared_at: '2026-12-28T00:00:00.000Z',
+              staged_path: stagedRel,
+              target_path: 'documentation/plans/plan-3902.md',
+              target_kind: 'new_file',
+            },
+          ],
+        }),
+      );
+
+      const loaded = loadManifest(manifestPath, () => {})!;
+      const outcome = carryManifest(loaded, repoRoot, { today: '2026-12-28' });
+      expect(outcome.carriedPaths).toContain('documentation/plans/plan-3902.md');
+      expect(outcome.skippedEntries).toEqual([
+        { index: 0, reason: 'expected a plain object, got null' },
+        { index: 1, reason: 'missing required field(s): staged_path, target_path, target_kind' },
+      ]);
+    });
+  });
 });
