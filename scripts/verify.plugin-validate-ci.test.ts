@@ -77,7 +77,7 @@ describe('verify.yml Claude plugin validate step', () => {
 // Per-job runner resolution: each job's `runs-on` expression is evaluated for four event fixtures,
 // so removing the trust gate from a single job fails exactly that case.
 const WORKFLOWS = path.join(REPO, '.github', 'workflows');
-/** Steps the pull request jobs run from a local action: every scan of `verify.yml` for a forbidden step reads this text too. */
+/** Steps the pull request jobs run from a local action. A step `verify.yml` may not hold may not be here either, so the test of this action pins its whole step list. */
 const BUILD_AND_VERIFY = fs.readFileSync(path.join(REPO, '.github', 'actions', 'build-and-verify', 'action.yml'), 'utf-8');
 const jobRunsOn = (file: string, job: string): string => {
   const text = fs.readFileSync(path.join(WORKFLOWS, file), 'utf-8');
@@ -307,8 +307,13 @@ describe('verify.yml macOS need detection and green-tree step skipping', () => {
     expect(block.indexOf('scripts/lib/test-ci.ts')).toBeLessThan(block.indexOf('actions/build-and-verify'));
   });
 
-  test('the shared action builds once, before the checks that read the build', () => {
-    expect(BUILD_AND_VERIFY).not.toContain('continue-on-error');
+  test('the shared action runs its four steps and nothing else, with one build before the checks that read it', () => {
+    const steps = ['Run build', 'Run verify', 'Verify build is in sync', 'Run install:verify'];
+    expect(BUILD_AND_VERIFY.match(/^ *- .+$/gm)).toEqual(steps.map((name) => `    - name: ${name}`));
+    // No other action (a cache of the result), no condition and no ignored failure: the calling step alone decides whether they run.
+    expect(BUILD_AND_VERIFY).not.toMatch(/^[ -]*(uses|if|continue-on-error):/m);
+    expect(BUILD_AND_VERIFY).not.toContain('actions/cache');
+    expect(BUILD_AND_VERIFY).not.toContain('https://claude.ai/install.sh');
     expect([...BUILD_AND_VERIFY.matchAll(/^ {6}run: (bun run .+|\|)$/gm)].map((m) => m[1])).toEqual(['bun run build', 'bun run verify', '|', 'bun run install:verify']);
     expect(BUILD_AND_VERIFY).toContain('VERIFY_SKIP_BUILD: "1"');
   });
