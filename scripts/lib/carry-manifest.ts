@@ -76,7 +76,9 @@ export const validateEntries = (
   const skipped: SkippedEntry[] = [];
 
   entries.forEach((raw, index) => {
-    const entry = (raw ?? {}) as Record<string, unknown>;
+    const entry = (
+      raw !== null && typeof raw === 'object' && !Array.isArray(raw) ? raw : {}
+    ) as Record<string, unknown>;
     const missing = REQUIRED_FIELDS.filter((field) => {
       if (field === 'sub_mode') return !(field in entry); // sub_mode may be null but must be present
       const value = entry[field];
