@@ -553,7 +553,7 @@ export class GiteaForgeAdapter implements ForgeAdapter {
    * ask about somebody else: a 403 falls back to `writers`. Any other failure throws, so the caller
    * never treats an unread permission as an owner's.
    */
-  async issueComments(issue: number): Promise<IssueComment[]> {
+  async issueComments(issue: number, wants: (body: string) => boolean = () => true): Promise<IssueComment[]> {
     const owner = this.apiSlug().split('/')[0].toLowerCase();
     const associations = new Map<string, string>();
     let writers: Set<string> | null = null;
@@ -576,7 +576,7 @@ export class GiteaForgeAdapter implements ForgeAdapter {
       associations.set(login, association);
       return association;
     };
-    return this.listCommentsRaw(issue).map((c) => ({
+    return this.listCommentsRaw(issue).filter((c) => wants(c.body ?? '')).map((c) => ({
       id: c.id,
       body: c.body ?? '',
       createdAt: c.created_at ?? null,

@@ -14,6 +14,8 @@ export const SESSION_ID = /^[\w.:-]+$/;
 const SESSION_ENV_VARS = ['T3CODE_THREAD_ID', HOST_SESSION_ENV] as const;
 const MARKER = /<!--\s*claim:\s*lane=(\S+)\s+session=([\w.:-]+)(?:\s+[a-z_]+=[\w.:-]+)*\s*-->/;
 
+export const hasClaimMarker = (body: string): boolean => MARKER.test(body);
+
 /** This session's id from the env, or null when no variable holds a valid one. */
 export const sessionFromEnv = (env: Record<string, string | undefined>): string | null =>
   SESSION_ENV_VARS.map((name) => env[name] ?? '').find((value) => SESSION_ID.test(value)) ?? null;

@@ -498,8 +498,9 @@ export class GitLabForgeAdapter implements ForgeAdapter {
    * level (one lookup per distinct author). A system note or an author-less note answers `null`; a
    * 404 means "not a member" (`NONE`); any other failure throws, so an unread level is never an owner's.
    */
-  async issueComments(issue: number): Promise<IssueComment[]> {
-    return this.mapGlabNotes(this.listNotesRaw(issue));
+  async issueComments(issue: number, wants?: (body: string) => boolean): Promise<IssueComment[]> {
+    const notes = this.listNotesRaw(issue);
+    return this.mapGlabNotes(wants ? notes.filter((n) => !n.system && wants(n.body ?? '')) : notes);
   }
 
   async prComments(mr: number): Promise<IssueComment[]> {

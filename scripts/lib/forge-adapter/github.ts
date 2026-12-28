@@ -281,8 +281,8 @@ export class GitHubForgeAdapter implements ForgeAdapter {
   }
 
   /** Every comment of an issue, oldest first; a failed call throws. */
-  issueComments(issue: number): Promise<IssueComment[]> {
-    return listAllPagedAsync<GithubCommentRow, IssueComment>(`repos/${this.repo}/issues/${issue}/comments`, toIssueComment);
+  async issueComments(issue: number, wants: (body: string) => boolean = () => true): Promise<IssueComment[]> {
+    return (await listAllPagedAsync<GithubCommentRow, IssueComment>(`repos/${this.repo}/issues/${issue}/comments`, toIssueComment)).filter((c) => wants(c.body));
   }
 
   async upsertStateComment(issue: number, markerPrefix: string, body: string): Promise<'created' | 'updated'> {

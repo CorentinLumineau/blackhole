@@ -216,7 +216,7 @@ describe('per-session claim markers', () => {
   });
   const withComments = (comments: Record<number, ReturnType<typeof marker>[]>) => {
     const f = fakeAdapter();
-    f.adapter.issueComments = async (n: number) => comments[n] ?? [];
+    f.adapter.issueComments = async (n: number, wants = () => true) => (comments[n] ?? []).filter((c) => wants(c.body));
     return f;
   };
   const claimedQueue = () => write({ issues: { 1: { status: 'ready', initiative: 'x', milestone_id: 'M1' }, 2: { status: 'ready', initiative: 'x', milestone_id: 'M1' } } }, { status: 'in-flight' });
@@ -287,6 +287,17 @@ describe('per-session claim markers', () => {
     expect(releasedIssues(f.calls)).toEqual([1, 2]);
   });
 
+  test('only the authors of marker comments are looked up, so a marker-free thread never fails a claim or a release', async () => {
+    write();
+    const f = fakeAdapter();
+    f.adapter.issueComments = async (_n: number, wants = () => true) => {
+      if (wants('LGTM, thanks')) throw new Error('needs admin access');
+      return [];
+    };
+    expect(await run(f, args())).toMatchObject({ claimed: [1, 2] });
+    expect(await run(f, args('--release'))).toMatchObject({ released: [1, 2] });
+  });
+
   const bot = () => marker('other', 60, { association: 'NONE', login: 'Host-App[bot]' });
   const trusting = { trusted_marker_authors: ['host-app[bot]'] };
 
@@ -312,8 +323,8 @@ describe('per-session claim markers', () => {
     expect(await run(withComments({ 1: [bot()] }), args())).toMatchObject({ claimed: [1, 2] });
   });
 
-  test('a malformed trusted_marker_authors labels nothing', async () => {
-    write({}, {}, { trusted_marker_authors: 'host-app[bot]' });
+  test.each([['a bare string', 'host-app[bot]'], ['an empty login', ['']], ['a number', [7]]])('a malformed trusted_marker_authors (%s) labels nothing', async (_name, trusted_marker_authors) => {
+    write({}, {}, { trusted_marker_authors });
     const f = withComments({});
     await expect(run(f, args())).rejects.toThrow('trusted_marker_authors');
     expect(f.calls).toEqual([]);

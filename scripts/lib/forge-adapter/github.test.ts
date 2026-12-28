@@ -324,6 +324,11 @@ describe('GitHubForgeAdapter (REST)', () => {
       expect(calls).toEqual([{ method: 'GET', endpoint: 'repos/owner/repo/issues/78/comments?per_page=100&page=1', body: undefined }]);
     });
 
+    test('with a filter, only the wanted comments are listed', async () => {
+      mockApi(() => ({ stdout: [comment(1, 'first'), comment(2, 'Owner decision PD-5: go'), comment(3, null)] }));
+      expect((await adapter.issueComments(78, (body) => body.startsWith('Owner'))).map((c) => c.id)).toEqual([2]);
+    });
+
     test('a comment after the first hundred is read, and its marker is updated, not posted again', async () => {
       const rows = Array.from({ length: 101 }, (_, i) => comment(i + 1, i === 100 ? 'blackhole:state wave=1' : 'chat'));
       mockApi((method, endpoint) => {

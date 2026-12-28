@@ -835,6 +835,13 @@ describe('GitLabForgeAdapter claim and release', () => {
       expect(memberCalls().sort()).toEqual(['projects/group%2Fproject/members/all/1', 'projects/group%2Fproject/members/all/2', 'projects/group%2Fproject/members/all/3']);
     });
 
+    test('with a filter, only the authors of wanted comments are asked for, and a system note is never wanted', async () => {
+      const marker = '<!-- claim: lane=claude session=x -->';
+      mockGlab((endpoint: string) => (endpoint.includes('/members/all/') ? { access_level: 30 } : [note(1, 3, 'LGTM'), note(2, 2, marker), note(3, 1, `changed title to ${marker}`, { system: true })]));
+      expect((await adapter.issueComments(7, (body) => body.includes('<!-- claim:'))).map((c) => c.id)).toEqual([2]);
+      expect(memberCalls()).toEqual(['projects/group%2Fproject/members/all/2']);
+    });
+
     test('a below-developer author never reads as an owner while a maintainer does (the owner-decision gate)', async () => {
       mockGlab(serve);
       const owners = new Set(['OWNER', 'MEMBER', 'COLLABORATOR']);

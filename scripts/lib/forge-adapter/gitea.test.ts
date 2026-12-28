@@ -882,6 +882,13 @@ describe('GiteaForgeAdapter claim and release', () => {
         expect(apiCalls.some((c) => c.endpoint.endsWith('/assignees'))).toBe(false);
       });
 
+      test('there, a thread without a wanted comment is read without asking for anybody\'s access', async () => {
+        mock$(answers, denied(null));
+        expect(await adapter.issueComments(78, (body) => body.includes('<!-- claim:'))).toEqual([]);
+        expect(apiCalls.every((c) => c.endpoint.includes('/issues/78/comments?'))).toBe(true);
+        await expect(adapter.issueComments(78, (body) => body.startsWith('Owner decision'))).rejects.toThrow('needs admin access');
+      });
+
       test('an unreadable owner kind throws', async () => {
         mock$(answers, denied('gt api: HTTP 500'));
         await expect(adapter.issueComments(78)).rejects.toThrow('HTTP 500');

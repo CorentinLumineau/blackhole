@@ -328,8 +328,12 @@ export interface ForgeAdapter {
   clearPhase(target: PhaseTarget): Promise<ClearPhaseResult>;
   /** Edits an existing issue comment containing `markerPrefix` in place, or creates one if absent. */
   upsertStateComment(issue: number, markerPrefix: string, body: string): Promise<'created' | 'updated'>;
-  /** Every comment of an issue, oldest first. A failed read throws, never `[]` or a part of the thread. Optional; see `readOwnerDecisions` for an adapter without it. */
-  issueComments?(issue: number): Promise<IssueComment[]>;
+  /**
+   * Every comment of an issue, oldest first. A failed read throws, never `[]` or a part of the thread. Optional; see
+   * `readOwnerDecisions` for an adapter without it. With `wants`, only the comments a person wrote whose body it accepts:
+   * the forge is then asked for the access of those authors alone.
+   */
+  issueComments?(issue: number, wants?: (body: string) => boolean): Promise<IssueComment[]>;
   /** The login the forge CLI is authenticated as. */
   viewerLogin(): Promise<string>;
 }
