@@ -60,7 +60,7 @@ function initiativeStatusDrafts(id: string, was: Initiative | undefined, now: In
 
 function initiativeReplanDrafts(id: string, was: Initiative | undefined, now: Initiative): Draft[] {
   if (was?.status !== 'active' && was?.status !== 'paused') return [];
-  // Only a new design changes which issues a milestone lists: a claim or a dropped issue leaves the list as it is.
+  // Only a design or an extension changes which issues a milestone lists: a claim or a dropped issue leaves the list as it is.
   const oldIssues = (m: { id: string }) => was.milestones.find((x) => x.id === m.id)?.issues;
   const planned = now.milestones.filter((m) => JSON.stringify(oldIssues(m)) !== JSON.stringify(m.issues));
   const gone = was.milestones.filter((m) => !now.milestones.some((x) => x.id === m.id));

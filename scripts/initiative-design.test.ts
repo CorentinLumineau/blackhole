@@ -738,3 +738,137 @@ describe('initiative-design CLI --apply --activate', () => {
     });
   });
 });
+
+describe('initiative-design CLI --extend', () => {
+  const APPLY = ['--apply', '--activate'];
+  const ms = (id: string, issues: number[], extra: Record<string, unknown> = {}) => ({ id, issues, depends_on: [], touch_paths: [], pr: null, status: 'pending', ...extra });
+  const at = (path: string, over: Record<string, unknown> = {}) => ready({ touch_paths: [path], ...over });
+  const initiative = (over: Record<string, unknown> = {}) => ({ topic: 'T', status: 'active', milestones: [ms('M1', [1]), ms('M2', [2])], ...over });
+  const issues = () => ({ '1': at('a/x.ts'), '2': at('b/y.ts'), '3': at('a/x.ts'), '4': at('c/z.ts') });
+  const withInitiative = (a: object, queueIssues: object, fn: (dir: string, file: string, go: (...more: string[]) => ReturnType<typeof run>) => void) =>
+    withTempDir('initiative-design-cli-', (dir) => {
+      const file = path.join(dir, 'queue.json');
+      fs.writeFileSync(file, JSON.stringify({ issues: queueIssues, initiatives: { a } }));
+      fn(dir, file, (...more) => run(['--campaign-dir', dir, '--initiative', 'a', '--extend', ...more]));
+    });
+  const unchanged = (file: string, before: Buffer) => expect(fs.readFileSync(file).equals(before)).toBe(true);
+
+  test('prints what each milestone would gain and which are new, and writes nothing', () => {
+    withInitiative(initiative(), issues(), (_dir, file, go) => {
+      const before = fs.readFileSync(file);
+      const r = go();
+      expect(r.code).toBe(0);
+      const out = JSON.parse(r.out);
+      expect(out.extended.map((e: { id: string; added: number[] }) => [e.id, e.added])).toEqual([['M1', [3]]]);
+      expect(out.milestones.map((m: { id: string; issues: number[] }) => [m.id, m.issues])).toEqual([['M3', [4]]]);
+      unchanged(file, before);
+    });
+  });
+
+  test('--apply --activate installs it, and a second run leaves the file as it is', () => {
+    withInitiative(initiative(), issues(), (dir, file, go) => {
+      const before = JSON.parse(fs.readFileSync(file, 'utf-8'));
+      const r = go(...APPLY);
+      expect(JSON.parse(r.out)).toEqual({ schema_version: 1, applied: true, initiative: 'a', milestones: ['M1', 'M2', 'M3'], extended: [{ id: 'M1', added: [3] }], created: ['M3'] });
+      const q = JSON.parse(fs.readFileSync(file, 'utf-8'));
+      const [m1, m2, m3] = q.initiatives.a.milestones;
+      expect(m1).toMatchObject({ id: 'M1', issues: [1, 3], touch_paths: ['a/x.ts'] });
+      expect(JSON.stringify(m2)).toBe(JSON.stringify(before.initiatives.a.milestones[1]));
+      expect(m3).toMatchObject({ id: 'M3', issues: [4], status: 'pending' });
+      expect(q.issues).toEqual(before.issues);
+
+      const applied = fs.readFileSync(file);
+      const snapshots = fs.readdirSync(path.join(dir, 'archive'));
+      const again = go(...APPLY);
+      expect(again.code).toBe(0);
+      expect(JSON.parse(again.out)).toEqual({ schema_version: 1, applied: false, initiative: 'a', milestones: ['M1', 'M2', 'M3'], extended: [], created: [] });
+      unchanged(file, applied);
+      expect(fs.readdirSync(path.join(dir, 'archive'))).toEqual(snapshots);
+    });
+  });
+
+  test('a cycle among what it proposes exits 1 and writes nothing', () => {
+    withInitiative(initiative(), { '1': at('a/x.ts'), '2': at('b/y.ts'), '3': at('c/z.ts', { depends_on: [4] }), '4': at('d/w.ts', { depends_on: [3] }) }, (_dir, file, go) => {
+      const before = fs.readFileSync(file);
+      const r = go(...APPLY);
+      expect(r.code).toBe(1);
+      expect(JSON.parse(r.out).cycles).toEqual(['M3', 'M4']);
+      unchanged(file, before);
+    });
+  });
+
+  const installed = (file: string) => JSON.parse(fs.readFileSync(file, 'utf-8')).initiatives.a.milestones.map((m: { id: string; issues: number[]; depends_on: string[] }) => [m.id, m.issues, m.depends_on]);
+
+  test('a join that would close a cycle over an emptied milestone is refused, and the rest is installed', () => {
+    const emptied = ms('M2', [2], { status: 'closed', depends_on: ['M1'], dropped: [{ issue: 2, reason: 'closed', at: '2026-01-01T00:00:00Z' }] });
+    const queueIssues = { '1': at('a/x.ts'), '2': at('b/y.ts', { status: 'closed' }), '3': at('c/z.ts'), '4': at('a/x.ts', { depends_on: [3] }), '5': at('e/v.ts') };
+    withInitiative(initiative({ milestones: [ms('M1', [1]), emptied, ms('M3', [3], { depends_on: ['M2'] })] }), queueIssues, (_dir, file, go) => {
+      expect(go(...APPLY).code).toBe(0);
+      expect(installed(file)).toEqual([['M1', [1], []], ['M2', [2], ['M1']], ['M3', [3], ['M2']], ['M4', [4], ['M3']], ['M5', [5], []]]);
+    });
+  });
+
+  test('an issue an existing milestone waits on in a circle is left out, and the rest is installed', () => {
+    const queueIssues = { '1': at('a/x.ts'), '2': at('a/x.ts', { depends_on: [3] }), '3': at('c/z.ts', { depends_on: [1] }), '5': at('e/v.ts') };
+    withInitiative(initiative({ milestones: [ms('M1', [1, 2])] }), queueIssues, (_dir, file, go) => {
+      expect(JSON.parse(go().out).excluded).toContainEqual({ issue: 3, reason: 'would-cycle' });
+      expect(go(...APPLY).code).toBe(0);
+      expect(installed(file)).toEqual([['M1', [1, 2], []], ['M2', [5], []]]);
+    });
+  });
+
+  test('an issue a merged milestone holds as claimed elsewhere is installed in a new one', () => {
+    const merged = ms('M1', [1, 2], { status: 'merged', dropped: [{ issue: 2, reason: 'claimed-elsewhere', at: '2026-01-01T00:00:00Z' }] });
+    withInitiative(initiative({ perpetual: true, milestones: [merged] }), { '1': at('a/x.ts', { status: 'merged' }), '2': at('b/y.ts') }, (_dir, file, go) => {
+      expect(go(...APPLY).code).toBe(0);
+      expect(installed(file)).toEqual([['M1', [1, 2], []], ['M2', [2], []]]);
+    });
+  });
+
+  test.each([
+    ['done', { status: 'done' }, 'is done'],
+    ['paused', { status: 'paused', pause_reason: 'owner' }, 'is paused'],
+    ['taken from a plan file', { plan_file: 'documentation/milestones/a/plan.json' }, 'takes its milestones from'],
+  ])('an initiative that is %s is refused, printing or applying',(_name, over, message) => {
+    withInitiative(initiative(over), issues(), (_dir, file, go) => {
+      const before = fs.readFileSync(file);
+      for (const r of [go(), go(...APPLY)]) {
+        expect(r.code).toBe(1);
+        expect(r.err).toContain(message);
+        expect(r.out).toBe('');
+      }
+      unchanged(file, before);
+    });
+  });
+
+  test('an unknown initiative, a missing one or a flag that belongs to a design exits 2 and writes nothing', () => {
+    withInitiative(initiative(), issues(), (dir, file) => {
+      const before = fs.readFileSync(file);
+      const target = ['--campaign-dir', dir, '--extend'];
+      for (const apply of [[], APPLY]) {
+        const r = run([...target, '--initiative', 'nope', ...apply]);
+        expect(r.code).toBe(2);
+        expect(r.err).toContain('unknown initiative nope');
+      }
+      for (const more of [['--topic', 'T'], ['--perpetual'], ['--brief', file], ['--stop-rules', file], ['--drain', file], ['--resume']]) {
+        for (const apply of [[], APPLY]) {
+          const r = run([...target, '--initiative', 'a', ...apply, ...more]);
+          expect(r.code).toBe(2);
+          expect(r.out).toBe('');
+        }
+      }
+      expect(run(target).code).toBe(2);
+      expect(run([...target, ...APPLY]).code).toBe(2);
+      expect(run(['--campaign-dir', dir, '--initiative', 'a', '--extend', 'yes']).code).toBe(2);
+      unchanged(file, before);
+    });
+  });
+
+  test('without --extend the pending milestones are still designed again', () => {
+    withInitiative(initiative(), issues(), (dir) => {
+      const out = JSON.parse(run(['--campaign-dir', dir, '--initiative', 'a']).out);
+      expect(out.milestones.map((m: { id: string; issues: number[] }) => [m.id, m.issues])).toEqual([['M1', [1, 3]], ['M2', [2]], ['M3', [4]]]);
+      expect('extended' in out).toBe(false);
+    });
+  });
+});

@@ -4,7 +4,7 @@ summary: "The commands another tool may run: inputs, JSON output fields, exit co
 status: current
 review_trigger: "on a change to a public command's flags, output or exit codes"
 created: 2026-12-23
-last_updated: 2026-12-23
+last_updated: 2026-12-28
 related:
   - documentation/reference/state-schemas.md
 ---
@@ -81,16 +81,22 @@ The initiative proposal for the queue's ready issues, and the writes after owner
 
 - Inputs: `--campaign-dir <dir>`, `--initiative <id>`. To write: `--apply --activate` (with `--topic <t>`,
   `--perpetual`, `--brief <file>`, `--stop-rules <file>`, `--drain <file>`) or `--resume` (with `--brief`,
-  `--stop-rules`).
+  `--stop-rules`). `--extend` needs `--initiative` and goes with `--apply --activate` or with nothing.
 - Output, `schema_version` 1:
   - proposal: `candidates`, `milestones[]` (`id`, `issues`, `touch_paths`, `depends_on`, `pr`, `status`,
     `topic`, `priority`, `effort`, `unscored`, `budget` with `ok` and `findings`), `excluded[]` (`issue`,
     `reason`), `cycles`;
   - `--apply`: `applied`, `initiative`, `milestones` (ids), or the proposal when nothing could be applied
     because of a cycle or an over-budget milestone;
-  - `--resume`: `resumed`, `initiative`, `was`.
-- Exit: `0` done, `1` when the proposal has a cycle or an over-budget milestone or a write is refused, `2`
-  on bad input.
+  - `--resume`: `resumed`, `initiative`, `was`;
+  - `--extend`: the proposal, with `milestones[]` holding the new ones only, and `extended[]` (`id`, `added`,
+    `issues`, `touch_paths`, `depends_on`, `budget`);
+  - `--extend --apply`: `applied`, `initiative`, `milestones` (ids), `extended[]` (`id`, `added`), `created`
+    (ids of the new ones), or the proposal when nothing could be applied. With nothing to add, `applied` is
+    false and the queue is not written.
+- Exit: `0` done, `1` when the proposal has a cycle or an over-budget milestone, a write is refused or
+  `--extend` meets a `done`, `paused` or plan-file initiative, `2` on bad input, an unknown initiative with
+  `--extend` included.
 
 ## `scale.ts`
 
