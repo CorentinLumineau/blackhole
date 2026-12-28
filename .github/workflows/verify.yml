@@ -56,6 +56,9 @@ jobs:
       # level so the job, and the required aggregate, still reports success.
       - name: Check green-tree marker
         id: green
+        # A check that hangs is a miss: `hit` is never `true`, so the heavy steps run.
+        timeout-minutes: 3
+        continue-on-error: true
         uses: ./.github/actions/green-tree
         with:
           mode: check
@@ -83,7 +86,7 @@ jobs:
       # Windows runs a portable subset: the specs PlatformAdapter (#1755) made OS-independent. Widen it as more specs are ported.
       - name: Run test suite (Windows portable subset)
         if: ${{ steps.green.outputs.hit != 'true' && runner.os == 'Windows' }}
-        run: bun test --timeout 60000 scripts/lib/resource-gate.test.ts scripts/lib/run-context.test.ts scripts/lib/usage-source.test.ts scripts/lib/usage-budget.test.ts scripts/lib/catchup.test.ts scripts/lib/argv-flags.test.ts scripts/lib/platform-adapter.test.ts scripts/lib/fs.test.ts scripts/lib/frontend-paths.test.ts scripts/lib/campaign-status/keep-awake.test.ts scripts/lib/forge-adapter/gt-stub-path.test.ts
+        run: bun test --timeout 60000 scripts/lib/resource-gate.test.ts scripts/lib/run-context.test.ts scripts/lib/usage-source.test.ts scripts/lib/usage-budget.test.ts scripts/lib/catchup.test.ts scripts/lib/argv-flags.test.ts scripts/lib/platform-adapter.test.ts scripts/lib/fs.test.ts scripts/lib/frontend-paths.test.ts scripts/lib/campaign-status/keep-awake.test.ts scripts/lib/forge-adapter/gt-stub-path.test.ts scripts/green-tree-large-answer.test.ts
 
       - name: Build and verify
         if: ${{ steps.green.outputs.hit != 'true' }}
@@ -125,6 +128,8 @@ jobs:
 
       - name: Check green-tree marker
         id: green
+        timeout-minutes: 3
+        continue-on-error: true
         uses: ./.github/actions/green-tree
         with:
           mode: check
@@ -241,6 +246,8 @@ jobs:
       # level so the job, and the required aggregate, still reports success.
       - name: Check green-tree marker
         id: green
+        timeout-minutes: 3
+        continue-on-error: true
         uses: ./.github/actions/green-tree
         with:
           mode: check
@@ -291,6 +298,8 @@ jobs:
       # level so the job, and the required aggregate, still reports success.
       - name: Check green-tree marker
         id: green
+        timeout-minutes: 3
+        continue-on-error: true
         uses: ./.github/actions/green-tree
         with:
           mode: check

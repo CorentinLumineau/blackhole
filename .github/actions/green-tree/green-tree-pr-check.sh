@@ -12,6 +12,8 @@
 # Inputs (env): GH_TOKEN, REPO, HEAD_SHA, HEAD_TREE, CHECK_NAME, WORKFLOW_REF, optional GITHUB_OUTPUT.
 # Fail-safe: any error or missing input (including a missing gh or jq, e.g. on the self-hosted
 # macmini runner) logs to stderr, writes hit=false, and exits 0, so the caller runs the full job.
+# An API answer reaches jq through a pipe, never a here-string: Git Bash writes a here-string before
+# it starts the reader, so one just over the pipe buffer can fail to return.
 set -uo pipefail
 
 emit() {
@@ -51,7 +53,7 @@ if ! pulls_raw=$(gh api --paginate "repos/$REPO/commits/$HEAD_SHA/pulls?per_page
   fail_safe "failed to query pulls for $HEAD_SHA"
 fi
 
-if ! candidates=$(jq -s -r --arg repo "$REPO" --arg sha "$HEAD_SHA" '
+if ! candidates=$(printf '%s\n' "$pulls_raw" | jq -s -r --arg repo "$REPO" --arg sha "$HEAD_SHA" '
   if all(.[]; type == "object") then . else error("expected PR objects") end
   | map(select(
       .merged_at != null
@@ -63,7 +65,7 @@ if ! candidates=$(jq -s -r --arg repo "$REPO" --arg sha "$HEAD_SHA" '
     ))
   | .[]
   | "\(.number)\t\(.head.sha)"
-' <<<"$pulls_raw" 2>/dev/null); then
+' 2>/dev/null); then
   fail_safe "malformed pulls response for $HEAD_SHA"
 fi
 candidates=${candidates//$'\r'/}
@@ -93,14 +95,14 @@ while IFS=$'\t' read -r pr_number pr_head_sha; do
     continue
   fi
 
-  if ! suite_ids=$(jq -s -c --arg repo "$REPO" --arg path "$workflow_path" '
+  if ! suite_ids=$(printf '%s\n' "$raw_wf_runs" | jq -s -c --arg repo "$REPO" --arg path "$workflow_path" '
     map(select(
       type == "object"
       and (.path? == $path)
       and (.repository.full_name? == $repo)
       and (.check_suite_id? != null)
     ) | .check_suite_id)
-  ' <<<"$raw_wf_runs" 2>/dev/null); then
+  ' 2>/dev/null); then
     printf 'green-tree: malformed workflow runs response for PR #%s (%s)\n' "$pr_number" "$pr_head_sha" >&2
     continue
   fi
@@ -115,7 +117,7 @@ while IFS=$'\t' read -r pr_number pr_head_sha; do
     continue
   fi
 
-  if ! latest_conclusion=$(jq -s -r --arg check_name "$CHECK_NAME" --argjson suites "$suite_ids" '
+  if ! latest_conclusion=$(printf '%s\n' "$raw_runs" | jq -s -r --arg check_name "$CHECK_NAME" --argjson suites "$suite_ids" '
     map(select(
       type == "object"
       and (.app.slug? == "github-actions")
@@ -127,7 +129,7 @@ while IFS=$'\t' read -r pr_number pr_head_sha; do
     | sort_by([(.completed_at // ""), (.id // 0)])
     | last
     | .conclusion // empty
-  ' <<<"$raw_runs" 2>/dev/null); then
+  ' 2>/dev/null); then
     printf 'green-tree: malformed check-runs response for PR #%s (%s)\n' "$pr_number" "$pr_head_sha" >&2
     continue
   fi
