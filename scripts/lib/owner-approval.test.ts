@@ -75,6 +75,18 @@ describe('runOwnerApproval', () => {
     expect(() => run(fake(), { decisions: [reject, { date: approve.date, text: 'hold 5', answer: 'hold' }, approve] })).toThrow(/not an approval/);
   });
 
+  test.each([
+    ['missing date', {}],
+    ['null date', { date: null }],
+    ['non-ISO date', { date: 'bad-date' }],
+  ])('#3773 malformed row with %s does not shadow a dated refusal', (_label, badDate) => {
+    const reject: OwnerDecision = { ...approve, date: '2026-11-14', answer: 'Reject' };
+    const malformed = { ...badDate, id: approve.id, text: 'malformed entry', answer: 'Approve' } as unknown as OwnerDecision;
+    const f = fake();
+    expect(() => run(f, { decisions: [approve, reject, malformed] })).toThrow(/not an approval/);
+    expect(f.calls).toEqual([]);
+  });
+
   test('an approved decision whose refs include this PR is accepted (issue 1804)', () => {
     const f = fake();
     expect(run(f, { decisions: [{ ...approve, refs: [7] }] }).decision).toBe('PD-3');
