@@ -1425,6 +1425,14 @@ describe('forge-sync repairs what its worker or its issues left behind', () => {
     expect(summaryLine(await runForgeSync(campaign(), { adapter: adapter(), now: NOW, signs }), {})).toContain('milestone a/M1 merged, initiative a needs a new design');
     expect((read('queue.json').initiatives as Record<string, { status: string }>).a).toMatchObject({ status: 'active', perpetual: true });
   });
+
+  test('a perpetual initiative asks for no design while the only free issue carries a hold label', async () => {
+    fs.writeFileSync(path.join(campaign(), 'config.json'), JSON.stringify({ repo: 'acme/widgets', forge: 'gitea', merge_mode: 'leave-open', decisions: { owner_gate: { hold_labels: ['wait'] } } }));
+    seed({ '1': { title: 'Issue 1', status: 'closed', phase: 'done', initiative: 'a', milestone_id: 'M1' }, '2': { title: 'Issue 2', status: 'ready', phase: 'handle' } }, { a: { topic: 'T', status: 'active', perpetual: true, milestones: [{ id: 'M1', issues: [1], status: 'merged' }] } });
+    const sync = (labels: Array<{ name: string }>) => runForgeSync(campaign(), { adapter: forge([issue(1, { state: 'CLOSED' }), issue(2, { labels })]), now: NOW, signs });
+    expect((await sync([{ name: 'wait' }])).settled?.replan ?? []).toEqual([]);
+    expect((await sync([])).settled?.replan).toEqual(['a']);
+  });
 });
 
 describe('forge-sync agent wait record', () => {

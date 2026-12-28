@@ -134,6 +134,11 @@ describe('ownerGateDecisions', () => {
 });
 
 describe('ownerGateConfig and ownerGateLabelOf share one block lookup', () => {
+  test('a block of hold_labels alone configures no PR gate', () => {
+    expect(ownerGateConfig({ decisions: { owner_gate: { hold_labels: ['wait'] } } })).toBeNull();
+    expect(ownerGateConfig({ decisions: { owner_gate: { hold_labels: ['wait'], gate_workflow: 'CI' } } })).toHaveProperty('invalid');
+  });
+
   test('a block without approved_label is invalid for the gate yet still names its label', () => {
     const config = { decisions: { owner_gate: { pending_label: ' gate:pending ' } } };
     expect(ownerGateConfig(config)).toEqual({ invalid: 'decisions.owner_gate needs pending_label and approved_label' });

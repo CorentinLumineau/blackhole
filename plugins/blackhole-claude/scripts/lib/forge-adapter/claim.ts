@@ -72,6 +72,8 @@ export async function claimIssue(ops: ClaimOps, issue: number, lane: string, use
   const snap = await ops.read(issue);
   if (snap.state === 'CLOSED') return { verdict: 'CLOSED' };
   const guard = lease?.guard;
+  const waiting = guard?.holdLabels?.find((l) => snap.labels.includes(l));
+  if (waiting !== undefined) return { verdict: 'HELD', held_by: `label:${waiting}` };
   const probeOnly = guard?.probeOnly === true;
   const own = laneLabel(lane);
   const hasOwn = !probeOnly && snap.labels.includes(own);

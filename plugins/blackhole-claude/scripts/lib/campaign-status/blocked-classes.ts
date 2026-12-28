@@ -25,30 +25,40 @@ export const BEING_RESOLVED = /^(?:investigator-escalated|dispatch-refused)\b/;
 /** Default label name for owner-gated issues when `decisions.owner_gate.pending_label` is unset. */
 export const DEFAULT_OWNER_GATE_LABEL = 'needs-owner';
 
-/** Resolves `decisions.owner_gate.pending_label` from campaign config, falling back to `needs-owner`. */
-export function ownerGateLabelOf(config: unknown): string {
-  const block = ownerGateBlock(config);
-  const label = block && typeof block === 'object' ? (block as { pending_label?: unknown }).pending_label : undefined;
-  return typeof label === 'string' && label.trim() !== '' ? label.trim() : DEFAULT_OWNER_GATE_LABEL;
-}
-
-/**
- * The label that holds a `ready` entry as owner-gated: only a `decisions.owner_gate.pending_label`
- * the consumer configured. The default `needs-owner` is also the campaign park label, which the
- * campaign never removes, so an unblocked entry still carrying it must not stay held.
- */
-export function ownerGateHoldLabelOf(config: unknown): string | null {
+/** The configured `decisions.owner_gate.pending_label`, or null when the campaign config names none. */
+export function ownerPendingLabelOf(config: unknown): string | null {
   const block = ownerGateBlock(config);
   const label = block && typeof block === 'object' ? (block as { pending_label?: unknown }).pending_label : undefined;
   return typeof label === 'string' && label.trim() !== '' ? label.trim() : null;
 }
+
+/** `ownerPendingLabelOf`, falling back to `needs-owner`. */
+export const ownerGateLabelOf = (config: unknown): string => ownerPendingLabelOf(config) ?? DEFAULT_OWNER_GATE_LABEL;
+
+/**
+ * The issue labels that hold an entry for the owner: a configured `decisions.owner_gate.pending_label`
+ * plus `decisions.owner_gate.hold_labels`. Never the default `needs-owner`, which is also the campaign
+ * park label: the campaign never removes it, so an unblocked entry still carrying it must not stay held.
+ */
+export function ownerHoldLabelsOf(config: unknown): string[] {
+  const block = ownerGateBlock(config) as { hold_labels?: unknown } | null | undefined;
+  const named = [ownerPendingLabelOf(config), ...(Array.isArray(block?.hold_labels) ? block.hold_labels : [])];
+  return [...new Set(named.flatMap((l) => (typeof l === 'string' && l.trim() !== '' ? [l.trim()] : [])))];
+}
+
+/** One label or several; null or an empty list holds nothing. */
+export type HoldLabels = string | readonly string[] | null;
+
+/** The first of `holds` the entry carries. */
+export const holdingLabelOf = (issue: QueueIssue, holds: HoldLabels): string | undefined =>
+  (typeof holds === 'string' ? [holds] : (holds ?? [])).find((label) => (issue.labels ?? []).includes(label));
 
 export type WaitReason = { waitsOn: string; owner: boolean };
 
 export function waitReason(
   issue: QueueIssue,
   issues: Record<string, QueueIssue>,
-  ownerGateLabel: string | null = DEFAULT_OWNER_GATE_LABEL,
+  ownerGateLabel: HoldLabels = DEFAULT_OWNER_GATE_LABEL,
 ): WaitReason {
   if (awaitsAcceptance(issue)) return { waitsOn: ACCEPTANCE_WAIT, owner: true };
   const notes = (issue.notes ?? '').trim();
@@ -56,9 +66,8 @@ export function waitReason(
   if (token.startsWith('awaiting-')) return { waitsOn: token, owner: true };
   if (notes.startsWith(ESCALATED_PREFIX)) return { waitsOn: 'blocked-escalated', owner: true };
   if (MERGE_ORDER_CYCLE.test(notes)) return { waitsOn: MERGE_ORDER_CYCLE_WAIT, owner: true };
-  if (ownerGateLabel && (issue.labels ?? []).includes(ownerGateLabel)) {
-    return { waitsOn: ownerGateLabel, owner: true };
-  }
+  const holding = holdingLabelOf(issue, ownerGateLabel);
+  if (holding) return { waitsOn: holding, owner: true };
   if (notes.startsWith('merge-conflict-semantic')) return { waitsOn: 'merge-conflict', owner: false };
   if (/overlap with #\d+/.test(notes)) return { waitsOn: 'overlap', owner: false };
   return { waitsOn: unmetDependencies(issue, issues).length ? 'dependency' : 'other', owner: false };

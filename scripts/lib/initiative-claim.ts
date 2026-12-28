@@ -1,13 +1,15 @@
 import * as fs from 'fs';
 import * as path from 'path';
 import { awaitsAcceptance } from './author-trust.ts';
+import { waitReason } from './campaign-status/blocked-classes.ts';
 import { DONE_STATUSES } from './campaign-status/queue.ts';
 import type { Initiative, QueueIssue } from './campaign-status/types.ts';
 import { branchNamesIssue } from './claim-release.ts';
-import type { AcquireOutcome, ClaimHolder } from './claim-ref.ts';
+import { standingOf, type AcquireOutcome, type ClaimHolder } from './claim-ref.ts';
 import { guardAfterClaim, isInheritedBranch } from './claim-sync.ts';
 import type { ClaimLease, ClaimResult } from './forge-adapter/types.ts';
 import { DEFAULT_CLAIM_LEASE_HOURS, ownLanes } from './lane.ts';
+import { readyHold } from './pareto-order.ts';
 import { landedPlan } from './stage-document.ts';
 import { applyMilestoneDrops, droppedSets, movedAway, openParents, type MilestoneDropReason } from './wave-group.ts';
 
@@ -37,11 +39,16 @@ export type ClaimOutcome = {
   unsynced: number[];
   /** Listed issues that wait for the owner to accept them: not claimed, and still part of the milestone. */
   unaccepted?: number[];
+  /** Listed issues that wait for the owner otherwise (`readyHold`, an owner wait of a blocked entry, or a hold label on the forge): not claimed now, and still part of the milestone. A claim taken earlier is kept. */
+  held?: number[];
   warning?: string;
 };
-export type ClaimArgs = { issues: Issues; initiatives: Record<string, Initiative>; initiative: string; milestone: string; user: string; hostLane?: string | null; trusted?: ReadonlySet<string> };
+export type ClaimArgs = { issues: Issues; initiatives: Record<string, Initiative>; initiative: string; milestone: string; user: string; hostLane?: string | null; trusted?: ReadonlySet<string>; holdLabels?: readonly string[]; judged?: Issues };
 
 /**
+ * `judged` is the view the owner hold is read from (the queue with the answered owner decisions applied); everything
+ * else reads and writes `issues`.
+ *
  * Re-checks and claims the milestone's issues; throws when the milestone is not eligible to plan now. The claim refs of every
  * issue nobody else holds are won in one write, so two campaigns never share a milestone issue by issue. Labels follow.
  */
@@ -55,7 +62,11 @@ export async function claimMilestone(deps: ClaimDeps, args: ClaimArgs): Promise<
   const parents = openParents(initiative, ini, m, issues);
   if (parents.length) throw new Error(`milestone ${milestone} waits on ${parents.join(', ')}`);
 
-  const { permanent, held } = droppedSets(m.dropped);
+  const { permanent, held: heldElsewhere } = droppedSets(m.dropped);
+  const holdLabels = args.holdLabels ?? [];
+  // Someone already works it: a hold that arrived since does not take it back.
+  const isWorked = ({ status, dispatch, pr }: QueueIssue): boolean => status === 'in-flight' || dispatch !== undefined || typeof pr === 'number';
+  const waitsForOwner = (view: QueueIssue): boolean => readyHold(view, holdLabels) === 'owner' || (view.status === 'blocked' && waitReason(view, issues, holdLabels).owner);
   const claimLane = resolveInitiativeLane(args.hostLane);
   const lease: ClaimLease = { leaseHours: DEFAULT_CLAIM_LEASE_HOURS, guard: { ownLanes: [...ownLanes(args.hostLane)], ...(args.trusted?.size ? { trusted: args.trusted } : {}) } };
   const out: ClaimOutcome = { claimed: [], dropped: [], unsynced: [] };
@@ -67,6 +78,7 @@ export async function claimMilestone(deps: ClaimDeps, args: ClaimArgs): Promise<
     else if (DONE_STATUSES.includes(entry.status ?? '')) out.dropped.push({ issue: n, reason: 'closed' });
     else if (movedAway(entry, initiative, milestone)) out.dropped.push({ issue: n, reason: 'moved' });
     else if (awaitsAcceptance(entry) || (await deps.waits?.(n, entry))) (out.unaccepted ??= []).push(n);
+    else if (!isWorked(entry) && waitsForOwner(args.judged?.[String(n)] ?? entry)) (out.held ??= []).push(n);
     else open.push(n);
   }
   if (!open.length) return out;
@@ -75,23 +87,26 @@ export async function claimMilestone(deps: ClaimDeps, args: ClaimArgs): Promise<
   for (const n of open) if (await deps.heldByMarker?.(n)) marked.add(n);
   const refs = deps.refs?.acquire(open.filter((n) => !marked.has(n)));
   if (refs?.refused) out.warning = `the forge took no claim ref (${refs.refused}); only the labels protect these issues`;
-  const claimOne = async (n: number): Promise<MilestoneDropReason | null> => {
+  const claimOne = async (n: number): Promise<MilestoneDropReason | 'held' | null> => {
     if (marked.has(n) || refs?.lost.some((l) => l.issue === n)) return 'claimed-elsewhere';
     const before = refs?.before.get(n);
     if (heads.some((b) => branchNamesIssue(b, n) && !(deps.refs && isInheritedBranch(b, n, before, deps.refs.me)))) return 'claimed-elsewhere';
     const guard = deps.refs ? guardAfterClaim(lease.guard ?? {}, before ?? null, deps.refs.me) : lease.guard;
-    const { verdict } = await deps.claim(n, claimLane, user, { ...lease, guard });
+    const { verdict, held_by } = await deps.claim(n, claimLane, user, { ...lease, guard: isWorked(issues[String(n)]) ? guard : { ...guard, holdLabels } });
+    if (held_by?.startsWith('label:')) return 'held';
     return verdict === 'HELD' ? 'claimed-elsewhere' : verdict === 'CLOSED' ? 'closed' : null;
   };
   try {
     for (const n of open) {
       const reason = await claimOne(n);
       if (reason === null) out.claimed.push(n);
-      else if (reason !== 'claimed-elsewhere' || !held.has(n)) out.dropped.push({ issue: n, reason });
+      else if (reason === 'held') (out.held ??= []).push(n);
+      else if (reason !== 'claimed-elsewhere' || !heldElsewhere.has(n)) out.dropped.push({ issue: n, reason });
     }
   } finally {
-    const isWorked = ({ status, dispatch, pr }: QueueIssue): boolean => status === 'in-flight' || dispatch !== undefined || typeof pr === 'number';
-    const unused = refs?.won.filter((n) => !out.claimed.includes(n) && !isWorked(issues[String(n)])) ?? [];
+    // A hold takes back no claim: the ref of a held issue that was ours before stays ours.
+    const wasOurs = (n: number): boolean => deps.refs !== undefined && standingOf(refs?.before.get(n) ?? null, deps.refs.me, Date.now()) === 'mine';
+    const unused = refs?.won.filter((n) => !out.claimed.includes(n) && !isWorked(issues[String(n)]) && !(out.held?.includes(n) && wasOurs(n))) ?? [];
     if (unused.length) deps.refs?.release(unused);
   }
   return out;

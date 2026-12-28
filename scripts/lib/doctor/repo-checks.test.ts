@@ -29,6 +29,11 @@ describe('doctor/repo-checks', () => {
       expect(badList.detail).toContain('merge_ready.cancelled_clears_on_later_skip must be an array');
 
       const baseOwnerGate = { pending_label: 'needs-owner', approved_label: 'owner-approved' };
+      for (const hold_labels of ['wait', [''], [3]]) {
+        const badHold = checkMergeGate(dir, { decisions: { owner_gate: { ...baseOwnerGate, hold_labels } } });
+        expect(badHold.detail).toContain('decisions.owner_gate.hold_labels must be an array of non-empty strings');
+      }
+      expect(checkMergeGate(dir, { decisions: { owner_gate: { hold_labels: ['wait'] } } }).ok).toBe(true);
       const missingDir = checkMergeGate(dir, { decisions: { owner_gate: { ...baseOwnerGate, gate_workflow: 'CI' } } });
       expect(missingDir).toMatchObject({ id: 'D-MERGEGATE-01', severity: 'WARN', ok: false });
       expect(missingDir.detail).toContain('.github/workflows/ not found');

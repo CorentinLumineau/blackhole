@@ -47,6 +47,23 @@ describe('runInitiativeClaim', () => {
     expect(q.initiatives.x.milestones[0]).toMatchObject({ status: 'in-flight', dropped: [{ issue: 2, reason: 'closed' }] });
   });
 
+  test('the hold labels of the config reach the claim, which lists the held issue', async () => {
+    write({ issues: { 1: { status: 'ready', labels: ['wait'] }, 2: { status: 'ready' } } }, {}, { decisions: { owner_gate: { hold_labels: ['wait'] } } });
+    const f = fakeAdapter();
+    expect(await runInitiativeClaim(args(), { adapter: f.adapter, remoteBranches: noHeads })).toMatchObject({ claimed: [2], held: [1] });
+    expect(f.calls).toHaveLength(1);
+    expect(f.calls[0][4]).toMatchObject({ guard: { holdLabels: ['wait'] } });
+  });
+
+  test('an answered owner decision holds its issue, and the hold note is not written to the queue', async () => {
+    write();
+    fs.writeFileSync(path.join(dir, 'owner-decisions.json'), JSON.stringify({ decisions: [{ id: 'PD-1', date: '2026-12-22', text: 'hold #2', answer: 'hold until the suite is complete', refs: [2] }] }));
+    const f = fakeAdapter();
+    expect(await runInitiativeClaim(args(), { adapter: f.adapter, remoteBranches: noHeads })).toMatchObject({ claimed: [1], held: [2] });
+    expect(f.calls).toHaveLength(1);
+    expect(JSON.parse(fs.readFileSync(queuePath(), 'utf8')).issues['2']).toEqual({ status: 'ready' });
+  });
+
   test('an accepted issue whose text was edited since is not claimed, and the listed authors reach the claim', async () => {
     const row = { number: 1, title: 't', body: 'As CSV.', labels: [], milestone: null, state: 'OPEN' as const, author: { login: 'someone' }, authorAssociation: 'NONE' };
     write({ issues: { 1: { status: 'ready', accepted_text: textDigest(row) }, 2: { status: 'ready' } } }, {}, { trusted_authors: ['helper[bot]'] });

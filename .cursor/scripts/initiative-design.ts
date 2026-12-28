@@ -3,6 +3,7 @@ import * as fs from 'fs';
 import * as path from 'path';
 import { booleanFlag, parseFlags, unknownFlagKeys } from './lib/argv-flags.ts';
 import type { Initiative, InitiativeMilestone, QueueJson } from './lib/campaign-status/types.ts';
+import { ownerHoldLabelsOf } from './lib/campaign-status/blocked-classes.ts';
 import { readDecisions } from './lib/campaign-status/record.ts';
 import { readJsonFile } from './lib/fs.ts';
 import { briefError } from './lib/initiative-brief.ts';
@@ -130,7 +131,7 @@ if (import.meta.main) {
     const configPath = path.join(dir, 'config.json');
     const config = fs.existsSync(configPath) ? (readJsonFile(configPath, configPath) as { default_touch_paths?: string[] }) : {};
     const sizing = sizingForInitiative(readPrSizing(config), selected);
-    const proposal = designInitiative((selected !== null ? withoutOtherInitiatives(queue, selected) : queue.issues) ?? {}, sizing, planned, selected !== null ? openDrainIds(planned) : [], config.default_touch_paths);
+    const proposal = designInitiative((selected !== null ? withoutOtherInitiatives(queue, selected) : queue.issues) ?? {}, sizing, planned, selected !== null ? openDrainIds(planned) : [], config.default_touch_paths, ownerHoldLabelsOf(config));
     const settingsOnly = apply && Object.keys(settings).length > 0 && drains.length === 0 && current !== undefined;
     const clean = proposal.cycles.length === 0 && proposal.milestones.every((m) => m.budget.ok);
     if (!apply) {

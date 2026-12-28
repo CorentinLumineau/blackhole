@@ -7,6 +7,7 @@ import { readOriginUrl, repoPathFromOrigin, resolveForgeForRepo } from '../forge
 import { gitSpawnGuard } from '../git-network.ts';
 import type { ForgeType } from '../forge-adapter/types.ts';
 import { readJsonFile } from '../fs.ts';
+import { ownerGateBlock } from '../campaign-status/owner-gate-block.ts';
 import { ownerGateConfig } from '../campaign-status/owner-gate.ts';
 import { cancelledClearsOnLaterSkipFromConfig, ignoredChecksFromConfig, requiredChecksFromConfig } from '../merge-gate/ci-verdict.ts';
 import { checkStateWrite, stateIgnored, stateTrackedInAnyWorktree } from '../repo-state-kind.ts';
@@ -98,6 +99,11 @@ export function checkMergeGate(repoRoot: string, config: Record<string, unknown>
   const { requiredChecks, ignoredChecks, issues } = collectMergeReadyConfig(config);
   const owner = ownerGateConfig(config);
   let gateWorkflows: string[] = [];
+
+  const holds = (ownerGateBlock(config) as { hold_labels?: unknown } | null | undefined)?.hold_labels;
+  if (holds !== undefined && !(Array.isArray(holds) && holds.every((l) => typeof l === 'string' && l.trim() !== ''))) {
+    issues.push('decisions.owner_gate.hold_labels must be an array of non-empty strings');
+  }
 
   if (owner !== null && 'invalid' in owner) {
     issues.push(owner.invalid);

@@ -4,7 +4,7 @@ import * as path from 'path';
 import { githubRunReader, recordAgentWait, type ReadRuns } from './lib/agent-wait.ts';
 import { booleanFlag, parseFlags, unknownFlagKeys } from './lib/argv-flags.ts';
 import { readScope } from './forge-scope.ts';
-import { ownerGateLabelOf } from './lib/campaign-status/blocked-classes.ts';
+import { ownerGateLabelOf, ownerHoldLabelsOf } from './lib/campaign-status/blocked-classes.ts';
 import { REVIEW_LABEL } from './lib/campaign-status/pr-signals.ts';
 import { approvalGap, type ApprovalGap } from './lib/merge-gate/pr-readiness.ts';
 import { adapterForCampaign } from './lib/forge-adapter/for-campaign.ts';
@@ -475,7 +475,7 @@ export async function runForgeSync(
     const { paused } = rules;
     const holds = openPrs && prHolds({ ...synced.queue, initiatives: rules.initiatives }, readDecisions(campaignDir, true), openPrs, config, { loops, lane });
     const { initiatives: drained, drains } = holds ? settleDrains(rules.initiatives, { open: openPrs, ...holds, now, lane }, synced.queue.issues) : { ...rules, drains: [] };
-    const { initiatives, ...settled } = settleInitiatives(drained, synced.queue.issues, (id) => loops.some((l) => l.manifest.initiative.id === id));
+    const { initiatives, ...settled } = settleInitiatives(drained, synced.queue.issues, (id) => loops.some((l) => l.manifest.initiative.id === id), ownerHoldLabelsOf(config));
     const members = initiativeMembers(synced.queue.issues, initiatives, loops);
     const openOf = (id: string): number[] => Object.entries(synced.queue.issues).flatMap(([n, e]) => (members.get(n) === id && !DONE_STATUSES.includes(e.status ?? '') ? [Number(n)] : []));
     return { ...synced, queue: { ...synced.queue, initiatives }, ...(paused.length ? { paused: paused.map((id) => ({ id, issues: openOf(id) })) } : {}), ...(drains.length ? { drains } : {}), ...(Object.values(settled).some((l) => l.length) ? { settled } : {}) };
