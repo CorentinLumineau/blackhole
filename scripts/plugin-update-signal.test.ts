@@ -64,17 +64,19 @@ describe('plugin-update-signal', () => {
     const cwd = makeTempDir('plugin-update-cli-invalid');
     try {
       const cases: Array<{ args: string[]; expectedError: RegExp }> = [
-        { args: ['--campaign-dir'], expectedError: /--campaign-dir requires a directory path/ },
-        { args: ['--campaign-dir', ''], expectedError: /--campaign-dir requires a directory path/ },
-        { args: ['--campaign-dir', '   '], expectedError: /--campaign-dir requires a directory path/ },
-        { args: ['--campaign-dir', '--plugin-root', cwd], expectedError: /--campaign-dir requires a directory path/ },
+        { args: ['--campaign-dir'], expectedError: /--campaign-dir requires a non-empty value/ },
+        { args: ['--campaign-dir', ''], expectedError: /--campaign-dir requires a non-empty value/ },
+        { args: ['--campaign-dir', '   '], expectedError: /--campaign-dir requires a non-empty value/ },
+        { args: ['--campaign-dir', '--plugin-root', cwd], expectedError: /--campaign-dir requires a non-empty value/ },
         { args: ['--campaign_dir', path.join(cwd, 'bh')], expectedError: /unknown flag\(s\): --campaign_dir/ },
-        { args: ['--plugin-root'], expectedError: /--plugin-root requires a directory path/ },
-        { args: ['--plugin-root', ''], expectedError: /--plugin-root requires a directory path/ },
-        { args: ['--plugin-root', '   '], expectedError: /--plugin-root requires a directory path/ },
-        { args: ['--remote'], expectedError: /--remote requires a git remote URL or path/ },
-        { args: ['--remote', ''], expectedError: /--remote requires a git remote URL or path/ },
-        { args: ['--remote', '   '], expectedError: /--remote requires a git remote URL or path/ },
+        { args: ['--plugin-root'], expectedError: /--plugin-root requires a non-empty value/ },
+        { args: ['--plugin-root', ''], expectedError: /--plugin-root requires a non-empty value/ },
+        { args: ['--plugin-root', '   '], expectedError: /--plugin-root requires a non-empty value/ },
+        { args: ['--remote'], expectedError: /--remote requires a non-empty value/ },
+        { args: ['--remote', ''], expectedError: /--remote requires a non-empty value/ },
+        { args: ['--remote', '   '], expectedError: /--remote requires a non-empty value/ },
+        { args: ['--remote', '', '--remote', 'https://example.test/repo.git'], expectedError: /--remote requires a non-empty value/ },
+        { args: ['--plugin-root', path.join(cwd, 'missing'), '--remote'], expectedError: /--remote requires a non-empty value/ },
         { args: ['unexpected-positional'], expectedError: /unexpected argument: unexpected-positional/ },
       ];
       for (const { args, expectedError } of cases) {

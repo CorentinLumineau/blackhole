@@ -1,10 +1,10 @@
 ---
 type: adr
-summary: "The GitHub forge adapter makes every call as a REST call through gh api instead of gh porcelain (GraphQL), so scripts work wherever a token works, including cloud sessions where GraphQL is blocked; agents on the rest or mcp channel run each gh command in the playbooks through its row in forge-channels.md"
+summary: "The GitHub forge adapter makes every call as a REST call through gh api instead of gh porcelain (GraphQL), so scripts work wherever a token works, including cloud sessions where GraphQL is blocked; agents on the rest channel run each gh command in the playbooks through its row in forge-channels.md, and GitHub MCP tools alone start no campaign"
 status: accepted
 review_trigger: "on a change to GitHub's REST API for issues, pulls or checks, or to the GitHub MCP tool set"
 created: 2026-10-10
-last_updated: 2026-10-10
+last_updated: 2026-12-28
 related:
   - documentation/decisions/ADR-027-forge-adapter-interface.md
   - documentation/decisions/ADR-046-run-context-resolution.md
@@ -57,3 +57,17 @@ every forge step as a porcelain command, gave the agent no other route.
 - `gh pr checks` parity covers check runs and legacy commit statuses.
 - A host with neither `gh` nor a token reaches the forge only through the agent's MCP tools.
   Scripts there run with their no-forge option.
+
+## Amendment (2026-12-28, #3919) — no campaign on the MCP channel
+
+- A campaign no longer starts when GitHub MCP tools are the only way to the forge. `routeRunContext` lists it under `missing`, with
+  the reason and the remedy: an authenticated `gh` or a GitHub token. This replaces the last consequence above for a campaign, and
+  for `mcp` the warning that ADR-046 names among its consequences.
+- Reason: the forge sync, the claim and the issue read are scripts that read the forge themselves. On `mcp` no claim could be
+  taken, so no worker could start, and each issue came back as not read with no cause named.
+- Rejected: a file with what the MCP tool returned, passed to `issue-text.ts`. The agent writes that file, so the author in it is
+  the agent's word, and the agent has read the text before any script judged who wrote it.
+- The MCP column of `forge-channels.md` stays for one step whose `gh` call fails while a campaign runs, and for a step done by hand outside one.
+- `run-context.ts` counts `rest` as a channel also when `gh api` works without a token variable, as `doctor` does. Else a session with
+  GitHub MCP tools and a stale `gh` login elsewhere would now be refused, although its scripts reach the forge.
+- On a Gitea or GitLab repository the GitHub MCP tools count as no channel.

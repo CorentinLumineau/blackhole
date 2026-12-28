@@ -98,7 +98,7 @@ describe('parseCliMode — CLI flag validation (#3671)', () => {
     expect(() => parseCliMode(['--check', '--'], throwOnError)).toThrow('unexpected argument: --');
     expect(() => parseCliMode(['--', '--check'], throwOnError)).toThrow('unexpected argument: --');
     expect(() => parseCliMode(['foo', '--check'], throwOnError)).toThrow('unexpected argument: foo');
-    expect(() => parseCliMode(['--check', 'false', '--check'], throwOnError)).toThrow('unexpected argument: false');
+    expect(() => parseCliMode(['--check', 'false', '--check'], throwOnError)).toThrow('--check takes no value');
   });
 
   test('rejects mutually exclusive --check and --write', () => {

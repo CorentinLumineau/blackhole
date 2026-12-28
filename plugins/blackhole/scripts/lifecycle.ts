@@ -1,6 +1,6 @@
 #!/usr/bin/env bun
 import * as path from 'path';
-import { booleanFlag, parseFlags, unknownFlagKeys, type Flags } from './lib/argv-flags.ts';
+import { booleanFlag, parseFlags, unknownFlagKeys, validateFlagShape, type Flags } from './lib/argv-flags.ts';
 import type { QueueJson } from './lib/campaign-status/types.ts';
 import { readJsonFile } from './lib/fs.ts';
 import { renderContract, staleLifecycleDocs, writeLifecycleDocs } from './lib/lifecycle-doc.ts';
@@ -28,10 +28,9 @@ const onFlagError = (message: string): never => {
   throw new UsageError(message);
 };
 
-const rejectUnexpectedArgs = (argv: string[]): void => {
-  for (const arg of argv) {
-    if (arg === '--' || !arg.startsWith('--')) throw new UsageError(`unexpected argument: ${arg}`);
-  }
+const rejectBadSwitches = (argv: string[], booleanFlags: string[]): void => {
+  const problem = validateFlagShape(argv, { valueFlags: [], booleanFlags });
+  if (problem) throw new UsageError(problem);
 };
 
 const text = (flags: Flags, name: string): string | undefined => {
@@ -72,7 +71,7 @@ function move(flags: Flags): number {
 function docs(flags: Flags, rest: string[], repoRoot: string): number {
   const write = booleanFlag(flags, 'write', onFlagError);
   const check = booleanFlag(flags, 'check', onFlagError);
-  rejectUnexpectedArgs(rest);
+  rejectBadSwitches(rest, KNOWN_FLAGS.docs);
   if (write === check) throw new UsageError('docs needs --write or --check');
   if (write) {
     console.log(`lifecycle docs: ${writeLifecycleDocs(repoRoot).join(', ') || 'already current'}`);
@@ -93,7 +92,7 @@ export function runLifecycle(argv: string[], repoRoot = path.resolve(import.meta
     if (unknown.length) throw new UsageError(`unknown flag --${unknown.join(', --')}`);
     if (command === 'move') return move(flags);
     if (command === 'docs') return docs(flags, rest, repoRoot);
-    rejectUnexpectedArgs(rest);
+    rejectBadSwitches(rest, known);
     process.stdout.write(renderContract());
     return 0;
   } catch (error) {
