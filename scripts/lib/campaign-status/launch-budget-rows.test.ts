@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'bun:test';
-import { DEFAULT_CATCHUP, floorBudget, readPacing } from '../catchup.ts';
+import { DEFAULT_CATCHUP, floorBudget, readPacing, workersAtFloor } from '../catchup.ts';
 import type { RateLimits } from '../rate-limit-cache.ts';
 import { DEFAULT_USAGE_BUDGET } from '../usage-budget.ts';
 import { buildBudgetPanel, NOT_PROBED } from './budget.ts';
@@ -223,5 +223,32 @@ describe('the Pacing row of a catchup', () => {
     for (const five of [null, 100]) expect(consequence(30, five, true).length).toBeLessThanOrEqual(MAX_CONSEQUENCE_CHARS);
     expect(consequence(40, null, false)).toContain('waits for the line to rise');
     expect(consequence(39.5, null, false)).toContain('then waits at the line');
+  });
+
+  test('a pinned floor asks for the room the gate asks for, not for the rounded gap', () => {
+    const preset = { ...DEFAULT_CATCHUP, five_hour_target_pct: 100 };
+    const read = (floor: number, weekly: number, fiveHour?: { used: number; resetsAt: number }) => {
+      const windows = [
+        { name: 'seven_day', used_pct: weekly, resets_at: NOW + 100 * HOUR },
+        ...(fiveHour ? [{ name: 'five_hour', used_pct: fiveHour.used, resets_at: fiveHour.resetsAt }] : []),
+      ];
+      const report = { plan: 'max', windows, extra_usage: null, source: 'usage-file', provider: 'usage-file', read_at: NOW, reason: null } as Parameters<typeof readPacing>[0];
+      const budget = floorBudget(DEFAULT_USAGE_BUDGET, preset, floor);
+      const limits = Object.fromEntries(windows.map((w) => [w.name, { used_percentage: w.used_pct, resets_at: w.resets_at }])) as Parameters<typeof workersAtFloor>[0];
+      return {
+        verdict: workersAtFloor(limits, NOW, DEFAULT_USAGE_BUDGET, null, floor, preset, {}, null, true).verdict,
+        text: pacingRow({ preset, floorPct: floor, pacing: readPacing(report, preset, NOW), budget, pinned: true }).consequence,
+      };
+    };
+    // Each gap rounds to one point and is just under it.
+    for (const [floor, weekly] of [[16.4, 15.4], [64.1, 63.1], [40, 39.004]]) {
+      const { verdict, text } = read(floor, weekly);
+      expect(verdict).toBe('STOP-CAMPAIGN');
+      expect(text).toStartWith(`The catchup stops at the pinned ${floor}% line`);
+    }
+    const five = read(40, 30, { used: 15.4, resetsAt: NOW + 5 * HOUR - 2952 });
+    expect(five.verdict).toBe('PACE-WAIT');
+    expect(five.text).toStartWith('Usage leaves no room under the five-hour line');
+    expect(read(40, 39)).toEqual({ verdict: 'GO', text: expect.stringContaining('Spends up to 1 weekly points') });
   });
 });

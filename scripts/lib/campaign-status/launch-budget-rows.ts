@@ -130,7 +130,8 @@ export function budgetRow(b: BudgetPanel, config: Record<string, unknown>, floor
   return { key: 'budget', label: 'Budget', header: 'Budget', value: parts.join(' · '), consequence, adjustable: true, ...options };
 }
 
-/** What a catchup does under a pinned weekly line, by the room `workersAtFloor` asks for. The line never rises, so only the five-hour one is worth a wait. */
+/** What a catchup does under a pinned weekly line, by the room `workersAtFloor` asks for. The line never rises, so only the five-hour one is worth a wait.
+ * The gaps are the plain differences that gate compares: the rounded ones of `Pacing` can show a full point where it sees less. */
 function pinnedConsequence(line: string, weekGap: number, fiveGap: number | null, noSpawnAt: number): string {
   if (weekGap < MIN_FIT_GAP_PCT) return `The catchup stops at the pinned ${line} line: no worker fits under it, and it never rises.`;
   if (fiveGap !== null && fiveGap < MIN_FIT_GAP_PCT) return `Usage leaves no room under the five-hour line: the catchup waits for that one, then stops at the pinned ${line} line.`;
@@ -176,7 +177,7 @@ export function pacingRow(input: CatchupInput): LaunchRow {
   ].join(' · ');
   const fits = shortfall > 0 && (!hasFive || (pacing.five_hour_gap_pct as number) > 0);
   const consequence = input.pinned
-    ? pinnedConsequence(pct(floorPct), shortfall, pacing.five_hour_gap_pct, preset.five_hour.no_spawn_at)
+    ? pinnedConsequence(pct(floorPct), floorPct - pacing.used_pct, hasFive ? (pacing.five_hour_line_pct as number) - (pacing.five_hour_pct as number) : null, preset.five_hour.no_spawn_at)
     : fits
       ? `Spends up to ${Number(shortfall.toFixed(2))} weekly points on backlog work, then waits at the line; 5h spawns stop at ${preset.five_hour.no_spawn_at}%.`
       : 'Usage is at or above a line: the catchup spawns nothing now and waits for the line to rise.';
