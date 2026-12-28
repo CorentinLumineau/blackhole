@@ -60,6 +60,13 @@ export type DrainView = {
   lane?: string | null;
 };
 
+/** The unfinished issues a gated batch waits for: those in scope, without one that nobody accepted and that has no pull request, since the batch is the work the owner wants. */
+export function batchIssues(issues: Record<string, QueueIssue>, config: Parameters<typeof readScope>[0]): Array<[string, QueueIssue]> {
+  const scope = readScope(config);
+  const inScope = (i: QueueIssue): boolean => issueMatchesScope({ milestone: i.milestone ? { title: i.milestone } : null, labels: (i.labels ?? []).map((name) => ({ name })) }, scope);
+  return Object.entries(issues).filter(([, i]) => !DONE_STATUSES.includes(i.status ?? '') && inScope(i) && (typeof i.pr === 'number' || !awaitsAcceptance(i)));
+}
+
 /**
  * The open pull requests no worker can move, and the ones a worker is on. The owner's holds come from the queue as every
  * reader of the drain order takes it (`withAnsweredHolds`) and from the pull requests themselves, since one with no live
@@ -111,11 +118,7 @@ export function prHolds(
   const approvedPrs = new Set(live.filter(({ issue, step }) => step !== null && reviewVerdict(issue) === 'LGTM').map(({ pr }) => pr));
   const isOnlyWaiting = (p: ForgePr): boolean => live.every(({ pr, step }) => pr !== p.number || step === null || (step.kind === 'held' && step.reason === 'foreign' && approvedPrs.has(pr)));
   const isApproved = (i: QueueIssue): boolean => reviewVerdict(i) === 'LGTM' || (typeof i.pr === 'number' && approvedPrs.has(i.pr));
-  const scope = readScope(config);
-  const inScope = (i: QueueIssue): boolean => issueMatchesScope({ milestone: i.milestone ? { title: i.milestone } : null, labels: (i.labels ?? []).map((name) => ({ name })) }, scope);
-  // The batch is the work the owner wants: an issue nobody accepted is no part of it.
-  const isOutsideBatch = (i: QueueIssue): boolean => awaitsAcceptance(i) && typeof i.pr !== 'number';
-  const isBatchWaiting = config.merge_mode === 'gated-batch' && Object.values(issues).some((i) => !DONE_STATUSES.includes(i.status ?? '') && inScope(i) && !isOutsideBatch(i) && !isApproved(i));
+  const isBatchWaiting = config.merge_mode === 'gated-batch' && batchIssues(issues, config).some(([, i]) => !isApproved(i));
   if (isBatchWaiting) {
     for (const { pr, step } of live) if (step?.kind === 'action' && step.action === 'merge-gate') held.add(pr);
     spread(isOnlyWaiting);
