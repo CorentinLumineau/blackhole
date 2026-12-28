@@ -998,6 +998,7 @@ describe('isGeneratedBuildPath', () => {
       '.gemini-plugin/x.json',
       '.claude-plugin/marketplace.json',
       'SKILL.md',
+      'workflows/campaign-chains.js',
     ];
     for (const f of generated) expect(isGeneratedBuildPath(f)).toBe(true);
     for (const d of CLAUDE_NATIVE_GENERATED_DIRS) expect(isGeneratedBuildPath(`${d}/x.md`)).toBe(true);
@@ -1014,6 +1015,8 @@ describe('isGeneratedBuildPath', () => {
       '.claude/skills/prj-create-release/SKILL.md',
       '.agents/handoff/x.md',
       'plugins-notes.md',
+      'workflows/src/campaign-chains/plan.js',
+      'workflows/campaign-chains.test.ts',
     ];
     for (const f of source) expect(isGeneratedBuildPath(f)).toBe(false);
   });
