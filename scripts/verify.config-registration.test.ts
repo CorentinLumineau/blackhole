@@ -191,6 +191,22 @@ describe('checkConfigRegistration tracked vs untracked local config (#3306)', ()
     });
   });
 
+  test('an empty block in a git-tracked config passes when the live template documents keys under it, and fails otherwise', () => {
+    withTempDir('config-reg-empty-block-', (repoDir) => {
+      runGit(repoDir, ['init', '-q']);
+      const config = path.join(repoDir, '.blackhole', 'config.json');
+      fs.mkdirSync(path.dirname(config), { recursive: true });
+      fs.writeFileSync(config, JSON.stringify({ repo: 'o/r', merge_ready: {} }), 'utf-8');
+      runGit(repoDir, ['add', '.blackhole/config.json']);
+      expect(checkConfigRegistration(repoDir)).toEqual({ id: 'V-CONFIG-02', ok: true });
+
+      fs.writeFileSync(config, JSON.stringify({ repo: 'o/r', stray_block: {} }), 'utf-8');
+      const result = checkConfigRegistration(repoDir);
+      expect(result.ok).toBe(false);
+      expect(result.detail).toContain('stray_block');
+    });
+  });
+
   test('a git failure is an error, never an advisory pass', () => {
     withTempDir('config-reg-git-failure-', (repoDir) => {
       runGit(repoDir, ['init', '-q']);
