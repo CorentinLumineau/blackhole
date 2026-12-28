@@ -404,6 +404,12 @@ describe('per-session claim markers', () => {
     expect(f.calls).toEqual([]);
   });
 
+  test('a claim_marker_lease_hours too large for a number is named as Infinity', async () => {
+    write();
+    fs.writeFileSync(path.join(dir, 'config.json'), '{"repo":"o/r","forge":"github","claim_marker_lease_hours":1e999}');
+    await expect(run(withComments({}), args())).rejects.toThrow('claim_marker_lease_hours: expected a positive number, got Infinity');
+  });
+
   test('a claim never takes the ref of an issue a marker holds', async () => {
     write();
     const { store, refs } = memoryStore();

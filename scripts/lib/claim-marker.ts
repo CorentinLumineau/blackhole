@@ -29,7 +29,7 @@ export const readMarkerAuthors = (config: { trusted_marker_authors?: unknown }):
 /** `claim_marker_lease_hours` of the campaign config in milliseconds: how long the host repository keeps a marker live. */
 export const readMarkerLeaseMs = ({ claim_marker_lease_hours: hours }: { claim_marker_lease_hours?: unknown }): number => {
   if (hours === undefined) return MARKER_LIVE_MS;
-  if (!isPositive(hours)) throw new Error(`claim_marker_lease_hours: expected a positive number, got ${JSON.stringify(hours)}`);
+  if (!isPositive(hours)) throw new Error(`claim_marker_lease_hours: expected a positive number, got ${typeof hours === 'number' ? String(hours) : JSON.stringify(hours)}`);
   return (hours as number) * 3_600_000;
 };
 
