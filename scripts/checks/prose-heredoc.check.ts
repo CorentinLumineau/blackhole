@@ -6,37 +6,79 @@ import { buildInputModuleDirs, listFiles } from '../lib/check-common.ts';
 // incidental: a fenced code block in `src/agents/*.md` containing a `cat <<` heredoc that
 // writes (directly or via `mv`) into `documentation/` or `.blackhole/staged/` is flagged.
 
-const CAT_HEREDOC = /cat\s*<</;
+const CAT_HEREDOC = /cat\s*<</g;
+// The shell word after `<<`, with an optional `-`. A here-string (`<<<`) has none.
+const HEREDOC_WORD = /^(-)?[ \t]*((?:'[^']*'|"[^"]*"|\\.|[^\s'"\\;&|<>()])+)/;
 const FLAGGED_REDIRECT = /(>{1,2}|mv\s+\S+\s+)\s*['"]?[^\s'"]*(documentation\/|\.blackhole\/staged\/)/;
+
+type Delimiter = { word: string; stripTabs: boolean };
+
+// Whether text after `before` on the same line is in a comment or a quoted string. A command substitution
+// in double quotes (`"$(cat <<EOF`) is code again.
+const isQuotedOrComment = (before: string): boolean => {
+  const open = before.replace(/\\.|'[^']*'|"[^"]*"/g, '_');
+  return /(^|[\s;&|()])#/.test(open) || /'|"(?!.*(\$\(|`))/.test(open);
+};
+
+const heredocDelimiters = (line: string): Delimiter[] =>
+  [...line.matchAll(CAT_HEREDOC)].flatMap((opener) => {
+    if (isQuotedOrComment(line.slice(0, opener.index))) return [];
+    const word = HEREDOC_WORD.exec(line.slice(opener.index + opener[0].length));
+    return word ? [{ word: word[2].replace(/['"]|\\(.)/g, '$1'), stripTabs: word[1] === '-' }] : [];
+  });
+
+// The index after the heredoc bodies that start at `from`, one per delimiter. An opener can still be
+// misread (a string that spans lines): its closing delimiter is then missing or belongs to a later
+// heredoc. So a body stays checked when it has no closing delimiter, or when it holds a `<<` of its own.
+const afterBodies = (block: string[], from: number, delimiters: Delimiter[]): number => {
+  let next = from;
+  for (const { word, stripTabs } of delimiters) {
+    const end = block.findIndex((l, i) => i >= next && (stripTabs ? l.replace(/^\t+/, '') : l) === word);
+    if (end === -1 || block.slice(next, end).some((l) => l.includes('<<'))) return next;
+    next = end + 1;
+  }
+  return next;
+};
+
+const isFence = (line: string): boolean => /^```/.test(line.trim());
 
 // Fence-scoped and redirect-line-scoped, not whole-block substring matching: the word
 // "documentation/" appearing only in heredoc *body* prose (never on a redirect/`mv` line) must
-// never flag. One flag per heredoc, at the `cat <<` line (1-indexed).
-export const findHeredocDocWrites = (mdContent: string): number[] => {
-  const lines = mdContent.split('\n');
+// never flag. One flag per heredoc, at the `cat <<` line, as an index into `block`.
+const findWritesInBlock = (block: string[]): number[] => {
   const hits: number[] = [];
-  let inFence = false;
-  let pendingHeredocLine: number | null = null;
-
-  for (let i = 0; i < lines.length; i++) {
-    const line = lines[i];
-    if (/^```/.test(line.trim())) {
-      inFence = !inFence;
-      if (!inFence) pendingHeredocLine = null;
-      continue;
+  let opener: number | null = null;
+  let delimiters: Delimiter[] = [];
+  for (let i = 0; i < block.length; ) {
+    const line = block[i];
+    if (line.search(CAT_HEREDOC) !== -1) opener = i;
+    delimiters.push(...heredocDelimiters(line));
+    if (opener !== null && FLAGGED_REDIRECT.test(line)) {
+      hits.push(opener);
+      opener = null;
     }
-    if (!inFence) continue;
-
-    if (pendingHeredocLine === null && CAT_HEREDOC.test(line)) {
-      pendingHeredocLine = i + 1;
-    }
-
-    if (pendingHeredocLine !== null && FLAGGED_REDIRECT.test(line)) {
-      hits.push(pendingHeredocLine);
-      pendingHeredocLine = null;
-    }
+    i++;
+    if (/\\\s*$/.test(line)) continue;
+    i = afterBodies(block, i, delimiters);
+    delimiters = [];
   }
+  return hits;
+};
 
+/** The 1-indexed `cat <<` lines of the fenced heredocs that write into a flagged directory. */
+export const findHeredocDocWrites = (mdContent: string): number[] => {
+  const lines = mdContent.split(/\r?\n/);
+  const hits: number[] = [];
+  for (let open = lines.findIndex(isFence); open !== -1; ) {
+    const close = lines.findIndex((l, i) => i > open && isFence(l));
+    // The indent of a fence inside a list item is Markdown's, not part of the shell lines.
+    const indent = /^\s*/.exec(lines[open])![0];
+    const block = lines
+      .slice(open + 1, close === -1 ? undefined : close)
+      .map((l) => (l.startsWith(indent) ? l.slice(indent.length) : l));
+    hits.push(...findWritesInBlock(block).map((i) => open + 2 + i));
+    open = close === -1 ? -1 : lines.findIndex((l, i) => i > close && isFence(l));
+  }
   return hits;
 };
 

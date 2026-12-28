@@ -33,6 +33,11 @@ describe('parseCitationCell', () => {
     ]);
   });
 
+  test('a spaced numeric § N preserves the § prefix (with or without parenthetical)', () => {
+    expect(parseCitationCell('reviewer.md § 1')).toEqual([{ file: 'reviewer.md', sectionRef: '§1' }]);
+    expect(parseCitationCell('reviewer.md § 1 (extra)')).toEqual([{ file: 'reviewer.md', sectionRef: '§1' }]);
+  });
+
   test('a named § Name section ref, up to the opening paren', () => {
     expect(parseCitationCell('router.md § Local-analyze confidence-boost mechanism (steps 1-4)')).toEqual([
       { file: 'router.md', sectionRef: 'Local-analyze confidence-boost mechanism' },
@@ -47,6 +52,12 @@ describe('parseCitationCell', () => {
 
   test('a multi-level §4.8 ref falls back to sectionRef: null (no outline-numbering resolver)', () => {
     expect(parseCitationCell('planner.md §4.8')).toEqual([{ file: 'planner.md', sectionRef: null }]);
+  });
+
+  test('a multi-level §N.M ref with a trailing parenthetical or space after § strips the ref cleanly', () => {
+    expect(parseCitationCell('planner.md §4.8 (design)')).toEqual([{ file: 'planner.md', sectionRef: null }]);
+    expect(parseCitationCell('planner.md § 4.8 (design)')).toEqual([{ file: 'planner.md', sectionRef: null }]);
+    expect(parseCitationCell('planner.md § 4.8')).toEqual([{ file: 'planner.md', sectionRef: null }]);
   });
 
   test('a multi-file cell splits on " + ", each segment parsed independently', () => {
@@ -78,6 +89,16 @@ describe('resolveSection', () => {
 
   test('returns null when the numeric heading is not found', () => {
     expect(resolveSection('## 1. First\n\nBody.\n', '§9')).toBeNull();
+  });
+
+  test('spaced numeric ref parsed via parseCitationCell resolves exact numeric heading, not prefix match like ## 10. Tenth', () => {
+    const content = '## 10. Tenth\n\nBody ten.\n\n## 1. First\n\nBody one.\n';
+    const [{ sectionRef }] = parseCitationCell('reviewer.md § 1');
+    expect(sectionRef).toBe('§1');
+    const result = resolveSection(content, sectionRef);
+    expect(result?.body).toContain('Body one.');
+    expect(result?.body).not.toContain('Body ten.');
+    expect(resolveSection('## 10. Tenth\n\nBody ten.\n', sectionRef)).toBeNull();
   });
 
   test('a `#` line inside a fenced code block neither resolves nor ends a section', () => {
