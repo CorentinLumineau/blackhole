@@ -3,14 +3,14 @@ type: review
 summary: "Review artifact for issue #3261 (LGTM)"
 status: current
 review_trigger: "on file change"
-created: 2026-12-25
-last_updated: 2026-12-25
+created: 2026-12-28
+last_updated: 2026-12-28
 issue: 3261
 ---
 
-# Review: `claude/issue-3261` (45c6c12)
+# Review: `claude/issue-3261` (2fc1319)
 
-**Verdict: LGTM** — 0 BLOCK, 1 WARN at merge-readiness.
+**Verdict: LGTM** — 0 BLOCK, 0 WARN at merge-readiness.
 
 Diff: PR #3285, branch `claude/issue-3261`.
 
@@ -24,4 +24,4 @@ Diff: PR #3285, branch `claude/issue-3261`.
 
 | # | file:line | V-code | Severity | Finding |
 |---|---|---|---|---|
-| 1 | `scripts/lib/design-approval.ts:16` | V-PARETO-02 | **WARN** | Outside the diff, file separately: the same wave-plan run still parses owner-decisions.json once per designed issue. heldQueue calls withApprovedDesigns, which calls conceptApprovalsFor(campaignDir, issue) for each queue entry with a design flag and a design note, then parses config.json again when the approval matches. The live queue has 29 such entries and an 80 KB owner-decisions.json, so up to 29 parses per run, including for finished issues. conceptApprovalsIn, added here, allows a single read. gain 3, effort 2. |
+| 1 | `documentation/reviews/review-kaizen-verdictfor-in-wave-plan-ts-re-reads-campaign-json-state-per-candidate-iss.md:11` | V-DOCFACT-01 | **INFO** | The review document names head 45c6c12, not the head under review (2fc1319c). The plan record's Implementation line (line 30 of documentation/plans/plan-kaizen-verdictfor-...md) names the same old head. The later merge c8c83b7d combined the evaluator with the awaiting_acceptance refusal. Reported at INFO as the dispatch instructed for the outdated commit id (the table row for this code is WARN). |

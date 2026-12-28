@@ -27,7 +27,7 @@ The campaign-wide JSON files are read once per `wave-plan` run instead of once p
 ## Record
 This record was written after the implementation; it is not a plan that preceded the code.
 
-- **Implementation**: PR #3285, branch `claude/issue-3261`, head `45c6c12cd3fba6f77c46f39d10c34265bd2a9eeb`. It was reviewed before this record was written.
+- **Implementation**: PR #3285, branch `claude/issue-3261`, reviewed head `2fc1319c7bce834ef588175d4418ffeb977935df`, which merges main into the branch.
 - **What it does**: `scripts/wave-plan.ts` uses one dispatch evaluator per campaign dir, so config-derived values, `findings-ledger.json`, `queue.json` and `owner-decisions.json` are read once per run instead of once per candidate. Per-issue files are still read for every verdict.
 - **Source files**: `scripts/wave-plan.ts`, `scripts/lib/route-artifacts.ts`, `scripts/lib/concept-approval.ts`, `scripts/lib/plan-base.ts`.
 - **Specs**: `scripts/lib/route-artifacts.test.ts`, `scripts/wave-plan.test.ts`.
