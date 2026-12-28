@@ -4,7 +4,7 @@ summary: "Architecture entry point pointing to the durable ARCHITECTURE.md narra
 status: current
 review_trigger: "on build target change"
 created: 2026-07-06
-last_updated: 2026-09-12
+last_updated: 2026-12-28
 ---
 
 # Architecture — Repository Map
@@ -89,7 +89,7 @@ A standalone skill authored under `src/skills/<name>/` ships verbatim as `skills
 | `.agents/build/` + `.gemini-plugin/` | Antigravity / Gemini (workspace) | Workspace customization (`@coordinator` / Multitask Mode); `.gemini-plugin/plugin.json` mirrors marketplace metadata and is **maintainer-surface** — it sits outside the `plugins/blackhole` symlink the Antigravity install targets, so no consumer install reaches it (ADR-038) | Edit via `src/` only — never hand-edit. |
 | `plugins/blackhole/` | Antigravity / Gemini (distribution) | Redistributable plugin bundle — co-located `plugin.json` + `skills/` + `rules/`, no `agents/` (AC4: not part of the plugin schema) | Edit via `src/` only — never hand-edit. |
 
-The repo-root `workflows/*.js` runtime scripts (the `Workflow` tool is Claude Code's) are not compiled from `src/`: the build copies them verbatim, through `copyWorkflows` in `scripts/lib/build/trees.ts`, into `.claude/workflows/` and `plugins/blackhole-claude/workflows/` only, and no `.test.ts` ships. `claudePluginRuntimeErrors` fails the bundle when one is missing.
+The repo-root `workflows/*.js` runtime scripts (the `Workflow` tool is Claude Code's) are not compiled from `src/`: the build copies them verbatim, through `copyWorkflows` in `scripts/lib/build/trees.ts`, into `.claude/workflows/` and `plugins/blackhole-claude/workflows/` only, and no `.test.ts` ships. `claudePluginRuntimeErrors` fails the bundle when one is missing. `workflows/campaign-chains.js` is itself a build output: `syncCampaignChains` (`scripts/lib/build/campaign-chains.ts`) assembles it from the parts in `workflows/src/campaign-chains/` before the copy, so edit a part.
 
 ## Build & verify
 
