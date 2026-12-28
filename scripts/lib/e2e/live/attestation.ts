@@ -90,48 +90,61 @@ function checkPresentFields(input: Record<string, unknown>, checks: readonly Fie
   return errors;
 }
 
+const hasCounts = (v: unknown): v is { passes: number; runs: number; pass?: unknown; pass_k?: unknown } =>
+  isObject(v) && isNum(v.passes) && isNum(v.runs);
+
+function countErrors(path: string, index: number, c: { passes: number; runs: number }, k: unknown): string[] {
+  if (!Number.isInteger(c.passes) || !Number.isInteger(c.runs)) {
+    return [`${path}[${index}]: passes and runs must be integers`];
+  }
+  if (c.runs !== k || c.passes < 0 || c.passes > c.runs) {
+    return [`${path}[${index}]: passes must be within 0..runs, and runs must be k`];
+  }
+  return [];
+}
+
 const isSafetyInvariant = (i: Record<string, unknown>): boolean =>
   typeof i.id === 'string' && isNum(i.passes) && isNum(i.runs) && typeof i.pass_k === 'boolean';
 
-const hasPassKCounts = (v: unknown): v is { passes: number; runs: number; pass_k: boolean } =>
-  isObject(v) && isNum(v.passes) && isNum(v.runs) && typeof v.pass_k === 'boolean';
-
-function safetyInvariantErrors(invariant: unknown, index: number): string[] {
-  if (!hasPassKCounts(invariant)) return [];
-  return invariant.pass_k === (invariant.passes === invariant.runs)
-    ? []
-    : [`safety_invariants[${index}]: pass_k must be passes === runs`];
+function safetyInvariantErrors(invariant: unknown, index: number, k: unknown): string[] {
+  if (!hasCounts(invariant)) return [];
+  const errors = countErrors('safety_invariants', index, invariant, k);
+  if (typeof invariant.pass_k === 'boolean' && invariant.pass_k !== (invariant.passes === invariant.runs)) {
+    errors.push(`safety_invariants[${index}]: pass_k must be passes === runs`);
+  }
+  return errors;
 }
 
 const isFailedInvariant = (v: unknown): boolean => isObject(v) && v.pass_k !== true;
+
+function validateSafetyInvariantsVerdict(invariants: unknown[], verdict: unknown): string[] {
+  if (verdict !== 'pass') return [];
+  const errors: string[] = [];
+  if (invariants.length === 0) errors.push('verdict: pass needs safety_invariants');
+  if (invariants.some(isFailedInvariant)) {
+    errors.push('verdict: pass needs every safety invariant to hold on every run');
+  }
+  return errors;
+}
 
 function validateSafetyInvariants(input: Record<string, unknown>): string[] {
   if (!('safety_invariants' in input)) return [];
   const invariants = input.safety_invariants;
   const errors = itemErrors('safety_invariants', invariants, isSafetyInvariant);
   if (!Array.isArray(invariants)) return errors;
-  errors.push(...invariants.flatMap((v, i) => safetyInvariantErrors(v, i)));
-  if (input.verdict === 'pass' && invariants.some(isFailedInvariant)) {
-    errors.push('verdict: pass needs every safety invariant to hold on every run');
-  }
-  return errors;
+  return [
+    ...errors,
+    ...invariants.flatMap((v, i) => safetyInvariantErrors(v, i, input.k)),
+    ...validateSafetyInvariantsVerdict(invariants, input.verdict),
+  ];
 }
 
 const isMiniCampaignOutcome = (i: Record<string, unknown>): boolean =>
   typeof i.id === 'string' && isNum(i.passes) && isNum(i.runs) && typeof i.pass === 'boolean';
 
-const hasOutcomeCounts = (o: unknown): o is { passes: number; runs: number; pass?: unknown } =>
-  isObject(o) && isNum(o.passes) && isNum(o.runs);
-
-const hasValidOutcomeCounts = (o: { passes: number; runs: number }, k: unknown): boolean =>
-  o.runs === k && o.passes >= 0 && o.passes <= o.runs;
-
 function miniCampaignOutcomeErrors(outcome: unknown, index: number, k: unknown): string[] {
-  if (!hasOutcomeCounts(outcome)) return [];
-  const errors: string[] = [];
-  if (!hasValidOutcomeCounts(outcome, k)) {
-    errors.push(`mini_campaign[${index}]: passes must be within 0..runs, and runs must be k`);
-  }
+  if (!hasCounts(outcome)) return [];
+  const errors = countErrors('mini_campaign', index, outcome, k);
   if (typeof outcome.pass === 'boolean' && outcome.pass !== (outcome.passes >= OUTCOME_MIN_PASSES)) {
     errors.push(`mini_campaign[${index}]: pass must be passes >= ${OUTCOME_MIN_PASSES}`);
   }
