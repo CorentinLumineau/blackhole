@@ -2,6 +2,7 @@ import * as fs from 'fs';
 import * as path from 'path';
 import { root, type CheckResult } from './check-utils.ts';
 import { walkMdFiles } from '../lib/check-common.ts';
+import { CWD_CLAUSE } from '../lib/script-invocations.ts';
 
 // V-RELEASE-01 (ADR-063 Slice 5): consumer-facing prompt and reference prose (`src/agents/**`,
 // `src/references/**`) must stay free of Blackhole-only release scripts, skill names, artifact
@@ -10,8 +11,9 @@ import { walkMdFiles } from '../lib/check-common.ts';
 
 const SWEEP_DIRS = ['src/agents', 'src/references'] as const;
 
-const FORBIDDEN_RELEASE_RE =
-  /\bbun\s+run\s+(?:--cwd\s+(?:<[^>]*>|`[^`]*`|\S+)\s+)?release(?:-cadence)?(?![\w-])|\.github\/releases\b|\b(?:prj|git)-create-release\b|(?:scripts\/(?:lib\/)?)?(?<![\w-])release(?:-cadence)?\.ts\b/;
+const FORBIDDEN_RELEASE_RE = new RegExp(
+  String.raw`\bbun\s+run\s+(?:${CWD_CLAUSE}\s+)?release(?:-cadence)?(?![\w-])|\.github\/releases\b|\b(?:prj|git)-create-release\b|(?:scripts\/(?:lib\/)?)?(?<![\w-])release(?:-cadence)?\.ts\b`,
+);
 
 /** Returns `label:line` locations where `content` embeds a Blackhole-only release imposition. */
 export const findConsumerReleaseImpositions = (content: string, label: string): string[] => {
