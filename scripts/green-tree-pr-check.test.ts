@@ -639,4 +639,17 @@ describe('green-tree push fallback wiring in action.yml and verify.yml', () => {
     expect(block).not.toContain('token:');
     expect(block).toMatch(/^ {4}permissions:\n {6}contents: read\n {6}actions: read\n {6}checks: read\n {6}pull-requests: read$/m);
   });
+
+  test.each(['verify', 'test-ubuntu', 'verify-macos', 'claude-plugin-validate'])('%s takes a green-tree check that never returns as a miss', (job) => {
+    type Step = { id?: string; 'timeout-minutes'?: number; 'continue-on-error'?: boolean };
+    const { jobs } = Bun.YAML.parse(verifyYaml) as { jobs: Record<string, { 'timeout-minutes': number; steps: Step[] }> };
+    const step = jobs[job].steps.find((s) => s.id === 'green');
+    expect(step?.['continue-on-error']).toBe(true);
+    expect(step?.['timeout-minutes']).toBeLessThanOrEqual(5);
+    expect(step?.['timeout-minutes']).toBeLessThan(jobs[job]['timeout-minutes']);
+  });
+
+  test('the Windows job runs the large-answer spec', () => {
+    expect(jobBlock('verify')).toMatch(/run: bun test .* scripts\/green-tree-large-answer\.test\.ts/);
+  });
 });
