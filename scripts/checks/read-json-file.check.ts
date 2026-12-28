@@ -1,6 +1,7 @@
 import * as fs from 'fs';
 import * as path from 'path';
 import { root, type CheckResult } from './check-utils.ts';
+import { lineNumberAt } from '../lib/check-common.ts';
 import { walkFilesAbs } from '../lib/fs.ts';
 import { stripTsCommentsAndStrings } from '../lib/ts-tokens.ts';
 
@@ -36,7 +37,7 @@ export const findBareJsonParseBypasses = (content: string, label: string): strin
   const seenLines = new Set<number>();
   const violations: string[] = [];
   for (const match of stripped.matchAll(re)) {
-    const lineNum = stripped.slice(0, match.index ?? 0).split('\n').length;
+    const lineNum = lineNumberAt(stripped, match.index ?? 0);
     if (!seenLines.has(lineNum)) {
       seenLines.add(lineNum);
       violations.push(`${label}:${lineNum}`);

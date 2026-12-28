@@ -18,6 +18,15 @@ import { splitUnescapedPipes, unescapeTableCell } from './markdown-index-table.t
 export const findMissingGateMarkers = (content: string, required: string[]): string[] =>
   required.filter((marker) => !content.includes(marker));
 
+/** The 1-based line of `offset` in `text`. Only `\n` ends a line, so a CRLF ending counts once. */
+export const lineNumberAt = (text: string, offset: number): number => {
+  let line = 1;
+  for (let i = 0; i < offset; i++) {
+    if (text.charCodeAt(i) === 10) line++;
+  }
+  return line;
+};
+
 // ADR-034: an agent shell composes its body from `{{INCLUDE:<dir>/*}}` modules at build time, so
 // a marker-presence scan that reads the shell alone sees only the shell and passes vacuously the
 // moment a gate moves into a module. Returns what the compiled agent actually contains — the

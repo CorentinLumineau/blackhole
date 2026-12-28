@@ -2,7 +2,7 @@
 import * as fs from 'fs';
 import * as path from 'path';
 import { runClaim } from './claim.ts';
-import { parseFlags, unknownFlagKeys } from './lib/argv-flags.ts';
+import { parseFlags, unknownFlagKeys, validateFlagShape } from './lib/argv-flags.ts';
 import { claimAdapter, loadClaimConfig } from './lib/claim-cli.ts';
 import { readJsonFile } from './lib/fs.ts';
 import { resolveInitiativeLane } from './lib/initiative-claim.ts';
@@ -24,7 +24,6 @@ import { RECEIPT_FILE, readReceiptFile } from './lib/wave-receipt.ts';
 const USAGE = 'usage: bun run --cwd <plugin root> scripts/record-group.ts --campaign-dir <abs .blackhole> [--demote <lead issue> | --split <member issue> [--lane <name>]]';
 
 const KNOWN_FLAGS = ['campaign-dir', 'demote', 'split', 'lane'] as const;
-const KNOWN_FLAG_SET: ReadonlySet<string> = new Set(KNOWN_FLAGS);
 
 const usage = (message: string): never => {
   console.error(`record-group: ${message}\n${USAGE}`);
@@ -55,16 +54,8 @@ export const parseCliArgs = (
   const unknown = unknownFlagKeys(flags, [...KNOWN_FLAGS]);
   if (unknown.length > 0) onUsage(`unknown flag(s): ${unknown.map((k) => `--${k}`).join(', ')}`);
 
-  for (let i = 0; i < argv.length; i += 1) {
-    const token = argv[i]!;
-    if (token === '--' || !token.startsWith('--')) onUsage(`unexpected argument: ${token}`);
-    const key = token.slice(2);
-    if (!KNOWN_FLAG_SET.has(key)) onUsage(`unknown flag(s): ${token}`);
-    const next = argv[i + 1];
-    if (next === undefined || next.startsWith('--')) onUsage(`--${key} needs a value`);
-    if (next.trim() === '') onUsage(`--${key} needs a non-empty value`);
-    i += 1;
-  }
+  const problem = validateFlagShape(argv, { valueFlags: KNOWN_FLAGS });
+  if (problem) onUsage(problem);
 
   const campaignDir = Object.hasOwn(flags, 'campaign-dir') ? flags['campaign-dir'] : undefined;
   if (typeof campaignDir !== 'string' || !path.isAbsolute(campaignDir)) onUsage('--campaign-dir needs an absolute directory');

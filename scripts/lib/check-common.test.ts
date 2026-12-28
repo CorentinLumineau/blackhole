@@ -14,6 +14,7 @@ import {
   findPipeTableViolations,
   findTableBlock,
   isAdrIndexHeader,
+  lineNumberAt,
   parseIndexTableRows,
   readIndexColumns,
   parseVcodeTableRows,
@@ -34,6 +35,27 @@ describe('findMissingGateMarkers', () => {
     const content = '5-step gate\n**IDENTIFY**\n**RUN**\n**READ**\n**VERIFY**\n**CLAIM**';
     const required = ['5-step gate', '**IDENTIFY**', '**RUN**', '**READ**', '**VERIFY**', '**CLAIM**'];
     expect(findMissingGateMarkers(content, required)).toEqual([]);
+  });
+});
+
+describe('lineNumberAt', () => {
+  test('gives the line of an offset on the first line, on a later line and after a CRLF ending', () => {
+    const text = 'ab\ncd\r\nef';
+    expect([0, 1, 2].map((offset) => lineNumberAt(text, offset))).toEqual([1, 1, 1]);
+    expect(lineNumberAt(text, text.indexOf('cd'))).toBe(2);
+    expect(lineNumberAt(text, text.indexOf('ef'))).toBe(3);
+  });
+
+  test('no check converts an offset by hand', () => {
+    // control-char.check.ts counts lines while it scans bytes, so it has no offset to convert.
+    const exempt = new Set(['control-char.check.ts']);
+    const countsByHand = /\.slice\(0, [^)]*\)\.split\('\\n'\)\.length|=== (?:10|0x0a)\b/i;
+    const dir = path.join(root, 'scripts/checks');
+    const found = fs
+      .readdirSync(dir)
+      .filter((name) => name.endsWith('.check.ts') && !exempt.has(name))
+      .filter((name) => countsByHand.test(fs.readFileSync(path.join(dir, name), 'utf-8')));
+    expect(found).toEqual([]);
   });
 });
 

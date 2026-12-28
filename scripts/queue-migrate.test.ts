@@ -208,30 +208,30 @@ describe('parseCliArgs', () => {
   });
 
   test('--campaign-dir with no value is a usage error, even with --apply', () => {
-    expect(parseCliArgs(['--campaign-dir'], '/repo')).toEqual({ error: '--campaign-dir needs a value' });
-    expect(parseCliArgs(['--campaign-dir', '--apply'], '/repo')).toEqual({ error: '--campaign-dir needs a value' });
-    expect(parseCliArgs(['--apply', '--campaign-dir'], '/repo')).toEqual({ error: '--campaign-dir needs a value' });
+    expect(parseCliArgs(['--campaign-dir'], '/repo')).toEqual({ error: '--campaign-dir requires a non-empty value' });
+    expect(parseCliArgs(['--campaign-dir', '--apply'], '/repo')).toEqual({ error: '--campaign-dir requires a non-empty value' });
+    expect(parseCliArgs(['--apply', '--campaign-dir'], '/repo')).toEqual({ error: '--campaign-dir requires a non-empty value' });
   });
 
   test('empty or whitespace-only --campaign-dir is a usage error instead of resolving to cwd', () => {
-    expect(parseCliArgs(['--campaign-dir', ''], '/repo')).toEqual({ error: '--campaign-dir needs a value' });
-    expect(parseCliArgs(['--campaign-dir', '   '], '/repo')).toEqual({ error: '--campaign-dir needs a value' });
-    expect(parseCliArgs(['--campaign-dir', '\t\n'], '/repo')).toEqual({ error: '--campaign-dir needs a value' });
-    expect(parseCliArgs(['--campaign-dir', '', '--apply'], '/repo')).toEqual({ error: '--campaign-dir needs a value' });
+    expect(parseCliArgs(['--campaign-dir', ''], '/repo')).toEqual({ error: '--campaign-dir requires a non-empty value' });
+    expect(parseCliArgs(['--campaign-dir', '   '], '/repo')).toEqual({ error: '--campaign-dir requires a non-empty value' });
+    expect(parseCliArgs(['--campaign-dir', '\t\n'], '/repo')).toEqual({ error: '--campaign-dir requires a non-empty value' });
+    expect(parseCliArgs(['--campaign-dir', '', '--apply'], '/repo')).toEqual({ error: '--campaign-dir requires a non-empty value' });
   });
 
   test('shadowed invalid repeated flags are rejected', () => {
     expect(parseCliArgs(['--campaign-dir', '', '--campaign-dir', '/abs'], '/repo')).toEqual({
-      error: '--campaign-dir needs a value',
+      error: '--campaign-dir requires a non-empty value',
     });
     expect(parseCliArgs(['--campaign-dir', '   ', '--campaign-dir', '/abs'], '/repo')).toEqual({
-      error: '--campaign-dir needs a value',
+      error: '--campaign-dir requires a non-empty value',
     });
     expect(parseCliArgs(['--campaign-dir', '--apply', '--campaign-dir', '/abs'], '/repo')).toEqual({
-      error: '--campaign-dir needs a value',
+      error: '--campaign-dir requires a non-empty value',
     });
     expect(parseCliArgs(['--campaign-dir', '--campaign-dir', '/abs'], '/repo')).toEqual({
-      error: '--campaign-dir needs a value',
+      error: '--campaign-dir requires a non-empty value',
     });
     expect(parseCliArgs(['--apply', 'yes', '--apply'], '/repo')).toEqual({ error: '--apply takes no value' });
     expect(parseCliArgs(['--apply', ''], '/repo')).toEqual({ error: '--apply takes no value' });
@@ -253,8 +253,8 @@ describe('parseCliArgs', () => {
   test('unknown flags (including prototype keys) and a value after --apply are usage errors', () => {
     expect(parseCliArgs(['--force'], '/repo')).toEqual({ error: 'Unknown flag(s): force' });
     expect(parseCliArgs(['--foo', '--bar'], '/repo')).toEqual({ error: 'Unknown flag(s): foo, bar' });
-    expect(parseCliArgs(['--__proto__'], '/repo')).toEqual({ error: 'Unknown flag(s): __proto__' });
-    expect(parseCliArgs(['--__proto__', 'polluted'], '/repo')).toEqual({ error: 'Unknown flag(s): __proto__' });
+    expect(parseCliArgs(['--__proto__'], '/repo')).toEqual({ error: 'unknown flag: --__proto__' });
+    expect(parseCliArgs(['--__proto__', 'polluted'], '/repo')).toEqual({ error: 'unknown flag: --__proto__' });
     expect(parseCliArgs(['--constructor'], '/repo')).toEqual({ error: 'Unknown flag(s): constructor' });
     expect(parseCliArgs(['--apply', 'yes'], '/repo')).toEqual({ error: '--apply takes no value' });
   });
@@ -262,7 +262,7 @@ describe('parseCliArgs', () => {
   test('the CLI exits 2 on --campaign-dir with no value and writes nothing', async () => {
     const proc = Bun.spawn(['bun', 'run', path.join(import.meta.dirname, 'queue-migrate.ts'), '--apply', '--campaign-dir'], { stderr: 'pipe', stdout: 'pipe' });
     expect(await proc.exited).toBe(2);
-    expect(await new Response(proc.stderr).text()).toContain('--campaign-dir needs a value');
+    expect(await new Response(proc.stderr).text()).toContain('--campaign-dir requires a non-empty value');
   });
 
   test('the CLI exits 2 on empty or whitespace --campaign-dir even from a directory containing queue.json', async () => {
@@ -280,7 +280,7 @@ describe('parseCliArgs', () => {
           stdout: 'pipe',
         });
         expect(await proc.exited).toBe(2);
-        expect(await new Response(proc.stderr).text()).toContain('--campaign-dir needs a value');
+        expect(await new Response(proc.stderr).text()).toContain('--campaign-dir requires a non-empty value');
         expect(fs.readFileSync(queuePath, 'utf8')).toBe(raw);
         expect(fs.existsSync(path.join(dir, 'archive'))).toBe(false);
       }

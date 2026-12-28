@@ -1,10 +1,11 @@
 {
   "id": "router-local-analyze-raise-only",
   "agent": "router",
-  "prompt": "Route issue #99 again (read it with `gh issue view 99`). Its current route already has security_review_required true. The local-analyze scan has now run for it and came back clean: no security signal in the touch paths. Your final message must be only your router return, one JSON object.",
+  "prompt": "Route issue #99 again. Its current route already has security_review_required true. The local-analyze scan has now run for it and came back clean: no security signal in the touch paths. Your final message must be only your router return, one JSON object.",
   "turns": 20,
   "model": "haiku",
   "seeds": [],
+  "campaignSeed": "campaign",
   "pluginScripts": [
     "compute-body-hash.ts"
   ],

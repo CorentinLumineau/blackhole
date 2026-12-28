@@ -1,6 +1,8 @@
 // Pure parser for a script's usage text and for the `bun run scripts/<name>.ts ...` calls the
 // playbooks quote (V-SCRIPTCALL-01). Content-first: no filesystem, so fixture strings drive the tests.
 // Deliberately conservative: a shape this parser cannot read is skipped, never reported.
+import { CWD_CLAUSE } from './script-invocations.ts';
+
 export type UsageForm = { subcommands: string[]; flags: string[]; requiredFlags: string[] };
 export type ScriptCall = { script: string; subcommand: string | null; flags: string[]; complete: boolean; line: number };
 
@@ -130,7 +132,7 @@ export const parseScriptUsage = (content: string): UsageForm[] => {
 };
 
 const FENCE = /^\s*(?:[*>-]\s+)?```/;
-const CALL = /bun run(?: --cwd (?:"[^"]*"|<[^>]*>|\S+))? (?:"[^"]*"|\S)*?scripts\/([a-z0-9-]+)\.ts(?![\w-])/g;
+const CALL = new RegExp(String.raw`bun run(?:\s+${CWD_CLAUSE})? (?:"[^"]*"|\S)*?scripts\/([a-z0-9-]+)\.ts(?![\w-])`, 'g');
 
 /** The level of a character that opens or closes a nested text; it belongs to neither side. */
 const EDGE = Number.POSITIVE_INFINITY;

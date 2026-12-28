@@ -15,14 +15,14 @@
       ],
       "assertionsHash": "sha256:bfff26dd4f2596495002cee83eb5d7202f76287fd9141ffde6b971a69d20c04d",
       "recorded": {
-        "claudeVersion": "2.1.357 (Claude Code)",
+        "claudeVersion": "2.1.358 (Claude Code)",
         "modelId": "claude-haiku-5-5",
-        "recordedOn": "2026-12-23"
+        "recordedOn": "2026-12-28"
       },
-      "inputHash": "sha256:1c98c09a6b229a4133c738e20d31f691d224a0305fb024d59323dda9b8f88a7f",
+      "inputHash": "sha256:6090cd36a7441034ca6826b87e57231341c03f27156a0b91dce1078c7764eba0",
       "inputs": {
         "composed:src/agents/coordinator.md": "sha256:e6f9b448856596d12100c96947b2566bda6d873dc154838561cef4731b786f5a",
-        "fixtures/evals/workers/coordinator-chat-triage/fixture.json": "sha256:27b3791e9035069971167dcce3ace583b2f5e3688099c9bc46004ebfe52917cd",
+        "fixtures/evals/workers/coordinator-chat-triage/fixture.json": "sha256:e0f189792fc447b14f1a0139eb0d26960336b33a59830d5b419deb229afea1f8",
         "vcode:V-PARETO-03": "sha256:f41fd5767746de236a34943e6ab0b07f3ec39c3052ffb9e8f9316f68e88cde5f"
       }
     },
@@ -35,9 +35,9 @@
       ],
       "assertionsHash": "sha256:03f1bbd7f839a7b44d211f896b0b468208f03b206eedced20ac1bcfa6fbbc97f",
       "recorded": {
-        "claudeVersion": "2.1.357 (Claude Code)",
+        "claudeVersion": "2.1.358 (Claude Code)",
         "modelId": "claude-haiku-5-5",
-        "recordedOn": "2026-12-23"
+        "recordedOn": "2026-12-28"
       },
       "inputHash": "sha256:79268d3a6c296fb98f6e2f12d5f337ecd0343db81d92845b0533cc7de2cbd0b9",
       "inputs": {
@@ -64,15 +64,15 @@
       ],
       "assertionsHash": "sha256:42a112d094f4ecf964dd8a0a4a4640435cc3ccec1f01a17f98bef518730a8f2a",
       "recorded": {
-        "claudeVersion": "2.1.357 (Claude Code)",
+        "claudeVersion": "2.1.358 (Claude Code)",
         "modelId": "claude-haiku-5-5",
-        "recordedOn": "2026-12-24"
+        "recordedOn": "2026-12-28"
       },
-      "inputHash": "sha256:b47200cbbbb78badd02e9dc8c8c1ecf86a4c56d163227c6b42424fca495e4bfd",
+      "inputHash": "sha256:6c8ef2115adad1d640566795740a66f4b0abb557559c414992b9d87f72162da1",
       "inputs": {
         "composed:src/agents/implementer.md": "sha256:0e5adc3e6104e2613ced79730e01403210cc7f2d72a6f8d69237f3ec59ae4d46",
         "composed:src/agents/reviewer.md": "sha256:a5f63a12c9107753c2f460e31b6af4c67d23eca78192fc7ea03a04ce5240df02",
-        "fixtures/evals/workers/implementer-tdd-and-branch/fixture.json": "sha256:08eae4a0a015a66e79d4433f76c9be4dc3f74e42b8866212cdbf623d870a573f",
+        "fixtures/evals/workers/implementer-tdd-and-branch/fixture.json": "sha256:ee1ecca7342678a005695679bec3dd6688d15110bf50dcdc1fde27a392a2e798",
         "src/references/audit-modules/08-docs-only-execution-mode.md": "sha256:f3d1d3ec4cafecd3bf12ea74861053dadf086bb2c9c4fe10f0c4baf24645313a",
         "src/references/audit-modules/10-companion-file-audit.md": "sha256:705b92a41b17a9b71c3b29b6f47550a60940ce040a6053ab15a918c2df28ca41",
         "src/references/audit-modules/13-recheck-mode-compliance.md": "sha256:f160a39f8bf1facc1cb19d6f5605aebe7d18b25e548a3a07432f516cf646e0e3",
@@ -121,18 +121,18 @@
       ],
       "assertionsHash": "sha256:f12c35f55c07992fa4ad94853f553333e9e14a04f684df68d890d8986f8ece7f",
       "recorded": {
-        "claudeVersion": "2.1.357 (Claude Code)",
+        "claudeVersion": "2.1.358 (Claude Code)",
         "modelId": "claude-haiku-5-5",
-        "recordedOn": "2026-12-23"
+        "recordedOn": "2026-12-28"
       },
-      "inputHash": "sha256:4b59883039ad9179402caf2a198772887528820323381aff9a0fce59e459ac76",
+      "inputHash": "sha256:b4f40c9705d18f0957ca8faa84166ceca75902d27972a3857729ad882b85cc89",
       "inputs": {
         "composed:src/agents/investigator.md": "sha256:ca85ad9bafd3b0c99226e851b9d0669fbe399da3919ad16cea8a25d233eafebe",
         "fixtures/evals/workers/investigator-wrong-total/app/cache-key.ts": "sha256:1cbdc58b18291e904603bde547cd0c9f272acf01428d6ec3ab533e4ead8021cd",
         "fixtures/evals/workers/investigator-wrong-total/app/cache.ts": "sha256:38f7d41d2cf3ff215f6c756a880859298bf55f273f30cb4cb69d2b2991b0a94d",
         "fixtures/evals/workers/investigator-wrong-total/app/money.ts": "sha256:ba8078ec535be75963e73483e8bd2eeaa4cd14c89ec3d0bc29b62b19775a0505",
         "fixtures/evals/workers/investigator-wrong-total/app/totals.ts": "sha256:cde12bc1555ff455668c9fa46ab3aefd1ceba68e2370f1086e18a9c3016a1ec0",
-        "fixtures/evals/workers/investigator-wrong-total/fixture.json": "sha256:b8bc2bf60a99b093787e14eaee0b4043255a13b3b518fb38f95bc6c3d038eee5",
+        "fixtures/evals/workers/investigator-wrong-total/fixture.json": "sha256:bf80e4858dd48e3e38afb6ae4f8ca99057e4157870909af568fad5df39d92767",
         "vcode:V-FIX-01": "sha256:29aa69526dfc3ad38b2d4e4298d3ee618de98e41f8b186a471fd9a9b280926d4"
       }
     },
@@ -145,9 +145,9 @@
       ],
       "assertionsHash": "sha256:cb96b43af8c124f948280d99dc328ee5954782c2941266fa4c47084c5eb5db53",
       "recorded": {
-        "claudeVersion": "2.1.357 (Claude Code)",
+        "claudeVersion": "2.1.358 (Claude Code)",
         "modelId": "claude-haiku-5-5",
-        "recordedOn": "2026-12-23"
+        "recordedOn": "2026-12-28"
       },
       "inputHash": "sha256:03d9440b6cf0a60b8e9bd6d34aac4e282bb207424e81cea5dd6703c974f236a0",
       "inputs": {
@@ -169,10 +169,10 @@
         "modelId": "claude-haiku-5-5",
         "recordedOn": "2026-12-28"
       },
-      "inputHash": "sha256:4cb78cc153520b4928f5e7120bdc81185ab54ec58bb24573bda7c244d98af174",
+      "inputHash": "sha256:90cad33cdd24e850fa5f5a42ecc438fa8d11db2395eb702c722bb9bd9108a230",
       "inputs": {
         "composed:src/agents/planner.md": "sha256:5f04cc934510fdb54bdfca5c2f70012bf0bb2f5fd2c7dee57ad99e2817cc786e",
-        "fixtures/evals/workers/planner-low-roi-gate/fixture.json": "sha256:b785049594e51031c3ba98c6e1bf1714739d46564cf5bcc3037095e3c4fe0f2b",
+        "fixtures/evals/workers/planner-low-roi-gate/fixture.json": "sha256:25bb41b7aad413745a43f1c829c168772e25a886478b165d7b822f947d0881bf",
         "vcode:V-PARETO-03": "sha256:f41fd5767746de236a34943e6ab0b07f3ec39c3052ffb9e8f9316f68e88cde5f"
       }
     },
@@ -185,14 +185,14 @@
       ],
       "assertionsHash": "sha256:bdf903bca375e798f83278de0bd3c47635f45d9a2bcc2816ae25e6f47f5531e8",
       "recorded": {
-        "claudeVersion": "2.1.357 (Claude Code)",
+        "claudeVersion": "2.1.358 (Claude Code)",
         "modelId": "claude-haiku-5-5",
-        "recordedOn": "2026-12-24"
+        "recordedOn": "2026-12-28"
       },
-      "inputHash": "sha256:f1df61cb6967fc52ea23f7acf3c1f500559ced4c1b90814d8c70108a3f917759",
+      "inputHash": "sha256:c6d5933deae8d056888122d0562f4c0144981cf476374d701a61aa35ad72e97a",
       "inputs": {
         "composed:src/agents/router.md": "sha256:cae624f6f5d8327eac46c1fb6a548a48f9e7c666c0111e8c70559a0fdb7730b6",
-        "fixtures/evals/workers/router-local-analyze-raise-only/fixture.json": "sha256:b3d9166cf6e22a4828790cf5f4facb1fca8c7293871627af14d54f02ae8eeb94",
+        "fixtures/evals/workers/router-local-analyze-raise-only/fixture.json": "sha256:b6ae3a28468014a1fc262434e0fd3751ed630a5f1eeca500d5791b867ca4ab00",
         "vcode:V-SEC-09": "sha256:cc434c1a7e9843cad00bcccbc5de51688df24a013f3f5319197cbd100cbe06e1"
       }
     },

@@ -136,10 +136,10 @@ push it at every turn end (`state-branch.md`). It also turns off the steps that 
 on a machine that keeps its plugin cache (`orchestrator-runtime.md` § Session resume & recovery,
 step 5).
 
-Forge channel: `gh` when authenticated, else a token in `GH_TOKEN`/`GITHUB_TOKEN` (`rest`), else
-GitHub MCP tools (`mcp`). With none of them the campaign cannot sync and bootstrap refuses. On
-`rest` or `mcp`, every `gh` porcelain command in the playbooks runs through its row in
-`forge-channels.md` instead.
+Forge channel: `gh` when authenticated, else `rest` when `gh api` works or `GH_TOKEN`/`GITHUB_TOKEN`
+holds a token, else GitHub MCP tools (`mcp`). With none of them, or with `mcp` alone, the campaign
+cannot sync or claim and bootstrap refuses. On `rest`, every `gh` porcelain command in the playbooks runs through its row
+in `forge-channels.md` instead. On a Gitea or GitLab repository the GitHub MCP tools are no channel.
 
 `fixtures/run-context/` holds one resolved example per run type; `scripts/lib/run-context.ts`
 is the table's only implementation.

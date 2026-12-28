@@ -19,7 +19,9 @@ writeBunCliStub(
   'gh',
   `require('fs').appendFileSync(process.env.GH_STUB_LOG, process.argv.slice(2).join(' ') + '\\n');
 const args = process.argv.slice(2);
+if (args[0] === 'auth' && process.env.GH_STUB_AUTH === 'fail') process.exit(1);
 if (args[0] === 'auth') console.log('Logged in to github.com as stub');
+else if (process.env.GH_STUB_API === 'fail') process.exit(4);
 else console.log('{}');`,
 );
 afterAll(() => fs.rmSync(stubRoot, { recursive: true, force: true }));
@@ -323,6 +325,19 @@ describe.skipIf(GH_CMD_STUB_UNRESOLVED)('run-context CLI stack_api probe', () =>
       const calls = ghCalls();
       expect(calls).toContain('auth status');
       expect(calls.some((c) => c.startsWith('api') && c.includes('repos/org/repo/stacks'))).toBe(true);
+    });
+  });
+
+  test('beside GitHub MCP tools, starts on rest when only gh api works, and on nothing when that fails too', () => {
+    withTempDir('run-context-rest', (dir) => {
+      fs.mkdirSync(path.join(dir, '.blackhole'), { recursive: true });
+      fs.writeFileSync(path.join(dir, '.blackhole', 'config.json'), JSON.stringify({ repo: 'org/repo', forge: 'github' }));
+      const rest = run(['--tools', TOOLS, '--no-write'], dir, { ...ENV, GH_STUB_AUTH: 'fail' });
+      expect(rest.status).toBe(0);
+      expect(rest.stdout).toContain('forge rest');
+      const none = run(['--tools', TOOLS, '--no-write'], dir, { ...ENV, GH_STUB_AUTH: 'fail', GH_STUB_API: 'fail' });
+      expect(none.status).toBe(1);
+      expect(none.stdout).toContain('missing: forge: GitHub MCP tools alone');
     });
   });
 

@@ -234,6 +234,8 @@ describe('import.meta.main guard and CLI flag validation (#3669)', () => {
     ['empty --repo-root', ['--repo-root', '']],
     ['whitespace --repo-root', ['--repo-root', '   ']],
     ['tab/newline --repo-root', ['--repo-root', '\t\n']],
+    ['empty --repo-root hidden by a later good one', ['--repo-root', '', '--repo-root', '.']],
+    ['valueless --repo-root hidden by a later good one', ['--repo-root', '--repo-root', '.']],
     ['unexpected positional arg', ['extra']],
     ['trailing positional arg after --repo-root', ['--repo-root', 'some-dir', 'extra']],
     ['short flag', ['-r', 'some-dir']],

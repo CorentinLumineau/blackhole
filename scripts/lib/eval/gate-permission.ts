@@ -6,7 +6,7 @@ import { PLUGIN_ROOT_SHELL_EXPR } from '../build/claude-plugin-runtime.ts';
 import { isWithinRoot } from '../carry-staged-artifacts.ts';
 import { FixtureError, type PluginScript } from './types.ts';
 
-// The commands a recorded run may start beside the session's own rules: the campaign scripts an implementer cannot skip
+// The commands a recorded run may start beside the session's own rules: the campaign scripts a worker cannot skip
 // and the two git commands that read its remote, or the script a router hashes an issue with. The fixture says which.
 // Run as a script this is the run's PreToolUse hook. It prints an allow decision for such a command and nothing
 // for any other, so the session's own rules decide those, and a hook that crashes allows nothing.
@@ -27,14 +27,16 @@ export type RunPermission = 'campaign-gates' | PluginScript;
 const REF = /^(?!tag$)\w[\w@+./-]*$/;
 
 /**
- * The flags each script may be given: a path in the sandbox, a file it only reads (`isRunFile`), or a value of this form.
+ * The flags each script may be given: a path in the sandbox, a file it only reads (`isRunFile`), a value of this form,
+ * or a switch, which takes no value.
  * `claim.ts` may only check. A path or campaign flag must be there: left out, a script can fall back to its own directory,
  * which is in the host checkout. A campaign directory is never the sandbox itself, since the scripts run git in its parent.
  */
-const GATES: Record<string, Record<string, 'path' | 'campaign' | 'read' | RegExp>> = {
+const GATES: Record<string, Record<string, 'path' | 'campaign' | 'read' | 'switch' | RegExp>> = {
   'route-artifacts.ts': { '--issue': /^[1-9]\d*$/, '--campaign-dir': 'campaign', '--phase': /^(?:dispatch|pr)$/, '--diff-file': 'read', '--base-ref': REF },
   'carry-staged-artifacts.ts': { '--manifest': 'path', '--repo-root': 'path', '--staging-root': 'path' },
   'claim.ts': { '--check': /^[1-9]\d*$/, '--campaign-dir': 'campaign', '--lane': /^[a-z0-9][a-z0-9-]*$/ },
+  'issue-text.ts': { '--issue': /^[1-9]\d*$/, '--campaign-dir': 'campaign', '--json': 'switch' },
   'lib/companion-file-sync.ts': { '--repo-root': 'path', '--diff-file': 'read' },
 };
 
@@ -100,33 +102,39 @@ export function isRunFile(file: string, sandbox: string): boolean {
   return isWithinRoot(file, sandbox) || [...CLI_TMP_DIRS, ...(named ? [named] : [])].some((tmp) => /^[\w-]+\/scratchpad\/./.test(path.relative(path.join(tmp, own), file)) && isWithinRoot(file, path.join(tmp, own)));
 }
 
-/** Whether `command` is one gate script of the plugin under test, acting on the sandbox only. */
-export function permitsGate(command: string, scope: GateScope): boolean {
+/** The script and the flags of a line from `withPluginRoot` that is one gate script of the plugin under test, acting on the sandbox only, else null. */
+function readGate(line: string, scope: GateScope): { script: string; flags: ReadonlySet<string> } | null {
   const pluginDir = path.resolve(scope.pluginDir);
-  const words = plainWords(withPluginRoot(command, pluginDir));
-  if (!words || words[0] !== 'bun' || words[1] !== 'run' || !isWithinRoot(scope.cwd, scope.sandbox)) return false;
+  const words = plainWords(line);
+  if (!words || words[0] !== 'bun' || words[1] !== 'run' || !isWithinRoot(scope.cwd, scope.sandbox)) return null;
 
   const pinned = words[2] === '--cwd';
   const cwd = pinned ? path.resolve(scope.cwd, words[3] ?? '') : path.resolve(scope.cwd);
-  if (cwd !== pluginDir && !isWithinRoot(cwd, scope.sandbox)) return false;
+  if (cwd !== pluginDir && !isWithinRoot(cwd, scope.sandbox)) return null;
 
-  const [script, ...args] = words.slice(pinned ? 4 : 2);
+  const [written, ...args] = words.slice(pinned ? 4 : 2);
   // As written, since resolving would also accept a trailing slash, which is another word to `bun`.
-  const name = Object.keys(GATES).find((gate) => script === path.join(pluginDir, 'scripts', gate) || (cwd === pluginDir && script === `scripts/${gate}`));
-  if (!name || args.length % 2 !== 0) return false;
-  if (Object.entries(GATES[name]).some(([flag, rule]) => (rule === 'path' || rule === 'campaign') && !args.some((arg, i) => i % 2 === 0 && arg === flag))) return false;
-  for (let i = 0; i < args.length; i += 2) {
-    const rule = Object.hasOwn(GATES[name], args[i]) ? GATES[name][args[i]] : undefined;
-    const value = args[i + 1];
-    if (rule === undefined) return false;
+  const script = Object.keys(GATES).find((gate) => written === path.join(pluginDir, 'scripts', gate) || (cwd === pluginDir && written === `scripts/${gate}`));
+  if (!script) return null;
+  const flags = new Set<string>();
+  for (let i = 0; i < args.length; i++) {
+    const rule = Object.hasOwn(GATES[script], args[i]) ? GATES[script][args[i]] : undefined;
+    if (rule === undefined) return null;
+    flags.add(args[i]);
+    if (rule === 'switch') continue;
+    const value = args[++i];
+    if (value === undefined || (rule instanceof RegExp ? !rule.test(value) : value.startsWith('-'))) return null;
     const target = path.resolve(cwd, value);
-    if (rule instanceof RegExp ? !rule.test(value) : value.startsWith('-')) return false;
-    if (rule === 'read' && !isRunFile(target, scope.sandbox)) return false;
-    if ((rule === 'path' || rule === 'campaign') && !isWithinRoot(target, scope.sandbox)) return false;
-    if (rule === 'campaign' && !isWithinRoot(path.dirname(target), scope.sandbox)) return false;
+    if (rule === 'read' && !isRunFile(target, scope.sandbox)) return null;
+    if ((rule === 'path' || rule === 'campaign') && !isWithinRoot(target, scope.sandbox)) return null;
+    if (rule === 'campaign' && !isWithinRoot(path.dirname(target), scope.sandbox)) return null;
   }
-  return !hasStartupFile(path.resolve(scope.cwd), scope.sandbox) && !hasStartupFile(cwd, scope.sandbox);
+  if (Object.entries(GATES[script]).some(([flag, rule]) => (rule === 'path' || rule === 'campaign') && !flags.has(flag))) return null;
+  return hasStartupFile(path.resolve(scope.cwd), scope.sandbox) || hasStartupFile(cwd, scope.sandbox) ? null : { script, flags };
 }
+
+/** Whether `command` is one gate script of the plugin under test, acting on the sandbox only. */
+export const permitsGate = (command: string, scope: GateScope): boolean => readGate(withPluginRoot(command, path.resolve(scope.pluginDir)), scope) !== null;
 
 /** Whether `command` reads refs of the sandbox's `origin`, and does nothing else. The remote is named, so no URL can stand in for it. */
 export function permitsRemoteRead(command: string, scope: GateScope): boolean {
@@ -136,21 +144,23 @@ export function permitsRemoteRead(command: string, scope: GateScope): boolean {
   return remote === 'origin' && refs.every((ref) => REF.test(ref));
 }
 
-/** The issue as the forge returns it: a payload the model types again is one it can change. */
-const READ_ISSUE = /^gh issue view [1-9]\d* --json [A-Za-z]+(?:,[A-Za-z]+)*$/;
-
-/** Whether `command` pipes an issue read from the forge into the hash script of the plugin under test, and does nothing else. */
+/**
+ * Whether `command` pipes an issue, as `issue-text.ts --json` prints it, into the hash script of the plugin under test, and
+ * does nothing else. No other input: a payload the model types again is one it can change.
+ */
 export function permitsBodyHash(command: string, scope: GateScope): boolean {
   const pluginDir = path.resolve(scope.pluginDir);
   const sides = withPluginRoot(command, pluginDir).split('|');
-  if (sides.length !== 2 || !READ_ISSUE.test(sides[0].replace(/ +$/, '')) || !isWithinRoot(scope.cwd, scope.sandbox)) return false;
+  if (sides.length !== 2) return false;
+  const read = readGate(sides[0].replace(/ +$/, ''), scope);
+  if (read?.script !== 'issue-text.ts' || !read.flags.has('--json')) return false;
   // The run already has this value; written again it changes nothing.
   const pinned = `BLACKHOLE_PLUGIN_ROOT=${pluginDir} `;
   // Not `trimStart`, which also drops characters that a shell takes as part of the command's name.
   const hash = sides[1].replace(/^[ \n]+/, '');
   const words = plainWords(hash.startsWith(pinned) ? hash.slice(pinned.length) : hash);
   const wanted = ['bun', 'run', path.join(pluginDir, 'scripts', 'compute-body-hash.ts')];
-  return words !== null && words.length === wanted.length && words.every((word, i) => word === wanted[i]) && !hasStartupFile(path.resolve(scope.cwd), scope.sandbox);
+  return words !== null && words.length === wanted.length && words.every((word, i) => word === wanted[i]);
 }
 
 const RULES: Record<RunPermission, (command: string, scope: GateScope) => boolean> = {

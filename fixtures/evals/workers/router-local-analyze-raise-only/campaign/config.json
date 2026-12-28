@@ -1,0 +1,5 @@
+{
+  "repo": "eval/sandbox",
+  "target_branch": "main",
+  "docs_governance": { "enabled": false }
+}
