@@ -2111,6 +2111,27 @@ describe('syncQueue — blocked-entry recheck', () => {
     expect(r.queue.issues['8']).toMatchObject({ status: 'blocked' });
   });
 
+  describe('with a configured owner-gate label', () => {
+    const config = { decisions: { owner_gate: { pending_label: 'gate:pending' } } } as never;
+    const labelled = (number: number) => issue(number, { labels: [{ name: 'gate:pending' }] });
+    const held = (extra: Record<string, unknown>) => queueOf({ '8': { labels: ['gate:pending'], ...extra } });
+
+    test.each<[string, Record<string, unknown>]>([
+      ['a blocker that landed', { depends_on: [7], notes: 'blocked' }],
+      ['the other side of its merge-order cycle landing', { notes: 'merge-order cycle with #7' }],
+    ])('the entry is not released by %s', (_case, extra) => {
+      const r = sync({ queue: held(extra), issues: [labelled(8), issue(7, { state: 'CLOSED' })], config });
+      expect(r.queue.issues['8']).toMatchObject({ status: 'blocked', notes: extra.notes as string });
+      expect(r.rechecked).toEqual([]);
+    });
+
+    test('an owner decision releases the entry', () => {
+      const answered = recheck({ ownerDecisions: { '8': { id: 'PD-5', at: null } }, read: new Set(['8']) });
+      const r = sync({ queue: held({ notes: null }), issues: [labelled(8)], config, blockedRecheck: answered });
+      expect(r.rechecked).toEqual([{ issue: 8, reason: 'owner-decision', ref: 'PD-5' }]);
+    });
+  });
+
   test.each(['investigator-escalated', 'dispatch-refused'])('an entry noted %s keeps its note when a blocker lands', (notes) => {
     const r = sync({ queue: queueOf({ '8': { depends_on: [7], notes } }), issues: [issue(8), issue(7, { state: 'CLOSED' })] });
     expect(r.queue.issues['8']).toMatchObject({ status: 'blocked', notes });
@@ -2215,6 +2236,11 @@ describe('blockedEntriesToRead', () => {
     const queue = q({ '1': entry(), '2': entry() });
     const issues = [issue(1, { updatedAt: '2026-11-11T00:00:00Z' }), issue(2, { updatedAt: '2026-11-12T00:00:00Z' })];
     expect(blockedEntriesToRead(queue, issues, 25, new Set(['2']))).toEqual([1]);
+  });
+
+  test('an entry that carries the configured owner-gate label is among them', () => {
+    const queue = q({ '1': entry({ notes: null, labels: ['gate:pending'] }) });
+    expect(blockedEntriesToRead(queue, [issue(1)], 25, new Set(), 'gate:pending')).toEqual([1]);
   });
 
   test('an entry that waits for acceptance is not among them', () => {
