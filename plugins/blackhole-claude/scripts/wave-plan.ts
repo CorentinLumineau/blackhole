@@ -2,6 +2,7 @@ import * as fs from 'fs';
 import * as path from 'path';
 import { flagValues, parseFlags, unknownFlagKeys } from './lib/argv-flags.ts';
 import { ownerHoldLabelsOf } from './lib/campaign-status/blocked-classes.ts';
+import { DONE_STATUSES } from './lib/campaign-status/queue.ts';
 import type { QueueIssue, QueueJson } from './lib/campaign-status/types.ts';
 import { readDecisions, writeJsonAtomic } from './lib/campaign-status/record.ts';
 import { answeredPrHolds, withAnsweredHolds } from './lib/owner-hold.ts';
@@ -246,7 +247,9 @@ async function loadInput(argv: string[], flags: ReturnType<typeof parseFlags>, n
       ownerGateLabel: ownerHoldLabelsOf(config),
       openPrCap: openPrCapOf(config),
       ...(openAgentPrs !== undefined ? { openAgentPrs } : {}),
-      heldPrs: Object.values(issues).flatMap(({ pr, pr_facts }) => (typeof pr === 'number' && pr_facts?.draft === true && isHeld(pr) ? [pr] : [])),
+      heldPrs: Object.values(issues).flatMap((i) =>
+        !DONE_STATUSES.includes(i.status ?? '') && typeof i.pr === 'number' && i.pr_facts?.draft === true && isHeld(i.pr) ? [i.pr] : [],
+      ),
       ...(config.default_touch_paths ? { defaultTouchPaths: config.default_touch_paths } : {}),
       soloPaths: sizingOf(config).solo_paths,
       ...(served.has(repo) ? { lastServed: served.get(repo) } : {}),

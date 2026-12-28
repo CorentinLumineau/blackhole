@@ -42,7 +42,7 @@ export type SyncInput = {
   prs: ForgePr[];
   /** Every open pull request on the forge when read separately (e.g. `prs` hit `MERGED_PR_LIMIT` or a drain read them); absent reads the open rows of `prs`. */
   openPrs?: ForgePr[];
-  /** The separate read of the open pull requests failed and `prs` is cut off: `open_agent_prs` keeps the earlier entries `prs` does not show. */
+  /** The separate read of the open pull requests failed and `prs` is cut off: `open_agent_prs` keeps the earlier entries that neither `prs` nor `landings` shows as closed. */
   openPrsUnread?: boolean;
   scope: CampaignScope;
   config: { default_touch_paths?: string[]; touch_paths_by_label?: Record<string, string[]>; size_label_prefix?: string; trusted_authors?: unknown };
@@ -861,7 +861,8 @@ export function syncQueue(input: SyncInput): SyncResult {
   const shownOpen = (input.openPrs ?? input.prs).filter((p) => p.state === 'OPEN' && isAgentPr(p, { lane }));
   const openAgentPrMap = new Map<number, OpenAgentPr>(shownOpen.map((p) => [p.number, { number: p.number, ...(p.draft === undefined ? {} : { draft: p.draft }) }]));
   const earlier = input.openPrsUnread ? input.queue?.open_agent_prs : [];
-  for (const p of earlier ?? []) if (!prRows.has(p.number)) openAgentPrMap.set(p.number, p);
+  const mayBeOpen = (n: number): boolean => !prRows.has(n) && (input.landings?.[n]?.state ?? 'open') === 'open';
+  for (const p of earlier ?? []) if (mayBeOpen(p.number)) openAgentPrMap.set(p.number, p);
   // A cut-off list with no earlier one to fill it is not written: `planWave` then counts the queue entries, as before the first sync.
   const openAgentPrs = earlier && [...openAgentPrMap.values()].sort((a, b) => a.number - b.number);
   return {

@@ -2506,6 +2506,14 @@ describe('syncQueue — open_agent_prs (#3403)', () => {
     ]);
   });
 
+  test('an open list that was not read drops an earlier entry whose own read says it landed', () => {
+    const landing = { mergedAt: null, mergeCommitSha: null };
+    const landings = { 50: { ...landing, state: 'closed-unmerged' as const }, 51: { ...landing, state: 'merged' as const }, 52: { ...landing, state: 'open' as const }, 53: null };
+    const earlier: QueueJson = { issues: {}, open_agent_prs: [50, 51, 52, 53, 54].map((number) => ({ number, draft: false })) };
+    const r = sync({ queue: earlier, issues: [issue(1)], prs: [], landings, openPrsUnread: true });
+    expect(r.queue.open_agent_prs?.map((p) => p.number)).toEqual([52, 53, 54]);
+  });
+
   test('an open list that was not read and has no earlier one is left out, never written cut off', () => {
     const r = sync({ issues: [issue(1)], prs: [pr(200, { headRefName: 'blackhole/issue-1', body: 'Closes #1', draft: false })], openPrsUnread: true });
     expect(r.queue).not.toHaveProperty('open_agent_prs');
