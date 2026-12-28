@@ -129,7 +129,7 @@ export const parseScriptUsage = (content: string): UsageForm[] => {
   return forms.flatMap((f) => splitAlternatives(f.text)).map(parseForm);
 };
 
-const CALL = /bun run(?: --cwd (?:"[^"]*"|<[^>]*>|\S+))? (?:"[^"]*"|\S)*?scripts\/([a-z0-9-]+)\.ts(?![\w-])(.*)$/;
+const CALL = /bun run(?: --cwd (?:"[^"]*"|<[^>]*>|\S+))? (?:"[^"]*"|\S)*?scripts\/([a-z0-9-]+)\.ts(?![\w-])/g;
 
 // Calls quoted in a markdown file. `complete` is false when the call may continue past what the
 // parser saw (an inline span with no closing backtick on the line, or a `...` elision).
@@ -142,26 +142,30 @@ export const extractScriptCalls = (md: string): ScriptCall[] => {
       fenced = !fenced;
       continue;
     }
-    const match = CALL.exec(lines[i]!);
-    if (!match) continue;
-    let rest = match[2]!;
-    let end = i;
-    while (/\\\s*$/.test(rest) && end + 1 < lines.length) {
-      end += 1;
-      rest = `${rest.replace(/\\\s*$/, '')} ${lines[end]!}`;
+    for (const match of lines[i]!.matchAll(CALL)) {
+      let tail = lines[i]!.slice(match.index! + match[0].length);
+      let end = i;
+      while (/\\\s*$/.test(tail) && end + 1 < lines.length) {
+        end += 1;
+        tail = `${tail.replace(/\\\s*$/, '')} ${lines[end]!}`;
+      }
+      // A call's arguments end where the next call starts, but the backtick that closes its span may
+      // follow that call, so it is looked up in the whole tail.
+      const next = tail.search(CALL);
+      const rest = next < 0 ? tail : tail.slice(0, next);
+      const closed = tail.includes('`');
+      const grouped = fenced ? rest.replace(/\([^()]*\)/g, (g) => g.replace(/\|/g, '/')) : rest;
+      const cut = grouped.split(fenced ? /`| \| | && | ; | > | 2>|\s#\s/ : /`| \| | && | ; | > | 2>|\s#\s|\)\s|\(/)[0]!;
+      const cleaned = cut.replace(/"[^"]*"|'[^']*'|<[^>]*>/g, ' ');
+      const first = cleaned.trim().split(/\s+/)[0] ?? '';
+      calls.push({
+        script: match[1]!,
+        subcommand: /^[a-z][a-z0-9-]*$/.test(first) ? first : /^<[^>]*>/.test(cut.trim()) ? '*' : null,
+        flags: [...new Set(cleaned.match(FLAG) ?? [])],
+        complete: (fenced || closed) && !/\.\.\./.test(cut),
+        line: i + 1,
+      });
     }
-    const closed = rest.includes('`');
-    const grouped = fenced ? rest.replace(/\([^()]*\)/g, (g) => g.replace(/\|/g, '/')) : rest;
-    const cut = grouped.split(fenced ? /`| \| | && | ; | > | 2>|\s#\s/ : /`| \| | && | ; | > | 2>|\s#\s|\)\s|\(/)[0]!;
-    const cleaned = cut.replace(/"[^"]*"|'[^']*'|<[^>]*>/g, ' ');
-    const first = cleaned.trim().split(/\s+/)[0] ?? '';
-    calls.push({
-      script: match[1]!,
-      subcommand: /^[a-z][a-z0-9-]*$/.test(first) ? first : /^<[^>]*>/.test(cut.trim()) ? '*' : null,
-      flags: [...new Set(cleaned.match(FLAG) ?? [])],
-      complete: (fenced || closed) && !/\.\.\./.test(cut),
-      line: i + 1,
-    });
   }
   return calls;
 };

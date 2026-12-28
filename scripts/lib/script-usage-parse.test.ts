@@ -4,6 +4,7 @@ import { describe, expect, test } from 'bun:test';
 import * as parseModule from './script-usage-parse.ts';
 import {
   UNPARSEABLE_USAGE_SCRIPTS,
+  extractScriptCalls,
   parseScriptUsage,
   scanScriptCalls,
 } from './script-usage-parse.ts';
@@ -164,5 +165,47 @@ describe('campaign-record usage', () => {
     expect(forms.length).toBeGreaterThan(5);
     for (const form of forms) expect(form.flags).toContain('--campaign-dir');
     expect(scanScriptCalls('`bun run scripts/campaign-record.ts ask --campaign-dir x`', { 'campaign-record': forms }).drifts).toEqual([]);
+  });
+});
+
+describe('several calls on one line', () => {
+  const usage = {
+    a: parseScriptUsage('// Usage: bun run scripts/a.ts [--one]'),
+    tool: parseScriptUsage('// Usage: bun run scripts/tool.ts --must <n>'),
+  };
+  const fence = (...lines: string[]) => ['```', ...lines, '```'].join('\n');
+
+  test('each occurrence is one call with its own script, subcommand and flags', () => {
+    const md = 'Run `bun run scripts/a.ts go --one`, then `bun run scripts/b.ts stop --two` or `bun run --cwd <root> scripts/c.ts --three`.';
+    expect(extractScriptCalls(md)).toEqual([
+      { script: 'a', subcommand: 'go', flags: ['--one'], complete: true, line: 1 },
+      { script: 'b', subcommand: 'stop', flags: ['--two'], complete: true, line: 1 },
+      { script: 'c', subcommand: null, flags: ['--three'], complete: true, line: 1 },
+    ]);
+  });
+
+  test('flags stay with their call where only prose separates two calls', () => {
+    const calls = extractScriptCalls(fence('bun run scripts/a.ts --one then bun run scripts/b.ts --two'));
+    expect(calls.map((c) => [c.script, c.flags])).toEqual([['a', ['--one']], ['b', ['--two']]]);
+  });
+
+  test('a drift in a later call is reported with its script and line', () => {
+    const md = 'intro\n`bun run scripts/a.ts --one` and `bun run scripts/tool.ts`';
+    expect(scanScriptCalls(md, usage).drifts).toEqual(['md:2 scripts/tool.ts: missing required flag --must']);
+  });
+
+  test('piped calls in a code block are separate calls', () => {
+    const calls = extractScriptCalls(fence('bun run scripts/a.ts --x | bun run scripts/b.ts --y'));
+    expect(calls.map((c) => [c.script, c.flags])).toEqual([['a', ['--x']], ['b', ['--y']]]);
+  });
+
+  test('an earlier call of a closed inline span is still held to its required flags', () => {
+    const result = scanScriptCalls('`bun run scripts/tool.ts && bun run scripts/a.ts --one`', usage);
+    expect(result).toEqual({ drifts: ['md:1 scripts/tool.ts: missing required flag --must'], checked: 2, partial: 0, skipped: 0 });
+  });
+
+  test('a call on a continuation line is reported once and keeps its own flags', () => {
+    const calls = extractScriptCalls(fence('bun run scripts/a.ts --one \\', '  then bun run scripts/b.ts --two'));
+    expect(calls.map((c) => [c.script, c.flags, c.line])).toEqual([['a', ['--one'], 2], ['b', ['--two'], 3]]);
   });
 });
