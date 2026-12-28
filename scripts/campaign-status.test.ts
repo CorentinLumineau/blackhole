@@ -1441,6 +1441,21 @@ describe('status --summary (the launch summary)', () => {
     const rising = summaryJson(dir, '--mode', 'catchup', '--usage-file', usageFile, '--now', String(nowS));
     expect(row(rising, 'budget').value).toStartWith('PACE-WAIT ·');
   });
+
+  test('--mode catchup --floor says in both rows that the campaign stops at the pinned line', () => {
+    const dir = tempCampaign({ catchup: { weekly_target_pct: 90 } });
+    const nowS = 1_800_000_000;
+    const usageFile = path.join(dir, 'usage-pinned-rows.json');
+    const consequences = (used_pct: number) => {
+      fs.writeFileSync(usageFile, JSON.stringify({ plan: 'max', read_at: nowS, windows: [{ name: 'seven_day', used_pct, resets_at: nowS + 100 * 3600 }] }));
+      const summary = summaryJson(dir, '--mode', 'catchup', '--floor', '40', '--usage-file', usageFile, '--now', String(nowS));
+      return { pacing: row(summary, 'pacing').consequence, budget: row(summary, 'budget').consequence };
+    };
+    for (const used of [40, 39.5]) expect(consequences(used).pacing).toStartWith('The catchup stops at the pinned 40% line');
+    expect(consequences(40).budget).toContain('weekly usage is at or past 40%');
+    expect(consequences(39.5).budget).toContain('no worker fits under the pinned 40% line');
+  });
+
   const NOW_S = '1763026200';
   const runContext = (host: string, questions: string) => ({ context: { host: { value: host } }, route: { question_channel: questions } });
 
