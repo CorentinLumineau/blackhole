@@ -5,10 +5,10 @@ status: archived
 outcome: implemented
 review_trigger: "on issue-close #3356"
 created: 2026-12-25
-last_updated: 2026-12-25
+last_updated: 2026-12-28
 issue: "#3356"
 track: skip
-route: {"task_type":"bugfix","plan_mode":"skip","security_review_required":false}
+route: {"task_type":"bugfix","plan_mode":"skip","security_review_required":true}
 ---
 
 # Plan - Issue #3356
@@ -22,10 +22,11 @@ N/A — skip track makes no code changes.
 ## Why-no-plan
 This record was written after the implementation, during the review; it is not a plan that preceded the code.
 
-- **Implementation**: PR #3365, branch `antigravity/issue-3356`, head `dfd13accd22b81ba25aeecd344e924bf9f1a5053`. Another campaign lane wrote the code; the reviewing lane added the last commit, which changes specs only.
+- **Implementation**: PR #3365, branch `antigravity/issue-3356`, last code commit `dfd13accd22b81ba25aeecd344e924bf9f1a5053`. Another campaign lane wrote the code; the reviewing lane added that last commit, which changes specs only.
 - **What it does**: `green-tree-pr-check.sh` moves from `scripts/` to `.github/actions/green-tree/` with its content unchanged, and `action.yml` calls it as `bash "$GITHUB_ACTION_PATH/green-tree-pr-check.sh"`.
 - **Source files**: `.github/actions/green-tree/action.yml`, `.github/actions/green-tree/green-tree-pr-check.sh`.
 - **Specs**: `scripts/green-tree-pr-check.test.ts` runs the script at its new path, expects the `$GITHUB_ACTION_PATH` call in `action.yml`, and gains a case that `classifyMergeRisk` holds a change to the script as `github-workflows`; the platform-code test in `scripts/verify.plugin-validate-ci.test.ts` now reads `.github/actions/` as well as `scripts/`.
+- **Security review**: the route asks for one, because this script decides whether post-merge checks run and the old path passed the merge gate without the owner. It is part of the recorded review.
 - **Open acceptance criterion**: the issue asks for the log line of a push run on `main` that finds the merged pull request's green check run. The PR states that it cannot be observed before the merge.
 
 ## Rollback
