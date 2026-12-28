@@ -21,7 +21,7 @@ import { claimView } from './lib/claim-sync.ts';
 import { resolveInitiativeLane } from './lib/initiative-claim.ts';
 import { LANE_NAME, ownLanes, readLaneConfig } from './lib/lane.ts';
 import { detectForCampaign, ensureHeartbeatForCampaign, ownViewForCampaign, sameCampaignDir } from './peer-campaigns.ts';
-import { evaluateCampaignDispatch } from './lib/route-artifacts.ts';
+import { campaignDispatchEvaluator } from './lib/route-artifacts.ts';
 import { countTasks, measurePlan, type PlanMeasure } from './lib/unit-size.ts';
 import { extractSection } from './lib/member-criteria.ts';
 import type { Proposal, SizeContext } from './lib/wave-plan.ts';
@@ -276,6 +276,7 @@ async function loadInput(argv: string[], flags: ReturnType<typeof parseFlags>, n
     ...(parallelFlag !== null ? [{ workers: parallelFlag, reason: `--parallel-max ${parallelFlag}` }] : []),
     ...(caps.length ? [{ workers: Math.min(...caps), reason: 'worktrees cannot be added in this checkout' }] : []),
   ];
+  const evaluatorOf = new Map([...dirOf].map(([repo, dir]) => [repo, campaignDispatchEvaluator(dir)]));
   const input: WaveInput = {
     campaigns,
     parallelMax,
@@ -287,7 +288,7 @@ async function loadInput(argv: string[], flags: ReturnType<typeof parseFlags>, n
     resource: gateFlag<NonNullable<WaveInput['resource']>>(flags, 'resource', isResourceVerdict),
     ghBudget: gateFlag<NonNullable<WaveInput['ghBudget']>>(flags, 'gh-budget', isGhBudgetVerdict),
     sizing: sizingOf(configs[0]),
-    verdictFor: (repo, issue) => evaluateCampaignDispatch(dirOf.get(repo)!, issue),
+    verdictFor: (repo, issue) => evaluatorOf.get(repo)!(issue),
   };
   return { input, dirs, dirOf, configs };
 }

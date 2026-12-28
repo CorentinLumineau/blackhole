@@ -341,6 +341,7 @@
 | plans/plan-fix-catchup-mark-an-owner-pinned-floor-explicitly-not-by-0-05-pt-tolerance-2004.md | Mark an owner-pinned catchup floor with an explicit --pinned-floor flag instead of 0.05-pt tolerance | plan | archived | on issue-close #2011 |
 | plans/plan-fix-catchup-no-spawn-at-the-5h-caps-waits-with-a-wake-instead-of-idling-2004-par.md | Plan for issue 2009: under catchup a NO-SPAWN at the 5h caps becomes PACE-WAIT with the five-hour reset as wake_at, run mode unchanged | plan | archived | on issue-close #2009 |
 | plans/plan-fix-catchup-the-5-hour-cap-overrides-the-launch-summary-accepts-never-reach-usag.md | Pass --no-spawn-at and --stop-workers-at 5-hour cap overrides from catchup launch summary through usage-budget.ts --floor and phase-catchup.md | plan | archived | on issue-close #2123 |
+| plans/plan-fix-ci-the-script-that-lets-green-tree-skip-post-merge-checks-is-not-held-by-the.md | fix(ci): the script that lets green-tree skip post-merge checks is not held by the merge gate | plan | archived | on issue-close #3356 |
 | plans/plan-fix-ci-the-secret-scan-passes-what-git-log-leaves-out-diff-files-nul-bytes-merge.md | The secret scan reads what git log leaves out by default, and refuses a range git could not read | plan | archived | on issue-close #3216 |
 | plans/plan-fix-ci-verdict-a-check-s-newest-run-does-not-supersede-an-older-failure-in-anoth.md | ci-verdict: a newer run of the same proved PR workflow replaces an older FAILURE or CANCELLED run, and pull_request_target suites prove a producer (issue #1796) | plan | archived | on issue-close #1796 |
 | plans/plan-fix-cleanup-merged-branch-sweep-is-an-inert-no-op-on-gitlab-closed-mr-list-exclu.md | Plan for #1819: list merged GitLab MRs for the closed state and map head sha and target branch | plan | archived | on issue-close #1819 |
@@ -487,6 +488,7 @@
 | plans/plan-kaizen-runspike-passes-relative-plugindir-unresolved-to-temp-sb-workdir-and-spik.md | [Kaizen] runSpike passes relative pluginDir unresolved to temp sb.workDir and spikePrintCommand corrupts absolute paths | plan | archived | on issue-close #3830 |
 | plans/plan-kaizen-schema-check-ts-crashes-with-uncaught-syntaxerror-when-fixtures-queue-exa.md | [Kaizen] schema.check.ts crashes with uncaught SyntaxError when fixtures/queue.example.json has invalid JSON | plan | archived | on issue-close #3879 |
 | plans/plan-kaizen-sleep-choke-point-check-ts-and-stop-mode-check-ts-scan-src-references-non.md | [Kaizen] sleep-choke-point.check.ts and stop-mode.check.ts scan src/references non-recursively, skipping 6 nested subdirectories | plan | archived | on issue-close #3876 |
+| plans/plan-kaizen-split-tag-only-release-notes-gate-out-of-420-line-verify-yml-and-extract.md | [Kaizen] Split tag-only release-notes-gate out of 420-line verify.yml and extract duplicated build/verify steps | plan | archived | on issue-close #3342 |
 | plans/plan-kaizen-the-forge-adapter-exports-command-runners-nobody-imports-from-it.md | The forge adapter index exports only what is imported from it, and runGtText is gone | plan | archived | on issue-close #3173 |
 | plans/plan-kaizen-the-status-page-is-called-current-after-a-question-was-parked-or-the-scop.md | The status page is stale when a parked question, the config or the checkpoint is newer than it | plan | archived | on issue-close #3172 |
 | plans/plan-kaizen-unbounded-closed-issue-pagination-loop-in-confirmclosedissues-with-no-max.md | The read of closed issues stops after 50 pages | plan | archived | on issue-close #3226 |
@@ -494,6 +496,7 @@
 | plans/plan-kaizen-v-eval-03-drops-failure-reason-for-failing-clean-reviewer-fixtures-empty.md | [Kaizen] V-EVAL-03 drops failure reason for failing clean reviewer fixtures (empty detail after colon) | plan | archived | on issue-close #3870 |
 | plans/plan-kaizen-v-tools-01-fails-open-for-any-agent-file-missing-from-agent-tool-policy-d.md | [Kaizen] V-TOOLS-01 fails open for any agent file missing from AGENT_TOOL_POLICY_DENY_MATRIX | plan | archived | on issue-close #3873 |
 | plans/plan-kaizen-validateentries-throws-uncaught-typeerror-when-a-manifest-entries-element.md | [Kaizen] validateEntries throws uncaught TypeError when a manifest entries element is a primitive instead of skipping it | plan | archived | on issue-close #3846 |
+| plans/plan-kaizen-verdictfor-in-wave-plan-ts-re-reads-campaign-json-state-per-candidate-iss.md | [Kaizen] verdictFor in wave-plan.ts re-reads campaign JSON state per candidate issue | plan | archived | on issue-close #3261 |
 | plans/plan-kaizen-worker-json-validators-name-the-object-a-missing-field-belongs-to.md | Worker-JSON validators name the object a missing or wrong field belongs to | plan | archived | on issue-close #3170 |
 | plans/plan-keep-awake-identify-reads-out-of-range-pid-as-gone.md | keep-awake identify maps a ps out-of-range pid rejection to gone, fixing the macOS-only test failure | plan | current | on issue-close #1674 |
 | plans/plan-label-of-a-stopped-session-keeps-an-issue-out-of-the-wave-for-24-hours-after-its.md | Label of a stopped session keeps an issue out of the wave for 24 hours after its claim ref is free | plan | archived | on issue-close #2992 |
@@ -849,6 +852,7 @@
 | reviews/review-fix-catchup-mark-an-owner-pinned-floor-explicitly-not-by-0-05-pt-tolerance.md | Review artifact for issue #2011 (LGTM) | review | current | on file change |
 | reviews/review-fix-catchup-no-spawn-at-the-5h-caps-waits-with-a-wake-instead-of-idling-2004-par.md | Review artifact for issue #2009 (LGTM) | review | current | on file change |
 | reviews/review-fix-catchup-the-5-hour-cap-overrides-the-launch-summary-accepts-never-reach-usag.md | Review artifact for issue #2123 (LGTM) | review | current | on file change |
+| reviews/review-fix-ci-the-script-that-lets-green-tree-skip-post-merge-checks-is-not-held-by-the.md | Review artifact for issue #3356 (LGTM) | review | current | on file change |
 | reviews/review-fix-ci-the-secret-scan-passes-what-git-log-leaves-out-diff-files-nul-bytes-merge.md | Review artifact for issue #3216 (LGTM) | review | current | on file change |
 | reviews/review-fix-cleanup-list-merged-gitlab-mrs-for-the-closed-state-and-map-head-sha-and-tar.md | Review artifact for issue #1819 (LGTM) | review | current | on file change |
 | reviews/review-fix-config-registration-parent-key-coverage-for-nested-config-blocks-router-conf.md | Review artifact for issue #707 (LGTM, 1 deferred WARN) | review | current | on file change |
@@ -981,6 +985,7 @@
 | reviews/review-kaizen-runspike-passes-relative-plugindir-unresolved-to-temp-sb-workdir-and-spik.md | Review artifact for issue #3830 (LGTM) | review | current | on file change |
 | reviews/review-kaizen-schema-check-ts-crashes-with-uncaught-syntaxerror-when-fixtures-queue-exa.md | Review artifact for issue #3879 (LGTM) | review | current | on file change |
 | reviews/review-kaizen-sleep-choke-point-check-ts-and-stop-mode-check-ts-scan-src-references-non.md | Review artifact for issue #3876 (LGTM) | review | current | on file change |
+| reviews/review-kaizen-split-tag-only-release-notes-gate-out-of-420-line-verify-yml-and-extract.md | Review artifact for issue #3342 (LGTM) | review | current | on file change |
 | reviews/review-kaizen-the-forge-adapter-exports-command-runners-nobody-imports-from-it.md | Review artifact for issue #3173 (LGTM) | review | current | on file change |
 | reviews/review-kaizen-the-status-page-is-called-current-after-a-question-was-parked-or-the-scop.md | Review artifact for issue #3172 (LGTM) | review | current | on file change |
 | reviews/review-kaizen-unbounded-closed-issue-pagination-loop-in-confirmclosedissues-with-no-max.md | Review artifact for issue #3226 (LGTM) | review | current | on file change |
@@ -988,6 +993,7 @@
 | reviews/review-kaizen-v-eval-03-drops-failure-reason-for-failing-clean-reviewer-fixtures-empty.md | Review artifact for issue #3870 (LGTM) | review | current | on file change |
 | reviews/review-kaizen-v-tools-01-fails-open-for-any-agent-file-missing-from-agent-tool-policy-d.md | Review artifact for issue #3873 (LGTM) | review | current | on file change |
 | reviews/review-kaizen-validateentries-throws-uncaught-typeerror-when-a-manifest-entries-element.md | Review artifact for issue #3846 (LGTM) | review | current | on file change |
+| reviews/review-kaizen-verdictfor-in-wave-plan-ts-re-reads-campaign-json-state-per-candidate-iss.md | Review artifact for issue #3261 (LGTM) | review | current | on file change |
 | reviews/review-kaizen-worker-json-validators-name-the-object-a-missing-field-belongs-to.md | Review artifact for issue #3170 (LGTM) | review | current | on file change |
 | reviews/review-marketplace-json-path-fix.md | Review of the marketplace.json path fix | review | current | on release |
 | reviews/review-merge-gate-civerdict-reads-a-superseded-cancelled-run-as-failing-although-a-late.md | Review artifact for issue #1381 (LGTM) | review | current | on file change |
