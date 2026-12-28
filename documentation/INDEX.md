@@ -488,6 +488,7 @@
 | plans/plan-kaizen-haspostacceptanceamendmentcitingissue-uses-substring-includes-allowing-71.md | [Kaizen] hasPostAcceptanceAmendmentCitingIssue uses substring includes(), allowing #7120 to satisfy a supersession check for #712 | plan | archived | on issue-close #3849 |
 | plans/plan-kaizen-install-hook-sh-crashes-with-not-a-directory-in-any-linked-git-worktree.md | [Kaizen] install-hook.sh: crashes with "Not a directory" in any linked git worktree | plan | archived | on issue-close #3894 |
 | plans/plan-kaizen-launch-summary-says-a-pinned-floor-waits-for-the-line-to-rise-while-its-v.md | [Kaizen] launch summary says a pinned floor waits for the line to rise while its verdict is STOP-CAMPAIGN | plan | archived | on issue-close #3908 |
+| plans/plan-kaizen-lifecycle-check-ts-hand-writes-an-eighth-source-file-not-a-test-filter.md | [Kaizen] lifecycle.check.ts hand-writes an eighth 'source file, not a test' filter | plan | archived | on issue-close #3969 |
 | plans/plan-kaizen-loop-silent-catches.md | [Kaizen] loop silent-catches | plan | archived | on issue-close #2810 |
 | plans/plan-kaizen-modularize-786-line-workflows-campaign-chains-js-validate-cc-18-designone.md | [Kaizen] Modularize 786-line workflows/campaign-chains.js (validate CC=18, designOne CC=19) into build-assembled source parts | plan | archived | on issue-close #3421 |
 | plans/plan-kaizen-move-the-remaining-hand-written-argv-shape-loops-to-validateflagshape.md | [Kaizen] Move the remaining hand-written argv shape loops to validateFlagShape | plan | archived | on issue-close #3911 |
@@ -1007,6 +1008,7 @@
 | reviews/review-kaizen-haspostacceptanceamendmentcitingissue-uses-substring-includes-allowing-71.md | Review artifact for issue #3849 (LGTM) | review | current | on file change |
 | reviews/review-kaizen-install-hook-sh-crashes-with-not-a-directory-in-any-linked-git-worktree.md | Review artifact for issue #3894 (LGTM) | review | current | on file change |
 | reviews/review-kaizen-launch-summary-says-a-pinned-floor-waits-for-the-line-to-rise-while-its-v.md | Review artifact for issue #3908 (LGTM) | review | current | on file change |
+| reviews/review-kaizen-lifecycle-check-ts-hand-writes-an-eighth-source-file-not-a-test-filter.md | Review artifact for issue #3969 (LGTM) | review | current | on file change |
 | reviews/review-kaizen-liveops-createissue-in-audit-route-ts-spawns-gh-label-create-force-on-eve.md | Review artifact for issue #3263 (LGTM) | review | current | on file change |
 | reviews/review-kaizen-modularize-786-line-workflows-campaign-chains-js-validate-cc-18-designone.md | Review artifact for issue #3421 (LGTM) | review | current | on file change |
 | reviews/review-kaizen-move-the-remaining-hand-written-argv-shape-loops-to-validateflagshape.md | Review artifact for issue #3911 (LGTM) | review | current | on file change |
