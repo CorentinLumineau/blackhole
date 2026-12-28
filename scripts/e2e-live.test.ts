@@ -91,6 +91,9 @@ describe('the CLI arguments', () => {
     ['spike --check', '--check'],
     ['spike --print --check <captures>', '--print'],
     ['spike --check <captures> --print', '--print'],
+    ['spike --', '--'],
+    ['spike -- --model opus', '--'],
+    ['run --out <temp> --model sonnet --max-cost-usd 5 -- --ablation with-without', '--'],
   ])('%p exits 2, names %p and spawns nothing', (args, named) => {
     const res = cli(args.split(' '));
     expect(res).toMatchObject({ status: 2, spawned: false });
