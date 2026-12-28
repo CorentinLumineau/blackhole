@@ -13,9 +13,10 @@ const FLAGGED_REDIRECT = /(>{1,2}|mv\s+\S+\s+)\s*['"]?[^\s'"]*(documentation\/|\
 // "documentation/" appearing only in heredoc *body* prose (never on a redirect/`mv` line) must
 // never flag. One flag per heredoc, at the `cat <<` line (1-indexed).
 export const findHeredocDocWrites = (mdContent: string): number[] => {
-  const lines = mdContent.split('\n');
+  const lines = mdContent.split(/\r?\n/);
   const hits: number[] = [];
   let inFence = false;
+  let fenceIndent = '';
   let pendingHeredocLine: number | null = null;
   let heredocDelim: string | null = null;
   let heredocStripTabs = false;
@@ -23,9 +24,11 @@ export const findHeredocDocWrites = (mdContent: string): number[] => {
   let pendingStripTabs = false;
 
   for (let i = 0; i < lines.length; i++) {
-    const line = lines[i];
+    // The indent of a fence inside a list item is Markdown's, not part of the shell lines.
+    const line = inFence && lines[i].startsWith(fenceIndent) ? lines[i].slice(fenceIndent.length) : lines[i];
     if (/^```/.test(line.trim())) {
       inFence = !inFence;
+      fenceIndent = inFence ? line.slice(0, line.length - line.trimStart().length) : '';
       if (!inFence) {
         pendingHeredocLine = null;
         heredocDelim = null;

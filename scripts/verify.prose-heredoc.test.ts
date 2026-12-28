@@ -116,6 +116,21 @@ describe('findHeredocDocWrites', () => {
     expect(findHeredocDocWrites(md)).toEqual([]);
   });
 
+  test('issue-3851: in an indented fence the delimiter ends the heredoc and a later offending one is reported', () => {
+    const md = [
+      '1. Write both files:',
+      '   ```bash',
+      "   cat <<'EOF' > /tmp/ok.md",
+      '   > documentation/guide.md was updated',
+      '   EOF',
+      "   cat <<'EOF' > documentation/bad.md",
+      '   bad',
+      '   EOF',
+      '   ```',
+    ].join('\n');
+    expect(findHeredocDocWrites(md)).toEqual([6]);
+  });
+
   test('issue-3851: multiline continuation on cat << header checks redirect before entering heredoc body', () => {
     const md = [
       '```bash',
