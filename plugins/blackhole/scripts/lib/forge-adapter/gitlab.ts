@@ -13,7 +13,7 @@ import {
   type PhaseResult,
   type PhaseTarget,
 } from './phase.ts';
-import { isUnavailable, readDependencies, repoAsNamed, writeDependencies, type BodyChannel, type NativeDependencyChannel } from './dependencies.ts';
+import { isForbidden, isUnavailable, readDependencies, repoAsNamed, writeDependencies, type BodyChannel, type NativeDependencyChannel } from './dependencies.ts';
 import type {
   ClaimLease,
   ClaimResult,
@@ -487,16 +487,25 @@ export class GitLabForgeAdapter implements ForgeAdapter {
     };
   }
 
-  /** No GitLab row carries an author-association field, so it comes from the project access level: a 404 means "not a member" (`NONE`), any other failure throws. */
-  private accessReader(): (authorId: number) => string {
-    const associations = new Map<number, string>();
+  /**
+   * No GitLab row carries an author-association field, so it comes from the project access level: a 404 means "not a member"
+   * (`NONE`), with `unknownAccess` a 403 answers `null`, and any other failure throws, so an unread level is never an owner's.
+   */
+  private accessReader(): (authorId: number) => string;
+  private accessReader(unknownAccess: boolean): (authorId: number) => string | null;
+  private accessReader(unknownAccess = false): (authorId: number) => string | null {
+    const associations = new Map<number, string | null>();
     return (authorId) => {
       const known = associations.get(authorId);
-      if (known) return known;
+      if (known !== undefined) return known;
       let level = 0;
       try {
         level = glabApiJson<{ access_level?: number }>(`projects/${encodeURIComponent(this.repo)}/members/all/${authorId}`)?.access_level ?? 0;
       } catch (error) {
+        if (unknownAccess && isForbidden(String(error))) {
+          associations.set(authorId, null);
+          return null;
+        }
         if (!isUnavailable(String(error))) throw error;
       }
       const association = level >= 50 ? 'OWNER' : level >= 30 ? 'COLLABORATOR' : 'NONE';
@@ -505,19 +514,21 @@ export class GitLabForgeAdapter implements ForgeAdapter {
     };
   }
 
-  private mapGlabNotes(notes: GlabNote[]): IssueComment[] {
-    const associationOf = this.accessReader();
+  private mapGlabNotes(notes: GlabNote[], unknownAccess = false): IssueComment[] {
+    const associationOf = this.accessReader(unknownAccess);
     return notes.map((n) => ({
       id: n.id,
       body: n.body ?? '',
       createdAt: n.created_at ?? null,
       authorAssociation: n.system || n.author?.id == null ? null : associationOf(n.author.id),
+      ...(n.author?.username ? { authorLogin: n.author.username } : {}),
     }));
   }
 
   /** One access lookup per distinct author (`accessReader`). A system note or an author-less note answers `null`. */
-  async issueComments(issue: number): Promise<IssueComment[]> {
-    return this.mapGlabNotes(this.listNotesRaw(issue));
+  async issueComments(issue: number, wants?: (body: string) => boolean, unknownAccess = false): Promise<IssueComment[]> {
+    const notes = this.listNotesRaw(issue);
+    return this.mapGlabNotes(wants ? notes.filter((n) => !n.system && wants(n.body ?? '')) : notes, unknownAccess);
   }
 
   async prComments(mr: number): Promise<IssueComment[]> {
