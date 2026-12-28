@@ -131,6 +131,15 @@ describe('validateVcodeReferences (V-VCODE-01 — #372)', () => {
     expect(result).toEqual({ id: 'V-VCODE-01', ok: true });
   });
 
+  test('fail: bundled codes and a family with a digit count as unreferenced too', () => {
+    const vcodesContent = ['| V-AAA-01 | a | WARN | reviewer.md |', '| V-E2E-01/02/03 | b | WARN | reviewer.md |'].join('\n');
+    expect(validateVcodeReferences(vcodesContent, 'V-AAA-01')).toEqual({
+      id: 'V-VCODE-01',
+      ok: false,
+      detail: 'Many unreferenced codes: V-E2E-01, V-E2E-02, V-E2E-03...',
+    });
+  });
+
   test('fail: many unreferenced codes when corpus is empty', () => {
     const vcodesContent = [
       '| Code | Rule | Severity | Primary enforcement site |',
