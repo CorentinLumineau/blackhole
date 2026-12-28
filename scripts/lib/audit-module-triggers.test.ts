@@ -83,6 +83,14 @@ describe('requiredAuditModules', () => {
     ).toEqual([]);
   });
 
+  test('whitespace after the closing fence or a value on the next line keeps the frontmatter readable and bounded', () => {
+    const security = { security_review_required: true };
+    for (const planText of ['---\ntrack: quick\n--- \nbody', '---\ntrack: quick\n---\t\nbody', '---\r\ntrack: quick\r\n--- \r\nbody', '---\ntrack:\n  quick\n---\nbody']) {
+      expect(requiredAuditModules({ ...base, planText, route: security })).toEqual(['16-threat-model-audit.md']);
+    }
+    expect(requiredAuditModules({ ...base, planText: '---\ntrack: standard\n--- \nx\nexecution_mode: docs-only\n---\ny' })).toEqual([]);
+  });
+
   test('a Performance Budget heading requires V-PERF-01; the substring in prose does not', () => {
     expect(requiredAuditModules({ ...base, planText: '## Performance Budget\nx' })).toEqual(['17-performance-budget-audit.md']);
     expect(requiredAuditModules({ ...base, planText: 'see the ## Performance Budget idea' })).toEqual([]);
