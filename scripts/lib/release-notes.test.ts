@@ -173,6 +173,8 @@ describe('hasJargon', () => {
     for (const t of ['see #12', 'V-INT-02 hit', 'per ADR-063', 'a `thing`', 'https://x.io', '/pull/3', 'edit src/a.ts', 'run foo.md']) {
       expect(hasJargon(t)).toBe(true);
     }
+    for (const code of ['V-E2E-01', 'V-DOC-GOV-01', 'V-QA-LIVE-01', 'V-S3-01']) expect([code, hasJargon(`Fixes ${code} on push`)]).toEqual([code, true]);
+    for (const t of ['A V-shaped layout', 'Version V-2 is out', 'V-Bucks 12']) expect([t, hasJargon(t)]).toEqual([t, false]);
     expect(hasJargon('Releases and/or notes read like a changelog.')).toBe(false);
     expect(hasJargon('#### Releases')).toBe(false);
   });
