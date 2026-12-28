@@ -73,16 +73,31 @@ const activeConstraintsSection = (lines: string[]): { heading: MarkdownHeading; 
   return heading ? { heading, end: sectionEnd(headings, heading, lines.length) } : null;
 };
 
-/** `- ` bullet lines of ARCHITECTURE.md's `## Active Constraints` section, trimmed. */
+/**
+ * A line that continues the bullet above it: indented, and not the start of a nested block. An
+ * unindented line is left out on purpose: a missed wrap only repeats a rule, while text absorbed
+ * from below could make a new rule look carried and drop it.
+ */
+const CONTINUES_BULLET = /^[ \t]+(?![-*+]\s|1[.)]\s|#{1,6}\s|<!--)\S/;
+
+/** `- ` bullets of ARCHITECTURE.md's `## Active Constraints` section, each joined with its continuation lines. */
 export const activeConstraintsBullets = (architectureMd: string): string[] => {
   const lines = architectureMd.split('\n');
   const section = activeConstraintsSection(lines);
   if (!section) return [];
   const fenced = fencedLineMask(lines);
   const bullets: string[] = [];
+  let open = false;
   for (let i = section.heading.line + 1; i < section.end; i++) {
     const trimmed = lines[i].trim();
-    if (!fenced[i] && trimmed.startsWith('- ')) bullets.push(trimmed);
+    if (!fenced[i] && trimmed.startsWith('- ')) {
+      bullets.push(trimmed);
+      open = true;
+    } else if (open && !fenced[i] && CONTINUES_BULLET.test(lines[i])) {
+      bullets[bullets.length - 1] += ` ${trimmed}`;
+    } else {
+      open = false;
+    }
   }
   return bullets;
 };
@@ -92,9 +107,9 @@ export const appendConstraintBulletIfAbsent = (
   stagedBullet: string,
 ): { content: string; appended: boolean } => {
   const suffix = citationSuffix(stagedBullet);
-  const trimmedStaged = stagedBullet.trim();
+  const joinedStaged = stagedBullet.trim().split(/\s*\n\s*/).join(' ');
   const alreadyCarried = activeConstraintsBullets(architectureMd).some((bullet) =>
-    suffix !== null ? citationSuffix(bullet) === suffix : bullet === trimmedStaged,
+    suffix !== null ? citationSuffix(bullet) === suffix : bullet === joinedStaged,
   );
   if (alreadyCarried) return { content: architectureMd, appended: false };
 
