@@ -476,6 +476,7 @@
 | plans/plan-kaizen-repeated-uncached-fs-readfilesync-expandincludes-and-heading-parsing-per.md | The V-code citation check reads and expands each cited file once | plan | archived | on issue-close #3224 |
 | plans/plan-kaizen-resolve-retrospective-touch-path-hotspots-from-local-git-history-before-p.md | [Kaizen] Resolve retrospective touch-path hotspots from local git history before per-number REST calls | plan | archived | on issue-close #3311 |
 | plans/plan-kaizen-schema-check-ts-crashes-with-uncaught-syntaxerror-when-fixtures-queue-exa.md | [Kaizen] schema.check.ts crashes with uncaught SyntaxError when fixtures/queue.example.json has invalid JSON | plan | archived | on issue-close #3879 |
+| plans/plan-kaizen-sleep-choke-point-check-ts-and-stop-mode-check-ts-scan-src-references-non.md | [Kaizen] sleep-choke-point.check.ts and stop-mode.check.ts scan src/references non-recursively, skipping 6 nested subdirectories | plan | archived | on issue-close #3876 |
 | plans/plan-kaizen-the-forge-adapter-exports-command-runners-nobody-imports-from-it.md | The forge adapter index exports only what is imported from it, and runGtText is gone | plan | archived | on issue-close #3173 |
 | plans/plan-kaizen-the-status-page-is-called-current-after-a-question-was-parked-or-the-scop.md | The status page is stale when a parked question, the config or the checkpoint is newer than it | plan | archived | on issue-close #3172 |
 | plans/plan-kaizen-unbounded-closed-issue-pagination-loop-in-confirmclosedissues-with-no-max.md | The read of closed issues stops after 50 pages | plan | archived | on issue-close #3226 |
@@ -956,6 +957,7 @@
 | reviews/review-kaizen-repeated-uncached-fs-readfilesync-expandincludes-and-heading-parsing-per.md | Review artifact for issue #3224 (LGTM) | review | current | on file change |
 | reviews/review-kaizen-resolve-retrospective-touch-path-hotspots-from-local-git-history-before-p.md | Review artifact for issue #3311 (LGTM) | review | current | on file change |
 | reviews/review-kaizen-schema-check-ts-crashes-with-uncaught-syntaxerror-when-fixtures-queue-exa.md | Review artifact for issue #3879 (LGTM) | review | current | on file change |
+| reviews/review-kaizen-sleep-choke-point-check-ts-and-stop-mode-check-ts-scan-src-references-non.md | Review artifact for issue #3876 (LGTM) | review | current | on file change |
 | reviews/review-kaizen-the-forge-adapter-exports-command-runners-nobody-imports-from-it.md | Review artifact for issue #3173 (LGTM) | review | current | on file change |
 | reviews/review-kaizen-the-status-page-is-called-current-after-a-question-was-parked-or-the-scop.md | Review artifact for issue #3172 (LGTM) | review | current | on file change |
 | reviews/review-kaizen-unbounded-closed-issue-pagination-loop-in-confirmclosedissues-with-no-max.md | Review artifact for issue #3226 (LGTM) | review | current | on file change |

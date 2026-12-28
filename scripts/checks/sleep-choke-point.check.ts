@@ -1,6 +1,7 @@
 import * as fs from 'fs';
 import * as path from 'path';
 import { read, root, type CheckResult } from './check-utils.ts';
+import { walkMdFilesAbs } from '../lib/check-common.ts';
 import { markdownHeadings } from '../lib/markdown-headings.ts';
 
 // V-SLEEP-01 — the decision-parking choke point (`decision-parking.md` § The choke point). A
@@ -34,15 +35,16 @@ export const DESCRIPTIVE_MENTIONS: DescriptiveMention[] = [
   { file: 'src/references/run-context.md', section: 'Routing table', why: 'routing table: which question channel a run context resolves to' },
 ];
 
-/** Every `.md` file of the playbook directories, repo-relative, in sorted order. */
-export const playbookFiles = (): PlaybookFile[] =>
+/** Every `.md` file of the playbook directories, repo-relative (POSIX), in sorted order. */
+export const playbookFiles = (repoRoot: string = root): PlaybookFile[] =>
   PLAYBOOK_DIRS.flatMap((dir) =>
-    fs
-      .readdirSync(path.join(root, dir))
-      .filter((name) => name.endsWith('.md'))
-      .sort()
-      .map((name) => ({ path: `${dir}/${name}`, content: read(`${dir}/${name}`) })),
-  );
+    walkMdFilesAbs(path.join(repoRoot, dir)).map((abs) => path.relative(repoRoot, abs).replace(/\\/g, '/')),
+  )
+    .sort()
+    .map((rel) => ({
+      path: rel,
+      content: repoRoot === root ? read(rel) : fs.readFileSync(path.join(repoRoot, rel), 'utf-8'),
+    }));
 
 /** The file cut at every heading (any level, fences skipped): one `{name, text}` per section. */
 const sections = (content: string): Array<{ name: string; text: string }> => {
