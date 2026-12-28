@@ -171,4 +171,62 @@ describe('verify enforcement-coverage.check.ts', () => {
       fs.rmSync(dir, { recursive: true, force: true });
     }
   });
+
+  it('reports clean fixture BLOCK findings and non-complete reviewer status in V-EVAL-03 detail', () => {
+    const dir = makeCheckedRepo();
+    try {
+      const cleanRel = `${DEFAULT_EVALS_REL}/clean/clean-fp`;
+      writeFile(
+        dir,
+        `${cleanRel}/meta.json`,
+        JSON.stringify({ id: 'clean-fp', kind: 'clean', expected_vcodes: [] }, null, 2),
+      );
+      writeFile(dir, `${cleanRel}/diff.patch`, '+export const x = 1;\n');
+      writeFile(
+        dir,
+        `${cleanRel}/transcript.jsonl`,
+        `${JSON.stringify({
+          type: 'result',
+          subtype: 'success',
+          is_error: false,
+          result: JSON.stringify({
+            status: 'complete',
+            findings: [{ vcode: 'V-SEC-01', severity: 'BLOCK', file: 'a.ts', line: 1, summary: 'false positive' }],
+            loaded_modules: [],
+          }),
+        })}\n`,
+      );
+
+      const cleanBlockFail = checkOfflineBehaviourReplay(dir);
+      expect(cleanBlockFail).toEqual({
+        id: 'V-EVAL-03',
+        ok: false,
+        detail: 'reviewer/clean-fp: 1 unexpected BLOCK finding(s) on clean fixture',
+      });
+
+      writeFile(
+        dir,
+        `${cleanRel}/transcript.jsonl`,
+        `${JSON.stringify({
+          type: 'result',
+          subtype: 'success',
+          is_error: false,
+          result: JSON.stringify({
+            status: 'error',
+            findings: [],
+            loaded_modules: [],
+          }),
+        })}\n`,
+      );
+
+      const nonCompleteFail = checkOfflineBehaviourReplay(dir);
+      expect(nonCompleteFail).toEqual({
+        id: 'V-EVAL-03',
+        ok: false,
+        detail: 'reviewer/clean-fp: non-complete reviewer status',
+      });
+    } finally {
+      fs.rmSync(dir, { recursive: true, force: true });
+    }
+  });
 });

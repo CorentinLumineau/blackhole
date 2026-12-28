@@ -1,7 +1,7 @@
 import { afterAll, beforeAll, describe, expect, test } from 'bun:test';
 import * as fs from 'fs';
 import * as path from 'path';
-import { booleanFlag, flagValues, parseFlags, requireFlag, unknownFlagKeys } from './argv-flags.ts';
+import { booleanFlag, flagValues, parseFlags, requireFlag, unknownFlagKeys, validateFlagShape } from './argv-flags.ts';
 import { makeTempDir } from './fs.ts';
 
 describe('parseFlags', () => {
@@ -99,6 +99,40 @@ describe('booleanFlag', () => {
     expect(booleanFlag(parseFlags(['--apply']), 'apply')).toBe(true);
     expect(booleanFlag({}, 'apply')).toBe(false);
     expect(() => booleanFlag(parseFlags(['--apply', 'true']), 'apply')).toThrow('--apply takes no value');
+  });
+});
+
+describe('validateFlagShape', () => {
+  const opts = { valueFlags: ['a', 'b'], booleanFlags: ['dry-run'] };
+
+  test('returns null for clean argv with value flags, repeated flags, negative values, and boolean switches', () => {
+    expect(validateFlagShape([], opts)).toBeNull();
+    expect(validateFlagShape(['--a', '1', '--b', '-2', '--dry-run'], opts)).toBeNull();
+    expect(validateFlagShape(['--dry-run', '--a', 'first', '--a', 'second'], opts)).toBeNull();
+  });
+
+  test.each([
+    ['trailing valueless value flag', ['--a'], '--a requires a non-empty value'],
+    ['valueless value flag before another flag', ['--a', '--b', '1'], '--a requires a non-empty value'],
+    ['valueless value flag before --', ['--a', '--'], '--a requires a non-empty value'],
+    ['empty value flag', ['--a', ''], '--a requires a non-empty value'],
+    ['whitespace value flag', ['--a', '   '], '--a requires a non-empty value'],
+    ['shadowed empty repeated value flag', ['--a', '', '--a', 'ok'], '--a requires a non-empty value'],
+    ['trailing valueless repeated value flag', ['--a', 'ok', '--a'], '--a requires a non-empty value'],
+    ['boolean flag given a value', ['--dry-run', 'true'], '--dry-run takes no value'],
+    ['shadowed boolean flag given a value', ['--dry-run', 'true', '--dry-run'], '--dry-run takes no value'],
+    ['leading positional argument', ['extra', '--a', '1'], 'unexpected argument: extra'],
+    ['trailing positional argument', ['--a', '1', 'extra'], 'unexpected argument: extra'],
+    ['short flag', ['-a', '1'], 'unexpected argument: -a'],
+    ['bare POSIX --', ['--a', '1', '--'], 'unexpected argument: --'],
+    ['unknown flag', ['--a', '1', '--bogus', 'x'], 'unknown flag: --bogus'],
+  ])('rejects %s', (_label, argv, expected) => {
+    expect(validateFlagShape(argv, opts)).toBe(expected);
+  });
+
+  test('supports a custom unexpectedArgPrefix', () => {
+    expect(validateFlagShape(['extra'], { valueFlags: ['a'], unexpectedArgPrefix: 'Unknown argument' })).toBe('Unknown argument: extra');
+    expect(validateFlagShape(['--'], { valueFlags: ['a'], unexpectedArgPrefix: 'Unknown argument' })).toBe('Unknown argument: --');
   });
 });
 

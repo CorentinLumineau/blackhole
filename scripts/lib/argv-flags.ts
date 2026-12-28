@@ -74,3 +74,40 @@ export const booleanFlag = (
   if (typeof value === 'string') return onValue(`--${name} takes no value`);
   return value === true;
 };
+
+// Strict raw-argv shape check for CLIs that reject valueless/empty value flags, valued boolean
+// switches, stray positional tokens, and bare `--` across every occurrence (including shadowed
+// repeated flags that parseFlags collapses to the last occurrence). Returns the first violation
+// message, or null when the shape is clean; exit-code selection stays at each call site.
+export const validateFlagShape = (
+  argv: string[],
+  options: {
+    valueFlags: readonly string[];
+    booleanFlags?: readonly string[];
+    unexpectedArgPrefix?: string;
+  },
+): string | null => {
+  const valueSet = new Set(options.valueFlags);
+  const booleanSet = new Set(options.booleanFlags ?? []);
+  const unexpectedPrefix = options.unexpectedArgPrefix ?? 'unexpected argument';
+
+  for (let i = 0; i < argv.length; i += 1) {
+    const arg = argv[i]!;
+    if (arg === '--' || !arg.startsWith('--')) return `${unexpectedPrefix}: ${arg}`;
+    const key = arg.slice(2);
+    const next = argv[i + 1];
+    if (valueSet.has(key)) {
+      if (next === undefined || next.startsWith('--') || next.trim() === '') {
+        return `--${key} requires a non-empty value`;
+      }
+      i += 1;
+    } else if (booleanSet.has(key)) {
+      if (next !== undefined && !next.startsWith('--')) {
+        return `--${key} takes no value`;
+      }
+    } else {
+      return `unknown flag: ${arg}`;
+    }
+  }
+  return null;
+};

@@ -55,7 +55,7 @@ export const validateConfigFixtureShape = (config: Record<string, unknown>): str
 };
 
 // V-SCHEMA-01: Fixture JSON validates
-const checkFixtures = (): CheckResult => {
+export const checkFixtures = (readFile: (rel: string) => string = read): CheckResult => {
   const errors: string[] = [];
 
   for (const fixture of [
@@ -64,23 +64,23 @@ const checkFixtures = (): CheckResult => {
     'fixtures/gemini-plugin.example.json',
   ]) {
     try {
-      const data = JSON.parse(read(fixture));
+      const data = JSON.parse(readFile(fixture));
       if (fixture.includes('queue') || fixture.includes('findings-ledger')) {
         errors.push(...validateRefreshedAtFixture(fixture, data));
+      }
+      if (fixture.includes('queue')) {
+        errors.push(...validateQueueIssuesShape(data));
       }
       if (fixture.includes('gemini-plugin')) {
         errors.push(...validateGeminiPluginFixture(fixture, data));
       }
-    } catch (e) {
+    } catch {
       errors.push(`${fixture}: invalid JSON`);
     }
   }
 
-  const queue = JSON.parse(read('fixtures/queue.example.json'));
-  errors.push(...validateQueueIssuesShape(queue));
-
   try {
-    const config = JSON.parse(read('fixtures/config.example.json'));
+    const config = JSON.parse(readFile('fixtures/config.example.json'));
     errors.push(...validateConfigFixtureShape(config));
   } catch {
     errors.push('fixtures/config.example.json: invalid JSON');
