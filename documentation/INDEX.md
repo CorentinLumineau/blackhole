@@ -370,6 +370,7 @@
 | plans/plan-fix-eval-the-sandbox-refuses-four-steps-a-recorded-implementer-must-take-so-its.md | fix(eval): the sandbox refuses four steps a recorded implementer must take, so its effort cannot be compared | plan | archived | on issue-close #2912 |
 | plans/plan-fix-forge-adapter-gh-api-job-log-reads-fail-on-newer-gh-cli-without-allow-escape.md | Plan for issue #1823: pass --allow-escape-sequences for gh api job log reads, with older-gh fallback | plan | archived | on file change |
 | plans/plan-fix-forge-gitlab-lists-open-issues-when-asked-for-all-and-pilot-comparison-drops.md | fix(forge): GitLab lists open issues when asked for all, and pilot-comparison drops the failure reason | plan | archived | on issue-close #2849 |
+| plans/plan-fix-forge-sync-a-failed-read-of-the-open-pull-requests-overwrites-open-agent-prs.md | fix(forge-sync): a failed read of the open pull requests overwrites open_agent_prs with a cut-off list | plan | archived | on issue-close #3971 |
 | plans/plan-fix-forge-sync-closed-issues-stay-ready-in-queue-json-and-block-pareto-order-req.md | Plan for closing live queue entries missing from a whole open forge list during sync step 5 | plan | archived | on issue-close #1821 |
 | plans/plan-fix-forge-sync-count-bullet-acceptance-criteria-as-ac-count.md | Count bullet and numbered items under an Acceptance criteria heading as ac_count in parseAcCount, so unchecklisted consumer issues stop staying singleton milestones in initiative-design (issue #2691 slice A) | plan | archived | on issue-close #2691 |
 | plans/plan-fix-forge-sync-deferred-finding-reopened-as-manual-triage-when-its-tracked-issue.md | Deferred finding whose tracked target issue merged resolves instead of reopening as manual-triage (issue #2627) | plan | archived | on issue-close #2627 |
@@ -901,6 +902,7 @@
 | reviews/review-fix-eval-body-file-is-checked-and-read-as-two-different-paths-when-a-link-comes.md | Review artifact for issue #2975 (LGTM) | review | current | on file change |
 | reviews/review-fix-eval-drop-the-seed-label-of-a-recorded-worker-fixture-and-make-the-score-bas.md | Review artifact for issue #3023 (LGTM) | review | current | on file change |
 | reviews/review-fix-forge-adapter-pass-allow-escape-sequences-for-gh-api-job-log-reads.md | Review artifact for issue #1823 (LGTM) | review | current | on file change |
+| reviews/review-fix-forge-sync-a-failed-read-of-the-open-pull-requests-overwrites-open-agent-prs.md | Review artifact for issue #3971 (LGTM) | review | current | on file change |
 | reviews/review-fix-forge-sync-a-stale-answered-owner-decision-comment-from-an-earlier-block-rel.md | Review artifact for issue #2275 (LGTM) | review | current | on file change |
 | reviews/review-fix-forge-sync-close-live-entries-missing-from-a-whole-open-list.md | Review artifact for issue #1821 (LGTM) | review | current | on file change |
 | reviews/review-fix-forge-sync-deferred-finding-reopened-as-manual-triage-when-its-tracked-issue.md | Review artifact for issue #2627 (LGTM) | review | current | on file change |
