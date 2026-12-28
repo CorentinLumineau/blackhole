@@ -1,6 +1,6 @@
 import * as fs from 'fs';
 import * as path from 'path';
-import { isSourceFile } from '../lib/check-common.ts';
+import { isSourceFile, walkMdFilesAbs } from '../lib/check-common.ts';
 import { isDeclaredEdge, MACHINES, statesOf, type MachineName } from '../lib/lifecycle.ts';
 import { staleLifecycleDocs } from '../lib/lifecycle-doc.ts';
 import { readJsonFile, walkFilesAbs } from '../lib/fs.ts';
@@ -54,9 +54,9 @@ export const invalidStates = (queue: { issues?: Record<string, Entry>; initiativ
 
 const declaredOnly = (): CheckResult => {
   const stale = staleLifecycleDocs(root).map((rel) => `${rel} is not generated from lifecycle.ts (bun run scripts/lifecycle.ts docs --write)`);
-  const scan = (dir: string, ext: string, find: (text: string) => string[]): string[] =>
-    walkFilesAbs(path.join(root, dir)).filter((file) => isSourceFile(file, [ext])).flatMap((file) => find(fs.readFileSync(file, 'utf-8')).map((found) => `${path.relative(root, file)}: ${found} is not declared in lifecycle.ts`));
-  const errors = [...stale, ...scan('src', '.md', undeclaredArrows), ...scan('scripts', '.ts', undeclaredWrites)];
+  const scan = (files: string[], find: (text: string) => string[]): string[] =>
+    files.flatMap((file) => find(fs.readFileSync(file, 'utf-8')).map((found) => `${path.relative(root, file)}: ${found} is not declared in lifecycle.ts`));
+  const errors = [...stale, ...scan(walkMdFilesAbs(path.join(root, 'src')), undeclaredArrows), ...scan(walkFilesAbs(path.join(root, 'scripts')).filter((file) => isSourceFile(file)), undeclaredWrites)];
   return { id: 'V-LIFECYCLE-01', ok: errors.length === 0, ...(errors.length ? { detail: errors.join('; ') } : {}) };
 };
 
