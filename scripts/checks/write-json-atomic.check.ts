@@ -12,7 +12,7 @@ const WRITE_SYNC_RE = /\b(?:fs\.)?writeFileSync\s*\(/;
 const RENAME_SYNC_RE = /\b(?:fs\.)?renameSync\s*\(/;
 const JSON_STRINGIFY_RE = /\bJSON\.stringify\s*\(/;
 const STATE_GUARD_RE = /\bvalidateStateWrite\s*\(/;
-const WRITE_SECOND_ARG_IDENT_RE = /\b(?:fs\.)?writeFileSync\s*\([^,]+,\s*([A-Za-z_$][\w$]*)\s*[,)]/;
+const IDENT_ARG_RE = /^\s*([A-Za-z_$][\w$]*)\s*(?:,|\))/;
 
 const scriptsDir = path.join(root, 'scripts');
 
@@ -26,6 +26,27 @@ const EXEMPT_REL_PATHS = new Set(['scripts/lib/fs.ts', 'scripts/lib/state-write-
 export const stripCommentsAndStringsPreservingTemplates = (line: string): string =>
   stripTsCommentsAndStrings(line);
 
+// Extracts the second argument identifier of `writeFileSync(firstArg, secondArg, ...)`,
+// tracking paren/bracket/brace depth so nested commas (e.g. `path.join(dir, tmpName)`)
+// inside the first argument are skipped.
+const extractWriteSecondArgIdent = (src: string): string | undefined => {
+  const match = WRITE_SYNC_RE.exec(src);
+  if (!match) return undefined;
+  let depth = 0;
+  for (let idx = match.index + match[0].length; idx < src.length; idx++) {
+    const ch = src[idx];
+    if (ch === '(' || ch === '[' || ch === '{') {
+      depth++;
+    } else if (ch === ')' || ch === ']' || ch === '}') {
+      if (depth === 0) return undefined;
+      depth--;
+    } else if (ch === ',' && depth === 0) {
+      return IDENT_ARG_RE.exec(src.slice(idx + 1))?.[1];
+    }
+  }
+  return undefined;
+};
+
 const isAssignedFromJsonStringify = (codeLines: string[], lineIndex: number, ident: string): boolean => {
   const escaped = ident.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
   const assignRe = new RegExp(`\\b(?:const|let|var)?\\s*${escaped}\\s*=`);
@@ -37,6 +58,10 @@ const isAssignedFromJsonStringify = (codeLines: string[], lineIndex: number, ide
 };
 
 const findNearbyRename = (codeLines: string[], writeIdx: number): number => {
+  const writeMatch = WRITE_SYNC_RE.exec(codeLines[writeIdx]);
+  if (writeMatch && RENAME_SYNC_RE.test(codeLines[writeIdx].slice(writeMatch.index + writeMatch[0].length))) {
+    return writeIdx;
+  }
   const maxLookahead = Math.min(codeLines.length - 1, writeIdx + 8);
   for (let j = writeIdx + 1; j <= maxLookahead; j++) {
     if (RENAME_SYNC_RE.test(codeLines[j])) return j;
@@ -60,8 +85,8 @@ export const findInlineAtomicJsonWriteBypasses = (content: string, label: string
     const pairSlice = codeLines.slice(i, renameIdx + 1).join('\n');
     if (STATE_GUARD_RE.test(pairSlice)) continue;
 
-    const inlineStringify = JSON_STRINGIFY_RE.test(codeLines.slice(i, renameIdx).join('\n'));
-    const secondArg = codeLines[i].match(WRITE_SECOND_ARG_IDENT_RE)?.[1];
+    const inlineStringify = JSON_STRINGIFY_RE.test(codeLines.slice(i, Math.max(renameIdx, i + 1)).join('\n'));
+    const secondArg = extractWriteSecondArgIdent(pairSlice);
     const varStringify = secondArg !== undefined && isAssignedFromJsonStringify(codeLines, i, secondArg);
 
     if (inlineStringify || varStringify) {

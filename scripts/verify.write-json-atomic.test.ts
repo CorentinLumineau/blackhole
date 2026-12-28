@@ -39,6 +39,36 @@ describe('findInlineAtomicJsonWriteBypasses', () => {
     expect(findInlineAtomicJsonWriteBypasses(bad, 'fixture.ts')).toEqual(['fixture.ts:4']);
   });
 
+  test('flags writeFileSync with nested comma call (path.join) as first arg and JSON.stringify variable as second arg', () => {
+    const bad = [
+      'const save = (dir: string, tmpName: string, dst: string, d: unknown) => {',
+      '  const body = JSON.stringify(d);',
+      '  fs.writeFileSync(path.join(dir, tmpName), body);',
+      '  fs.renameSync(path.join(dir, tmpName), dst);',
+      '};',
+    ].join('\n');
+    expect(findInlineAtomicJsonWriteBypasses(bad, 'fixture.ts')).toEqual(['fixture.ts:3']);
+  });
+
+  test('flags same-line writeFileSync + renameSync pair with inline JSON.stringify', () => {
+    const bad = [
+      'const save = (tmp: string, dst: string, d: unknown) => {',
+      '  fs.writeFileSync(tmp, JSON.stringify(d)); fs.renameSync(tmp, dst);',
+      '};',
+    ].join('\n');
+    expect(findInlineAtomicJsonWriteBypasses(bad, 'fixture.ts')).toEqual(['fixture.ts:2']);
+  });
+
+  test('does not flag non-JSON writeFileSync with nested path.join first arg and renameSync', () => {
+    const nonJson = [
+      'const saveText = (dir: string, tmpName: string, dst: string, plainText: string) => {',
+      '  const unused = JSON.stringify({ ok: true });',
+      '  fs.writeFileSync(path.join(dir, tmpName), plainText); fs.renameSync(path.join(dir, tmpName), dst);',
+      '};',
+    ].join('\n');
+    expect(findInlineAtomicJsonWriteBypasses(nonJson, 'fixture.ts')).toEqual([]);
+  });
+
   test('does not flag calls using writeJsonAtomic', () => {
     const good = 'const save = (target: string, data: unknown) => writeJsonAtomic(target, data);';
     expect(findInlineAtomicJsonWriteBypasses(good, 'fixture.ts')).toEqual([]);
