@@ -67,5 +67,7 @@ every forge step as a porcelain command, gave the agent no other route.
   taken, so no worker could start, and each issue came back as not read with no cause named.
 - Rejected: a file with what the MCP tool returned, passed to `issue-text.ts`. The agent writes that file, so the author in it is
   the agent's word, and the agent has read the text before any script judged who wrote it.
-- The MCP column of `forge-channels.md` stays for a single step done by hand outside a campaign.
+- The MCP column of `forge-channels.md` stays for one step whose `gh` call fails while a campaign runs, and for a step done by hand outside one.
+- `run-context.ts` counts `rest` as a channel also when `gh api` works without a token variable, as `doctor` does. Else a session with
+  GitHub MCP tools and a stale `gh` login elsewhere would now be refused, although its scripts reach the forge.
 - On a Gitea or GitLab repository the GitHub MCP tools count as no channel.

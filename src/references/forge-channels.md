@@ -7,7 +7,7 @@ records which one this run uses (`route.forge_channel`, `run-context.md`). The d
 | Channel | When | What it needs |
 |---------|------|---------------|
 | `gh` | `gh auth status` succeeds | The GitHub CLI, logged in |
-| `rest` | `gh auth status` fails but a token works (cloud sessions, Project threads, CI) | The `gh` binary and `GH_TOKEN`/`GITHUB_TOKEN`; only `gh api` is used |
+| `rest` | `gh auth status` fails but a token works (cloud sessions, Project threads, CI) | The `gh` binary, and `GH_TOKEN`/`GITHUB_TOKEN` or a login that `gh api` can use; only `gh api` is used |
 | `mcp` | No working `gh`, but GitHub MCP tools (`mcp__github__*`) are in the agent's tool list | The MCP tools; the agent makes each call itself. **No campaign runs on it** (below) |
 
 **Scripts** (`scripts/**`) make every GitHub call as a REST call through `gh api`
@@ -20,8 +20,8 @@ text was last edited is stated in GraphQL alone, so where that is blocked no acc
 alone no worker could start and every issue would come back as not read. `run-context.ts` therefore exits 1 with the line
 `missing: forge: GitHub MCP tools alone; …`. The owner logs `gh` in, or gives the session a `GH_TOKEN` or `GITHUB_TOKEN`. Never pass
 a script an issue that an MCP tool returned: the author in it would be the agent's word and no longer the forge's
-(`trusted-authors.md`). The `mcp` column below serves a single step done by hand outside a campaign; run a script there with its
-no-forge option (`campaign-status.ts --no-gh`, `stack-check.ts --open-prs <json>`).
+(`trusted-authors.md`). The `mcp` column below serves one step whose `gh` call fails while a campaign runs, and
+a step done by hand outside one; run a script there with its no-forge option (`campaign-status.ts --no-gh`, `stack-check.ts --open-prs <json>`).
 
 **Prose commands.** The playbooks write forge steps as `gh` porcelain commands (`gh pr view`,
 `gh issue list`, …). Those commands use GraphQL. GraphQL is blocked in Claude Code cloud

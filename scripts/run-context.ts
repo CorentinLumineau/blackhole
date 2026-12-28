@@ -127,16 +127,18 @@ const main = () => {
   // The gh/rest channels reach GitHub only: on a Gitea or GitLab repo `gh auth status` still
   // succeeds for github.com while `gh pr` / `gh issue` cannot resolve the remote.
   const githubForge = !resolvedForge.ok || resolvedForge.forge === 'github';
-  const ghAuthenticated = githubForge && checkForgeAuthSync('github').channel === 'gh';
+  const probed = githubForge ? checkForgeAuthSync('github').channel : undefined;
+  const ghAuthenticated = probed === 'gh';
+  const restReachable = probed === 'rest';
   const restToken = githubForge && Boolean(process.env.GH_TOKEN || process.env.GITHUB_TOKEN);
   const stackApi = probeStackApi({
     repo: typeof config.config.repo === 'string' ? config.config.repo : null,
     forge: resolvedForge.ok ? resolvedForge.forge : null,
-    forgeChannel: ghAuthenticated ? 'gh' : restToken ? 'rest' : null,
+    forgeChannel: ghAuthenticated ? 'gh' : restReachable || restToken ? 'rest' : null,
   });
   const linkedWorktree = detectLinkedWorktree(repoRoot);
   const worktreeAdd = detectWorktreeAdd(repoRoot);
-  const context = detectRunContext(githubForge ? process.env : { ...process.env, GH_TOKEN: undefined, GITHUB_TOKEN: undefined }, { ghAuthenticated, stackApi: stackApi.status, linkedWorktree, worktreeAdd }, tools, {
+  const context = detectRunContext(githubForge ? process.env : { ...process.env, GH_TOKEN: undefined, GITHUB_TOKEN: undefined }, { ghAuthenticated, restReachable, stackApi: stackApi.status, linkedWorktree, worktreeAdd }, tools, {
     host,
     surface,
     persistentDisk: disk === undefined ? undefined : disk === 'yes',

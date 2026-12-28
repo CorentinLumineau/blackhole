@@ -97,7 +97,8 @@ export type RunRoute = {
   worker_isolation?: 'agent-worktree';
 };
 
-export type Probes = { ghAuthenticated: boolean; stackApi?: StackApiStatus; linkedWorktree?: boolean; worktreeAdd?: boolean };
+/** `restReachable`: `gh api` reaches GitHub although `gh auth status` fails. */
+export type Probes = { ghAuthenticated: boolean; restReachable?: boolean; stackApi?: StackApiStatus; linkedWorktree?: boolean; worktreeAdd?: boolean };
 export type Overrides = Partial<{ host: Host; surface: Surface; persistentDisk: boolean }>;
 
 /** True when `cwd` is inside a linked git worktree (its git-dir differs from git-common-dir). */
@@ -196,7 +197,7 @@ export const detectRunContext = (
 
   const channels: ForgeChannel[] = [];
   if (probes.ghAuthenticated) channels.push('gh');
-  if (env.GH_TOKEN || env.GITHUB_TOKEN) channels.push('rest');
+  if (env.GH_TOKEN || env.GITHUB_TOKEN || probes.restReachable) channels.push('rest');
   if (toolSet.has('github-mcp')) channels.push('mcp');
   const fanOut = toolSet.has('workflow') ? 'workflow' : toolSet.has('agent') ? 'agent' : 'none';
 
