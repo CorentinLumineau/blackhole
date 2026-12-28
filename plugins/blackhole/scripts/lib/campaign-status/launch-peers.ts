@@ -3,7 +3,7 @@ import type { ForgeAdapter } from '../forge-adapter/types.ts';
 import type { GitRunner } from '../../claim.ts';
 import type { DetectResult } from '../peer-campaigns.ts';
 import { orderReady } from '../pareto-order.ts';
-import { ownerGateHoldLabelOf } from './blocked-classes.ts';
+import { ownerHoldLabelsOf } from './blocked-classes.ts';
 import { DONE_STATUSES, isSameRepoKey } from './queue.ts';
 import { ROADMAP_TOP } from './roadmap-row.ts';
 import type { QueueJson } from './types.ts';
@@ -24,7 +24,7 @@ export function launchPeerIssues(queue: QueueJson | undefined, config?: unknown)
     .filter(([, i]) => i.dispatch && !DONE_STATUSES.includes(i.status ?? ''))
     .map(([n]) => Number(n))
     .sort((a, b) => a - b);
-  const next = orderReady(issues, queue?.user_queue_order ?? [], ownerGateHoldLabelOf(config)).slice(0, ROADMAP_TOP);
+  const next = orderReady(issues, queue?.user_queue_order ?? [], ownerHoldLabelsOf(config)).slice(0, ROADMAP_TOP);
   return [...new Set([...inFlight, ...next])].slice(0, MAX_FORGE_ISSUES);
 }
 

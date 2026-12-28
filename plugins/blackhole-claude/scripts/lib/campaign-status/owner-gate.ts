@@ -29,6 +29,8 @@ export function ownerGateConfig(config: unknown): OwnerGateConfig | null | { inv
   const block = ownerGateBlock(config);
   if (block === undefined || block === null) return null;
   const b = block as Record<string, unknown>;
+  // `hold_labels` holds issues only (`ownerHoldLabelsOf`): alone it configures no PR gate.
+  if (Object.keys(b).join() === 'hold_labels') return null;
   const ok = (v: unknown): v is string => typeof v === 'string' && v.trim() !== '';
   if (typeof block !== 'object' || !ok(b.pending_label) || !ok(b.approved_label)) {
     return { invalid: 'decisions.owner_gate needs pending_label and approved_label' };

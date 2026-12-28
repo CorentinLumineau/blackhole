@@ -117,7 +117,7 @@ export function releaseMilestone(issues: Issues, initiatives: Initiatives, id: s
  * or `keeps` says other work of it goes on. A perpetual one asks for a new design once an issue is free (`candidatesOf`). A drain milestone ends by its own condition (`settleDrains`); a paused initiative
  * stays paused, since only its owner decides what comes next.
  */
-export function settleInitiatives(initiatives: Initiatives, issues: Issues, keeps: (id: string) => boolean = () => false): SettleResult {
+export function settleInitiatives(initiatives: Initiatives, issues: Issues, keeps: (id: string) => boolean = () => false, holdLabels: readonly string[] = []): SettleResult {
   const next = structuredClone(initiatives);
   const out: SettleResult = { initiatives: next, moved: [], finished: [], replan: [] };
   for (const [id, ini] of Object.entries(next)) {
@@ -131,7 +131,7 @@ export function settleInitiatives(initiatives: Initiatives, issues: Issues, keep
     }
     if (ini.status !== 'active' || ini.milestones.some(isMilestoneOpen)) continue;
     if (ini.perpetual) {
-      if (candidatesOf(issues).candidates.length) out.replan.push(id);
+      if (candidatesOf(issues, new Set(), holdLabels).candidates.length) out.replan.push(id);
     } else if (!keeps(id)) {
       ini.status = 'done';
       out.finished.push(id);

@@ -43,6 +43,15 @@ describe('initiative-design CLI', () => {
     });
   });
 
+  test('proposes the free issue and lists the one under a configured hold label as held', () => {
+    withQueue({ '1': ready({ epic_parent: 5, labels: ['wait'] }), '2': ready({ epic_parent: 5 }) }, (dir) => {
+      fs.writeFileSync(path.join(dir, 'config.json'), JSON.stringify({ decisions: { owner_gate: { hold_labels: ['wait'] } } }));
+      const out = JSON.parse(run(['--campaign-dir', dir]).out);
+      expect(out.milestones.map((m: { issues: number[] }) => m.issues)).toEqual([[2]]);
+      expect(out.excluded).toEqual([{ issue: 1, reason: 'held' }]);
+    });
+  });
+
   test('puts 12 issues on one surface in one milestone, and splits them by the max_issues of the initiative it designs', () => {
     const issues = Object.fromEntries(Array.from({ length: 12 }, (_, i) => [i + 1, ready({ touch_paths: ['web/list.tsx'] })]));
     withQueue(issues, (dir, file) => {

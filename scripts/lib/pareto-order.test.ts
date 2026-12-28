@@ -1177,6 +1177,17 @@ describe('milestone units', () => {
     expect(out.units).toEqual([]);
   });
 
+  test('a milestone with only held issues left is not offered, and is offered again without the label', () => {
+    const offered = (labels: string[]) => {
+      const issues: Record<string, QueueIssue> = { '10': item({ status: 'merged' }), '11': item({ labels }) };
+      return planWave({ campaigns: [{ repo: 'r', issues, ownerGateLabel: ['gate:pending', 'wait'], initiatives: initiatives({}, [10, 11]) }], parallelMax: 4 });
+    };
+    const held = offered(['wait']);
+    expect(held.units).toEqual([]);
+    expect(held.held).toEqual([{ id: 'r#11', issue: 11, reason: 'owner' }]);
+    expect(offered([]).units.map((u) => u.id)).toEqual(['r#11']);
+  });
+
   test('forwards campaign ownerGateLabel to milestone candidate probe', () => {
     const issues: Record<string, QueueIssue> = {
       '10': item({ labels: ['needs-owner'] }),

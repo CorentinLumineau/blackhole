@@ -88,6 +88,8 @@ them, an empty `--topic`, or a `--topic` that renames an existing initiative. Th
   shape plus `topic`, `priority`, `effort`, `unscored`, `budget`. Exit 0 clean, 1 with a cycle or a
   budget finding, 2 on a usage error or unreadable queue.
 
+A `ready` entry carrying a label of `ownerHoldLabelsOf` is excluded as `held`, as one carrying the default park label is.
+
 A milestone that is not `pending`, or whose issues already carry its `milestone_id`, is started: a re-run
 never proposes its issues again (`started-milestone`) and new ids continue after the highest started one; a pending
 milestone is re-designed, so its id is reused.
@@ -104,7 +106,11 @@ unreadable `git ls-remote` fails the run; else `ForgeAdapter.claim(issue, lane)`
 `in-progress:<lane>` under the host lane (`--lane <name>`, `catchup.lane`, else `claude`, matching
 `agent_claim.py`'s `blackhole/` → `claude` mapping; `HELD` drops `claimed-elsewhere`, `CLOSED` drops `closed`).
 The host lane's own `agent:*` / `in-progress:*` labels (from `catchup.lane`, `--lane <name>`, or the legacy
-claude/blackhole fallback) are not held: they count as own through `ClaimGuard.ownLanes`. Claimed entries gain
+claude/blackhole fallback) are not held: they count as own through `ClaimGuard.ownLanes`. An entry nobody works on that waits for the owner (with the answered owner decisions applied, `readyHold` answers
+`owner` or a `blocked` entry's `waitReason` is an owner wait; or its issue carries a label of
+`ownerHoldLabelsOf`, by the queue or by the forge snapshot the claim reads) is listed under `held`: it is not
+claimed anew and stays in the milestone; a label or claim ref it already had is kept. The next claim run of the
+milestone takes it once it is free. Claimed entries gain
 `initiative` and `milestone_id`, the milestone becomes `in-flight`, each drop is logged in `dropped` and
 `issues` is never edited. The output lists each claimed issue's existing plan, design note and staged
 manifest under `reuse`. `--release` removes that host-lane `in-progress:<lane>` label (`--lane`, `catchup.lane`,
@@ -198,6 +204,11 @@ joins it with the queue. Example, after the first milestone shipped:
 
 ## Post-acceptance amendments
 
+- 2026-12-28 (#3926): an issue that waits for the owner is neither designed into a milestone nor claimed. The labels that
+  hold it come from one reader, `ownerHoldLabelsOf` (`decisions.owner_gate.pending_label` plus the new `hold_labels`),
+  shared by the wave plan, the design step and the claim; the claim reports such an issue under `held`, apart from
+  `dropped`, so the next claim run of the milestone takes it once the owner answered. `hold_labels` is separate because a repository may mark
+  issues that wait for a decision with another label than its pull requests carry.
 - 2026-12-28 (#3840): § Design step groups by surface, by owner ruling. Before, one label topic was packed five issues at a
   time whether they shared a file or not, and issues without a topic joined on a shared path only when both were `xs` or `s`
   and named the same file. Example: 12 `xs` issues on `web/list.tsx` were three milestones and are now one; two issues that
