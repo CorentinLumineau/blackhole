@@ -20,4 +20,23 @@ describe('listInvokedScripts', () => {
       fs.rmSync(dir, { recursive: true, force: true });
     }
   });
+
+  test('collects bun run --cwd=<dir> forms (bare, quoted, angle-bracketed, and backticked)', () => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'script-invocations-cwd-eq-'));
+    try {
+      fs.writeFileSync(
+        path.join(dir, 'cwd-eq.md'),
+        [
+          'Run `bun run --cwd=/repo scripts/a.ts` and `bun run --cwd="<dir>" scripts/b.ts`.',
+          'Also `bun run --cwd=<abs repo> scripts/c.ts`.',
+          '```bash',
+          'bun run --cwd=`git rev-parse --show-toplevel` scripts/d.ts',
+          '```',
+        ].join('\n'),
+      );
+      expect(listInvokedScripts(dir)).toEqual(['scripts/a.ts', 'scripts/b.ts', 'scripts/c.ts', 'scripts/d.ts']);
+    } finally {
+      fs.rmSync(dir, { recursive: true, force: true });
+    }
+  });
 });

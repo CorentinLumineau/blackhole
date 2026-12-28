@@ -1,3 +1,5 @@
+import * as fs from 'fs';
+import * as path from 'path';
 import { describe, expect, test } from 'bun:test';
 import {
   DESCRIPTIVE_MENTIONS,
@@ -5,6 +7,7 @@ import {
   playbookFiles,
   runChecks,
 } from './checks/sleep-choke-point.check.ts';
+import { makeTempDir } from './lib/fs.ts';
 
 // V-SLEEP-01: every playbook section that tells the model to ask the owner routes the question
 // through askOrPark() / clarify-gates.md § C3 adapter, so it can be parked for the decide round.
@@ -68,11 +71,36 @@ describe('findUnroutedAsks', () => {
 });
 
 describe('the live playbooks', () => {
-  test('scans src/agents and src/references and finds the question-tool mentions', () => {
+  test('scans src/agents and src/references recursively and finds the question-tool mentions', () => {
     const files = playbookFiles();
-    expect(files.some((f) => f.path === 'src/references/clarify-gates.md')).toBe(true);
-    expect(files.some((f) => f.path === 'src/agents/coordinator.md')).toBe(true);
+    const paths = files.map((f) => f.path);
+    expect(paths).toEqual([...paths].sort());
+    expect(paths.some((p) => p === 'src/references/clarify-gates.md')).toBe(true);
+    expect(paths.some((p) => p === 'src/agents/coordinator.md')).toBe(true);
+    for (const nestedDir of ['audit-modules', 'audits', 'gate-modules', 'gates', 'hunt', 'planner-tracks']) {
+      expect(paths.some((p) => p.startsWith(`src/references/${nestedDir}/`) && p.endsWith('.md'))).toBe(true);
+    }
     expect(files.filter((f) => /\bAsk(?:User)?Question\b/.test(f.content)).length).toBeGreaterThan(10);
+  });
+
+  test('catches an unrouted question-tool mention inside a nested src/references/<subdir>/*.md file (issue #3876)', () => {
+    const tmp = makeTempDir('sleep-choke-point-nested');
+    try {
+      const nestedDir = path.join(tmp, 'src', 'references', 'planner-tracks');
+      fs.mkdirSync(nestedDir, { recursive: true });
+      fs.writeFileSync(
+        path.join(nestedDir, '02-standard-track.md'),
+        '# Standard Track\n\n## Confirm\n\nCall `AskQuestion` before proceeding.\n',
+        'utf-8',
+      );
+      const files = playbookFiles(tmp);
+      expect(files.map((f) => f.path)).toEqual(['src/references/planner-tracks/02-standard-track.md']);
+      expect(findUnroutedAsks(files, [])).toEqual([
+        `src/references/planner-tracks/02-standard-track.md § Confirm: ${UNROUTED}`,
+      ]);
+    } finally {
+      fs.rmSync(tmp, { recursive: true, force: true });
+    }
   });
 
   test('every allowlist entry states why the mention is descriptive', () => {
