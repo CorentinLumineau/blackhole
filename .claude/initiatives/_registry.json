@@ -1,8 +1,23 @@
 {
   "version": "3.0",
-  "focus": null,
-  "lastUpdated": "2026-12-23T00:00:00Z",
-  "initiatives": [],
+  "focus": "over-engineering-reduction",
+  "lastUpdated": "2026-12-28T09:40:00Z",
+  "initiatives": [
+    {
+      "name": "over-engineering-reduction",
+      "displayName": "Over-engineering reduction: one land command (ADR-147) and one usage gate (ADR-148)",
+      "priority": 1,
+      "status": "in_progress",
+      "dependsOn": [],
+      "relatedTo": [
+        "documentation/decisions/ADR-147-one-land-command.md",
+        "documentation/decisions/ADR-148-one-usage-gate.md",
+        "documentation/audits/analysis-over-engineering.md"
+      ],
+      "blockedBy": [],
+      "created": "2026-12-28T09:40:00Z"
+    }
+  ],
   "archived": [
     {
       "name": "catchup-mode",
