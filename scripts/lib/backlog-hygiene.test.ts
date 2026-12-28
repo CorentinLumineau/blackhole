@@ -152,6 +152,67 @@ describe('findStaleOwnClaims', () => {
     expect(res.release).toEqual([{ issue: 22, lane: 'antigravity', label: 'in-progress:antigravity' }]);
   });
 
+  test('ignores an outside fork PR (even with fresh activity), while trusted fork and same-repo PRs still hold claims', () => {
+    const issues = [
+      makeIssue(23, { labels: [{ name: 'in-progress:claude' }] }),
+      makeIssue(24, { labels: [{ name: 'in-progress:claude' }] }),
+      makeIssue(25, { labels: [{ name: 'in-progress:claude' }] }),
+      makeIssue(26, { labels: [{ name: 'in-progress:claude' }] }),
+      makeIssue(27, { labels: [{ name: 'in-progress:claude' }] }),
+    ];
+    const prs = [
+      makePr(203, {
+        body: 'Closes #23',
+        headRepoIsFork: true,
+        author: { login: 'outsider' },
+        authorAssociation: 'NONE',
+        updatedAt: FRESH_TIME,
+      }),
+      makePr(204, {
+        body: 'Closes #24',
+        headRepoIsFork: true,
+        author: { login: 'helper[bot]' },
+        authorAssociation: 'NONE',
+      }),
+      makePr(205, {
+        body: 'Closes #25',
+        headRepoIsFork: true,
+        author: { login: 'member' },
+        authorAssociation: 'MEMBER',
+      }),
+      makePr(206, {
+        body: 'Closes #26',
+        headRepoIsFork: false,
+        author: { login: 'outsider' },
+        authorAssociation: 'NONE',
+      }),
+      makePr(207, {
+        headRefName: 'claude/issue-27-fix',
+        headRepoIsFork: true,
+        author: { login: 'outsider' },
+        authorAssociation: 'NONE',
+        updatedAt: FRESH_TIME,
+      }),
+    ];
+    const res = findStaleOwnClaims({
+      issues,
+      prs,
+      queue: null,
+      now: NOW,
+      leaseHours: 24,
+      trusted: new Set(['helper[bot]']),
+    });
+    expect(res.release).toEqual([
+      { issue: 23, lane: 'claude', label: 'in-progress:claude' },
+      { issue: 27, lane: 'claude', label: 'in-progress:claude' },
+    ]);
+    expect(res.held).toEqual([
+      { issue: 24, lane: 'claude', reason: 'open-pr' },
+      { issue: 25, lane: 'claude', reason: 'open-pr' },
+      { issue: 26, lane: 'claude', reason: 'open-pr' },
+    ]);
+  });
+
   test('executeStaleClaimReleases uses adapter.release only (no labelRemove) and skips comment on NOT-HELD', async () => {
     const releasedCalls: Array<[number, string]> = [];
     const labelRemoveCalls: unknown[] = [];
@@ -702,6 +763,70 @@ describe('planStateLabels', () => {
     });
     expect(res.changes).toEqual([]);
     expect(res.held).toEqual([{ issue: 1, reason: 'open-pr' }]);
+  });
+
+  test('7b: queue merged, issue open: outside fork PR does not hold claim; trusted fork and same-repo PRs still do', () => {
+    const res = plan({
+      issues: [
+        makeIssue(1, { labels: lbl(CLAIM) }),
+        makeIssue(2, { labels: lbl(CLAIM) }),
+        makeIssue(3, { labels: lbl(CLAIM) }),
+        makeIssue(4, { labels: lbl(CLAIM) }),
+      ],
+      prs: [
+        makePr(10, {
+          body: 'Closes #1',
+          headRepoIsFork: true,
+          author: { login: 'outsider' },
+          authorAssociation: 'NONE',
+          updatedAt: FRESH_TIME,
+        }),
+        makePr(11, {
+          body: 'Closes #2',
+          headRepoIsFork: true,
+          author: { login: 'helper[bot]' },
+          authorAssociation: 'NONE',
+        }),
+        makePr(12, {
+          body: 'Closes #3',
+          headRepoIsFork: true,
+          author: { login: 'collaborator' },
+          authorAssociation: 'COLLABORATOR',
+        }),
+        makePr(13, {
+          body: 'Closes #4',
+          headRepoIsFork: false,
+          author: { login: 'outsider' },
+          authorAssociation: 'NONE',
+        }),
+      ],
+      queue: queueOf({
+        '1': { status: 'merged' },
+        '2': { status: 'merged' },
+        '3': { status: 'merged' },
+        '4': { status: 'merged' },
+      }),
+      trusted: new Set(['helper[bot]']),
+    });
+    expect(res.changes).toEqual([{ issue: 1, add: [], remove: [CLAIM] }]);
+    expect(res.held).toEqual([
+      { issue: 2, reason: 'open-pr' },
+      { issue: 3, reason: 'open-pr' },
+      { issue: 4, reason: 'open-pr' },
+    ]);
+  });
+
+  test('15c: outside fork PRs still count toward prLimit truncation', () => {
+    const res = plan({
+      issues: [makeIssue(1, { labels: lbl(CLAIM) })],
+      prs: [
+        makePr(10, { headRepoIsFork: true, author: { login: 'outsider' }, authorAssociation: 'NONE' }),
+        makePr(11, { headRepoIsFork: false }),
+      ],
+      queue: queueOf({ '1': { status: 'merged' } }),
+      prLimit: 2,
+    });
+    expect(res).toEqual({ changes: [], held: [], abortedReason: 'open pr list incomplete' });
   });
 
   test('8: queue merged, issue open, no PR: held while fresh, removed once stale', () => {

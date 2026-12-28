@@ -15,6 +15,7 @@ import {
   planStateLabels,
   readAppLabelMap,
   waitsForAcceptance,
+  withForkPrAuthors,
   withNewAuthors,
   type CloseCandidate,
   type CloseExecutionReport,
@@ -173,7 +174,7 @@ export async function runDetect(campaignDir: string, opts: RunOptions = {}): Pro
   const scope = readScope(ctx.config);
   const [issues, prs] = await Promise.all([
     ctx.adapter.issueList({ state: 'open', limit: ISSUE_LIMIT }).then((rows) => withNewAuthors(ctx.adapter, rows, ctx.queue, ctx.trusted)),
-    ctx.adapter.prList({ state: 'all', limit: MERGED_PR_LIMIT }),
+    ctx.adapter.prList({ state: 'all', limit: MERGED_PR_LIMIT }).then((rows) => withForkPrAuthors(ctx.adapter, rows, ctx.trusted)),
   ]);
 
   const stale = findStaleOwnClaims({
@@ -185,6 +186,7 @@ export async function runDetect(campaignDir: string, opts: RunOptions = {}): Pro
     now: opts.now ?? Date.now(),
     peerClaims: ctx.peers,
     peersUnreadable: ctx.peersUnreadable,
+    trusted: ctx.trusted,
   });
 
   const candidates = closeCandidates({
@@ -256,7 +258,7 @@ export async function runHygiene(campaignDir: string, opts: RunOptions = {}): Pr
   const scope = readScope(ctx.config);
   const [issues, prs, closedIssuesList, closedPrsList, closedByClaimLabel] = await Promise.all([
     ctx.adapter.issueList({ state: 'open', limit: ISSUE_LIMIT }).then((rows) => withNewAuthors(ctx.adapter, rows, ctx.queue, ctx.trusted)),
-    ctx.adapter.prList({ state: 'open', limit: MERGED_PR_LIMIT }),
+    ctx.adapter.prList({ state: 'open', limit: MERGED_PR_LIMIT }).then((rows) => withForkPrAuthors(ctx.adapter, rows, ctx.trusted)),
     ctx.adapter.issueList({ state: 'closed', limit: 100 }),
     ctx.adapter.prList({ state: 'closed', limit: 100 }),
     Promise.all(
@@ -277,6 +279,7 @@ export async function runHygiene(campaignDir: string, opts: RunOptions = {}): Pr
     now: opts.now ?? Date.now(),
     peerClaims: ctx.peers,
     peersUnreadable: ctx.peersUnreadable,
+    trusted: ctx.trusted,
   });
 
   const releaseReport = await executeStaleClaimReleases(ctx.adapter, stale.release, { dryRun });
@@ -364,6 +367,7 @@ export async function runHygiene(campaignDir: string, opts: RunOptions = {}): Pr
     now: opts.now ?? Date.now(),
     peerClaims: ctx.peers,
     peersUnreadable: ctx.peersUnreadable,
+    trusted: ctx.trusted,
     issueLimit: ISSUE_LIMIT,
     prLimit: MERGED_PR_LIMIT,
   });
