@@ -73,6 +73,38 @@ describe('hasPostAcceptanceAmendmentSection / hasPostAcceptanceAmendmentCitingIs
     expect(hasPostAcceptanceAmendmentSection(UNAMENDED_ADR)).toBe(false);
   });
 
+  test('a mention of the heading in prose is not the section', () => {
+    const adr = `${UNAMENDED_ADR}\nLog it as a dated \`## Post-acceptance amendments\` entry on ADR-009 (#712).\n`;
+    expect(hasPostAcceptanceAmendmentSection(adr)).toBe(false);
+    expect(hasPostAcceptanceAmendmentCitingIssue(adr, '#712')).toBe(false);
+  });
+
+  test('a heading inside a fenced code block is not the section', () => {
+    const adr = `${UNAMENDED_ADR}\n\`\`\`markdown\n## Post-acceptance amendments\n\n- #712\n\`\`\`\n`;
+    expect(hasPostAcceptanceAmendmentSection(adr)).toBe(false);
+    expect(hasPostAcceptanceAmendmentCitingIssue(adr, '#712')).toBe(false);
+  });
+
+  test('a prose mention before the real section does not hide the section', () => {
+    const adr = AMENDED_ADR.replace(
+      '## References',
+      'ADR-009 has no `## Post-acceptance amendments` section (#999).\n\n## References',
+    );
+    expect(hasPostAcceptanceAmendmentSection(adr)).toBe(true);
+    expect(hasPostAcceptanceAmendmentCitingIssue(adr, '#712')).toBe(true);
+    expect(hasPostAcceptanceAmendmentCitingIssue(adr, '#999')).toBe(false);
+  });
+
+  test('an issue cited after the section ends does not count', () => {
+    const adr = `${AMENDED_ADR}\n## Notes\n\n- #999\n`;
+    expect(hasPostAcceptanceAmendmentCitingIssue(adr, '#712')).toBe(true);
+    expect(hasPostAcceptanceAmendmentCitingIssue(adr, '#999')).toBe(false);
+  });
+
+  test('a section heading with CRLF line endings is found', () => {
+    expect(hasPostAcceptanceAmendmentCitingIssue(AMENDED_ADR.replaceAll('\n', '\r\n'), '#712')).toBe(true);
+  });
+
   test('citing issue matches when the section names the issue', () => {
     expect(hasPostAcceptanceAmendmentCitingIssue(AMENDED_ADR, '#712')).toBe(true);
     expect(hasPostAcceptanceAmendmentCitingIssue(AMENDED_ADR, '712')).toBe(true);

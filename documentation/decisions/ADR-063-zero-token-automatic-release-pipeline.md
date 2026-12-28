@@ -176,7 +176,7 @@ cut takes the higher of the classified version and the version manifest, so PRs 
 by hand keep working; the pipeline, not the author, is the normal bumper.
 
 **M6. Notes.** Deterministic only: one generator writes the repo's notes store (here
-`.github/releases/<tag>.md`, the contract `validateRelease` and Verify's `release-notes-gate`
+`.github/releases/<tag>.md`, the contract `validateRelease` and the `release-notes-gate` workflow
 read). The git-cliff step and `cliff.toml` go.
 
 **M7. Publish.** The cut commits the notes and version files, then pushes the release commit

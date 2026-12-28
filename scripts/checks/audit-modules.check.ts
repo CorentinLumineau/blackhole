@@ -7,6 +7,7 @@ import { PLANNER_TRACK_MODULE_COUNT, REVIEWER_AUDIT_MODULE_COUNT, REVIEWER_ONDEM
 import { markdownHeadings } from '../lib/markdown-headings.ts';
 import { findOnDemandStubDrift, findPlannerTrackDrift, findStalePlannerSectionCitations, stubBody, stubMatchesSection, type StubModule } from '../lib/on-demand-stubs.ts';
 import { AUDIT_MODULE_TRIGGERS, AUDIT_TRIGGER_GLOBS } from '../lib/audit-module-triggers.ts';
+import { unquote } from '../lib/doc-status-vocabulary.ts';
 
 // ADR-034 — audit-modules.check.ts: V-AUDIT-01 keeps the reviewer's audit-module registry and
 // the `blackhole-vcodes.md` table honest about each other, now that `src/agents/reviewer.md` is
@@ -14,7 +15,7 @@ import { AUDIT_MODULE_TRIGGERS, AUDIT_TRIGGER_GLOBS } from '../lib/audit-module-
 // directory. Each
 // module declares the codes it enforces in `vcodes:` frontmatter; nothing else in the build
 // reads that field, so without this check a code could be renamed, retired, or moved between
-// modules and no compiled artifact would change. Four independently-fallible legs:
+// modules and no compiled artifact would change. Six independently-fallible legs:
 //   Leg A (coverage): every code whose table row names `reviewer.md` as its primary enforcement
 //   site is claimed by exactly one module — an unclaimed code is an audit that silently stopped
 //   being anybody's job; a twice-claimed one is two modules disagreeing about ownership.
@@ -33,12 +34,29 @@ import { AUDIT_MODULE_TRIGGERS, AUDIT_TRIGGER_GLOBS } from '../lib/audit-module-
 //   predicate per on-demand module, which `review-aggregate.ts --audit-context-file` compares
 //   against the reviewer's `loaded_modules[]`. Leg E proves the table and the directory name the
 //   same files, so a module added without a predicate cannot be skipped unnoticed.
+//   Leg F (uncoded findings): a module that asks for BLOCK or WARN findings declares a V-code, or
+//   states in `no_vcodes_reason:` why it has none.
 
 export const AUDIT_MODULE_DIR = 'src/references/audits';
 export const ONDEMAND_AUDIT_MODULE_DIR = 'src/references/audit-modules';
 
 // `section` is the module's `section:` frontmatter, the key Leg D matches a stub heading on.
-export type AuditModule = StubModule;
+export type AuditModule = StubModule & { body?: string; noVcodesReason?: string };
+
+// Matches `BLOCK`, `WARN` and their `BLOCK-severity` / `WARN-level` / `BLOCK-tier` forms.
+const SEVERITY_FINDING_RE = /(?<![\w-])(?:BLOCK|WARN)(?:-(?:severity|level|tier))?(?![\w-])/;
+
+// Leg F — an audit module that asks for a BLOCK or WARN finding without declaring a V-code
+// would cause `review-aggregate.ts` to reject the reviewer's finding; modules that only delegate
+// to other modules' codes (or repo-local codes) must state `no_vcodes_reason:` in frontmatter.
+export const findUncodedSeverityFindings = (modules: AuditModule[]): string[] =>
+  modules.flatMap((m) => {
+    const reason = m.noVcodesReason?.trim() ?? '';
+    if (m.vcodes.length > 0) return reason ? [`${m.file}: declares both vcodes and no_vcodes_reason`] : [];
+    return SEVERITY_FINDING_RE.test(m.body ?? '') && !reason
+      ? [`${m.file}: asks for BLOCK/WARN finding(s) with vcodes: [] and no \`no_vcodes_reason:\` frontmatter`]
+      : [];
+  });
 
 // `vcodes: [V-A-01, V-B-02]` — a YAML flow sequence, parsed with the same trim-and-split idiom
 // the rest of the check layer uses for inline lists rather than pulling in a YAML dependency for
@@ -104,11 +122,16 @@ export const loadAuditModules = (absDir: string): AuditModule[] =>
         .sort()
         .map((f) => {
           const content = fs.readFileSync(path.join(absDir, f), 'utf-8');
+          const { frontmatter, body } = parseMdFrontmatter(content);
+          const fields = parseFrontmatterFields(frontmatter);
           return {
             file: f,
             vcodes: parseAuditModuleVcodes(content),
-            section: parseFrontmatterFields(parseMdFrontmatter(content).frontmatter)['section'],
-            track: parseFrontmatterFields(parseMdFrontmatter(content).frontmatter)['track'],
+            section: fields['section'],
+            track: fields['track'],
+            body,
+            // `""` and a lone comment are empty YAML values, so neither counts as a stated reason.
+            noVcodesReason: unquote((fields['no_vcodes_reason'] ?? '').replace(/(?:^|\s)#.*$/, '').trim()).trim(),
           };
         })
     : [];
@@ -146,6 +169,7 @@ const checkAuditModules = (): CheckResult => {
   const vcodesContent = read('src/references/blackhole-vcodes.md');
   const errors = [
     ...findAuditRegistryDrift([...inline, ...onDemand], reviewerSitedCodes(vcodesContent), documentedCodes(vcodesContent)),
+    ...findUncodedSeverityFindings([...inline, ...onDemand]),
     ...findAuditModuleCountDrift(REVIEWER_AUDIT_MODULE_COUNT, inline.length),
     ...findAuditModuleCountDrift(REVIEWER_ONDEMAND_AUDIT_MODULE_COUNT, onDemand.length, 'REVIEWER_ONDEMAND_AUDIT_MODULE_COUNT', ONDEMAND_AUDIT_MODULE_DIR),
     ...findOnDemandStubDrift(fs.readFileSync(path.join(root, 'src/agents/reviewer.md'), 'utf-8'), onDemand),
