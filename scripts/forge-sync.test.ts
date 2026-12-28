@@ -1880,5 +1880,16 @@ describe('forge-sync + wave-plan + claim open-PR cap parity (#3403)', () => {
     await runForgeSync(campaign(), { adapter, now: NOW });
     expect(adapter.calls.some((c) => c.startsWith('prList:open:'))).toBe(true);
     expect((read('queue.json') as QueueJson).open_agent_prs).toEqual([{ number: 50, draft: false }]);
+
+    // The next sync cannot read the open list: the older pull request still counts, and the sync goes on.
+    const down = Object.assign(Object.create(adapter), {
+      async prList(filter: { state?: 'open' | 'closed' | 'all'; limit?: number }) {
+        if (filter.state === 'open') throw new Error('HTTP 502');
+        return adapter.prList(filter);
+      },
+    }) as ForgeAdapter;
+    const later = new Date(Date.parse(NOW) + 60_000).toISOString();
+    await runForgeSync(campaign(), { adapter: down, now: later });
+    expect(read('queue.json')).toMatchObject({ refreshed_at: later, open_agent_prs: [{ number: 50, draft: false }] });
   });
 });

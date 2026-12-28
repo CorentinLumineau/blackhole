@@ -473,6 +473,16 @@ describe('wave-plan check multi-repo receipt', () => {
     }
   });
 
+  test('a finished entry with an old draft fact does not take the pull request it shares with a live entry out of the count', () => {
+    const live = { status: 'ready', phase: 'review', pr: 81, route: {}, pareto: p(8, 5) };
+    const issuesWith = (facts: object) => ({ '80': { status: 'closed', phase: 'done', pr: 81, pr_facts: { state: 'open', draft: true } }, '82': { ...live, ...facts }, '1': { status: 'ready', pareto: p(8, 5) } });
+    for (const queue of [{ issues: issuesWith({ pr_facts: { state: 'open', draft: false } }) }, { issues: issuesWith({}), open_agent_prs: [] }]) {
+      const dir = campaign(queue, { repo: 'o/a', wave_scheduling: { max_open_agent_prs: 1 } });
+      fs.writeFileSync(path.join(dir, 'owner-decisions.json'), JSON.stringify({ decisions: [{ date: '2026-12-17', text: 'hold', refs: [81], answer: 'hold' }] }));
+      expect(JSON.parse(run('plan', '--campaign-dir', dir).out).held).toContainEqual({ id: 'o/a#1', issue: 1, reason: 'open-pr-cap', detail: ['1 of 1 pull requests open or on the way'] });
+    }
+  });
+
   test('each campaign keeps its own protected zones', () => {
     const queue = {
       issues: { '1': { status: 'ready', pareto: p(8, 5), touch_paths: ['src/a.ts'] }, '2': { status: 'ready', pareto: p(8, 5), touch_paths: ['db/u.ts'] } },
