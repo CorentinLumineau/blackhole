@@ -490,6 +490,7 @@
 | plans/plan-merge-gate-unconfigured-civerdict-still-reads-detect-passed-everything-else-skip.md | Plan for issue 1380: fail-closed unconfigured merge gate - ciVerdict is pending and names merge_ready.required_checks whenever a gating check is SKIPPED; skipped_is_not_green dropped | plan | archived | on file change |
 | plans/plan-merge-risk-reads-release-contract-via-readreleasecontract.md | Plan for #2291: scripts/merge-risk.ts reads release settings only through readReleaseContract, removing a second reader (V-INT-02) | plan | archived | on issue-close #2291 |
 | plans/plan-merge-train-holds-the-target-as-red-when-a-superseded-push-run-of-the-required-check-was-cancelled.md | Treat a cancelled, superseded push run of the target-branch tip as replaced, not red, in the merge gate (issue #2647) | plan | archived | on issue-close #2647 |
+| plans/plan-mergequeuejson-two-copies-claiming-different-milestones-of-one-initiative-lose-t.md | mergeQueueJson: two copies claiming different milestones of one initiative lose the second claim's milestone state | plan | archived | on issue-close #3723 |
 | plans/plan-migrate-ledger-schema-flag.md | Plan: add --ledger <abs path> to migrate-ledger-schema.ts for consumer ledgers | plan | archived | on issue-close #1746 |
 | plans/plan-migrate-ledger-schema-map-legacy-status-deferred-to-issue-to-deferred.md | Map legacy ledger status deferred_to_issue to deferred in LEGACY_STATUS_ALIASES so migrate-ledger-schema.ts fixes V-LEDGER-01 (issue #2598) | plan | archived | on issue-close #2598 |
 | plans/plan-model-routing-the-agent-tool-now-takes-effort-decide-whether-spawns-pass-the-tie.md | model-routing: the Agent tool now takes effort - decide whether spawns pass the tier effort | plan | archived | on issue-close #2683 |
@@ -951,6 +952,7 @@
 | reviews/review-marketplace-json-path-fix.md | Review of the marketplace.json path fix | review | current | on release |
 | reviews/review-merge-gate-civerdict-reads-a-superseded-cancelled-run-as-failing-although-a-late.md | Review artifact for issue #1381 (LGTM) | review | current | on file change |
 | reviews/review-merge-gate-unconfigured-civerdict-still-reads-detect-passed-everything-else-skip.md | Review artifact for issue #1380 (LGTM) | review | current | on file change |
+| reviews/review-mergequeuejson-two-copies-claiming-different-milestones-of-one-initiative-lose-t.md | Review artifact for issue #3723 (LGTM) | review | current | on file change |
 | reviews/review-pareto-order-bound-router-re-spawn-for-own-lane-pr-whose-route-never-records.md | Review artifact for issue #2624 (LGTM) | review | current | on file change |
 | reviews/review-peer-campaigns-launch-gate-reports-solo-while-a-second-account-s-session-in-a-li.md | Review artifact for issue #2662 (LGTM) | review | current | on file change |
 | reviews/review-peer-campaigns-peers-row-notes-a-second-account-under-one-lane-display-only.md | Review artifact for issue #2665 (LGTM) | review | current | on file change |
