@@ -28,8 +28,8 @@
 #            the consumer owns this format: preserve its columns, append rows in its shape
 #   anything else (missing column, renamed column, no header found) -> ambiguous
 #
-# frontmatter mode: parses the YAML block between the first pair of '---' lines,
-# top-level keys only.
+# frontmatter mode: parses the YAML block that opens with a '---' line on line 1 and closes
+# at the next '---' line, top-level keys only.
 #   mercure-only discriminator keys:   number, title, source, scope, decision_signals,
 #                                       tracking_initiative
 #   blackhole-only discriminator keys: last_updated, review_trigger
@@ -101,6 +101,8 @@ detect_frontmatter() {
 
     local start="${delims[0]}"
     local end="${delims[1]}"
+    # A first '---' below line 1 is a horizontal rule of the body, not frontmatter.
+    (( start == 1 )) || emit "ambiguous"
     local fm=""
     if (( end - start > 1 )); then
         fm=$(sed -n "$((start + 1)),$((end - 1))p" "$target")
