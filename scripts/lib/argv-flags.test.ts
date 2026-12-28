@@ -32,6 +32,16 @@ describe('parseFlags', () => {
   test('a non-flag leading token is skipped', () => {
     expect(parseFlags(['positional', '--flag', 'value'])).toEqual({ flag: 'value' });
   });
+
+  test('stops parsing at POSIX end-of-options marker -- without creating an empty key', () => {
+    expect(parseFlags(['--'])).toEqual({});
+    expect(parseFlags(['--', '--dry-run', 'positional'])).toEqual({});
+    expect(parseFlags(['--a', '1', '--', '--b', '2'])).toEqual({ a: '1' });
+  });
+
+  test('a flag immediately followed by -- binds boolean true and ignores tokens after --', () => {
+    expect(parseFlags(['--flag', '--', '--after'])).toEqual({ flag: true });
+  });
 });
 
 describe('requireFlag', () => {
@@ -60,6 +70,11 @@ describe('unknownFlagKeys', () => {
   test('an empty flags object has no unknown keys regardless of the known-key list', () => {
     expect(unknownFlagKeys({}, ['a', 'b'])).toEqual([]);
   });
+
+  test('ignores tokens after POSIX -- so neither empty key nor trailing flags are reported unknown', () => {
+    expect(unknownFlagKeys(parseFlags(['--known', '1', '--', '--unknown']), ['known'])).toEqual([]);
+    expect(unknownFlagKeys(parseFlags(['--', '--dry-run', 'positional']), ['known'])).toEqual([]);
+  });
 });
 
 describe('flagValues', () => {
@@ -70,6 +85,12 @@ describe('flagValues', () => {
   test('skips a boolean occurrence and returns [] for an absent flag', () => {
     expect(flagValues(['--dir', '--other', 'v'], 'dir')).toEqual([]);
     expect(flagValues(['--other', 'v'], 'dir')).toEqual([]);
+  });
+
+  test('stops scanning at POSIX end-of-options marker --', () => {
+    expect(flagValues(['--x', '1', '--', '--x', '2'], 'x')).toEqual(['1']);
+    expect(flagValues(['--x', '--', 'val'], 'x')).toEqual([]);
+    expect(flagValues(['--', '--x', '1'], 'x')).toEqual([]);
   });
 });
 

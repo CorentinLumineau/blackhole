@@ -4,7 +4,7 @@ import { readJsonFile, writeJsonAtomic as writeJsonAtomicFile } from '../fs.ts';
 import { isAffirmativeAnswer, isConceptRejection, parseConceptApproval } from '../concept-approval.ts';
 import { installStateFile } from '../state-write-guard.ts';
 import { SCOPE_KINDS, type OwnerDecision, type ScopeEntry, type ScopeKind } from './types.ts';
-import { holdInForce, isHold, isInForce, stampRuling } from '../hold-rulings.ts';
+import { saysHold, stampRuling, stands } from '../hold-rulings.ts';
 
 // The two owner-written records the status page shows: the campaign scope (`config.json` →
 // `campaign_scope.entries`) and the owner's decisions (`owner-decisions.json`). Both are written only
@@ -125,19 +125,36 @@ export function readDecisions(campaignDir: string, strict = false): OwnerDecisio
 }
 
 /**
- * Appends a decision as `stampRuling` marks it. The same text on the same date (and matching id and concept approval, if
- * any) is recorded once, unless the earlier row no longer does the job: a released hold, or a number held since.
+ * Appends a decision as `stampRuling` marks it. The same text on the same date (and matching id, concept approval, and
+ * refs, if any) is recorded once, unless the earlier row no longer does the job: a released hold, or a hold standing
+ * since that `stampRuling` would release.
  */
 export function addDecision(decisions: OwnerDecision[], next: OwnerDecision): OwnerDecision[] {
   const sameApproval = (a: OwnerDecision, b: OwnerDecision) =>
     (a.concept_approval?.issue ?? null) === (b.concept_approval?.issue ?? null) &&
     (a.concept_approval?.body_hash ?? null) === (b.concept_approval?.body_hash ?? null);
-  const twins = decisions.filter((d) => d.date === next.date && d.text === next.text && d.id === next.id && sameApproval(d, next));
-  const inForce = (ref: number) => holdInForce(decisions, [ref]);
-  const stands = isHold(next)
-    ? twins.some((twin) => (next.refs ?? []).every((ref) => isInForce(decisions, twin, ref)))
-    : twins.length > 0 && !(next.refs ?? []).some(inForce);
-  return stands ? decisions : [...decisions, stampRuling(decisions, next)];
+  const coversRefs = (twin: OwnerDecision, row: OwnerDecision): boolean => {
+    const refs = row.refs ?? [];
+    return refs.length === 0 ? !(twin.refs?.length) : refs.every((ref) => twin.refs?.includes(ref) ?? false);
+  };
+  const twins = decisions.filter(
+    (d) =>
+      d.date === next.date &&
+      d.text === next.text &&
+      d.id === next.id &&
+      sameApproval(d, next) &&
+      saysHold(d) === saysHold(next),
+  );
+  if (saysHold(next)) {
+    const isRecorded = twins.some((twin) => coversRefs(twin, next) && (next.refs ?? []).every((ref) => stands(decisions, twin, [ref])));
+    return isRecorded ? decisions : [...decisions, stampRuling(decisions, next)];
+  }
+  const stamped = stampRuling(decisions, next);
+  const neededReleases = stamped.releases ?? [];
+  const isRecorded = twins.some(
+    (twin) => coversRefs(twin, next) && neededReleases.every((key) => twin.releases?.includes(key) ?? false),
+  );
+  return isRecorded ? decisions : [...decisions, stamped];
 }
 
 /** Installs `owner-decisions.json` through `state-write-guard.ts`. */

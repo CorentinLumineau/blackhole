@@ -251,6 +251,42 @@ describe('expandIncludes declared-site gate (ADR-039, issue #882)', () => {
     expect(result).toBe(shell);
     expect(result).toContain('{{INCLUDE:');
   });
+
+  test('parameterized { root, srcDir } expands declared sites from an external repoRoot (#3529)', () => {
+    const extRoot = makeTempDir();
+    try {
+      const extAudits = path.join(extRoot, 'src', 'references', 'audits');
+      const extReviewer = path.join(extRoot, 'src', 'agents', 'reviewer.md');
+      fs.mkdirSync(extAudits, { recursive: true });
+      fs.mkdirSync(path.dirname(extReviewer), { recursive: true });
+      fs.writeFileSync(path.join(extAudits, '01-ext.md'), '---\nsection: Ext\n---\nEXTERNAL AUDIT MODULE');
+
+      const shell = 'before\n{{INCLUDE:references/audits/*}}\nafter';
+      const extraSources: string[] = [];
+      const result = expandIncludes(shell, extReviewer, extraSources, undefined, {
+        root: extRoot,
+        srcDir: path.join(extRoot, 'src'),
+      });
+
+      expect(result).toBe('before\nEXTERNAL AUDIT MODULE\nafter');
+      expect(extraSources).toEqual(['src/references/audits/01-ext.md']);
+
+      // Omitting srcDir defaults to path.join(options.root, 'src')
+      const resultDefaultSrc = expandIncludes(shell, extReviewer, [], undefined, { root: extRoot });
+      expect(resultDefaultSrc).toBe('before\nEXTERNAL AUDIT MODULE\nafter');
+
+      // Undeclared site under external root still no-ops
+      const extUndeclared = path.join(extRoot, 'src', 'agents', 'other.md');
+      expect(expandIncludes(shell, extUndeclared, [], undefined, { root: extRoot })).toBe(shell);
+
+      // Missing include directory under external root throws with root-relative POSIX path
+      expect(() =>
+        expandIncludes('{{INCLUDE:references/nonexistent/*}}', extReviewer, [], undefined, { root: extRoot }),
+      ).toThrow(/in src\/agents\/reviewer\.md names a directory that does not exist or has zero \.md files: references\/nonexistent/);
+    } finally {
+      fs.rmSync(extRoot, { recursive: true, force: true });
+    }
+  });
 });
 
 // AC-2 (issue #882): read() must not expand a literal {{INCLUDE:<dir>/*}} marker sitting in a

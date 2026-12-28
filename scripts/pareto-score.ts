@@ -72,15 +72,22 @@ async function main(): Promise<void> {
   const flags = parseFlags(rest);
   const unknown = unknownFlagKeys(flags, ['campaign-dir', 'scores-file', 'max-age-days']);
   const problems = unknown.length ? [`Unknown flag(s): ${unknown.join(', ')}`] : [];
+  const campaignDirFlag = flags['campaign-dir'];
+  if (campaignDirFlag !== undefined && (typeof campaignDirFlag !== 'string' || campaignDirFlag.trim() === '')) {
+    problems.push(`Invalid --campaign-dir: ${String(campaignDirFlag)}`);
+  }
   const scoresFile = flags['scores-file'];
+  if (scoresFile !== undefined && (typeof scoresFile !== 'string' || scoresFile.trim() === '')) {
+    problems.push(`Invalid --scores-file: ${String(scoresFile)}`);
+  }
   const maxAgeFlag = flags['max-age-days'];
-  const maxAge = typeof maxAgeFlag === 'string' ? Number(maxAgeFlag) : undefined;
+  const maxAge = typeof maxAgeFlag === 'string' && maxAgeFlag.trim() !== '' ? Number(maxAgeFlag) : undefined;
   if (maxAgeFlag !== undefined && !(maxAge !== undefined && Number.isFinite(maxAge) && maxAge >= 0)) problems.push(`Invalid --max-age-days: ${String(maxAgeFlag)}`);
-  if (problems.length || !['detect', 'apply', 'verify'].includes(command ?? '') || (command === 'apply' && typeof scoresFile !== 'string')) {
+  if (problems.length || !['detect', 'apply', 'verify'].includes(command ?? '') || (command === 'apply' && (typeof scoresFile !== 'string' || scoresFile.trim() === ''))) {
     console.error(`${problems.length ? `${problems.join('\n')}\n` : ''}${USAGE}`);
     process.exit(2);
   }
-  const dir = path.resolve(process.cwd(), typeof flags['campaign-dir'] === 'string' ? flags['campaign-dir'] : '.blackhole');
+  const dir = path.resolve(process.cwd(), typeof campaignDirFlag === 'string' ? campaignDirFlag : '.blackhole');
   try {
     if (command === 'verify') {
       const violations = await runVerify(dir);

@@ -5,6 +5,8 @@ import { parseFlags, requireFlag, unknownFlagKeys } from './lib/argv-flags.ts';
 import { parseFrontmatterFields, parseMdFrontmatter } from './lib/build/content.ts';
 import { errorLine } from './lib/error-line.ts';
 import { viewIssue } from './lib/forge-adapter/github-rest.ts';
+import type { ForgeType } from './lib/forge-adapter/types.ts';
+import { isForgeType } from './lib/forge-detection.ts';
 import { readJsonFile } from './lib/fs.ts';
 import { detectCitations, evaluatePriorVerdicts, type AdrInfo, type IssueInfo } from './lib/prior-verdict.ts';
 
@@ -14,6 +16,62 @@ import { detectCitations, evaluatePriorVerdicts, type AdrInfo, type IssueInfo } 
 // issue and PR citations resolve through `gh api` on a GitHub campaign, and stay `unresolved` on
 // another forge. Exit 0 checked, 1 failed, 2 bad usage.
 const USAGE = 'usage: bun run scripts/prior-verdict.ts --issue-file <issue.json> --repo <owner/name> --repo-root <abs checkout> [--forge github|gitea|gitlab]';
+const KNOWN_FLAGS = ['issue-file', 'repo', 'repo-root', 'forge'];
+const REPO_SLUG_RE = /^[\w.-]+\/[\w.-]+$/;
+
+export class UsageError extends Error {}
+
+export type PriorVerdictCliArgs = {
+  issueFile: string;
+  repo: string;
+  repoRoot: string;
+  forge: ForgeType;
+};
+
+export const parseCliArgs = (argv: string[]): PriorVerdictCliArgs => {
+  const flags = parseFlags(argv);
+  const unknown = unknownFlagKeys(flags, KNOWN_FLAGS);
+  if (unknown.length > 0) throw new UsageError(`unknown flag(s): ${unknown.map((k) => `--${k}`).join(', ')}`);
+  for (let i = 0; i < argv.length; i += 1) {
+    const arg = argv[i]!;
+    if (arg === '--' || !arg.startsWith('--')) throw new UsageError(`unexpected argument: ${arg}`);
+    const next = argv[i + 1];
+    if (next !== undefined && !next.startsWith('--')) i += 1;
+  }
+
+  const required = (name: string): string => {
+    try {
+      return requireFlag(flags, name);
+    } catch (error) {
+      throw new UsageError(error instanceof Error ? error.message : String(error));
+    }
+  };
+
+  const issueFile = required('issue-file');
+  if (issueFile.trim() === '') throw new UsageError('--issue-file requires a non-empty path');
+
+  const repo = required('repo');
+  if (!REPO_SLUG_RE.test(repo)) throw new UsageError('--repo needs owner/name');
+
+  const repoRoot = required('repo-root');
+  if (repoRoot.trim() === '' || !path.isAbsolute(repoRoot)) {
+    throw new UsageError('--repo-root requires an absolute path');
+  }
+
+  const rawForge = flags.forge;
+  let forge: ForgeType = 'github';
+  if (rawForge !== undefined) {
+    if (rawForge === true || rawForge.trim() === '') {
+      throw new UsageError('--forge requires a value (github, gitea, or gitlab)');
+    }
+    if (!isForgeType(rawForge)) {
+      throw new UsageError(`invalid --forge "${rawForge}" (expected github, gitea, or gitlab)`);
+    }
+    forge = rawForge;
+  }
+
+  return { issueFile, repo, repoRoot, forge };
+};
 
 export const readAdrFile = (repoRoot: string, adr: string): AdrInfo | null => {
   const dir = path.join(repoRoot, 'documentation', 'decisions');
@@ -33,16 +91,9 @@ export const githubLookup = (repo: string, number: number): IssueInfo | null => 
   }
 };
 
-if (import.meta.main) {
-  const flags = parseFlags(process.argv.slice(2));
-  const unknown = unknownFlagKeys(flags, ['issue-file', 'repo', 'repo-root', 'forge']);
+export const main = (argv: string[] = process.argv.slice(2)): void => {
   try {
-    if (unknown.length > 0) throw new Error(`unknown flag(s): ${unknown.map((k) => `--${k}`).join(', ')}`);
-    const issueFile = requireFlag(flags, 'issue-file');
-    const repo = requireFlag(flags, 'repo');
-    const repoRoot = requireFlag(flags, 'repo-root');
-    if (!/^[\w.-]+\/[\w.-]+$/.test(repo)) throw new Error('--repo needs owner/name');
-    const forge = typeof flags.forge === 'string' ? flags.forge : 'github';
+    const { issueFile, repo, repoRoot, forge } = parseCliArgs(argv);
     const issue = readJsonFile(issueFile, 'issue file') as { number: number; body?: string };
     const result = evaluatePriorVerdicts(detectCitations(issue.body ?? '', repo, issue.number), {
       campaignRepo: repo,
@@ -52,8 +103,14 @@ if (import.meta.main) {
     });
     console.log(JSON.stringify(result));
   } catch (e) {
-    const message = (e as Error).message;
+    const message = e instanceof Error ? e.message : String(e);
     console.error(`prior-verdict: ${message}`);
-    process.exit(message.startsWith('missing required flag') || message.startsWith('unknown flag') ? (console.error(USAGE), 2) : 1);
+    if (e instanceof UsageError) {
+      console.error(USAGE);
+      process.exit(2);
+    }
+    process.exit(1);
   }
-}
+};
+
+if (import.meta.main) main();

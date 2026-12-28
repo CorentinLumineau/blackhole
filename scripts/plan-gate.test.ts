@@ -1,8 +1,9 @@
-import { afterEach, beforeEach, describe, expect, test } from 'bun:test';
+import { afterEach, beforeEach, describe, expect, spyOn, test } from 'bun:test';
 import { spawnSync } from 'child_process';
 import * as fs from 'fs';
 import * as path from 'path';
 import { makeTempDir } from './lib/fs.ts';
+import { USAGE, main } from './plan-gate.ts';
 
 // CLI exit-code contract for scripts/plan-gate.ts against a tmp campaign dir.
 const script = path.join(import.meta.dirname, 'plan-gate.ts');
@@ -118,6 +119,81 @@ describe('plan-gate CLI', () => {
     } finally {
       fs.rmSync(origin, { recursive: true, force: true });
       fs.rmSync(repo, { recursive: true, force: true });
+    }
+  });
+
+  test('exit 2 on valueless --issue instead of coercing true to issue #1 (#3683)', () => {
+    plan(1, 'issue: 1\nui_gate: approved');
+    const noGate = Bun.spawnSync(
+      ['bun', 'run', script, '--issue', '--campaign-dir', dir, '--ui', 'false', '--security-review-required', 'false'],
+      { stderr: 'pipe', stdout: 'pipe' },
+    );
+    expect(noGate.exitCode).toBe(2);
+    expect(noGate.stdout.toString()).toBe('');
+    expect(noGate.stderr.toString()).toContain(USAGE);
+
+    const uiGate = Bun.spawnSync(
+      ['bun', 'run', script, '--issue', '--campaign-dir', dir, '--ui', 'true', '--security-review-required', 'false'],
+      { stderr: 'pipe', stdout: 'pipe' },
+    );
+    expect(uiGate.exitCode).toBe(2);
+    expect(uiGate.stdout.toString()).toBe('');
+
+    const trailing = Bun.spawnSync(
+      ['bun', 'run', script, '--campaign-dir', dir, '--ui', 'false', '--security-review-required', 'false', '--issue'],
+      { stderr: 'pipe', stdout: 'pipe' },
+    );
+    expect(trailing.exitCode).toBe(2);
+  });
+
+  test('exit 2 on empty, whitespace, float, non-numeric, or out-of-range --issue (#3683)', () => {
+    for (const bad of ['', '   ', ' 7 ', '0', '-1', '07', '1.5', '1e2', 'abc', '7a', '9999999999999999999999']) {
+      const r = Bun.spawnSync(
+        ['bun', 'run', script, '--issue', bad, '--campaign-dir', dir, '--ui', 'false', '--security-review-required', 'false'],
+        { stderr: 'pipe', stdout: 'pipe' },
+      );
+      expect(r.exitCode).toBe(2);
+      expect(r.stdout.toString()).toBe('');
+    }
+  });
+
+  test('exit 2 on valueless, empty, whitespace, or relative --campaign-dir and unexpected args (#3683)', () => {
+    const cases: string[][] = [
+      ['--issue', '7', '--campaign-dir', '--ui', 'false', '--security-review-required', 'false'],
+      ['--issue', '7', '--campaign-dir', '', '--ui', 'false', '--security-review-required', 'false'],
+      ['--issue', '7', '--campaign-dir', '   ', '--ui', 'false', '--security-review-required', 'false'],
+      ['--issue', '7', '--campaign-dir', '.blackhole', '--ui', 'false', '--security-review-required', 'false'],
+      ['--issue', '7', '--campaign-dir', dir, '--ui', 'false', '--security-review-required', 'false', '--extra', '1'],
+      ['--issue', '7', 'stray', '--campaign-dir', dir, '--ui', 'false', '--security-review-required', 'false'],
+      ['--issue', '7', '--campaign-dir', dir, '--ui', 'false', '--security-review-required', 'false', '--'],
+    ];
+    for (const args of cases) {
+      const r = Bun.spawnSync(['bun', 'run', script, ...args], { stderr: 'pipe', stdout: 'pipe' });
+      expect(r.exitCode).toBe(2);
+    }
+  });
+
+  test('importing scripts/plan-gate.ts has no side effects and main() returns exit codes directly (#3683)', () => {
+    const imported = Bun.spawnSync(
+      [process.execPath, '-e', `const mod = await import(${JSON.stringify(script)}); console.log(typeof mod.main);`],
+      { stderr: 'pipe', stdout: 'pipe' },
+    );
+    expect(imported.exitCode).toBe(0);
+    expect(imported.stdout.toString().trim()).toBe('function');
+    expect(imported.stderr.toString()).toBe('');
+
+    const logSpy = spyOn(console, 'log').mockImplementation(() => {});
+    const errSpy = spyOn(console, 'error').mockImplementation(() => {});
+    try {
+      expect(main(['--issue', '--campaign-dir', dir, '--ui', 'false', '--security-review-required', 'false'])).toBe(2);
+      expect(main(['--issue', '7', '--campaign-dir', dir, '--ui', 'false', '--security-review-required', 'false'])).toBe(0);
+      plan(7, 'issue: 7\nui_gate: null');
+      expect(main(['--issue', '7', '--campaign-dir', dir, '--ui', 'true', '--security-review-required', 'false'])).toBe(1);
+      plan(7, 'issue: 7\nui_gate: approved');
+      expect(main(['--issue', '7', '--campaign-dir', dir, '--ui', 'true', '--security-review-required', 'false'])).toBe(0);
+    } finally {
+      logSpy.mockRestore();
+      errSpy.mockRestore();
     }
   });
 });

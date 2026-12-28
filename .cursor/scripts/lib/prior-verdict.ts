@@ -63,7 +63,8 @@ const normalize = (campaignRepo: string, owner: string | null, name: string | nu
 export const detectCitations = (body: string, campaignRepo: string, selfIssue: number): Citation[] => {
   const out = new Map<string, Citation>();
   const add = (c: Citation) => {
-    if (!out.has(c.ref)) out.set(c.ref, c);
+    const key = c.ref.toLowerCase();
+    if (!out.has(key)) out.set(key, c);
   };
   for (const original of body.split(/\r?\n/)) {
     const phrase = VERDICT.exec(original)?.[1].toLowerCase();
@@ -81,7 +82,7 @@ export const detectCitations = (body: string, campaignRepo: string, selfIssue: n
       if (name !== null && NOT_A_REPO.has(name.toLowerCase())) return null;
       const { repo, foreign } = normalize(campaignRepo, owner, name);
       const number = Number(n);
-      if (repo === campaignRepo && number === selfIssue) return null;
+      if (repo.toLowerCase() === campaignRepo.toLowerCase() && number === selfIssue) return null;
       return { ref: `${repo}#${number}`, repo, number, phrase, foreign };
     };
     take(new RegExp(`https?://github\\.com/(${NAME})/(${NAME})/(?:issues|pull)/(\\d+)`, 'g'), (m) => issue(m[1], m[2], m[3]));

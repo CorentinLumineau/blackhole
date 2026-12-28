@@ -20,15 +20,15 @@ case "$*" in
   *"contents/e2e/coverage-baseline.json"*)
     if [ -n "$FAKE_BASE_BASELINE_FAIL" ]; then echo "gh: $FAKE_BASE_BASELINE_FAIL" >&2; exit 1; fi
     printf '%s' "$FAKE_BASE_BASELINE" ;;
-  *"/issues/"*"-q .title"*)
-    if [ -n "$FAKE_TITLE_FAIL" ]; then exit 1; fi
-    printf '%s\\n' "$FAKE_TITLE" ;;
-  *"/issues/"*) printf '%s\\n' "$FAKE_LABELS" ;;
+  "issue view "*)
+    echo OPEN ;;
+  *"/issues/"*)
+    if [ -n "$FAKE_ISSUE_FAIL" ]; then exit 1; fi
+    jq -n --arg l "$FAKE_LABELS" '{labels: ($l | split("\\n") | map(select(. != "") | {name: .}))}' ;;
   *"/files"*)
-    printf '%s\\n' "\${FAKE_FILES:-a.txt}" | while IFS= read -r f; do printf 'modified\\t%s\\n' "$f"; done
-    if [ -n "$FAKE_REMOVED" ]; then printf 'removed\\t%s\\n' "$FAKE_REMOVED"; fi ;;
+    printf '%s\\n' "\${FAKE_FILES:-a.txt}" ;;
   *"/commits"*) printf '%s\\n' "$FAKE_COMMITS" ;;
-  *"/pulls/"*) jq -n --arg b "$FAKE_BODY" --arg h "$FAKE_HEAD" --arg l "$FAKE_PR_LABELS" '{body: $b, base: {ref: "main"}, head: {ref: $h}, user: {type: "Bot"}, labels: ($l | split("\\n") | map(select(. != "") | {name: .}))}' ;;
+  *"/pulls/"*) jq -n --arg b "$FAKE_BODY" '{body: $b, base: {ref: "main"}}' ;;
   *default_branch*) echo main ;;
 esac
 `,
@@ -50,7 +50,7 @@ case "$*" in
     case "$*" in *"--base "?*) ;; *) echo "baseline-launch called without --base" >&2; exit 1 ;; esac
     if [ "$FAKE_SEEDED" = silent ]; then exit 1; fi
     if [ -n "$FAKE_SEEDED" ]; then echo "$FAKE_SEEDED" >&2; exit 1; fi ;;
-  *group-closes*|*review-trace*|*e2e-inventory*|*e2e/golden*) exec "${process.execPath}" "$@" ;;
+  *group-closes*|*e2e-inventory*|*e2e/golden*) exec "${process.execPath}" "$@" ;;
 esac
 exit 0
 `,
@@ -69,15 +69,10 @@ const lint = (labels: string[], env: Record<string, string> = {}) => {
       READY_LABEL: 'ready',
       FAKE_LABELS: labels.join('\n'),
       FAKE_BODY: 'Closes #7',
-      FAKE_TITLE: 'fix(x): a title',
-      FAKE_TITLE_FAIL: '',
-      FAKE_HEAD: 'claude/issue-7',
+      FAKE_ISSUE_FAIL: '',
       FAKE_COMMITS: '',
       FAKE_BASE_BASELINE: '',
       FAKE_BASE_BASELINE_FAIL: 'HTTP 404',
-      FAKE_PR_LABELS: '',
-      // Before the failing date, so these tests do not change when the real date passes it.
-      REVIEW_TRACE_TODAY: '2026-12-23',
       GH_LOG: '',
       ...env,
     },
@@ -280,127 +275,12 @@ describe.skipIf(IS_WINDOWS)('pr-lint Golden line', () => {
 });
 
 // POSIX-only: spawns bash with #!/usr/bin/env bash stubs to execute scripts/pr-lint.sh.
-describe.skipIf(IS_WINDOWS)('pr-lint review trace', () => {
-  const DOC = 'documentation/reviews/review-fix-x-a-title.md';
-
-  test('a PR without the review document is warned with its path, and does not fail', () => {
+describe.skipIf(IS_WINDOWS)('pr-lint review document', () => {
+  test('a PR with no review document, no reason and no pending label passes in silence', () => {
     const r = lint(['ready'], { FAKE_FILES: 'scripts/x.ts' });
     expect(r.code).toBe(0);
-    expect(r.out).toContain(`::warning::Review trace: no review document (${DOC})`);
-  });
-
-  test.each([
-    ['carries the document', { FAKE_FILES: `scripts/x.ts\n${DOC}` }],
-    ['says why there is none', { FAKE_BODY: 'Closes #7\nReview: skipped, a one-line typo' }],
-    ['updates a dependency', { FAKE_HEAD: 'dependabot/npm_and_yarn/zod-12' }],
-    ['cuts a release', { FAKE_HEAD: 'claude/release-v0.34.0' }],
-  ])('no warning for a PR that %s', (_name, env) => {
-    const r = lint(['ready'], env);
-    expect(r.code).toBe(0);
-    expect(r.out).not.toContain('Review trace');
-  });
-
-  test.each([
-    ['only deletes the document', { FAKE_REMOVED: DOC }],
-    ['has a branch about releases', { FAKE_HEAD: 'claude/release-notes' }],
-  ])('a PR that %s is warned', (_name, env) => {
-    expect(lint(['ready'], env).out).toContain('::warning::Review trace: no review document');
-  });
-
-  // From the switch date a PR past its review and without the document fails; one still waiting for it does not.
-  const FROM = '2026-12-30';
-  const PENDING = 'review:pending';
-
-  test('an issue whose title cannot be read is named, not passed in silence', () => {
-    const r = lint(['ready'], { FAKE_TITLE_FAIL: '1', REVIEW_TRACE_TODAY: FROM });
-    expect(r.code).toBe(0);
-    expect(r.out).toContain('::warning::Review trace: could not read the title of #7');
-  });
-
-  test('before the switch date a PR past its review is still only warned', () => {
-    const r = lint(['ready'], { FAKE_FILES: 'scripts/x.ts', REVIEW_TRACE_TODAY: '2026-12-29' });
-    expect(r.code).toBe(0);
-    expect(r.out).toContain('::warning::Review trace: no review document');
-  });
-
-  test('from the switch date a PR past its review without the document or a reason fails and names the path', () => {
-    const r = lint(['ready'], { FAKE_FILES: 'scripts/x.ts', REVIEW_TRACE_TODAY: FROM });
-    expect(r.code).toBe(1);
-    expect(r.out).toContain(`::error::Review trace: no review document (${DOC})`);
-    expect(r.out).not.toContain('pr-lint: OK');
-  });
-
-  test('the default switch date is 2026-12-30', () => {
-    expect(lint(['ready'], { REVIEW_TRACE_TODAY: '2026-12-29' }).code).toBe(0);
-    expect(lint(['ready'], { REVIEW_TRACE_TODAY: '2027-01-15' }).code).toBe(1);
-  });
-
-  test('REVIEW_TRACE_FAIL_FROM moves the switch date', () => {
-    const env = { REVIEW_TRACE_TODAY: '2026-12-30', REVIEW_TRACE_FAIL_FROM: '2027-02-01' };
-    expect(lint(['ready'], env).code).toBe(0);
-    expect(lint(['ready'], { ...env, REVIEW_TRACE_TODAY: '2027-02-01' }).code).toBe(1);
-  });
-
-  test('a PR still waiting for its review does not fail after the switch date, and is told why', () => {
-    const r = lint(['ready'], { FAKE_PR_LABELS: `${PENDING}\nai-review:LGTM`, REVIEW_TRACE_TODAY: FROM });
-    expect(r.code).toBe(0);
-    expect(r.out).toContain('::warning::Review trace: no review document');
-    expect(r.out).toContain(PENDING);
-  });
-
-  test('a label that only starts like the pending one does not exempt', () => {
-    expect(lint(['ready'], { FAKE_PR_LABELS: 'review:pending-x', REVIEW_TRACE_TODAY: FROM }).code).toBe(1);
-  });
-
-  test.each([
-    ['carries the document', { FAKE_FILES: `scripts/x.ts\n${DOC}` }],
-    ['says why there is none', { FAKE_BODY: 'Closes #7\nReview: skipped, a one-line typo' }],
-    ['updates a dependency', { FAKE_HEAD: 'renovate/zod-4.x' }],
-    ['cuts a release', { FAKE_HEAD: 'claude/release-v0.34.0' }],
-  ])('from the switch date a PR that %s passes', (_name, env) => {
-    const r = lint(['ready'], { ...env, REVIEW_TRACE_TODAY: FROM });
-    expect(r.code).toBe(0);
-    expect(r.out).not.toContain('Review trace');
-  });
-
-  test('a coding-agent branch opened by a bot is not exempt', () => {
-    for (const head of ['claude/issue-7', 'antigravity/issue-7', 'codex/issue-7']) {
-      expect(lint(['ready'], { FAKE_HEAD: head, REVIEW_TRACE_TODAY: FROM }).code).toBe(1);
-    }
-  });
-
-  test('a PR that only deletes the document fails from the switch date', () => {
-    expect(lint(['ready'], { FAKE_REMOVED: DOC, REVIEW_TRACE_TODAY: FROM }).code).toBe(1);
-  });
-
-  // The campaign loop (phase-loop.md § Merge protocol 2.5-2.7): the PR waits for its review with the label, CI is green, the
-  // promotion push adds the document, and only then does the label come off. Every head along the way must pass pr-lint.
-  test('the promotion push and the check runs after it reach a merge', () => {
-    const at = { REVIEW_TRACE_TODAY: FROM };
-    // Opened by the lane claim: label on, no document yet. CI is green, so the campaign can promote.
-    expect(lint(['ready'], { ...at, FAKE_PR_LABELS: PENDING, FAKE_FILES: 'scripts/x.ts' }).code).toBe(0);
-    // The promotion push carries the document while the label is still on.
-    expect(lint(['ready'], { ...at, FAKE_PR_LABELS: PENDING, FAKE_FILES: `scripts/x.ts\n${DOC}` }).code).toBe(0);
-    // The label comes off after the push; the document is there, so the run for `unlabeled` passes too.
-    const r = lint(['ready'], { ...at, FAKE_PR_LABELS: '', FAKE_FILES: `scripts/x.ts\n${DOC}` });
-    expect(r.code).toBe(0);
     expect(r.out).toContain('pr-lint: OK');
-  });
-
-  test('the run for `opened` only warns: the lane claim adds the label with GITHUB_TOKEN, which fires no `labeled` run', () => {
-    const r = lint(['ready'], { REVIEW_TRACE_TODAY: FROM, PR_EVENT_ACTION: 'opened' });
-    expect(r.code).toBe(0);
-    expect(r.out).toContain('::warning::Review trace: no review document');
-    expect(lint(['ready'], { REVIEW_TRACE_TODAY: FROM, PR_EVENT_ACTION: 'synchronize' }).code).toBe(1);
-  });
-
-  test.each(['soon', '2027-1-5', '2027-01-05T00:00', ''])('a malformed REVIEW_TRACE_FAIL_FROM (%p) falls back to 2026-12-30', (bad) => {
-    expect(lint(['ready'], { REVIEW_TRACE_TODAY: '2026-12-29', REVIEW_TRACE_FAIL_FROM: bad }).code).toBe(0);
-    expect(lint(['ready'], { REVIEW_TRACE_TODAY: FROM, REVIEW_TRACE_FAIL_FROM: bad }).code).toBe(1);
-  });
-
-  test('taking the label off before the document is pushed fails, which is why the order is fixed', () => {
-    expect(lint(['ready'], { REVIEW_TRACE_TODAY: FROM, FAKE_PR_LABELS: '', FAKE_FILES: 'scripts/x.ts' }).code).toBe(1);
+    expect(r.out).not.toContain('review');
   });
 });
 
@@ -433,5 +313,28 @@ describe.skipIf(IS_WINDOWS)('pr-lint Hook-verdict line', () => {
 
   test('a PR touching neither the patterns nor the corpus skips the replay', () => {
     expect(lint(['ready'], { FAKE_FILES: 'scripts/x.ts', FAKE_HOOK_OUT: FLIP }).code).toBe(0);
+  });
+});
+
+// POSIX-only: spawns bash with #!/usr/bin/env bash stubs to execute scripts/pr-lint.sh.
+describe.skipIf(IS_WINDOWS)('pr-lint per-issue gh api caching', () => {
+  const issueCalls = (logPath: string, n: number) =>
+    fs
+      .readFileSync(logPath, 'utf8')
+      .split('\n')
+      .filter((line) => new RegExp(`repos/o/r/issues/${n}(\\s|$)`).test(line));
+
+  test.each([['Closes #7', [7]], ['Closes #1\nCloses #2', [1, 2]]])('%p reads each closing issue once', (body, issues) => {
+    const log = path.join(dir, 'gh.log');
+    const commits = issues.map((n) => `feat: x\n\nCloses #${n}`).join('\n');
+    const r = lint(['ready'], { GH_LOG: log, FAKE_BODY: body, FAKE_COMMITS: commits });
+    expect(r.code).toBe(0);
+    for (const n of issues) expect(issueCalls(log, n)).toHaveLength(1);
+  });
+
+  test('a failed gh api lookup in the ready-label check stops the lint', () => {
+    const r = lint(['ready'], { READY_LABEL: 'ready', FAKE_ISSUE_FAIL: '1' });
+    expect(r.code).not.toBe(0);
+    expect(r.out).not.toContain('pr-lint: OK');
   });
 });

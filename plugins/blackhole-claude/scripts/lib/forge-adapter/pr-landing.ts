@@ -3,7 +3,7 @@ import path from 'node:path';
 import { runGhApiRestJson } from './cli.ts';
 import { runGtApiJson, withHostOf } from './gt-cli.ts';
 import { errorLine } from '../error-line.ts';
-import { campaignRepo } from '../wave-receipt.ts';
+import { campaignRepo } from '../campaign-repo.ts';
 import type { ForgeType } from './types.ts';
 
 export type PrLandingState = 'open' | 'merged' | 'closed-unmerged' | 'folded-into';

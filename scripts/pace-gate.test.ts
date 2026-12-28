@@ -133,4 +133,40 @@ describe('pace-gate CLI', () => {
       }
     });
   });
+
+  describe('invalid CLI flags exit 2 (#3489)', () => {
+    const run = (args: string[]) => spawnSync('bun', ['run', script, ...args], { encoding: 'utf-8' });
+
+    test.each<[string, string[], string]>([
+      ['unknown --usage flag', ['--host', 'generic', '--usage', '/nonexistent/u.json'], 'unknown flag(s): --usage'],
+      ['typoed --catch-up flag', ['--host', 'generic', '--catch-up'], 'unknown flag(s): --catch-up'],
+      ['empty --now string (must not coerce to epoch 0)', ['--host', 'generic', '--now', ''], '--now must be a non-negative integer'],
+      ['whitespace --now string', ['--host', 'generic', '--now', '   '], '--now must be a non-negative integer'],
+      ['negative --now', ['--host', 'generic', '--now', '-1'], '--now must be a non-negative integer'],
+      ['fractional --now', ['--host', 'generic', '--now', '1.5'], '--now must be a non-negative integer'],
+      ['scientific-notation --now', ['--host', 'generic', '--now', '1e5'], '--now must be a non-negative integer'],
+      ['unsafe integer --now', ['--host', 'generic', '--now', '9007199254740992'], '--now must be a non-negative integer'],
+      ['bare --now at end', ['--host', 'generic', '--now'], '--now must be a non-negative integer'],
+      ['bare --now before another flag', ['--host', 'generic', '--now', '--catchup'], '--now must be a non-negative integer'],
+      ['bare --config', ['--host', 'generic', '--config'], '--config needs a value'],
+      ['bare --config before another flag', ['--host', 'generic', '--config', '--catchup'], '--config needs a value'],
+      ['empty --config', ['--host', 'generic', '--config', ''], '--config needs a value'],
+      ['whitespace --config', ['--host', 'generic', '--config', '   '], '--config needs a value'],
+      ['bare --cache', ['--host', 'generic', '--cache'], '--cache needs a value'],
+      ['empty --cache', ['--host', 'generic', '--cache', ''], '--cache needs a value'],
+      ['bare --usage-file', ['--host', 'generic', '--usage-file'], '--usage-file needs a value'],
+      ['empty --usage-file', ['--host', 'generic', '--usage-file', ''], '--usage-file needs a value'],
+      ['bare --host', ['--host'], '--host needs a value'],
+      ['empty --host', ['--host', ''], '--host needs a value'],
+      ['whitespace --host', ['--host', '   '], '--host needs a value'],
+      ['non-boolean --catchup foo', ['--host', 'generic', '--catchup', 'foo'], '--catchup takes no value'],
+      ['non-boolean --catchup true', ['--host', 'generic', '--catchup', 'true'], '--catchup takes no value'],
+      ['non-boolean --catchup empty string', ['--host', 'generic', '--catchup', ''], '--catchup takes no value'],
+    ])('rejects %s', (_label, args, expectedErr) => {
+      const r = run(args);
+      expect(r.status).toBe(2);
+      expect(r.stdout).toBe('');
+      expect(r.stderr).toContain(expectedErr);
+    });
+  });
 });

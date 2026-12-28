@@ -186,7 +186,7 @@
       "args": [
         "--plugin-root"
       ],
-      "expect_exit": 1
+      "expect_exit": 2
     },
     {
       "run": "plugin-update-signal",
@@ -201,7 +201,7 @@
       "args": [
         "--remote"
       ],
-      "expect_exit": 1
+      "expect_exit": 2
     }
   ],
   "assert": [

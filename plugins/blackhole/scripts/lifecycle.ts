@@ -1,6 +1,6 @@
 #!/usr/bin/env bun
 import * as path from 'path';
-import { parseFlags, unknownFlagKeys, type Flags } from './lib/argv-flags.ts';
+import { booleanFlag, parseFlags, unknownFlagKeys, type Flags } from './lib/argv-flags.ts';
 import type { QueueJson } from './lib/campaign-status/types.ts';
 import { readJsonFile } from './lib/fs.ts';
 import { renderContract, staleLifecycleDocs, writeLifecycleDocs } from './lib/lifecycle-doc.ts';
@@ -17,6 +17,22 @@ const USAGE = `usage: lifecycle.ts move --campaign-dir <dir> --issue <N> --to <s
        lifecycle.ts docs --write | --check`;
 
 class UsageError extends Error {}
+
+const KNOWN_FLAGS: Record<string, string[]> = {
+  move: ['campaign-dir', 'issue', 'initiative', 'milestone', 'to', 'phase', 'notes', 'reason'],
+  docs: ['write', 'check'],
+  contract: [],
+};
+
+const onFlagError = (message: string): never => {
+  throw new UsageError(message);
+};
+
+const rejectUnexpectedArgs = (argv: string[]): void => {
+  for (const arg of argv) {
+    if (arg === '--' || !arg.startsWith('--')) throw new UsageError(`unexpected argument: ${arg}`);
+  }
+};
 
 const text = (flags: Flags, name: string): string | undefined => {
   if (flags[name] === true) throw new UsageError(`--${name} needs a value`);
@@ -53,10 +69,12 @@ function move(flags: Flags): number {
   return 0;
 }
 
-function docs(flags: Flags): number {
-  if ((flags.write === true) === (flags.check === true)) throw new UsageError('docs needs --write or --check');
-  const repoRoot = path.resolve(import.meta.dirname, '..');
-  if (flags.write === true) {
+function docs(flags: Flags, rest: string[], repoRoot: string): number {
+  const write = booleanFlag(flags, 'write', onFlagError);
+  const check = booleanFlag(flags, 'check', onFlagError);
+  rejectUnexpectedArgs(rest);
+  if (write === check) throw new UsageError('docs needs --write or --check');
+  if (write) {
     console.log(`lifecycle docs: ${writeLifecycleDocs(repoRoot).join(', ') || 'already current'}`);
     return 0;
   }
@@ -65,16 +83,17 @@ function docs(flags: Flags): number {
   return stale.length ? 1 : 0;
 }
 
-export function runLifecycle(argv: string[]): number {
+export function runLifecycle(argv: string[], repoRoot = path.resolve(import.meta.dirname, '..')): number {
   const [command, ...rest] = argv;
   try {
     const flags = parseFlags(rest);
-    const known = { move: ['campaign-dir', 'issue', 'initiative', 'milestone', 'to', 'phase', 'notes', 'reason'], docs: ['write', 'check'], contract: [] as string[] }[command as 'move'];
+    const known = command && Object.hasOwn(KNOWN_FLAGS, command) ? KNOWN_FLAGS[command] : undefined;
     if (!known) throw new UsageError(command ? `unknown command ${command}` : 'no command');
     const unknown = unknownFlagKeys(flags, known);
     if (unknown.length) throw new UsageError(`unknown flag --${unknown.join(', --')}`);
     if (command === 'move') return move(flags);
-    if (command === 'docs') return docs(flags);
+    if (command === 'docs') return docs(flags, rest, repoRoot);
+    rejectUnexpectedArgs(rest);
     process.stdout.write(renderContract());
     return 0;
   } catch (error) {

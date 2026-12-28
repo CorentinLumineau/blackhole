@@ -109,7 +109,9 @@ describe('mergeRefusal', () => {
 
   test('a hold of the same day that the yes did not see counts, also when a state merge lists it first', () => {
     const [hold] = recorded(answered('Hold', { id: 'PD-8' }, 'Go on with this one?'));
+    const [card] = recorded({ date: '2026-12-25', text: 'Approve owner-gated PR #9? → Hold', refs: [9] });
     expect(refusal([hold!, ...recorded(answered('Approve'))])).toContain('PD-8');
+    expect(refusal([card!, ...recorded(answered('Approve'))])).toContain('an owner decision of 2026-12-25');
   });
 
   test('the same question answered no later on, under a new id, counts; an earlier no does not', () => {
@@ -123,6 +125,7 @@ describe('mergeRefusal', () => {
     const hold = answered('Hold', { id: 'PD-6' }, ask([WORKFLOW], { head: 'b'.repeat(40) }));
     const released: OwnerDecision = { date: '2026-12-25', text: 'Go on', refs: [5] };
     expect(refusal(recorded(hold, answered('Approve')))).toBeNull();
+    expect(refusal(recorded({ ...hold, refs: [9] }, answered('Approve')))).toBeNull();
     expect(refusal(recorded(hold, released, answered('Approve')))).toBeNull();
     expect(refusal(recorded(answered('Approve'), { ...hold, refs: [6] }))).toBeNull();
   });

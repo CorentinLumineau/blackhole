@@ -319,4 +319,52 @@ describe('ci-drain', () => {
     expect(r.code).toBe(2);
     expect(r.err).toContain(message);
   });
+
+  test.each([
+    [{ enabled: 'yes' }, 'ci_capacity.enabled'],
+    [{ lanes: 'ci' }, 'ci_capacity.lanes'],
+    [{ lanes: [''] }, 'ci_capacity.lanes'],
+    [[], 'ci_capacity must be an object'],
+  ])('malformed ci_capacity %j exits 2 before any forge or capacity calls', async (ci_capacity, expectedMessage) => {
+    const c = campaign({ '1': own(10) }, { repo: 'o/a', pipeline: { ci_mode: 'async' }, ci_capacity });
+    let adapterCalls = 0;
+    let headChecksCalls = 0;
+    let capacityCalls = 0;
+    const deps: CiDrainDeps = {
+      adapter: () => {
+        adapterCalls++;
+        return forge({ 10: { checks: [check('unit', 'SUCCESS')] } }).deps.adapter(c.dir, { repo: 'o/a' });
+      },
+      headChecks: () => {
+        headChecksCalls++;
+        return [];
+      },
+      capacity: () => {
+        capacityCalls++;
+        return { capacity: null, warning: null };
+      },
+      now: () => NOW,
+    };
+    const r = await run(['--campaign-dir', c.dir], deps);
+    expect(r.code).toBe(2);
+    expect(r.out).toBeUndefined();
+    expect(r.err).toStartWith('ci-drain:');
+    expect(r.err).toContain(expectedMessage);
+    expect(adapterCalls).toBe(0);
+    expect(headChecksCalls).toBe(0);
+    expect(capacityCalls).toBe(0);
+  });
+
+  test('CLI exits 2 with formatted stderr (not unhandled rejection exit 1) on malformed ci_capacity', () => {
+    const c = campaign({}, { repo: 'o/a', pipeline: { ci_mode: 'async' }, ci_capacity: { enabled: 'yes' } });
+    const proc = Bun.spawnSync([process.execPath, 'run', path.join(import.meta.dir, 'ci-drain.ts'), '--campaign-dir', c.dir], {
+      stdout: 'pipe',
+      stderr: 'pipe',
+    });
+    expect(proc.exitCode).toBe(2);
+    expect(proc.stdout.toString().trim()).toBe('');
+    const stderr = proc.stderr.toString().trim();
+    expect(stderr).toStartWith('ci-drain:');
+    expect(stderr).toContain('ci_capacity.enabled');
+  });
 });

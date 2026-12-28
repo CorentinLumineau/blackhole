@@ -161,6 +161,10 @@ describe('runReleaseClaims', () => {
     await expect(runReleaseClaims(['--campaign-dir', dir], { adapter: fake({}, []).adapter })).rejects.toThrow('claim_labels');
   });
 
+  test.each([['--campaign-dir', ''], ['--campaign-dir', '  '], ['--campaign-dir']])('an empty campaign dir %p %p is a UsageError', async (...argv) => {
+    await expect(runReleaseClaims([...argv.filter((a) => a !== undefined), '--issues', '12'], { adapter: fake({}, []).adapter })).rejects.toThrow('--campaign-dir needs a value');
+  });
+
   test('an unknown flag is a UsageError', async () => {
     write({}, []);
     await expect(runReleaseClaims(['--campaign-dir', dir, '--nope', 'x'], {})).rejects.toBeInstanceOf(UsageError);

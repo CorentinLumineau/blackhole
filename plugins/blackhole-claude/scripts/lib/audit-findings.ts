@@ -93,6 +93,9 @@ export const validateFindingsEnvelope = (
     if (typeof f.dimension === 'string' && !contract.dimensions.includes(f.dimension)) {
       errors.push(`findings[${i}]: dimension ${f.dimension} not in contract`);
     }
+    if (f.rule !== undefined && (typeof f.rule !== 'string' || f.rule.trim() === '')) {
+      errors.push(`findings[${i}]: rule must be a non-empty string`);
+    }
     for (const key of ['gain', 'effort']) {
       const v = f[key];
       if (v !== undefined && !(typeof v === 'number' && Number.isInteger(v) && v >= 1 && v <= 10)) {
@@ -106,11 +109,13 @@ export const validateFindingsEnvelope = (
 
 const normalize = (s: string): string => s.trim().toLowerCase().replace(/\s+/g, ' ');
 
-export const computeDedupKey = (f: Pick<AuditFinding, 'dimension' | 'file' | 'title'> & { rule?: string }): string =>
-  createHash('sha256')
-    .update(`${f.dimension}|${f.file}|${normalize(f.rule ?? f.title)}`, 'utf-8')
+export const computeDedupKey = (f: Pick<AuditFinding, 'dimension' | 'file' | 'title'> & { rule?: string }): string => {
+  const keyText = typeof f.rule === 'string' && f.rule.trim() !== '' ? f.rule : f.title;
+  return createHash('sha256')
+    .update(`${f.dimension}|${f.file}|${normalize(keyText)}`, 'utf-8')
     .digest('hex')
     .slice(0, 16);
+};
 
 export const mapToLedgerRows = (
   findings: AuditFinding[],

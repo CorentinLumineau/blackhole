@@ -2,6 +2,7 @@ import { describe, expect, test } from 'bun:test';
 import * as fs from 'fs';
 import * as path from 'path';
 import { root } from './checks/check-utils.ts';
+import { RETIRED_GUARD_FINGERPRINTS } from './lib/build/claude-native-settings.ts';
 import { CLAUDE_NATIVE_ROOT } from './lib/build/paths.ts';
 import { evaluateClaudeSettingsHooksWiring } from './checks/claude-native-settings.check.ts';
 import { withTempDir } from './lib/test-fixtures.ts';
@@ -21,6 +22,17 @@ describe('evaluateClaudeSettingsHooksWiring', () => {
       const errors = evaluateClaudeSettingsHooksWiring(dir);
       expect(errors).toHaveLength(1);
       expect(errors[0]).toContain('"Bash"');
+    });
+  });
+
+  test('every retired guard fingerprint in the shared SSOT list is reported', () => {
+    withTempDir('blackhole-claude-settings-check-all-', (dir) => {
+      for (const script of RETIRED_GUARD_FINGERPRINTS) {
+        fs.writeFileSync(path.join(dir, 'settings.json'), guardSettings(script));
+        const errors = evaluateClaudeSettingsHooksWiring(dir);
+        expect(errors).toHaveLength(1);
+        expect(errors[0]).toContain('"Bash"');
+      }
     });
   });
 

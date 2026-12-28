@@ -85,13 +85,27 @@
         "--repo-root",
         "<repo>"
       ]
+    },
+    {
+      "run": "hunt-hotspots",
+      "args": [
+        "--campaign-dir",
+        ".blackhole",
+        "--ref",
+        "HEAD",
+        "--from",
+        "1",
+        "--to",
+        "4"
+      ]
     }
   ],
   "assert": [
     {
       "golden": "trace.json",
       "covers": [
-        "script:merged-branch-cleanup"
+        "script:merged-branch-cleanup",
+        "script:hunt-hotspots"
       ]
     }
   ]

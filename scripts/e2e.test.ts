@@ -108,6 +108,59 @@ describe('bun run e2e', () => {
       console.error = original;
     }
   });
+
+  test('--update rejects empty, whitespace, missing, repeated, or extra positional args with exit 2 without running scenarios', async () => {
+    await withScenariosCopy(async (root) => {
+      const damage = (id: string) => fs.writeFileSync(path.join(root, id, 'golden', 'trace.json'), '[]\n');
+      damage('singleton-dispatch');
+      damage('ingest-new-issue');
+
+      const runCaptured = async (argv: string[]) => {
+        const origErr = console.error;
+        const errors: string[] = [];
+        console.error = (...args: unknown[]) => void errors.push(args.join(' '));
+        try {
+          const { code, lines } = await captureLog(() => runCli(argv, root));
+          return { code, lines, errors };
+        } finally {
+          console.error = origErr;
+        }
+      };
+
+      for (const argv of [
+        ['--update'],
+        ['--update', ''],
+        ['--update', '   '],
+        ['--update', '--'],
+        ['--update', '--update', 'singleton-dispatch'],
+      ]) {
+        const res = await runCaptured(argv);
+        expect(res.code).toBe(2);
+        expect(res.lines).toEqual([]);
+        expect(res.errors.join('\n')).toContain('--update needs a scenario id');
+      }
+
+      for (const argv of [
+        ['--update', 'singleton-dispatch', 'nonexistent-scenario'],
+        ['ingest-new-issue', '--update', 'singleton-dispatch'],
+        ['--update', 'singleton-dispatch', '--', 'extra'],
+        ['--update', 'singleton-dispatch', '--update', 'ingest-new-issue'],
+      ]) {
+        const res = await runCaptured(argv);
+        expect(res.code).toBe(2);
+        expect(res.lines).toEqual([]);
+        expect(res.errors.join('\n')).toContain('Usage:');
+      }
+
+      const afterDashDash = await runCaptured(['--', '--update', 'singleton-dispatch']);
+      expect(afterDashDash.code).toBe(2);
+      expect(afterDashDash.lines).toEqual([]);
+      expect(afterDashDash.errors.join('\n')).toContain('No such scenario: --update');
+
+      expect(fs.readFileSync(path.join(root, 'singleton-dispatch', 'golden', 'trace.json'), 'utf8')).toBe('[]\n');
+      expect(fs.readFileSync(path.join(root, 'ingest-new-issue', 'golden', 'trace.json'), 'utf8')).toBe('[]\n');
+    }, ['singleton-dispatch', 'ingest-new-issue']);
+  });
 });
 
 // Justified conditional skip (#2550): Verify sets CI_SKIP_E2E_FALSIFIABLE=1 because

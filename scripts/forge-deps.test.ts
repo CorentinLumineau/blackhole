@@ -7,7 +7,9 @@ import {
   mergeDependsIntoBody,
   parseCrossRepoDepsFromBody,
   parseDependsFromBody,
+  parseDepsArg,
   parseEpicParentFromBody,
+  parseMergeBodyArgs,
 } from './forge-deps';
 
 describe('parseDependsFromBody', () => {
@@ -299,15 +301,122 @@ describe('crossRepoBlockers', () => {
   });
 });
 
+describe('parseDepsArg and parseMergeBodyArgs', () => {
+  test('parses valid positive integer lists and explicit empty string', () => {
+    expect(parseDepsArg('')).toEqual([]);
+    expect(parseDepsArg('11,12')).toEqual([11, 12]);
+    expect(parseDepsArg(' 11 , 12 ')).toEqual([11, 12]);
+    expect(parseDepsArg('12,11,12')).toEqual([12, 11, 12]);
+    expect(parseMergeBodyArgs(['--deps', '11,12'])).toEqual([11, 12]);
+    expect(parseMergeBodyArgs(['--deps', ''])).toEqual([]);
+  });
+
+  test('rejects invalid issue tokens including #N, non-numeric, zero, leading zeros, negatives, floats, Infinity, unsafe ints, and empty CSV slots', () => {
+    const invalidTokens = [
+      '#11,#12',
+      '11, x,12',
+      'abc',
+      '0',
+      '011',
+      '-5',
+      '11,-5',
+      '1.5',
+      'Infinity',
+      '1e5',
+      '9007199254740992',
+      ',',
+      '11,,12',
+      '11,',
+      ',11',
+      '   ',
+    ];
+    for (const raw of invalidTokens) {
+      expect(() => parseDepsArg(raw)).toThrow();
+    }
+  });
+
+  test('rejects missing, valueless, unknown, duplicate, or positional CLI arguments', () => {
+    const invalidArgvs: string[][] = [
+      [],
+      ['--deps'],
+      ['--dep', '11,12'],
+      ['--deps=11,12'],
+      ['--deps', '11', '--extra'],
+      ['--deps', '--other', '11'],
+      ['--deps', '11', '--deps', '12'],
+      ['--deps', '11', '12'],
+      ['11', '--deps', '12'],
+      ['-d', '11,12'],
+      ['--deps', '11', '--', 'extra'],
+      ['--deps', '--'],
+    ];
+    for (const argv of invalidArgvs) {
+      expect(() => parseMergeBodyArgs(argv)).toThrow();
+    }
+  });
+});
+
 describe('forge-deps CLI', () => {
+  const scriptPath = path.join(import.meta.dirname, 'forge-deps.ts');
   const cli = (args: string[], stdin = '') =>
-    Bun.spawnSync([process.execPath, 'run', path.join(import.meta.dirname, 'forge-deps.ts'), ...args], { stdin: Buffer.from(stdin), timeout: 60_000 });
+    Bun.spawnSync([process.execPath, 'run', scriptPath, ...args], { stdin: Buffer.from(stdin), timeout: 60_000 });
 
   test('merge-body writes the merged dependency lines for the body on stdin', () => {
-    const run = cli(['merge-body', '--deps', '11, x,12'], 'Body text');
+    const run = cli(['merge-body', '--deps', '11, 12'], 'Body text');
     expect(run.exitCode).toBe(0);
     expect(run.stdout.toString()).toBe(`${mergeDependsIntoBody('Body text', [11, 12])}\n`.replace(/\n\n$/, '\n'));
     expect(run.stdout.toString()).toContain('#12');
+  });
+
+  test('merge-body with explicit empty --deps "" clears existing dependency lines', () => {
+    const body = 'Summary\n\n## Dependencies\nBlocked by #11\n';
+    const run = cli(['merge-body', '--deps', ''], body);
+    expect(run.exitCode).toBe(0);
+    expect(run.stdout.toString()).toBe(`${mergeDependsIntoBody(body, [])}\n`.replace(/\n\n$/, '\n'));
+    expect(run.stdout.toString()).not.toContain('Blocked by #11');
+  });
+
+  test.each([
+    ['omitted --deps', ['merge-body']],
+    ['valueless --deps', ['merge-body', '--deps']],
+    ['misspelled flag --dep', ['merge-body', '--dep', '11,12']],
+    ['unknown flag --extra', ['merge-body', '--deps', '11,12', '--extra']],
+    ['extra positional arg', ['merge-body', '--deps', '11', '12']],
+    ['short flag -d', ['merge-body', '-d', '11,12']],
+    ['duplicate --deps', ['merge-body', '--deps', '11', '--deps', '12']],
+    ['#N prefixed tokens', ['merge-body', '--deps', '#11,#12']],
+    ['non-numeric token', ['merge-body', '--deps', '11, x,12']],
+    ['zero/negative/float/Infinity tokens', ['merge-body', '--deps', '0,-5,1.5,Infinity']],
+    ['negative token', ['merge-body', '--deps', '-5']],
+    ['leading zero token', ['merge-body', '--deps', '011']],
+    ['unsafe integer token', ['merge-body', '--deps', '9007199254740992']],
+    ['empty comma slot', ['merge-body', '--deps', '11,,12']],
+  ])('merge-body rejects %s with exit 2 and empty stdout', (_label, args) => {
+    const body = 'Summary\n\n## Dependencies\nBlocked by #11\n';
+    const run = cli(args, body);
+    expect(run.exitCode).toBe(2);
+    expect(run.stdout.toString()).toBe('');
+    expect(run.stderr.toString()).toContain('Usage: bun scripts/forge-deps.ts merge-body');
+  });
+
+  test('merge-body exits 2 before reading stdin on invalid args', async () => {
+    const proc = Bun.spawn([process.execPath, 'run', scriptPath, 'merge-body', '--dep', '11,12'], {
+      stdin: 'pipe',
+      stdout: 'pipe',
+      stderr: 'pipe',
+    });
+    try {
+      const exitCode = await Promise.race([
+        proc.exited,
+        new Promise<never>((_, reject) => setTimeout(() => reject(new Error('timed out waiting for exit without closing stdin')), 5_000)),
+      ]);
+      expect(exitCode).toBe(2);
+      expect(await new Response(proc.stdout).text()).toBe('');
+      expect(await new Response(proc.stderr).text()).toContain('unknown flag(s): --dep');
+    } finally {
+      proc.stdin.end();
+      proc.kill();
+    }
   });
 
   test('any other command prints usage and exits 1', () => {

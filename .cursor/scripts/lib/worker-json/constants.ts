@@ -1,5 +1,3 @@
-import type { Role } from './types.ts';
-
 // Issue #492 — stop --now leg B: the third top-level worker-return value, structurally exclusive
 // with `complete`/`blocked` (`worker-schemas.md` § Partial result Design Decision). Declared once
 // and appended to every role's status array below rather than six independent string literals
@@ -90,25 +88,14 @@ export const CAPTURE_STATUSES = ['captured', 'unavailable'] as const;
 export const COMPANION_REPAIR_VCODES = ['V-ADA-01', 'V-ADA-05', 'V-ADA-09'] as const;
 export const RULING_DISPOSITIONS = ['close', 'amend', 'proceed'] as const;
 
-export const ROLE_FROM_TYPE: Record<string, Role> = {
-  planner: 'planner',
-  implementer: 'implementer',
-  reviewer: 'reviewer',
-  router: 'router',
-  investigator: 'investigator',
-  hunter: 'hunter',
-  auditor: 'auditor',
-  'blackhole:planner': 'planner',
-  'blackhole:implementer': 'implementer',
-  'blackhole:reviewer': 'reviewer',
-  'blackhole:router': 'router',
-  'blackhole:investigator': 'investigator',
-  'blackhole:hunter': 'hunter',
-  'blackhole:auditor': 'auditor',
-};
+export const ROLES = ['planner', 'implementer', 'reviewer', 'router', 'investigator', 'hunter', 'auditor'] as const;
 
-export const ROLE_PATTERN =
-  /\b(?:blackhole:)?(planner|implementer|reviewer|router|investigator|hunter|auditor)\b/i;
+export const ROLE_FROM_TYPE: Record<string, (typeof ROLES)[number]> = Object.fromEntries([
+  ...ROLES.map((role) => [role, role] as const),
+  ...ROLES.map((role) => [`blackhole:${role}`, role] as const),
+]);
+
+export const ROLE_PATTERN = new RegExp(`\\b(?:blackhole:)?(${ROLES.join('|')})\\b`, 'i');
 
 // Terminal ledger outcomes recording how a finding was answered; each needs a one-line `reason`.
 export const OUTCOME_STATUSES = ['wrong', 'intentional', 'not-worth'] as const;

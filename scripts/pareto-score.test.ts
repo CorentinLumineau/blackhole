@@ -123,9 +123,10 @@ describe('pareto-score detect --max-age-days', () => {
     }
   };
 
-  test.each([[[]], [['abc']], [['-1']]] as [string[]][])('exits 2 with usage for a missing or invalid value %j', (value) => {
+  test.each([[[]], [['']], [['   ']], [['abc']], [['-1']]] as [string[]][])('exits 2 with usage for a missing or invalid value %j', (value) => {
     const r = detect('--max-age-days', ...value);
     expect(r.exitCode).toBe(2);
+    expect(r.stderr.toString()).toContain('Invalid --max-age-days:');
     expect(r.stderr.toString()).toContain('Usage:');
   });
 
@@ -135,10 +136,58 @@ describe('pareto-score detect --max-age-days', () => {
     expect(r.stderr.toString()).not.toContain('Unknown flag');
   });
 
-  test.skipIf(GH_CMD_STUB_UNRESOLVED)('accepts a non-negative number and exits 0', () => {
-    const r = detect('--max-age-days', '3');
+  test.skipIf(GH_CMD_STUB_UNRESOLVED).each([['0'], ['3']])('accepts non-negative number %s and exits 0', (value) => {
+    const r = detect('--max-age-days', value);
     expect(r.stderr.toString()).not.toContain('Usage:');
     expect(r.exitCode).toBe(0);
+  });
+});
+
+describe('pareto-score CLI flag validation', () => {
+  const cli = path.join(import.meta.dir, 'pareto-score.ts');
+
+  test.each([
+    [['detect', '--campaign-dir']],
+    [['detect', '--campaign-dir', '']],
+    [['detect', '--campaign-dir', '   ']],
+    [['verify', '--campaign-dir']],
+  ] as [string[]][])('exits 2 with usage for valueless or empty --campaign-dir %j', (args) => {
+    const r = Bun.spawnSync(['bun', cli, ...args], { stderr: 'pipe', stdout: 'pipe' });
+    expect(r.exitCode).toBe(2);
+    expect(r.stderr.toString()).toContain('Invalid --campaign-dir:');
+    expect(r.stderr.toString()).toContain('Usage:');
+  });
+
+  test('apply with valueless --campaign-dir exits 2 and does not touch cwd .blackhole', () => {
+    const cwd = fs.mkdtempSync(path.join(os.tmpdir(), 'pareto-score-cwd-'));
+    try {
+      const dotBlackhole = path.join(cwd, '.blackhole');
+      fs.mkdirSync(dotBlackhole);
+      const originalQueue = JSON.stringify({ issues: { '3': { status: 'ready' } } });
+      const queuePath = path.join(dotBlackhole, 'queue.json');
+      fs.writeFileSync(queuePath, originalQueue);
+      fs.writeFileSync(path.join(dotBlackhole, 'config.json'), JSON.stringify({ repo: 'o/r', forge: 'github' }));
+      const scores = path.join(cwd, 'scores.json');
+      fs.writeFileSync(scores, JSON.stringify([{ number: 3, gain: 7, effort: 5, rationale: 'r' }]));
+      const r = Bun.spawnSync(['bun', cli, 'apply', '--campaign-dir', '--scores-file', scores], { cwd, stderr: 'pipe', stdout: 'pipe' });
+      expect(r.exitCode).toBe(2);
+      expect(r.stderr.toString()).toContain('Invalid --campaign-dir:');
+      expect(r.stderr.toString()).toContain('Usage:');
+      expect(fs.readFileSync(queuePath, 'utf8')).toBe(originalQueue);
+    } finally {
+      fs.rmSync(cwd, { recursive: true, force: true });
+    }
+  });
+
+  test.each([
+    [['apply', '--scores-file']],
+    [['apply', '--scores-file', '']],
+    [['apply', '--scores-file', '   ']],
+  ] as [string[]][])('exits 2 with usage for valueless or empty --scores-file %j', (args) => {
+    const r = Bun.spawnSync(['bun', cli, ...args], { stderr: 'pipe', stdout: 'pipe' });
+    expect(r.exitCode).toBe(2);
+    expect(r.stderr.toString()).toContain('Invalid --scores-file:');
+    expect(r.stderr.toString()).toContain('Usage:');
   });
 });
 

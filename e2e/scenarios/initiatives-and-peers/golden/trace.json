@@ -114,7 +114,7 @@
     ],
     "exit": 2,
     "stdout": "",
-    "stderr": "Usage: bun run scripts/peer-campaigns.ts <heartbeat --turn <n> [--host-session <id>] | detect [--issue <n> | --issues <a,b,c>] | release> [--campaign-dir <dir>]\n"
+    "stderr": "Usage: bun run scripts/peer-campaigns.ts <heartbeat --turn <n> [--host-session <id>] | detect [--issue <n> | --issues <a,b,c>] | refresh [--session <id>] [--pid <n>] [--hook] | release> [--campaign-dir <dir>]\n"
   },
   {
     "step": 9,

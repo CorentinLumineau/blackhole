@@ -1,6 +1,6 @@
 #!/usr/bin/env bun
 import * as path from 'path';
-import { flagValues, parseFlags, unknownFlagKeys } from './lib/argv-flags.ts';
+import { parseFlags, unknownFlagKeys } from './lib/argv-flags.ts';
 import type { QueueJson } from './lib/campaign-status/types.ts';
 import { resolveCampaignDir, runClaimCli, UsageError } from './lib/claim-cli.ts';
 import { readJsonFile } from './lib/fs.ts';
@@ -20,7 +20,12 @@ const RECORD_FLAGS = ['pr', 'closes', 'worktree', 'notes'];
 
 function issuesByMilestone(argv: string[]): Map<string, number[]> {
   const out = new Map<string, number[]>();
-  for (const value of flagValues(argv, 'issues')) {
+  for (let i = 0; i < argv.length; i++) {
+    if (argv[i] === '--') break;
+    if (argv[i] !== '--issues') continue;
+    const value = argv[i + 1];
+    if (value === undefined || value.startsWith('--')) throw new UsageError('--issues needs a value');
+    i++;
     const m = /^([^=]+)=(\d+(?:,\d+)*)$/.exec(value);
     if (!m) throw new UsageError(`--issues takes <milestone>=<n,n>, got ${JSON.stringify(value)}`);
     out.set(m[1], [...(out.get(m[1]) ?? []), ...m[2].split(',').map(Number)]);
@@ -50,6 +55,7 @@ export function runInitiativePlan(argv: string[]): Record<string, unknown> {
 
   const initiative = str('initiative');
   const root = path.resolve(str(recording ? 'worktree' : 'repo-root'));
+  const issues = recording ? new Map<string, number[]>() : issuesByMilestone(argv);
   const source = readInitiativePlan(root, initiative);
   if (!source) return { initiative, plan_file: null };
   const dir = resolveCampaignDir(flags['campaign-dir']);
@@ -67,7 +73,7 @@ export function runInitiativePlan(argv: string[]): Record<string, unknown> {
     return { initiative, milestone, state, open: outcome.open, file: source.file };
   }
 
-  const proposal = proposeFromPlan(source, queue, { issues: issuesByMilestone(argv), closed: numbers('closed') });
+  const proposal = proposeFromPlan(source, queue, { issues, closed: numbers('closed') });
   if (!flags.apply) return proposal;
   if (proposal.milestones.length === 0 && !current) throw new Error(`nothing to take: ${proposal.skipped.map((s) => `${s.milestone} ${s.reason}`).join(', ') || 'no open milestone'}`);
   const next = applyPlan(queue, proposal);

@@ -144,3 +144,70 @@ describe('improvement-loop next', () => {
       expect(cli('improvement-loop.ts', repo, 'next')).toMatchObject({ code: 0, out: { loop: null, skipped: [] } });
     }));
 });
+
+describe('improvement-loop optional string flag validation (#3668)', () => {
+  const rawCli = (cwd: string, ...args: string[]) => {
+    const r = spawnSync('bun', ['run', path.resolve(import.meta.dir, 'improvement-loop.ts'), ...args], { cwd, encoding: 'utf8' });
+    return { code: r.status, err: r.stderr, out: r.stdout ? JSON.parse(r.stdout) : null };
+  };
+
+  test('rejects valueless or empty --repo-root across next, attempt, and withdraw without falling back to cwd', () =>
+    withLoop({}, (repo) => {
+      write(repo, 'debt.txt', debt(7));
+      commit(repo, 'improve');
+      for (const argv of [
+        ['next', '--repo-root'],
+        ['next', '--repo-root', ''],
+        ['next', '--repo-root', '   '],
+        ['next', '--repo-root', '--campaign-dir', path.join(repo, '.blackhole')],
+        ['attempt', '--loop', 'debt', '--base', 'HEAD^', '--repo-root'],
+        ['attempt', '--repo-root', '--loop', 'debt', '--base', 'HEAD^'],
+        ['attempt', '--loop', 'debt', '--base', 'HEAD^', '--repo-root', ''],
+        ['attempt', '--loop', 'debt', '--base', 'HEAD^', '--repo-root', '   '],
+        ['withdraw', '--loop', 'debt', '--base', 'HEAD^', '--repo-root'],
+        ['withdraw', '--repo-root', '--loop', 'debt', '--base', 'HEAD^'],
+        ['withdraw', '--loop', 'debt', '--base', 'HEAD^', '--repo-root', ''],
+      ]) {
+        const res = rawCli(repo, ...argv);
+        expect(res).toMatchObject({ code: 2, out: null, err: expect.stringContaining('--repo-root') });
+      }
+      expect(ledgerOf(repo)).toEqual([]);
+    }));
+
+  test('rejects valueless or empty --head on attempt without falling back to HEAD, and accepts explicit --head', () =>
+    withLoop({}, (repo) => {
+      write(repo, 'debt.txt', debt(7));
+      const headSha = commit(repo, 'improve');
+      for (const argv of [
+        ['attempt', '--loop', 'debt', '--base', 'HEAD^', '--repo-root', repo, '--head'],
+        ['attempt', '--loop', 'debt', '--base', 'HEAD^', '--head', '--pr', '12', '--repo-root', repo],
+        ['attempt', '--loop', 'debt', '--base', 'HEAD^', '--head', '', '--repo-root', repo],
+        ['attempt', '--loop', 'debt', '--base', 'HEAD^', '--head', '   ', '--repo-root', repo],
+      ]) {
+        const res = rawCli(repo, ...argv);
+        expect(res).toMatchObject({ code: 2, out: null, err: expect.stringContaining('--head') });
+      }
+      expect(ledgerOf(repo)).toEqual([]);
+
+      const ok = rawCli(repo, 'attempt', '--loop', 'debt', '--base', 'HEAD^', '--head', headSha, '--repo-root', repo);
+      expect(ok).toMatchObject({ code: 0, out: { verdict: 'kept', before: 10, after: 7, delta: -3 } });
+    }));
+
+  test('rejects valueless or empty --campaign-dir on next without falling back to <root>/.blackhole, and accepts explicit --campaign-dir', () =>
+    withLoop({}, (repo) => {
+      for (const argv of [
+        ['next', '--repo-root', repo, '--campaign-dir'],
+        ['next', '--campaign-dir', '--repo-root', repo],
+        ['next', '--repo-root', repo, '--campaign-dir', ''],
+        ['next', '--repo-root', repo, '--campaign-dir', '   '],
+      ]) {
+        const res = rawCli(repo, ...argv);
+        expect(res).toMatchObject({ code: 2, out: null, err: expect.stringContaining('--campaign-dir') });
+      }
+
+      const customCampaignDir = path.join(repo, 'custom-campaign');
+      write(repo, 'custom-campaign/queue.json', JSON.stringify({ issues: { '9': { title: '[Kaizen] loop debt', status: 'in-flight' } } }));
+      const ok = rawCli(repo, 'next', '--repo-root', repo, '--campaign-dir', customCampaignDir);
+      expect(ok).toMatchObject({ code: 0, out: { loop: null, skipped: [{ id: 'debt', reason: 'has an open issue' }] } });
+    }));
+});

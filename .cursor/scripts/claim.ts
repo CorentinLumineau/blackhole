@@ -19,6 +19,7 @@ import { LANE_NAME, readLaneConfig } from './lib/lane.ts';
 import { countOpenAgentPrs, evaluateOpenPrCap, OPEN_PR_CAP_EXEMPT_LABEL, readMaxOpenAgentPrs } from './lib/open-pr-cap.ts';
 import { answeredPrHolds } from './lib/owner-hold.ts';
 import { liveMarker } from './lib/record-adoption.ts';
+import { resolveCampaignDir, UsageError } from './lib/claim-cli.ts';
 
 // Usage: bun run scripts/claim.ts (--claim <N>[,<N>...] | --release <N> | --check <N>) [--campaign-dir <dir>] [--lane <name>]
 //        [--user <login>] [--lease-hours <h>] [--now <epoch ms>]
@@ -42,7 +43,7 @@ import { liveMarker } from './lib/record-adoption.ts';
 // could not claim.
 const USAGE = 'usage: claim.ts (--claim <N>[,<N>...] | --release <N> | --check <N>) [--campaign-dir <dir>] [--lane <name>] [--user <login>] [--lease-hours <h>] [--now <epoch ms>]';
 
-export class UsageError extends Error {}
+export { UsageError };
 
 const issueNumber = (value: string | true | undefined, flag: string): number | null => {
   if (value === undefined) return null;
@@ -150,9 +151,9 @@ export async function runClaim(argv: string[], opts: { adapter?: ForgeAdapter; g
   const [issues] = asked;
   const [issue] = issues;
   const named = issues.length > 1 ? { issues } : {};
-  for (const key of ['campaign-dir', 'lane', 'user', 'lease-hours', 'now'] as const) if (flags[key] === true) throw new UsageError(`--${key} needs a value`);
+  for (const key of ['lane', 'user', 'lease-hours', 'now'] as const) if (flags[key] === true) throw new UsageError(`--${key} needs a value`);
 
-  const campaignDir = path.resolve(process.cwd(), typeof flags['campaign-dir'] === 'string' ? flags['campaign-dir'] : '.blackhole');
+  const campaignDir = resolveCampaignDir(flags['campaign-dir']);
   const configPath = path.join(campaignDir, 'config.json');
   const config = fs.existsSync(configPath) ? (readJsonFile(configPath, configPath) as Config) : {};
   const fromConfig = readLaneConfig(config);

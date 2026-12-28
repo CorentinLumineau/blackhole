@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'bun:test';
+import { describe, expect, it, spyOn } from 'bun:test';
 import { spawnSync } from 'node:child_process';
 import * as fs from 'fs';
 import * as os from 'os';
@@ -486,6 +486,68 @@ describe('eval-record CLI', () => {
       } finally {
         fs.rmSync(dir, { recursive: true, force: true });
       }
+    }
+  });
+
+  it.each([
+    ['valueless --only followed by --force', ['--only', '--force'], '--only requires a non-empty value'],
+    ['valueless --only at end of argv', ['--only'], '--only requires a non-empty value'],
+    ['empty --only', ['--only', ''], '--only requires a non-empty value'],
+    ['whitespace-only --only', ['--only', '   '], '--only requires a non-empty value'],
+    ['--force with boolean-like string value', ['--force', 'true'], '--force takes no value'],
+    ['--force with fixture-like string value', ['--force', 'fx1'], '--force takes no value'],
+    ['--force true alongside valid --only', ['--force', 'true', '--only', 'demo-worker'], '--force takes no value'],
+    ['valueless --repo-root', ['--repo-root'], '--repo-root requires a non-empty value'],
+    ['valueless --repo-root followed by --force', ['--repo-root', '--force'], '--repo-root requires a non-empty value'],
+    ['empty --repo-root', ['--repo-root', ''], '--repo-root requires a non-empty value'],
+    ['whitespace-only --repo-root', ['--repo-root', '   '], '--repo-root requires a non-empty value'],
+    ['valueless --evals-root', ['--evals-root'], '--evals-root requires a non-empty value'],
+    ['valueless --evals-root followed by --force', ['--evals-root', '--force'], '--evals-root requires a non-empty value'],
+    ['empty --evals-root', ['--evals-root', ''], '--evals-root requires a non-empty value'],
+    ['whitespace-only --evals-root', ['--evals-root', '   '], '--evals-root requires a non-empty value'],
+    ['unknown flag', ['--bogus'], 'Unknown flag(s): bogus'],
+  ])('rejects %s with exit 2, usage output, and zero runner calls (#3654)', async (_label, argv, expectedMessage) => {
+    let calls = 0;
+    const runner: ClaudeRunner = () => {
+      calls += 1;
+      const rawJsonl = JSON.stringify({ type: 'result', subtype: 'success', num_turns: 1, is_error: false, result: '{}' });
+      return { status: 0, stdout: rawJsonl, stderr: '', claudeVersion: '2.0.0-test' };
+    };
+    const errSpy = spyOn(console, 'error').mockImplementation(() => {});
+    try {
+      const code = await runCli(argv, { runner, skipAuthCheck: true });
+      expect(code).toBe(2);
+      expect(calls).toBe(0);
+      const output = errSpy.mock.calls.map((args) => args.map(String).join(' ')).join('\n');
+      expect(output).toContain(expectedMessage);
+      expect(output).toContain('Usage: bun run eval:record');
+    } finally {
+      errSpy.mockRestore();
+    }
+  });
+
+  it('accepts valid --repo-root, --evals-root, --only, and bare --force flags (#3654)', async () => {
+    const dir = makeRecordableRepo();
+    try {
+      let calls = 0;
+      const runner: ClaudeRunner = () => {
+        calls += 1;
+        const rawJsonl = JSON.stringify({ type: 'result', subtype: 'success', num_turns: 1, is_error: false, result: '{}' });
+        return { status: 0, stdout: rawJsonl, stderr: '', claudeVersion: '2.0.0-test' };
+      };
+      const evalsRoot = path.join(dir, DEFAULT_EVALS_REL);
+      const baseArgs = ['--repo-root', dir, '--evals-root', evalsRoot, '--only', 'demo-worker'];
+
+      expect(await runCli(baseArgs, { runner, skipAuthCheck: true })).toBe(0);
+      expect(calls).toBe(1);
+
+      expect(await runCli(baseArgs, { runner, skipAuthCheck: true })).toBe(0);
+      expect(calls).toBe(1);
+
+      expect(await runCli([...baseArgs, '--force'], { runner, skipAuthCheck: true })).toBe(0);
+      expect(calls).toBe(2);
+    } finally {
+      fs.rmSync(dir, { recursive: true, force: true });
     }
   });
 });

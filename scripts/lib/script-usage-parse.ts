@@ -10,11 +10,9 @@ export type ScriptCall = { script: string; subcommand: string | null; flags: str
 // the set cannot grow silently.
 export const UNPARSEABLE_USAGE_SCRIPTS: ReadonlyMap<string, string> = new Map([
   ['stack-parent', 'argv handled ad hoc, no usage string'],
-  ['generate-doc-index', 'argv handled ad hoc, no usage string'],
   ['doctor', 'argv handled ad hoc, no usage string'],
   ['release-trailers', 'argv handled ad hoc, no usage string'],
   ['doc-health-signal', 'argv handled ad hoc, no usage string'],
-  ['plugin-update-signal', 'argv handled ad hoc, no usage string'],
   ['compute-body-hash', 'argv handled ad hoc, no usage string'],
 ]);
 
