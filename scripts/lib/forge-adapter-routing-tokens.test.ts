@@ -85,6 +85,66 @@ describe('parseFunctionDeclBody, parseArrowVarBody, and findNamedBodies', () => 
     expect(parseFunctionDeclBody(tokens, 1)).toBeNull();
   });
 
+  test('skips inline object return types (plain, nested, union, intersection, array, generic, function, conditional, predicate) to locate function body', () => {
+    const cases: Array<[string, string]> = [
+      ['plain object', `function run(bin: string): { ok: boolean; stdout: string } { return spawnSync(bin); }`],
+      ['nested object', `function run(bin: string): { inner: { a: number; b: { c: string } } } { return spawnSync(bin); }`],
+      ['object | null', `function run(bin: string): { ok: boolean } | null { return spawnSync(bin); }`],
+      ['null | object', `function run(bin: string): null | { ok: boolean } { return spawnSync(bin); }`],
+      ['object | object', `function run(bin: string): { ok: true } | { err: string } { return spawnSync(bin); }`],
+      ['object & object', `function run(bin: string): { ok: boolean } & { code: number } { return spawnSync(bin); }`],
+      ['object array', `function run(bin: string): { ok: boolean }[] { return spawnSync(bin); }`],
+      ['readonly object array', `function run(bin: string): readonly { ok: boolean }[] { return spawnSync(bin); }`],
+      ['parenthesized object', `function run(bin: string): ({ ok: boolean }) { return spawnSync(bin); }`],
+      ['generic object arg', `function run(bin: string): Promise<{ ok: boolean }> { return spawnSync(bin); }`],
+      ['nested generic object arg', `function run(bin: string): Promise<Array<{ ok: boolean }>> { return spawnSync(bin); }`],
+      ['function return type returning object', `function run(bin: string): (x: { a: number }) => { b: string } { return spawnSync(bin); }`],
+      ['conditional object branches', `function run<T>(bin: T): T extends { a: number } ? { s: string } : { n: number } { return spawnSync(bin); }`],
+      ['type predicate object', `function run(bin: unknown): bin is { ok: boolean } { return spawnSync(bin); }`],
+      ['keyof object', `function run(bin: string): keyof { ok: boolean } { return spawnSync(bin); }`],
+      ['no return type', `function run(bin: string) { return spawnSync(bin); }`],
+    ];
+
+    for (const [label, src] of cases) {
+      const tokens = tokenizeTsSource(src);
+      const body = parseFunctionDeclBody(tokens, 0);
+      expect(body, label).not.toBeNull();
+      expect(body!.name, label).toBe('run');
+      expect(tokens[body!.start].value, label).toBe('{');
+      expect(tokens[body!.end].value, label).toBe('}');
+      const slice = tokens.slice(body!.start, body!.end + 1).map((t) => t.value);
+      expect(slice, label).toContain('spawnSync');
+      expect(findDynamicWrappers(tokens).has('run'), label).toBe(true);
+    }
+  });
+
+  test('returns null for overload and ambient signatures with inline object return types (no body)', () => {
+    const semiOverload = tokenizeTsSource(`function run(bin: string): { ok: boolean };`);
+    expect(parseFunctionDeclBody(semiOverload, 0)).toBeNull();
+
+    const overloadWithImpl = tokenizeTsSource([
+      `function run(bin: string): { ok: boolean };`,
+      `function run(bin: string, args?: string[]): { ok: boolean } { return spawnSync(bin, args); }`,
+    ].join('\n'));
+    const fnIndices = overloadWithImpl.reduce<number[]>(
+      (acc, tok, idx) => (tok.kind === 'ident' && tok.value === 'function' ? [...acc, idx] : acc),
+      [],
+    );
+    expect(fnIndices).toHaveLength(2);
+    expect(parseFunctionDeclBody(overloadWithImpl, fnIndices[0])).toBeNull();
+    const implBody = parseFunctionDeclBody(overloadWithImpl, fnIndices[1]);
+    expect(implBody).not.toBeNull();
+    expect(overloadWithImpl.slice(implBody!.start, implBody!.end + 1).map((t) => t.value)).toContain('spawnSync');
+
+    const asiAmbientFollowedByOther = tokenizeTsSource([
+      `declare function helper(a: string): { ok: boolean }`,
+      `function other(bin: string) { return spawnSync(bin); }`,
+    ].join('\n'));
+    const helperFnIdx = asiAmbientFollowedByOther.findIndex((t) => t.kind === 'ident' && t.value === 'function');
+    expect(parseFunctionDeclBody(asiAmbientFollowedByOther, helperFnIdx)).toBeNull();
+    expect([...findDynamicWrappers(asiAmbientFollowedByOther)]).toEqual(['other']);
+  });
+
   test('parses async, single-param, block-body, and expression-body arrow variable declarations', () => {
     const singleParam = tokenizeTsSource(`const run = cmd => execSync(cmd);`);
     const singleBody = parseArrowVarBody(singleParam, 0);

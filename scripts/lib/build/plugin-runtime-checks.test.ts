@@ -73,6 +73,28 @@ describe('unrewrittenInvocationErrorsForDir', () => {
       expect(errors.some((e) => e.includes('c.yaml:1 runs repo-relative scripts/doctor.ts'))).toBe(true);
     });
   });
+
+  test('flags unrewritten bun run --cwd=<dir> invocations', () => {
+    withTempDir('pr-checks-cwd-eq', (dir) => {
+      fs.writeFileSync(
+        path.join(dir, 'doc.md'),
+        [
+          'bun run --cwd=/repo scripts/a.ts',
+          'bun run --cwd="<dir>" scripts/b.ts',
+          'bun run --cwd=<abs> scripts/c.ts',
+          'bun run --cwd=`pwd` scripts/d.ts',
+        ].join('\n'),
+      );
+
+      const errors = unrewrittenInvocationErrorsForDir(dir, 'Bundle');
+      expect(errors).toEqual([
+        'Bundle: doc.md:1 runs repo-relative scripts/a.ts',
+        'Bundle: doc.md:2 runs repo-relative scripts/b.ts',
+        'Bundle: doc.md:3 runs repo-relative scripts/c.ts',
+        'Bundle: doc.md:4 runs repo-relative scripts/d.ts',
+      ]);
+    });
+  });
 });
 
 describe('bundledTemplateErrors', () => {

@@ -1,6 +1,7 @@
 import { describe, expect, test } from 'bun:test';
 import { spawnSync } from 'node:child_process';
 import * as fs from 'fs';
+import * as os from 'os';
 import * as path from 'path';
 import { readOriginUrl, resolveForgeForRepo } from '../forge-detection.ts';
 import { withTempGitRepo } from '../test-fixtures.ts';
@@ -34,6 +35,76 @@ describe('sandboxGitEnv', () => {
     expect(env.GIT_AUTHOR_NAME).toBe(SANDBOX_GIT_ENV.GIT_AUTHOR_NAME);
     expect(env.GIT_COMMITTER_DATE).toBe(SANDBOX_GIT_ENV.GIT_COMMITTER_DATE);
     expect(env.LC_ALL).toBe('C');
+  });
+
+  test('isolates host git config variables and points GIT_CONFIG_GLOBAL to os.devNull with GIT_CONFIG_NOSYSTEM=1', () => {
+    const env = sandboxGitEnv({
+      PATH: '/usr/bin',
+      GIT_CONFIG_GLOBAL: '/host/.gitconfig',
+      GIT_CONFIG_SYSTEM: '/host/etc/gitconfig',
+      GIT_CONFIG_NOSYSTEM: '0',
+      GIT_CONFIG_PARAMETERS: "'commit.gpgsign=true'",
+      GIT_CONFIG_COUNT: '2',
+      GIT_CONFIG_KEY_0: 'commit.gpgsign',
+      GIT_CONFIG_VALUE_0: 'true',
+      GIT_CONFIG_KEY_1: 'gpg.program',
+      GIT_CONFIG_VALUE_1: '/nonexistent-gpg',
+    });
+    expect(env.GIT_CONFIG_GLOBAL).toBe(os.devNull);
+    expect(env.GIT_CONFIG_NOSYSTEM).toBe('1');
+    expect(env.GIT_CONFIG_SYSTEM).toBeUndefined();
+    expect(env.GIT_CONFIG_PARAMETERS).toBeUndefined();
+    expect(env.GIT_CONFIG_COUNT).toBeUndefined();
+    expect(env.GIT_CONFIG_KEY_0).toBeUndefined();
+    expect(env.GIT_CONFIG_VALUE_0).toBeUndefined();
+    expect(env.GIT_CONFIG_KEY_1).toBeUndefined();
+    expect(env.GIT_CONFIG_VALUE_1).toBeUndefined();
+  });
+});
+
+describe('createSeedCommit', () => {
+  test('ignores host GIT_CONFIG_* commit.gpgsign overrides and produces a deterministic seed commit', async () => {
+    let baselineSha = '';
+    await withTempGitRepo('sandbox-git-seed-clean-', async (repo) => {
+      createSeedCommit(repo);
+      baselineSha = gitOut(repo, ['rev-parse', 'HEAD']);
+    });
+
+    const overrides: Record<string, string> = {
+      GIT_CONFIG_COUNT: '2',
+      GIT_CONFIG_KEY_0: 'commit.gpgsign',
+      GIT_CONFIG_VALUE_0: 'true',
+      GIT_CONFIG_KEY_1: 'gpg.program',
+      GIT_CONFIG_VALUE_1: '/nonexistent-gpg',
+    };
+    const saved = Object.fromEntries(Object.keys(overrides).map((key) => [key, process.env[key]]));
+    Object.assign(process.env, overrides);
+    try {
+      await withTempGitRepo('sandbox-git-seed-host-gpg-', async (repo) => {
+        createSeedCommit(repo);
+        expect(gitOut(repo, ['rev-parse', 'HEAD'])).toBe(baselineSha);
+      });
+    } finally {
+      for (const [key, value] of Object.entries(saved)) {
+        if (value === undefined) delete process.env[key];
+        else process.env[key] = value;
+      }
+    }
+  });
+
+  test('ignores repo-level commit.gpgsign=true and produces the same deterministic seed commit', async () => {
+    let baselineSha = '';
+    await withTempGitRepo('sandbox-git-seed-repo-clean-', async (repo) => {
+      createSeedCommit(repo);
+      baselineSha = gitOut(repo, ['rev-parse', 'HEAD']);
+    });
+
+    await withTempGitRepo('sandbox-git-seed-repo-gpg-', async (repo) => {
+      git(repo, ['config', 'commit.gpgsign', 'true']);
+      git(repo, ['config', 'gpg.program', '/nonexistent-gpg']);
+      createSeedCommit(repo);
+      expect(gitOut(repo, ['rev-parse', 'HEAD'])).toBe(baselineSha);
+    });
   });
 });
 
