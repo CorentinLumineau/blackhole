@@ -4,8 +4,7 @@ import * as path from 'path';
 import { makeTempDir } from './lib/fs.ts';
 import { IS_WINDOWS, prependPath } from './lib/test-fixtures.ts';
 
-// Runs on every OS, Windows included: Git Bash writes a here-string into a pipe before it starts
-// the reader, so an API answer just over the pipe's 65,536 bytes never returns (#3378).
+// Runs on every OS, Windows included; see the pipe note in green-tree-pr-check.sh.
 
 const SCRIPT = path.join(import.meta.dir, '..', '.github', 'actions', 'green-tree', 'green-tree-pr-check.sh');
 const ANSWER_BYTES = 65_621;

@@ -13,7 +13,7 @@
 # Fail-safe: any error or missing input (including a missing gh or jq, e.g. on the self-hosted
 # macmini runner) logs to stderr, writes hit=false, and exits 0, so the caller runs the full job.
 # An API answer reaches jq through a pipe, never a here-string: Git Bash writes a here-string before
-# it starts the reader, so one larger than the pipe buffer never returns.
+# it starts the reader, so one just over the pipe buffer can fail to return.
 set -uo pipefail
 
 emit() {

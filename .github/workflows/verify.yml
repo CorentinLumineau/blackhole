@@ -56,7 +56,7 @@ jobs:
       # level so the job, and the required aggregate, still reports success.
       - name: Check green-tree marker
         id: green
-        # A check that hangs is a miss: `hit` stays empty, so the heavy steps run.
+        # A check that hangs is a miss: `hit` is never `true`, so the heavy steps run.
         timeout-minutes: 3
         continue-on-error: true
         uses: ./.github/actions/green-tree
