@@ -142,6 +142,44 @@ describe('findHeredocDocWrites', () => {
     ].join('\n');
     expect(findHeredocDocWrites(md)).toEqual([2]);
   });
+
+  const fence = (...body: string[]): string => ['```bash', ...body, '```'].join('\n');
+
+  test('a misread opener never hides a later write', () => {
+    const write = ["cat <<'EOF' > documentation/a.md", 'b', 'EOF'];
+    const move = 'mv /tmp/a documentation/a.md';
+    expect(findHeredocDocWrites(fence('# never use cat <<EOF', ...write))).toEqual([3]);
+    expect(findHeredocDocWrites(fence('ls # not cat <<EOF', move))).toEqual([2]);
+    expect(findHeredocDocWrites(fence("cat <<'EOF' > /tmp/a", 'body without its closing delimiter', move))).toEqual([2]);
+  });
+
+  test('two heredocs opened on one continued command: both bodies are skipped, the later move is reported', () => {
+    const md = fence("cat <<'A' > /tmp/a && \\", "cat <<'B' > /tmp/b", '> documentation/x', 'A', '> documentation/y', 'B', 'mv /tmp/a documentation/a.md');
+    expect(findHeredocDocWrites(md)).toEqual([3]);
+  });
+
+  test.each([
+    ['<<"EOF"', 'EOF'],
+    ['<<\\EOF', 'EOF'],
+    ['<<E"O"F', 'EOF'],
+    ['<<EOF.md', 'EOF.md'],
+    ['<<1', '1'],
+    ['<<$TAG', '$TAG'],
+  ])('delimiter form %s: the body is skipped and a write is reported', (opener, end) => {
+    expect(findHeredocDocWrites(fence(`cat ${opener} > /tmp/a`, '> documentation/x', end))).toEqual([]);
+    expect(findHeredocDocWrites(fence(`cat ${opener} > documentation/a.md`, 'b', end))).toEqual([2]);
+    expect(findHeredocDocWrites(fence(`cat ${opener} > /tmp/a`, 'b', end, 'mv /tmp/a documentation/a.md'))).toEqual([2]);
+  });
+
+  test('a here-string into documentation/ is reported', () => {
+    expect(findHeredocDocWrites(fence('cat <<< "$text" > documentation/a.md'))).toEqual([2]);
+  });
+
+  test('CRLF line endings read like LF', () => {
+    const crlf = (md: string): string => md.replaceAll('\n', '\r\n');
+    expect(findHeredocDocWrites(crlf(fence("cat <<'EOF' > /tmp/a", 'b', 'EOF', 'mv /tmp/a documentation/a.md')))).toEqual([2]);
+    expect(findHeredocDocWrites(crlf(fence("cat <<'EOF' > /tmp/a", '> documentation/x', 'EOF')))).toEqual([]);
+  });
 });
 
 describe('prose-heredoc runChecks() live tree', () => {

@@ -6,76 +6,71 @@ import { buildInputModuleDirs, listFiles } from '../lib/check-common.ts';
 // incidental: a fenced code block in `src/agents/*.md` containing a `cat <<` heredoc that
 // writes (directly or via `mv`) into `documentation/` or `.blackhole/staged/` is flagged.
 
-const CAT_HEREDOC = /cat\s*<<(-)?\s*(?:'([^']+)'|"([^"]+)"|\\?([A-Za-z_][\w-]*))/;
+const CAT_HEREDOC = /cat\s*<</g;
+// The shell word after `<<`, with an optional `-`. A here-string (`<<<`) has none.
+const HEREDOC_WORD = /^(-)?[ \t]*((?:'[^']*'|"[^"]*"|\\.|[^\s'"\\;&|<>()])+)/;
 const FLAGGED_REDIRECT = /(>{1,2}|mv\s+\S+\s+)\s*['"]?[^\s'"]*(documentation\/|\.blackhole\/staged\/)/;
+
+type Delimiter = { word: string; stripTabs: boolean };
+
+const heredocDelimiters = (line: string): Delimiter[] =>
+  [...line.matchAll(CAT_HEREDOC)].flatMap((opener) => {
+    const inComment = /(^|\s)#/.test(line.slice(0, opener.index));
+    const word = inComment ? null : HEREDOC_WORD.exec(line.slice(opener.index + opener[0].length));
+    return word ? [{ word: word[2].replace(/['"]|\\(.)/g, '$1'), stripTabs: word[1] === '-' }] : [];
+  });
+
+// The index after the heredoc bodies that start at `from`, one per delimiter. A body without its
+// closing delimiter is not skipped: its lines stay checked, so a misread opener cannot hide a write.
+const afterBodies = (block: string[], from: number, delimiters: Delimiter[]): number => {
+  let next = from;
+  for (const { word, stripTabs } of delimiters) {
+    const end = block.findIndex((l, i) => i >= next && (stripTabs ? l.replace(/^\t+/, '') : l) === word);
+    if (end === -1) return next;
+    next = end + 1;
+  }
+  return next;
+};
+
+const isFence = (line: string): boolean => /^```/.test(line.trim());
 
 // Fence-scoped and redirect-line-scoped, not whole-block substring matching: the word
 // "documentation/" appearing only in heredoc *body* prose (never on a redirect/`mv` line) must
-// never flag. One flag per heredoc, at the `cat <<` line (1-indexed).
+// never flag. One flag per heredoc, at the `cat <<` line, as an index into `block`.
+const findWritesInBlock = (block: string[]): number[] => {
+  const hits: number[] = [];
+  let opener: number | null = null;
+  let delimiters: Delimiter[] = [];
+  for (let i = 0; i < block.length; ) {
+    const line = block[i];
+    if (line.search(CAT_HEREDOC) !== -1) opener = i;
+    delimiters.push(...heredocDelimiters(line));
+    if (opener !== null && FLAGGED_REDIRECT.test(line)) {
+      hits.push(opener);
+      opener = null;
+    }
+    i++;
+    if (/\\\s*$/.test(line)) continue;
+    i = afterBodies(block, i, delimiters);
+    delimiters = [];
+  }
+  return hits;
+};
+
+/** The 1-indexed `cat <<` lines of the fenced heredocs that write into a flagged directory. */
 export const findHeredocDocWrites = (mdContent: string): number[] => {
   const lines = mdContent.split(/\r?\n/);
   const hits: number[] = [];
-  let inFence = false;
-  let fenceIndent = '';
-  let pendingHeredocLine: number | null = null;
-  let heredocDelim: string | null = null;
-  let heredocStripTabs = false;
-  let pendingDelim: string | null = null;
-  let pendingStripTabs = false;
-
-  for (let i = 0; i < lines.length; i++) {
+  for (let open = lines.findIndex(isFence); open !== -1; ) {
+    const close = lines.findIndex((l, i) => i > open && isFence(l));
     // The indent of a fence inside a list item is Markdown's, not part of the shell lines.
-    const line = inFence && lines[i].startsWith(fenceIndent) ? lines[i].slice(fenceIndent.length) : lines[i];
-    if (/^```/.test(line.trim())) {
-      inFence = !inFence;
-      fenceIndent = inFence ? line.slice(0, line.length - line.trimStart().length) : '';
-      if (!inFence) {
-        pendingHeredocLine = null;
-        heredocDelim = null;
-        heredocStripTabs = false;
-        pendingDelim = null;
-        pendingStripTabs = false;
-      }
-      continue;
-    }
-    if (!inFence) continue;
-
-    if (heredocDelim !== null) {
-      const candidate = heredocStripTabs ? line.trim() : line;
-      if (candidate === heredocDelim) {
-        heredocDelim = null;
-        heredocStripTabs = false;
-      }
-      continue;
-    }
-
-    const heredocMatch = CAT_HEREDOC.exec(line);
-    if (heredocMatch) {
-      pendingHeredocLine = i + 1;
-      const delim = heredocMatch[2] ?? heredocMatch[3] ?? heredocMatch[4] ?? null;
-      const stripTabs = heredocMatch[1] === '-';
-      if (delim !== null) {
-        if (/\\\s*$/.test(line)) {
-          pendingDelim = delim;
-          pendingStripTabs = stripTabs;
-        } else {
-          heredocDelim = delim;
-          heredocStripTabs = stripTabs;
-        }
-      }
-    } else if (pendingDelim !== null && !/\\\s*$/.test(line)) {
-      heredocDelim = pendingDelim;
-      heredocStripTabs = pendingStripTabs;
-      pendingDelim = null;
-      pendingStripTabs = false;
-    }
-
-    if (pendingHeredocLine !== null && FLAGGED_REDIRECT.test(line)) {
-      hits.push(pendingHeredocLine);
-      pendingHeredocLine = null;
-    }
+    const indent = /^\s*/.exec(lines[open])![0];
+    const block = lines
+      .slice(open + 1, close === -1 ? undefined : close)
+      .map((l) => (l.startsWith(indent) ? l.slice(indent.length) : l));
+    hits.push(...findWritesInBlock(block).map((i) => open + 2 + i));
+    open = close === -1 ? -1 : lines.findIndex((l, i) => i > close && isFence(l));
   }
-
   return hits;
 };
 
