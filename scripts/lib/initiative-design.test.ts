@@ -37,6 +37,13 @@ describe('candidates', () => {
   ])('%s excludes the entry', (reason, over) => {
     expect(reasonOf(over)).toBe(reason);
   });
+  test('a configured hold label excludes the entry as held, beside the default park label', () => {
+    const issues = queue({ 1: { labels: ['wait'] }, 2: {}, 3: { labels: ['needs-owner'] } });
+    const p = designInitiative(issues, sizing, [], [], [], ['wait']);
+    expect(p.candidates).toEqual([2]);
+    expect(p.excluded).toEqual([{ issue: 1, reason: 'held' }, { issue: 3, reason: 'held' }]);
+    expect(candidatesOf(issues).candidates).toEqual([1, 2]);
+  });
   test('agent:* routing labels remain design candidates while in-progress:* still excludes as claimed', () => {
     const r = candidatesOf(queue({ 1: { labels: ['agent:lane-a'] }, 2: { labels: ['in-progress:lane-a'] } }));
     expect(r).toEqual({ candidates: [1], excluded: [{ issue: 2, reason: 'claimed' }] });

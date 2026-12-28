@@ -2,7 +2,7 @@ import { describe, expect, test } from 'bun:test';
 import { readFileSync } from 'node:fs';
 import { formatDashboard } from './dashboard.ts';
 import { buildStatusReport } from './report.ts';
-import { classifyBlocked, classPreview, foreignLaneLabel, groupBlockedRows, ownerGateHoldLabelOf, waitReason } from './blocked-classes.ts';
+import { classifyBlocked, classPreview, foreignLaneLabel, groupBlockedRows, ownerHoldLabelsOf, waitReason } from './blocked-classes.ts';
 import type { QueueIssue, QueueJson } from './types.ts';
 
 const blocked = (title: string, notes: string, extra: Partial<QueueIssue> = {}): QueueIssue => ({
@@ -173,20 +173,28 @@ describe('single-source classifier (V-DRY)', () => {
   });
 });
 
-describe('ownerGateHoldLabelOf', () => {
-  test('holds a ready entry only by a configured pending_label, never by the default park label', () => {
-    expect(ownerGateHoldLabelOf({})).toBeNull();
-    expect(ownerGateHoldLabelOf({ decisions: {} })).toBeNull();
-    expect(ownerGateHoldLabelOf({ decisions: { owner_gate: { pending_label: 'gate:pending', approved_label: 'a' } } })).toBe('gate:pending');
+describe('ownerHoldLabelsOf', () => {
+  const block = (owner_gate: unknown) => ({ decisions: { owner_gate } });
+
+  test('is the configured pending_label then hold_labels, trimmed and without repeats', () => {
+    expect(ownerHoldLabelsOf(block({ pending_label: ' gate:pending ', approved_label: 'a' }))).toEqual(['gate:pending']);
+    expect(ownerHoldLabelsOf(block({ pending_label: 'gate:pending', hold_labels: [' wait ', 'gate:pending'] }))).toEqual(['gate:pending', 'wait']);
+    expect(ownerHoldLabelsOf(block({ hold_labels: ['wait'] }))).toEqual(['wait']);
   });
 
-  test('an owner_gate block without a configured pending_label holds nothing', () => {
-    expect(ownerGateHoldLabelOf({ decisions: { owner_gate: null } })).toBeNull();
-    expect(ownerGateHoldLabelOf({ decisions: { owner_gate: {} } })).toBeNull();
-    expect(ownerGateHoldLabelOf({ decisions: { owner_gate: { approved_label: 'a' } } })).toBeNull();
-    expect(ownerGateHoldLabelOf({ decisions: { owner_gate: { pending_label: '  ' } } })).toBeNull();
-    expect(ownerGateHoldLabelOf({ decisions: { owner_gate: { pending_label: 'x' } } })).toBe('x');
+  test('holds nothing without a configured label, the default park label included', () => {
+    for (const config of [{}, { decisions: {} }, block(null), block({}), block({ approved_label: 'a' }), block({ pending_label: '  ' })]) {
+      expect(ownerHoldLabelsOf(config)).toEqual([]);
+    }
+    expect(ownerHoldLabelsOf(block({ hold_labels: 'wait' }))).toEqual([]);
+    expect(ownerHoldLabelsOf(block({ hold_labels: ['', 3, 'wait'] }))).toEqual(['wait']);
   });
+});
+
+test('a blocked entry waits on the owner under any label of a list', () => {
+  const entry = blocked('t', '', { labels: ['wait'] });
+  expect(waitReason(entry, {}, ['gate:pending', 'wait'])).toEqual({ waitsOn: 'wait', owner: true });
+  expect(waitReason(entry, {}, []).owner).toBe(false);
 });
 
 test('#2956 an unread dependency outside the queue is a dependency wait, a landed one is not', () => {

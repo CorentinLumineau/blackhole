@@ -496,7 +496,7 @@ An initiative milestone is claimed once, at its plan start (`phase-plan.md` § I
 `bun run "${BLACKHOLE_PLUGIN_ROOT:-${CLAUDE_PLUGIN_ROOT:?blackhole plugin root unset, see blackhole#1269}}"/scripts/initiative-claim.ts --initiative <id> --milestone <M> --campaign-dir .blackhole [--lane <name>]`, which
 wins the claim refs of every issue nobody else holds in one write and labels them `in-progress:<lane>` under the host lane (`--lane`, `catchup.lane`, or `claude` by default); it
 replaces the per-issue claim of § Lane claim and release for those issues. Dispatch the plan, implement and review steps
-only for issues the output lists as `claimed`; one under `unaccepted` waits for the owner and stays in the milestone. Release with
+only for issues the output lists as `claimed`; one under `unaccepted` (not yet accepted) or `held` (an owner note or a hold label, `config-template.md` § `decisions.owner_gate`) waits for the owner, has no claim and stays in the milestone. Release with
 `bun run "${BLACKHOLE_PLUGIN_ROOT:-${CLAUDE_PLUGIN_ROOT:?blackhole plugin root unset, see blackhole#1269}}"/scripts/initiative-claim.ts --initiative <id> --milestone <M> --release --campaign-dir .blackhole [--lane <name>]`
 when the milestone's PR merges or the milestone is abandoned. It also sets the milestone back to `pending` (or to its end
 status when no issue is left) and clears the claim fields of its issues. An issue it lists under `kept` has a worker or an

@@ -6,7 +6,7 @@ import { auditKey, isAuditIssue, issueMatchesScope, openAuditIssue, type Campaig
 import type { ForgeIssue, ForgePr } from './forge-adapter/types.ts';
 import { parseFoldMarker, type PrLanding } from './forge-adapter/pr-landing.ts';
 import { reviewOf } from './campaign-status/pr-signals.ts';
-import { BEING_RESOLVED, MERGE_ORDER_CYCLE_WAIT, foreignLaneLabel, isOwnLaneBranch, ownerGateHoldLabelOf, waitReason } from './campaign-status/blocked-classes.ts';
+import { BEING_RESOLVED, MERGE_ORDER_CYCLE_WAIT, foreignLaneLabel, isOwnLaneBranch, ownerHoldLabelsOf, waitReason } from './campaign-status/blocked-classes.ts';
 import { closedIssues } from './campaign-status/merged.ts';
 import { latestClosingPrActivity } from './forge-adapter/claim.ts';
 import { STALE_PR_HOURS, supersededBy } from './pr-state.ts';
@@ -704,7 +704,7 @@ export function syncQueue(input: SyncInput): SyncResult {
       }
       if (facts.state === 'closed-unmerged') {
         const { pr_facts: _dropped, dispatch: _stamp, ...rest } = withoutPrReview(entry);
-        const gated = entry.status === 'blocked' && waitReason({ ...entry, notes: rest.notes }, issues, ownerGateHoldLabelOf(input.config)).owner;
+        const gated = entry.status === 'blocked' && waitReason({ ...entry, notes: rest.notes }, issues, ownerHoldLabelsOf(input.config)).owner;
         // A closed PR answers no owner question: an entry waiting on one stays parked until its decision releases it.
         if (gated || input.blockedRecheck?.pendingBlocks.has(key)) {
           current = { ...rest, pr: null, status: 'blocked', phase: 'handle', notes: gated ? rest.notes : PARK_REASON };

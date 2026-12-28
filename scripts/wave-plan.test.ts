@@ -31,6 +31,12 @@ const light = { issues: { '1': { status: 'ready', pareto: p(8, 5) }, '2': { stat
 const heavy = { issues: { '1': { status: 'ready', phase: 'implement', pareto: p(8, 5), route: { task_type: 'feature' } } } };
 
 describe('wave-plan plan', () => {
+  test('holds a ready issue under a label of decisions.owner_gate.hold_labels', () => {
+    const queue = { issues: { '1': { status: 'ready', pareto: p(8, 5), labels: ['wait'] } } };
+    const r = run('plan', '--campaign-dir', campaign(queue, { repo: 'o/a', docs_governance: { enabled: false }, decisions: { owner_gate: { hold_labels: ['wait'] } } }), ...GATES);
+    expect(JSON.parse(r.out)).toMatchObject({ units: [], held: [{ id: 'o/a#1', reason: 'owner' }] });
+  });
+
   test('a heavy candidate without --resource exits 2 naming the flag, printing no plan', () => {
     const r = run('plan', '--campaign-dir', campaign(heavy), '--pace', GATES[1], '--usage', GATES[3]);
     expect(r.code).toBe(2);

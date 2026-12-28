@@ -109,7 +109,7 @@ When the wave plan offers the issue as a member of a milestone unit (`wave-plan.
 entry gains `initiative` and `milestone_id` only from the claim itself), the first issue of its milestone to
 enter this phase runs `bun run "${BLACKHOLE_PLUGIN_ROOT:-.agents/skills/blackhole}"/scripts/initiative-claim.ts --initiative <id> --milestone <M> --campaign-dir .blackhole`
 before the planner spawns. Exit 1 (milestone not eligible, forge or `ls-remote` failure) parks nothing: retry next turn.
-An issue the output lists under `dropped` leaves the milestone; plan the `claimed` ones. Hand the planner each
+An issue the output lists under `dropped` leaves the milestone; one under `unaccepted` or `held` waits for the owner and stays in it; plan the `claimed` ones. Hand the planner each
 claimed issue's `reuse` entry (existing plan, design note, staged manifest) and have it extend those instead of
 starting over. When the output carries a `brief` (the initiative's goals and not-goals), end every planner,
 implementer and reviewer prompt of each claimed issue with it, unchanged: fix rounds, re-reviews and members planned

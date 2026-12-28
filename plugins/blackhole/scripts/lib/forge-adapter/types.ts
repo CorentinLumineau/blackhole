@@ -218,7 +218,7 @@ export interface ForgeDependencies {
  * One claim of an issue for a lane (ADR-054 C4). `HELD`: another lane holds a live claim (`held_by`).
  * `RECLAIMED`: a stale claim was taken over. `CLOSED`: the issue is closed, nothing was written.
  * `CLEAR`: a probe-only call found nothing holding the issue and wrote nothing.
- * `held_by` is one token: a lane, `open-pr`, or `branch:<ref>`.
+ * `held_by` is one token: a lane, `open-pr`, `branch:<ref>`, or `label:<name>`.
  */
 export interface ClaimResult {
   verdict: 'CLAIMED' | 'ALREADY-OWN' | 'RECLAIMED' | 'HELD' | 'CLOSED' | 'CLEAR';
@@ -252,6 +252,8 @@ export interface ClaimGuard {
   ownLanes?: readonly string[];
   /** Lanes whose claim ref on this issue ended: their `in-progress:*` label is a leftover, whatever its age. */
   lapsedLanes?: readonly string[];
+  /** Labels under which the issue waits for the owner (`ownerHoldLabelsOf`): one on the issue holds it as `label:<name>`, with nothing written. */
+  holdLabels?: readonly string[];
   /** `trusted_authors` of the campaign (`readTrustedAuthors`): an open fork PR of a listed author holds the issue like a member's. */
   trusted?: ReadonlySet<string>;
 }

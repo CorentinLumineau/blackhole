@@ -19,6 +19,7 @@ import type { QueueJson } from './lib/campaign-status/types.ts';
 import { installStateFile, staleTrackedStateReason } from './lib/state-write-guard.ts';
 import { claimHolder, gitClaimStore, type ClaimStore, type ClaimTip } from './lib/claim-ref.ts';
 import { claimView, tendClaims } from './lib/claim-sync.ts';
+import { ownerHoldLabelsOf } from './lib/campaign-status/blocked-classes.ts';
 import { resolveInitiativeLane } from './lib/initiative-claim.ts';
 import { readLaneConfig } from './lib/lane.ts';
 import { repairOrphans, settleInitiatives, type Orphan, type RepairView, type SettleResult } from './lib/lifecycle-repair.ts';
@@ -474,7 +475,7 @@ export async function runForgeSync(
     const { paused } = rules;
     const holds = openPrs && prHolds({ ...synced.queue, initiatives: rules.initiatives }, readDecisions(campaignDir, true), openPrs, config, { loops, lane });
     const { initiatives: drained, drains } = holds ? settleDrains(rules.initiatives, { open: openPrs, ...holds, now, lane }, synced.queue.issues) : { ...rules, drains: [] };
-    const { initiatives, ...settled } = settleInitiatives(drained, synced.queue.issues, (id) => loops.some((l) => l.manifest.initiative.id === id));
+    const { initiatives, ...settled } = settleInitiatives(drained, synced.queue.issues, (id) => loops.some((l) => l.manifest.initiative.id === id), ownerHoldLabelsOf(config));
     const members = initiativeMembers(synced.queue.issues, initiatives, loops);
     const openOf = (id: string): number[] => Object.entries(synced.queue.issues).flatMap(([n, e]) => (members.get(n) === id && !DONE_STATUSES.includes(e.status ?? '') ? [Number(n)] : []));
     return { ...synced, queue: { ...synced.queue, initiatives }, ...(paused.length ? { paused: paused.map((id) => ({ id, issues: openOf(id) })) } : {}), ...(drains.length ? { drains } : {}), ...(Object.values(settled).some((l) => l.length) ? { settled } : {}) };

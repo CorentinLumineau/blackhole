@@ -1,7 +1,7 @@
 import * as fs from 'fs';
 import * as path from 'path';
 import { flagValues, parseFlags, unknownFlagKeys } from './lib/argv-flags.ts';
-import { ownerGateHoldLabelOf } from './lib/campaign-status/blocked-classes.ts';
+import { ownerHoldLabelsOf } from './lib/campaign-status/blocked-classes.ts';
 import type { QueueIssue, QueueJson } from './lib/campaign-status/types.ts';
 import { readDecisions, writeJsonAtomic } from './lib/campaign-status/record.ts';
 import { answeredPrHolds, withAnsweredHolds } from './lib/owner-hold.ts';
@@ -237,7 +237,7 @@ async function loadInput(argv: string[], flags: ReturnType<typeof parseFlags>, n
       ...(peer.otherHolders.length ? { otherHolders: peer.otherHolders } : {}),
       userQueueOrder: queue.user_queue_order ?? [],
       hotFiles: config.wave_scheduling?.hot_files_max_one_per_wave ?? [],
-      ownerGateLabel: ownerGateHoldLabelOf(config),
+      ownerGateLabel: ownerHoldLabelsOf(config),
       openPrCap: openPrCapOf(config),
       heldPrs: Object.values(issues).flatMap(({ pr, pr_facts }) => (typeof pr === 'number' && pr_facts?.draft === true && isHeld(pr) ? [pr] : [])),
       ...(config.default_touch_paths ? { defaultTouchPaths: config.default_touch_paths } : {}),

@@ -43,6 +43,15 @@ describe('initiative-design CLI', () => {
     });
   });
 
+  test('proposes the free issue and lists the one under a configured hold label as held', () => {
+    withQueue({ '1': ready({ epic_parent: 5, labels: ['wait'] }), '2': ready({ epic_parent: 5 }) }, (dir) => {
+      fs.writeFileSync(path.join(dir, 'config.json'), JSON.stringify({ decisions: { owner_gate: { hold_labels: ['wait'] } } }));
+      const out = JSON.parse(run(['--campaign-dir', dir]).out);
+      expect(out.milestones.map((m: { issues: number[] }) => m.issues)).toEqual([[2]]);
+      expect(out.excluded).toEqual([{ issue: 1, reason: 'held' }]);
+    });
+  });
+
   test('an empty candidate set prints no milestones and exits 0', () => {
     withQueue({ '1': { status: 'merged' } }, (dir) => {
       const r = run(['--campaign-dir', dir]);

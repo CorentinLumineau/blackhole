@@ -42,21 +42,22 @@ export function withoutEndedDrainClaims(queue: QueueJson): Issues {
   return Object.fromEntries(Object.entries(queue.issues ?? {}).map(([n, entry]) => [n, isOver(entry) ? free(entry) : entry]));
 }
 
-function exclusionOf(issue: QueueIssue): ExcludeReason | null {
+function exclusionOf(issue: QueueIssue, holdLabels: readonly string[]): ExcludeReason | null {
   if (issue.initiative !== undefined || issue.milestone_id !== undefined) return 'has-initiative';
   if (typeof issue.pr === 'number') return 'has-pr';
   if (issue.dispatch || issue.park_kind || (issue.labels ?? []).some((l) => l.startsWith(LANE_LABEL_PREFIX))) return 'claimed';
-  if (drainStep(issue) !== null || readyHold(issue) !== null) return 'held';
+  // The design also leaves out a parked issue (`readyHold`'s default label).
+  if (drainStep(issue) !== null || readyHold(issue) !== null || readyHold(issue, holdLabels) !== null) return 'held';
   return null;
 }
 
 /** The `ready` entries free to cluster, and each other `ready` entry with its reason; an unmet dependency repeats until stable. */
-export function candidatesOf(issues: Issues, kept: ReadonlySet<number> = new Set()): { candidates: number[]; excluded: Exclusion[] } {
+export function candidatesOf(issues: Issues, kept: ReadonlySet<number> = new Set(), holdLabels: readonly string[] = []): { candidates: number[]; excluded: Exclusion[] } {
   const excluded: Exclusion[] = [];
   const open = new Set<number>();
   for (const [key, issue] of Object.entries(issues)) {
     if (issue.status !== 'ready') continue;
-    const reason = kept.has(Number(key)) && issue.initiative === undefined ? 'started-milestone' : exclusionOf(issue);
+    const reason = kept.has(Number(key)) && issue.initiative === undefined ? 'started-milestone' : exclusionOf(issue, holdLabels);
     if (reason) excluded.push({ issue: Number(key), reason });
     else open.add(Number(key));
   }
@@ -121,10 +122,10 @@ function cluster(issues: Issues, candidates: number[], sizing: PrSizing, default
 }
 
 /** Cluster, check and order the initiative-less `ready` issues; see ADR-085 § Design step for the rules. `existing` is the target initiative's milestones: a started one keeps its issues and its id, and new ids continue after the highest started one, since a pending one is re-designed and its id reused. Every proposed milestone also depends on `drains`, the open drain milestones of the target initiative. */
-export function designInitiative(issues: Issues, sizing: PrSizing, existing: InitiativeMilestone[] = [], drains: string[] = [], defaultTouchPaths: readonly string[] = []): InitiativeProposal {
+export function designInitiative(issues: Issues, sizing: PrSizing, existing: InitiativeMilestone[] = [], drains: string[] = [], defaultTouchPaths: readonly string[] = [], holdLabels: readonly string[] = []): InitiativeProposal {
   const started = existing.filter((m) => isStarted(m, issues));
   const kept = new Set(started.flatMap(reservedIssues));
-  const { candidates, excluded } = candidatesOf(issues, kept);
+  const { candidates, excluded } = candidatesOf(issues, kept, holdLabels);
   const groups = cluster(issues, candidates, sizing, defaultTouchPaths).map((g) => ({ ...g, members: [...g.members].sort(byNumber) }));
   const scored = groups.map((g) => {
     const stored = g.members.map((n) => issues[String(n)].pareto);
