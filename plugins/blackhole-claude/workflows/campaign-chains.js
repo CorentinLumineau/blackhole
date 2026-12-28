@@ -9,6 +9,7 @@ export const meta = {
   ],
 }
 
+// Assembled from workflows/src/campaign-chains/ by `bun run build`: edit a part there, never the assembled workflows/campaign-chains.js.
 // Invoked with args {mode: 'decide' | 'dispatch', campaignDir, pluginRoot, agentPrefix?, issues: [{issue, route, depends_on?, milestone?, brief?}]}.
 // `milestone` ({initiative, milestone, members}) marks the lead of a claimed initiative milestone (ADR-085): the
 // lead is the only entry for its milestone, because one chain plans and ships every member in one pull request.
@@ -305,29 +306,42 @@ const guarded = (chain) => async (it) => {
 /** The issues one entry plans and ships: every member of its milestone, or itself. */
 const membersOf = (it) => (it.milestone ? it.milestone.members : [it.issue])
 
-const validate = (input) => {
+const nonEmpty = (v) => typeof v === 'string' && v !== ''
+
+const argsProblem = (input) => {
   if (!input || typeof input !== 'object') return 'args must be an object'
   if (input.mode !== 'decide' && input.mode !== 'dispatch') return 'mode must be decide or dispatch'
-  if (typeof input.campaignDir !== 'string' || input.campaignDir === '') return 'campaignDir is required'
-  if (typeof input.pluginRoot !== 'string' || input.pluginRoot === '') return 'pluginRoot is required'
+  if (!nonEmpty(input.campaignDir)) return 'campaignDir is required'
+  if (!nonEmpty(input.pluginRoot)) return 'pluginRoot is required'
   if (!Array.isArray(input.issues)) return 'issues must be an array'
   if (input.agentPrefix !== undefined && typeof input.agentPrefix !== 'string') return 'agentPrefix must be a string'
-  const bad = input.issues.find((it) => !it || !Number.isInteger(it.issue) || it.issue < 1)
+  return null
+}
+
+const issuesProblem = (entries) => {
+  const bad = entries.find((it) => !it || !Number.isInteger(it.issue) || it.issue < 1)
   if (bad !== undefined) return 'every issue needs a positive integer issue number'
-  const nonEmpty = (v) => typeof v === 'string' && v !== ''
-  if (!input.issues.every((it) => it.brief === undefined || nonEmpty(it.brief))) return 'brief must be a non-empty string'
-  if (!input.issues.every((it) => it.design_approved === undefined || typeof it.design_approved === 'boolean')) return 'design_approved must be a boolean'
-  const led = input.issues.filter((it) => it.milestone !== undefined)
-  const wellFormed = ({ issue, milestone: m }) =>
-    m && nonEmpty(m.initiative) && nonEmpty(m.milestone) && Array.isArray(m.members) && m.members.every((n) => Number.isInteger(n) && n > 0) && m.members.includes(issue)
-  if (!led.every(wellFormed)) return 'milestone must be {initiative, milestone, members}: two non-empty strings and the issue numbers of the unit, the lead included'
+  if (!entries.every((it) => it.brief === undefined || nonEmpty(it.brief))) return 'brief must be a non-empty string'
+  if (!entries.every((it) => it.design_approved === undefined || typeof it.design_approved === 'boolean')) return 'design_approved must be a boolean'
+  return null
+}
+
+const wellFormedMilestone = ({ issue, milestone: m }) =>
+  m && nonEmpty(m.initiative) && nonEmpty(m.milestone) && Array.isArray(m.members) && m.members.every((n) => Number.isInteger(n) && n > 0) && m.members.includes(issue)
+
+const milestonesProblem = (entries) => {
+  const led = entries.filter((it) => it.milestone !== undefined)
+  if (!led.every(wellFormedMilestone)) return 'milestone must be {initiative, milestone, members}: two non-empty strings and the issue numbers of the unit, the lead included'
   const units = led.map((it) => JSON.stringify([it.milestone.initiative, it.milestone.milestone]))
   if (new Set(units).size !== units.length) return 'a milestone has one entry: its lead'
-  const covered = input.issues.flatMap(membersOf)
+  const covered = entries.flatMap(membersOf)
   const doubled = covered.find((n, i) => covered.indexOf(n) !== i)
   if (doubled !== undefined) return `issue #${doubled} is named twice: pass a milestone member through its lead only`
   return null
 }
+
+// The first broken rule is the answer, and each group may rely on what the group before it checked.
+const validate = (input) => argsProblem(input) || issuesProblem(input.issues) || milestonesProblem(input.issues)
 
 const problem = validate(args)
 if (problem) return invalid(problem)
@@ -521,6 +535,30 @@ const aggregatePrompt = (it, paths, critics) =>
   `Then run \`${bun('design-aggregate.ts')} --input-file ${paths.input} --repo-root ${repoRoot}\`, save its stdout to ${paths.verdict}, ` +
   'and return that JSON (`status`, `winner`, `reasons`, `scorer_results`, `detail`) exactly as the script printed it.'
 
+const hasStatus = (result, statuses) => Boolean(result) && statuses.includes(result.status)
+
+const scoresProblem = (critics) => {
+  const unscored = critics.findIndex((c) => !c || typeof c.per_option_scores !== 'object' || c.per_option_scores === null || !Array.isArray(c.findings))
+  return unscored === -1 ? null : `design critic ${'ab'[unscored]} returned no scores`
+}
+
+const aggregateProblem = (verdict) => {
+  if (!hasStatus(verdict, ['ready', 'blocked'])) return 'design aggregate returned no verdict'
+  if (Array.isArray(verdict.reasons) && verdict.reasons.includes('malformed-input')) return `design aggregate refused its input: ${verdict.detail || 'malformed-input'}`
+  return null
+}
+
+// `status` is what the orchestrator acts on: ready only once the promote staged the design. `aggregate_status` is the script's raw verdict.
+const blockedVerdict = (verdict) => ({
+  status: 'blocked', aggregate_status: verdict.status, winner: verdict.winner ?? null, reasons: verdict.reasons, scorer_results: verdict.scorer_results ?? [],
+})
+
+const afterPromote = (design_verdict, promoted) => {
+  if (promoted.status === 'complete') return { ...design_verdict, status: 'ready' }
+  const checks = failingChecksOf(promoted)
+  return checks.length > 0 ? { ...design_verdict, reasons: [...design_verdict.reasons, ...checks] } : design_verdict
+}
+
 // design-aggregate.ts reads exactly two critics, so the workflow owns the fan-out: a planner cannot spawn them.
 const designOne = async (it, route, routed, source) => {
   const paths = designPaths(it)
@@ -530,31 +568,25 @@ const designOne = async (it, route, routed, source) => {
       briefOf(it),
     { agentType: role('planner'), model: 'opus', label: `design draft #${it.issue}`, phase: 'Decide', schema: PLANNER_SCHEMA },
   ))
-  if (!draft || (draft.status !== 'complete' && draft.status !== 'blocked')) return plannerFailed(it, 'planner (design)', draft)
+  if (!hasStatus(draft, ['complete', 'blocked'])) return plannerFailed(it, 'planner (design)', draft)
   const critics = await parallel(['a', 'b'].map((side) => () =>
     agent(criticPrompt(it, paths), { agentType: role('planner'), model: 'opus', label: `design critic ${side} #${it.issue}`, phase: 'Decide', schema: CRITIC_SCHEMA }),
   ))
-  const unscored = critics.findIndex((c) => !c || typeof c.per_option_scores !== 'object' || c.per_option_scores === null || !Array.isArray(c.findings))
-  if (unscored !== -1) return failed(it, `design critic ${'ab'[unscored]} returned no scores`)
+  const unscored = scoresProblem(critics)
+  if (unscored) return failed(it, unscored)
   const verdict = await agent(aggregatePrompt(it, paths, critics), {
     agentType: 'general-purpose', model: 'haiku', label: `design aggregate #${it.issue}`, phase: 'Decide', schema: AGGREGATE_SCHEMA,
   })
-  if (!verdict || (verdict.status !== 'ready' && verdict.status !== 'blocked')) return failed(it, 'design aggregate returned no verdict')
-  if (Array.isArray(verdict.reasons) && verdict.reasons.includes('malformed-input')) return failed(it, `design aggregate refused its input: ${verdict.detail || 'malformed-input'}`)
-  // `status` is what the orchestrator acts on: ready only once the promote staged the design. `aggregate_status` is the script's raw verdict.
-  const design_verdict = { status: 'blocked', aggregate_status: verdict.status, winner: verdict.winner ?? null, reasons: verdict.reasons, scorer_results: verdict.scorer_results ?? [] }
+  const refused = aggregateProblem(verdict)
+  if (refused) return failed(it, refused)
+  let design_verdict = blockedVerdict(verdict)
   if (verdict.status === 'ready') {
     const promoted = unwrapStatus(await agent(
       `Promote the design for ${context(it)} with planner track design. design_stage: promote. The verdict is in ${paths.verdict}; do not re-run design-aggregate.ts. Stage the ADR, its INDEX row and the manifest entries per the verdict.${briefOf(it)}`,
       { agentType: role('planner'), model: 'opus', label: `design promote #${it.issue}`, phase: 'Decide', schema: PLANNER_SCHEMA },
     ))
-    if (!promoted || (promoted.status !== 'complete' && promoted.status !== 'blocked')) return plannerFailed(it, 'planner (design promote)', promoted)
-    if (promoted.status === 'complete') {
-      design_verdict.status = 'ready'
-    } else {
-      const checks = failingChecksOf(promoted)
-      if (checks.length > 0) design_verdict.reasons = [...design_verdict.reasons, ...checks]
-    }
+    if (!hasStatus(promoted, ['complete', 'blocked'])) return plannerFailed(it, 'planner (design promote)', promoted)
+    design_verdict = afterPromote(design_verdict, promoted)
   }
   return { issue: it.issue, outcome: 'design-concept', route, design_verdict, ...withRouter(routed) }
 }

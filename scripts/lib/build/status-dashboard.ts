@@ -26,10 +26,11 @@ const indentBlock = (text: string, prefix = '  '): string =>
     .map((line) => (line.length > 0 ? `${prefix}${line}` : ''))
     .join('\n');
 
-const readPart = (srcDir: string, file: string): string => {
+/** Text of one authoring part, with LF line ends and without trailing blank space; `caller` opens the error for a missing part. */
+export const readPart = (srcDir: string, file: string, caller = 'assembleStatusDashboard'): string => {
   const abs = path.join(srcDir, file);
   if (!fs.existsSync(abs)) {
-    throw new Error(`assembleStatusDashboard: missing source part ${abs}`);
+    throw new Error(`${caller}: missing source part ${abs}`);
   }
   return fs.readFileSync(abs, 'utf-8').replace(/\r\n/g, '\n').trimEnd();
 };

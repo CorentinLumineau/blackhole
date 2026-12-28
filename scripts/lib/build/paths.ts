@@ -127,6 +127,9 @@ export const CLAUDE_NATIVE_GENERATED_DIRS = claudeNativeGeneratedDirs(listStanda
 /** Root file the build writes and removes outside any tree directory. */
 const ROOT_GENERATED_FILE = 'SKILL.md';
 
+/** Assembled from `workflows/src/campaign-chains/` (`syncCampaignChains`); its shipped copies lie in the trees above. */
+const ASSEMBLED_WORKFLOW_FILE = 'workflows/campaign-chains.js';
+
 /**
  * Every path the build regenerates, derived from `COMMITTED_TARGET_TREES` so no second list exists:
  * a trailing `/` is a directory prefix, anything else an exact file. The claude-native tree is
@@ -137,6 +140,7 @@ export const generatedBuildPaths = (standaloneNames: readonly string[]): readonl
     t.id === 'claude-native' ? claudeNativeGeneratedDirs(standaloneNames).map((d) => `${d}/`) : t.paths,
   ),
   ROOT_GENERATED_FILE,
+  ASSEMBLED_WORKFLOW_FILE,
 ];
 
 export const GENERATED_BUILD_PATHS: readonly string[] = generatedBuildPaths(listStandaloneSkillNames());

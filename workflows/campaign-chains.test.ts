@@ -148,6 +148,39 @@ describe('argument contract', () => {
     expect(typeof result.error).toBe('string');
     expect(calls).toHaveLength(0);
   });
+
+  // The rules run in this order and the first broken one is named; the rows after a text break a later rule too.
+  const decide = (over: Record<string, unknown>) => ({ mode: 'decide', ...BASE, issues: [], ...over });
+  const led = (issue: number, milestone: string, members: number[]) => ({ issue, milestone: { initiative: 'a', milestone, members } });
+  const SHAPE = 'milestone must be {initiative, milestone, members}: two non-empty strings and the issue numbers of the unit, the lead included';
+  test.each([
+    ['args must be an object', undefined],
+    ['args must be an object', 'decide'],
+    ['mode must be decide or dispatch', { ...BASE, issues: [] }],
+    ['mode must be decide or dispatch', { mode: 'bogus' }],
+    ['campaignDir is required', decide({ campaignDir: '' })],
+    ['campaignDir is required', { mode: 'decide' }],
+    ['pluginRoot is required', decide({ pluginRoot: 7 })],
+    ['pluginRoot is required', decide({ pluginRoot: '', issues: 'x' })],
+    ['issues must be an array', decide({ issues: 'x' })],
+    ['issues must be an array', decide({ issues: null, agentPrefix: 7 })],
+    ['agentPrefix must be a string', decide({ agentPrefix: null })],
+    ['agentPrefix must be a string', decide({ agentPrefix: 7, issues: [null] })],
+    ['every issue needs a positive integer issue number', decide({ issues: [{ issue: 5 }, null] })],
+    ['every issue needs a positive integer issue number', decide({ issues: [{ issue: 5, brief: '' }, { issue: 0 }] })],
+    ['brief must be a non-empty string', decide({ issues: [{ issue: 5, brief: '' }] })],
+    ['brief must be a non-empty string', decide({ issues: [{ issue: 5, design_approved: 'yes' }, { issue: 6, brief: 7 }] })],
+    ['design_approved must be a boolean', decide({ issues: [{ issue: 5, design_approved: null }] })],
+    ['design_approved must be a boolean', decide({ issues: [{ issue: 5, milestone: null }, { issue: 6, design_approved: 'yes' }] })],
+    [SHAPE, decide({ issues: [{ issue: 5, milestone: null }] })],
+    [SHAPE, decide({ issues: [led(5, 'M1', [5]), led(6, 'M1', [5])] })],
+    [SHAPE, decide({ issues: [led(5, 'M1', [5, 0])] })],
+    ['a milestone has one entry: its lead', decide({ issues: [led(5, 'M1', [5]), led(6, 'M1', [6])] })],
+    ['a milestone has one entry: its lead', decide({ issues: [led(5, 'M1', [5, 6]), led(6, 'M1', [6])] })],
+    ['issue #6 is named twice: pass a milestone member through its lead only', decide({ issues: [led(5, 'M1', [5, 6]), { issue: 6 }] })],
+  ])('each refused argument names the first rule it breaks: %s, %j', async (error, args) => {
+    expect((await run(args)).result).toEqual({ error });
+  });
 });
 
 describe('decide mode', () => {
@@ -985,6 +1018,31 @@ describe('design-track fan-out', () => {
     expect(result.outcomes[0].outcome).toBe('design-concept');
     expect(result.outcomes[0].design_verdict.status).toBe('blocked');
     expect(result.outcomes[0].design_verdict.aggregate_status).toBe('ready');
+  });
+
+  test.each([
+    ['design critic a returned no scores', 'design critic a', null],
+    ['design critic a returned no scores', 'design critic', { findings: [] }],
+    ['design critic b returned no scores', 'design critic b', { ...CRITIC, per_option_scores: null }],
+    ['design critic b returned no scores', 'design critic b', { ...CRITIC, findings: 'none' }],
+    ['design aggregate returned no verdict', 'design aggregate', null],
+    ['design aggregate returned no verdict', 'design aggregate', { status: 'done', reasons: ['malformed-input'] }],
+    ['design aggregate refused its input: no weights', 'design aggregate', { ...BLOCKED, reasons: ['malformed-input'], detail: 'no weights' }],
+    ['design aggregate refused its input: malformed-input', 'design aggregate', { ...BLOCKED, reasons: ['malformed-input'] }],
+    ['planner (design promote) returned nothing', 'design promote', null],
+  ])('each design step that fails names itself: %s', async (reason, step, ret) => {
+    const { result } = await decide((p, o) => (String(o.label).startsWith(step) ? ret : complete()(p, o)));
+    expect(result.outcomes[0]).toEqual({ issue: 6, outcome: 'error', reason });
+  });
+
+  test.each([
+    ['blocked by the aggregate', BLOCKED, null, { status: 'blocked', aggregate_status: 'blocked', winner: null, reasons: ['disagreement'], scorer_results: [] }],
+    ['promoted', READY, { status: 'complete' }, { status: 'ready', aggregate_status: 'ready', winner: 'A', reasons: [], scorer_results: READY.scorer_results }],
+    ['blocked by the promote', READY, { status: 'blocked', failing_checks: ['x'] }, { status: 'blocked', aggregate_status: 'ready', winner: 'A', reasons: ['x'], scorer_results: READY.scorer_results }],
+    ['ready with neither winner nor scorers', { status: 'ready', reasons: [] }, { status: 'complete' }, { status: 'ready', aggregate_status: 'ready', winner: null, reasons: [], scorer_results: [] }],
+  ])('the whole design verdict, its keys in order: %s', async (_n, verdict, promote, expected) => {
+    const { result } = await decide((p, o) => (String(o.label).startsWith('design promote') ? promote : complete(verdict)(p, o)));
+    expect(JSON.stringify(result.outcomes[0].design_verdict)).toBe(JSON.stringify(expected));
   });
 
   test('a critic note holding the closing tag cannot close the quarantine block', async () => {
