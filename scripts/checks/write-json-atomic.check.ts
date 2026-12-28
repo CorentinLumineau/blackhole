@@ -2,7 +2,7 @@ import * as fs from 'fs';
 import * as path from 'path';
 import { root, type CheckResult } from './check-utils.ts';
 import { walkFilesAbs } from '../lib/fs.ts';
-import { stripTsCommentsAndStrings } from '../lib/ts-tokens.ts';
+import { scanTopLevelPunct, stripTsCommentsAndStrings, tokenizeTsSource } from '../lib/ts-tokens.ts';
 
 // V-JSONWRITE-01: pins the class of inline atomic JSON write bypasses across `scripts/**`.
 // Any inline temp-file write + rename pair that serializes JSON outside `scripts/lib/fs.ts`
@@ -12,7 +12,6 @@ const WRITE_SYNC_RE = /\b(?:fs\.)?writeFileSync\s*\(/;
 const RENAME_SYNC_RE = /\b(?:fs\.)?renameSync\s*\(/;
 const JSON_STRINGIFY_RE = /\bJSON\.stringify\s*\(/;
 const STATE_GUARD_RE = /\bvalidateStateWrite\s*\(/;
-const IDENT_ARG_RE = /^\s*([A-Za-z_$][\w$]*)\s*(?:,|\))/;
 
 const scriptsDir = path.join(root, 'scripts');
 
@@ -26,25 +25,24 @@ const EXEMPT_REL_PATHS = new Set(['scripts/lib/fs.ts', 'scripts/lib/state-write-
 export const stripCommentsAndStringsPreservingTemplates = (line: string): string =>
   stripTsCommentsAndStrings(line);
 
-// Extracts the second argument identifier of `writeFileSync(firstArg, secondArg, ...)`,
-// tracking paren/bracket/brace depth so nested commas (e.g. `path.join(dir, tmpName)`)
-// inside the first argument are skipped.
+// The second argument of the first `writeFileSync(...)` call when it is a plain identifier. A comma
+// nested in the first argument (`path.join(dir, tmpName)`) does not separate the two.
 const extractWriteSecondArgIdent = (src: string): string | undefined => {
-  const match = WRITE_SYNC_RE.exec(src);
-  if (!match) return undefined;
-  let depth = 0;
-  for (let idx = match.index + match[0].length; idx < src.length; idx++) {
-    const ch = src[idx];
-    if (ch === '(' || ch === '[' || ch === '{') {
-      depth++;
-    } else if (ch === ')' || ch === ']' || ch === '}') {
-      if (depth === 0) return undefined;
-      depth--;
-    } else if (ch === ',' && depth === 0) {
-      return IDENT_ARG_RE.exec(src.slice(idx + 1))?.[1];
-    }
-  }
-  return undefined;
+  const tokens = tokenizeTsSource(src);
+  const open = tokens.findIndex((t, i) => t.value === '(' && tokens[i - 1]?.value === 'writeFileSync');
+  const comma = open === -1 ? -1 : scanTopLevelPunct(tokens, open + 1, ',', false);
+  if (comma === -1) return undefined;
+  const [arg, next] = [tokens[comma + 1], tokens[comma + 2]];
+  return arg?.kind === 'ident' && (next?.value === ',' || next?.value === ')') ? arg.value : undefined;
+};
+
+// Where the first `renameSync` after the write on the same line starts, or -1.
+const sameLineRenameAt = (line: string): number => {
+  const write = WRITE_SYNC_RE.exec(line);
+  if (!write) return -1;
+  const from = write.index + write[0].length;
+  const rename = RENAME_SYNC_RE.exec(line.slice(from));
+  return rename ? from + rename.index : -1;
 };
 
 const isAssignedFromJsonStringify = (codeLines: string[], lineIndex: number, ident: string): boolean => {
@@ -58,10 +56,7 @@ const isAssignedFromJsonStringify = (codeLines: string[], lineIndex: number, ide
 };
 
 const findNearbyRename = (codeLines: string[], writeIdx: number): number => {
-  const writeMatch = WRITE_SYNC_RE.exec(codeLines[writeIdx]);
-  if (writeMatch && RENAME_SYNC_RE.test(codeLines[writeIdx].slice(writeMatch.index + writeMatch[0].length))) {
-    return writeIdx;
-  }
+  if (sameLineRenameAt(codeLines[writeIdx]) !== -1) return writeIdx;
   const maxLookahead = Math.min(codeLines.length - 1, writeIdx + 8);
   for (let j = writeIdx + 1; j <= maxLookahead; j++) {
     if (RENAME_SYNC_RE.test(codeLines[j])) return j;
@@ -85,7 +80,8 @@ export const findInlineAtomicJsonWriteBypasses = (content: string, label: string
     const pairSlice = codeLines.slice(i, renameIdx + 1).join('\n');
     if (STATE_GUARD_RE.test(pairSlice)) continue;
 
-    const inlineStringify = JSON_STRINGIFY_RE.test(codeLines.slice(i, Math.max(renameIdx, i + 1)).join('\n'));
+    const beforeRename = renameIdx === i ? codeLines[i].slice(0, sameLineRenameAt(codeLines[i])) : codeLines.slice(i, renameIdx).join('\n');
+    const inlineStringify = JSON_STRINGIFY_RE.test(beforeRename);
     const secondArg = extractWriteSecondArgIdent(pairSlice);
     const varStringify = secondArg !== undefined && isAssignedFromJsonStringify(codeLines, i, secondArg);
 
