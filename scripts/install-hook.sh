@@ -3,6 +3,11 @@
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
+# A copy without a repository of its own would resolve to the repository around it and overwrite that one's hook.
+if ! [[ "$(git -C "$ROOT" rev-parse --show-toplevel)" -ef "$ROOT" ]]; then
+  echo "install-hook: refused: $ROOT is not the top level of a git repository" >&2
+  exit 1
+fi
 COMMON_HOOKS="$(git -C "$ROOT" rev-parse --path-format=absolute --git-common-dir)/hooks"
 HOOK="$COMMON_HOOKS/pre-commit"
 

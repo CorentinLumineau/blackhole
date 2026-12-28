@@ -26,6 +26,9 @@ const runWrapper = (
   });
 };
 
+/** Named after the temporary directory: a leak into the real checkout is removed without touching a staged issue there. */
+const uniqueOutDir = (consumerDir: string): string => `.blackhole/staged/${path.basename(consumerDir)}`;
+
 const writeStubPlugin = (pluginRoot: string): void => {
   const scriptsDir = path.join(pluginRoot, 'scripts');
   fs.mkdirSync(scriptsDir, { recursive: true });
@@ -41,7 +44,7 @@ describe.skipIf(IS_WINDOWS)('consumer-promote-review.sh', () => {
   test('rebases relative --ledger and --out-dir (--flag value) against caller PWD, not plugin root', () => {
     withTempDir('consumer-promote-rel-', (consumerDir) => {
       const relLedger = '.blackhole/findings-ledger.json';
-      const relOutDir = '.blackhole/staged/445';
+      const relOutDir = uniqueOutDir(consumerDir);
       fs.mkdirSync(path.join(consumerDir, '.blackhole'), { recursive: true });
       fs.copyFileSync(FIXTURE_LEDGER, path.join(consumerDir, relLedger));
 
@@ -82,7 +85,7 @@ describe.skipIf(IS_WINDOWS)('consumer-promote-review.sh', () => {
   test('rebases relative --ledger=... and --out-dir=... (--flag=value) against caller PWD', () => {
     withTempDir('consumer-promote-eq-', (consumerDir) => {
       const relLedger = '.blackhole/findings-ledger.json';
-      const relOutDir = '.blackhole/staged/445-eq';
+      const relOutDir = uniqueOutDir(consumerDir);
       fs.mkdirSync(path.join(consumerDir, '.blackhole'), { recursive: true });
       fs.copyFileSync(FIXTURE_LEDGER, path.join(consumerDir, relLedger));
 
@@ -121,7 +124,7 @@ describe.skipIf(IS_WINDOWS)('consumer-promote-review.sh', () => {
   test('absolute --ledger with relative --out-dir writes into consumer dir and not vendor/blackhole', () => {
     withTempDir('consumer-promote-mixed-', (consumerDir) => {
       const absLedger = path.join(consumerDir, '.blackhole/findings-ledger.json');
-      const relOutDir = '.blackhole/staged/445-mixed';
+      const relOutDir = uniqueOutDir(consumerDir);
       fs.mkdirSync(path.dirname(absLedger), { recursive: true });
       fs.copyFileSync(FIXTURE_LEDGER, absLedger);
 
@@ -287,7 +290,13 @@ describe.skipIf(IS_WINDOWS)('consumer-promote-review.sh', () => {
       const parsed3 = JSON.parse(emptyValues.stdout) as { argv: string[] };
       expect(parsed3.argv).toEqual(['--ledger', '', '--out-dir', '']);
 
-      // 4. Zero arguments do not crash with bash 3.2 ARGS[@]: unbound variable
+      // 4. A drive-letter path (Git Bash) is absolute; a lone letter before a colon is not
+      const drive = runWrapper(realConsumer, ['--ledger', 'C:/x/l.json', '--out-dir=D:\\out', '--ledger', 'a:b']);
+      expect(drive.status).toBe(0);
+      const parsedDrive = JSON.parse(drive.stdout) as { argv: string[] };
+      expect(parsedDrive.argv).toEqual(['--ledger', 'C:/x/l.json', '--out-dir', 'D:\\out', '--ledger', `${realConsumer}/a:b`]);
+
+      // 5. Zero arguments do not crash with bash 3.2 ARGS[@]: unbound variable
       const zeroArgs = runWrapper(realConsumer, []);
       expect(zeroArgs.status).toBe(0);
       const parsed4 = JSON.parse(zeroArgs.stdout) as { argv: string[] };

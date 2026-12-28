@@ -154,6 +154,20 @@ describe.skipIf(IS_WINDOWS)('install-hook.sh', () => {
     });
   });
 
+  test('refuses a copy that has no repository of its own, and leaves the outer hook alone', () => {
+    withRepo(({ repo }) => {
+      const copy = path.join(repo, 'vendor', 'blackhole');
+      fs.mkdirSync(path.join(copy, 'scripts'), { recursive: true });
+      fs.copyFileSync(INSTALL, path.join(copy, 'scripts', 'install-hook.sh'));
+      const outerHook = path.join(repo, '.git', 'hooks', 'pre-commit');
+      activeHook(outerHook);
+      const r = spawnSync('bash', [path.join(copy, 'scripts', 'install-hook.sh')], { cwd: copy, encoding: 'utf-8', env: { ...cleanGitEnv(), GIT_CONFIG_GLOBAL: '/dev/null', GIT_CONFIG_NOSYSTEM: '1' } });
+      expect(r.status).toBe(1);
+      expect(r.stderr).toContain('is not the top level of a git repository');
+      expect(fs.readFileSync(outerHook, 'utf-8')).toBe('#!/bin/sh\n');
+    });
+  });
+
   test('resolves the common hooks dir when run from a linked git worktree', () => {
     withRepo(({ repo, git }) => {
       const linked = path.join(repo, '..', 'linked');
