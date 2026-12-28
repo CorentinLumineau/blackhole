@@ -73,7 +73,7 @@ export const validateAgentEffortFrontmatter = (
 export const validateAgentToolPolicyFrontmatter = (
   file: string,
   fmBody: string,
-  expected: string[] | null,
+  expected: string[] | null | undefined,
 ): string[] => {
   const errors: string[] = [];
 
@@ -81,12 +81,14 @@ export const validateAgentToolPolicyFrontmatter = (
     errors.push(`${file}: has tools: allowlist (use deny-list only)`);
   }
 
-  if (expected === null) {
+  if (expected === undefined) {
+    errors.push(`${file}: no row in agents.check.ts AGENT_TOOL_POLICY_DENY_MATRIX`);
+  } else if (expected === null) {
     // implementer: disallowedTools must be absent (full access by design — AGENT_TOOL_POLICY_DENY_MATRIX is the SSOT)
     if (/^disallowedTools:/m.test(fmBody)) {
       errors.push(`${file}: must NOT have disallowedTools (implementer requires full tool access)`);
     }
-  } else if (expected) {
+  } else {
     const denied = /^disallowedTools:[ \t]*\[([\w, ]*)\]\s*$/m.exec(fmBody)?.[1].split(',').map((tool) => tool.trim());
     if (!denied) {
       errors.push(`${file}: ${/^disallowedTools:/m.test(fmBody) ? 'disallowedTools must be one line of unquoted names in brackets' : 'missing disallowedTools'}`);
@@ -102,8 +104,7 @@ export const validateAgentToolPolicyFrontmatter = (
   return errors;
 };
 
-const checkAgentToolPolicy = (): CheckResult => {
-  const agentsDir = path.join(srcDir, 'agents');
+export const checkAgentToolPolicy = (agentsDir = path.join(srcDir, 'agents')): CheckResult => {
   const files = fs.readdirSync(agentsDir).filter((f) => f.endsWith('.md'));
   const errors: string[] = [];
 
