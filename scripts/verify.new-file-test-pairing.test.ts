@@ -71,6 +71,21 @@ describe('deriveTestPairingConvention', () => {
   test('returns null for a directory with no existing files at all', () => {
     expect(deriveTestPairingConvention('dirY', SIBLING_BASE_TREE)).toBeNull();
   });
+
+  test('does not count non-.ts or .d.ts siblings toward the 2-pair threshold', () => {
+    expect(
+      deriveTestPairingConvention('dirX', ['dirX/cfg.ts', 'dirX/cfg.json', 'dirX/cfg.test.ts']),
+    ).toBeNull();
+    expect(
+      deriveTestPairingConvention('dirX', [
+        'dirX/cfg.ts',
+        'dirX/cfg.d.ts',
+        'dirX/cfg.md',
+        'dirX/cfg.sh',
+        'dirX/cfg.test.ts',
+      ]),
+    ).toBeNull();
+  });
 });
 
 describe('findUnpairedNewSourceFiles — no decidable convention never flags', () => {
@@ -84,6 +99,30 @@ describe('findUnpairedNewSourceFiles — no decidable convention never flags', (
     const addedFiles = ['dirX/tests/new.test.ts'];
     const touchedFiles = ['dirX/tests/new.test.ts'];
     expect(findUnpairedNewSourceFiles(addedFiles, touchedFiles, SIBLING_BASE_TREE)).toEqual([]);
+  });
+
+  test('non-.ts and .d.ts files in a conventioned directory are never flagged', () => {
+    const baseTree = [
+      'scripts/checks/aaa.check.ts',
+      'scripts/verify.aaa.test.ts',
+      'scripts/checks/bbb.check.ts',
+      'scripts/verify.bbb.test.ts',
+    ];
+    expect(
+      findUnpairedNewSourceFiles(['scripts/checks/README.md'], ['scripts/checks/README.md'], baseTree),
+    ).toEqual([]);
+
+    const nonSourceFiles = [
+      'scripts/checks/config.json',
+      'scripts/checks/helper.sh',
+      'scripts/checks/types.d.ts',
+    ];
+    expect(findUnpairedNewSourceFiles(nonSourceFiles, nonSourceFiles, baseTree)).toEqual([]);
+
+    const mixed = [...nonSourceFiles, 'scripts/checks/README.md', 'scripts/checks/unpaired.check.ts'];
+    expect(findUnpairedNewSourceFiles(mixed, mixed, baseTree)).toEqual([
+      'scripts/checks/unpaired.check.ts',
+    ]);
   });
 });
 
