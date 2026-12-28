@@ -3,9 +3,11 @@
   "name": "over-engineering-reduction",
   "status": "in_progress",
   "currentMilestone": "M1",
-  "currentPhase": "plan",
-  "lastUpdated": "2026-12-28T09:40:00Z",
-  "progress": {},
+  "currentPhase": "implement",
+  "lastUpdated": "2026-12-28T11:00:00Z",
+  "progress": {
+    "M1": "in_progress"
+  },
   "milestones": {},
   "execConfig": {
     "branchModel": "pr-per-milestone",
@@ -21,5 +23,5 @@
     "pinnedAt": "2026-12-28T09:40:00Z"
   },
   "checkpoints": [],
-  "nextAction": "Owner approves the M1 plan. Each milestone plan needs its own approval; the milestone loop is not run unattended."
+  "nextAction": "M1 plan approved by the owner on 2026-12-28. Build pull request A, then ask before B."
 }

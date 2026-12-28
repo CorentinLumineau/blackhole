@@ -93,19 +93,21 @@ A gate runs for **every** queue entry whose `pr` is this pull request; one held 
 
 | Order | Gate | Logic today | Answers besides `pass` |
 |-------|------|-------------|------------------------|
-| 1 | Hold, `merge_after`, batch wait | `prHolds`, `merge-next.ts` | `wait`, `hold` |
+| 1 | Hold, `merge_after`, batch wait | `prHolds` and `mergeNextOrder`: neither alone sees every wait, and the batch wait needs its own test of each issue in scope | `wait`, `hold` |
 | 2 | Review verdict for the head commit, open BLOCK findings, independence | `review-comment.ts`, `review-independence.ts` | `delegate`, `wait` |
-| 3 | External review verdict | `reviewVerdict` | `delegate` |
-| 4 | Stack position and overlap | `stack-parent.ts`, `stack-check.ts` | `delegate`, `hold`, `wait` |
+| 3 | External review verdict | `pr_facts`, which forge sync dates against the head; not `reviewVerdict`, which falls back to the campaign's own review | `delegate`, `wait` |
+| 4 | Stack position and overlap | `pickParent`; `stack-check.ts` puts the hold of a fork parent only in its text | `delegate`, `hold`, `wait` |
 | 5 | Mergeable, no conflict | Forge read | `delegate` |
-| 6 | Child tips known | `stack-repair.ts` | `wait` |
+| 6 | Child tips known, merge settings readable when children are open | `stack-repair.ts` | `wait` |
 | 7 | Base branch, native-stack position | `merge-base.ts`, `native-stack.ts` | `refuse` |
-| 8 | Checks on the head commit; a batch verdict (`merge-batch.ts settle`) for that head counts | `pr-readiness.ts`, `ci-verdict.ts` | `wait`, `delegate` |
+| 8 | Checks on the head commit; a batch verdict (`merge-batch.ts settle`) for that head counts; an owner approval must be newer than the head | `pr-readiness.ts`, `ci-verdict.ts`. No script stores the batch verdict yet: step 3 must | `wait`, `delegate` |
 | 9 | Target branch tip: batch and train only, as today | `evaluateTargetHealth` | `wait` |
 | 10 | Staged files carried | `staged-promotion-sweep.ts` | `delegate` |
 | 11 | Issue link, closing keyword | Forge read | `delegate` |
-| 12 | Lane claim | `claim.ts` | `refuse` |
+| 12 | Lane claim | `standingOf` in `claim-ref.ts`; `claim.ts --check` writes to the claim | `refuse`, `wait` |
 | 13 | Merge risk, or the owner's recorded yes for this head | `merge-risk.ts`, `merge-approval.ts` | `hold` |
+
+Before the gates, a closed pull request is `refuse` and a draft is `wait`. Gate 13 finds the owner's answer by its question.
 
 The staged-file check of an issue closed without a pull request stays a separate command.
 
@@ -230,16 +232,17 @@ code added the gate table, the resume table and the writes before the merge.
 | Review promotion | `gate-modules/11-promote-review-artifact.md`, `merge-gate.md` § 5, `promote-review-artifact.ts`, `check-review-artifact.ts`, `consumer-promote-review.sh`, and host merge scripts that call them | BREAKING for those host scripts: they stop calling the check before it is removed |
 | Single-gate scripts | The prose steps | TRANSPARENT: kept while anything calls them |
 | `queue.json` | Schema and every reader | TRANSPARENT: one optional field |
-| Forge adapter | GitHub, Gitea, GitLab | TRANSPARENT to callers, but real work: a merge method; for Gitea and GitLab, readers for readiness, head checks, workflow runs, target tip and comments, which only GitHub has today; a landing reader that returns head and base on all three |
+| Forge adapter | GitHub, Gitea, GitLab | TRANSPARENT to callers, but real work: a merge method; for Gitea and GitLab, readers for readiness, workflow runs and the target tip, which only GitHub has today, and for GitLab the changed files; a landing reader that returns head and base on all three |
 
 More than five consumers change, so the migration is phased.
 
 ## Implementation order
 
 1. **Gate list and dry run.** Readers go through the forge adapter and do not need an owner gate. A reader that a forge does not
-   have yet answers `wait`. Reuse `prHolds` and `reviewVerdict`; do not write them again.
+   have yet answers `wait`. Reuse `prHolds`; do not write it again.
 2. **Shadow.** The orchestrator runs the dry run beside today's procedure and logs both answers. Leave this step after 30
-   consecutive landings in which `land` never said `merge` where the procedure stopped, with every other difference explained.
+   consecutive landings in which `land` never said `merge` where the procedure stopped, with every other difference explained. A landing whose dry run could not read a gate does not count, and at least one stop must
+   have been compared. A stop at a step that § 7 removes, or at the local-head check, needs an explanation but does not restart the count.
 3. **Merge call, engine and finish steps**, with a test for each row of the resume table and a crash after each write. Child repair
    first tests whether its replay was already pushed; today a crash between its push and its queue write can replay it twice.
 4. **Switch `immediate` and the orchestrator-run `gated-batch` loop** to `land --apply`, then replace the prose steps with the answer table.
