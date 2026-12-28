@@ -1,7 +1,7 @@
 #!/usr/bin/env bun
 import * as fs from 'fs';
 import * as path from 'path';
-import { parseFlags, unknownFlagKeys } from './lib/argv-flags.ts';
+import { parseFlags, unknownFlagKeys, validateFlagShape } from './lib/argv-flags.ts';
 import { loadManifest } from './lib/carry-staged-artifacts.ts';
 import { readJsonFile } from './lib/fs.ts';
 import { planAdopt, planAdvance, planAttempt, type AdoptInput, type AdoptionPlan } from './lib/record-adoption.ts';
@@ -66,16 +66,8 @@ export const parseCliArgs = (
   const unknown = unknownFlagKeys(flags, knownKeys);
   if (unknown.length > 0) onUsage(`unknown flag(s): ${unknown.map((k) => `--${k}`).join(', ')}`);
 
-  for (let i = 0; i < rest.length; i += 1) {
-    const token = rest[i]!;
-    if (token === '--' || !token.startsWith('--')) onUsage(`unexpected argument: ${token}`);
-    const key = token.slice(2);
-    if (!knownKeys.includes(key)) onUsage(`unknown flag(s): --${key}`);
-    const next = rest[i + 1];
-    if (next === undefined || next.startsWith('--')) onUsage(`--${key} needs a value`);
-    if (next.trim() === '') onUsage(`--${key} needs a non-empty value`);
-    i += 1;
-  }
+  const problem = validateFlagShape(rest, { valueFlags: knownKeys });
+  if (problem) onUsage(problem);
 
   const text = (name: string, missingMessage = `--${name} needs a value`): string => {
     const value = Object.hasOwn(flags, name) ? flags[name] : undefined;
