@@ -21,7 +21,7 @@ fi
 resolve_path() {
   local value="$1"
   case "${value}" in
-    ""|/*|[A-Za-z]:[/\\]*)
+    ""|/*|[A-Za-z]:[/\\]*|'\\'*)
       printf '%s' "${value}"
       ;;
     *)

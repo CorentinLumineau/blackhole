@@ -290,11 +290,11 @@ describe.skipIf(IS_WINDOWS)('consumer-promote-review.sh', () => {
       const parsed3 = JSON.parse(emptyValues.stdout) as { argv: string[] };
       expect(parsed3.argv).toEqual(['--ledger', '', '--out-dir', '']);
 
-      // 4. A drive-letter path (Git Bash) is absolute; a lone letter before a colon is not
-      const drive = runWrapper(realConsumer, ['--ledger', 'C:/x/l.json', '--out-dir=D:\\out', '--ledger', 'a:b']);
+      // 4. Drive-letter and UNC paths (Git Bash) are absolute; a lone letter before a colon is not
+      const drive = runWrapper(realConsumer, ['--ledger', 'C:/x/l.json', '--out-dir=D:\\out', '--out-dir', '\\\\srv\\share', '--ledger', 'a:b']);
       expect(drive.status).toBe(0);
       const parsedDrive = JSON.parse(drive.stdout) as { argv: string[] };
-      expect(parsedDrive.argv).toEqual(['--ledger', 'C:/x/l.json', '--out-dir', 'D:\\out', '--ledger', `${realConsumer}/a:b`]);
+      expect(parsedDrive.argv).toEqual(['--ledger', 'C:/x/l.json', '--out-dir', 'D:\\out', '--out-dir', '\\\\srv\\share', '--ledger', `${realConsumer}/a:b`]);
 
       // 5. Zero arguments do not crash with bash 3.2 ARGS[@]: unbound variable
       const zeroArgs = runWrapper(realConsumer, []);
