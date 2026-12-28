@@ -84,7 +84,7 @@ run hits `Module not found`. The same check warns when an install folder is untr
 
 #### Running a checkout's own scripts (Claude Code)
 
-The playbooks in a checkout's `.claude` run most scripts from the working directory (`bun run scripts/x.ts`): those are the
+The playbooks in a checkout's `.claude` run most scripts from the working directory (`bun run scripts/doctor.ts`): those are the
 scripts of the branch that is checked out there, with or without a pin. The calls with `$BLACKHOLE_PLUGIN_ROOT` run the
 installed plugin's scripts. To run a checkout's scripts there too, pin the root before Claude Code starts:
 
