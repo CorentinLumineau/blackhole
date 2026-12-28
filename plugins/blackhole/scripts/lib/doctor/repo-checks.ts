@@ -8,7 +8,7 @@ import { gitSpawnGuard } from '../git-network.ts';
 import type { ForgeType } from '../forge-adapter/types.ts';
 import { readJsonFile } from '../fs.ts';
 import { ownerGateConfig } from '../campaign-status/owner-gate.ts';
-import { cancelledClearsOnLaterSkipFromConfig, ignoredChecksFromConfig, requiredChecksFromConfig } from '../merge-gate/ci-verdict.ts';
+import { cancelledClearsOnLaterSkipFromConfig, ignoredChecksFromConfig, requiredChecksFromConfig, targetRequiredChecksFromConfig } from '../merge-gate/ci-verdict.ts';
 import { checkStateWrite, stateIgnored, stateTrackedInAnyWorktree } from '../repo-state-kind.ts';
 import { lintWaiverText, waiverLintTargets } from '../dispatch-waiver-lint.ts';
 import { inheritedGitEnvConflict, type GitLocation } from '../git-env-guard.ts';
@@ -77,6 +77,8 @@ function collectMergeReadyConfig(config: Record<string, unknown>): {
   let requiredChecks: string[] = [];
   let ignoredChecks: string[] = [];
   try { requiredChecks = requiredChecksFromConfig(config); } catch (error) { issues.push(errorMessage(error)); }
+  // Falls back to the list above, whose fault is already reported.
+  try { targetRequiredChecksFromConfig({ merge_ready: { ...raw, required_checks: [] } }); } catch (error) { issues.push(errorMessage(error)); }
   try { ignoredChecks = ignoredChecksFromConfig(config); } catch (error) { issues.push(errorMessage(error)); }
   try { cancelledClearsOnLaterSkipFromConfig(config); } catch (error) { issues.push(errorMessage(error)); }
   return { requiredChecks, ignoredChecks, issues };
@@ -92,7 +94,7 @@ function verifyGateWorkflow(repoRoot: string, gateWorkflow: string): string | nu
   return `gate_workflow=${gateWorkflow} does not match any workflow name: in .github/workflows/ (only top-level plain or quoted name: lines are read; escapes and multi-line scalars are not)`;
 }
 
-/** `D-MERGEGATE-01`: validates `decisions.owner_gate`, `merge_ready.required_checks`, `merge_ready.ignored_checks` and `merge_ready.cancelled_clears_on_later_skip`. */
+/** `D-MERGEGATE-01`: validates `decisions.owner_gate`, `merge_ready.required_checks`, `merge_ready.target_required_checks`, `merge_ready.ignored_checks` and `merge_ready.cancelled_clears_on_later_skip`. */
 export function checkMergeGate(repoRoot: string, config: Record<string, unknown>): DoctorCheck {
   const id = 'D-MERGEGATE-01';
   const { requiredChecks, ignoredChecks, issues } = collectMergeReadyConfig(config);

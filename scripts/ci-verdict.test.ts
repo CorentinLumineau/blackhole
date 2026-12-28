@@ -69,6 +69,27 @@ describe('ci-verdict CLI', () => {
     });
   });
 
+  test('--target takes the checks of the target branch and holds on a missing one', () => {
+    withFiles((dir) => {
+      const checks = path.join(dir, 'checks.json');
+      const config = path.join(dir, 'config.json');
+      const verdict = (rows: string[], merge_ready: object, args: string[] = []) => {
+        const check_runs = rows.map((name) => ({ name, status: 'completed', conclusion: 'success' }));
+        fs.writeFileSync(checks, JSON.stringify({ total_count: check_runs.length, check_runs }));
+        fs.writeFileSync(config, JSON.stringify({ merge_ready }));
+        const res = spawnSync('bun', ['run', script, '--checks', checks, '--config', config, ...args], { encoding: 'utf-8' });
+        return { status: res.status, pending: res.stdout ? JSON.parse(res.stdout).pending : null };
+      };
+      const both = { required_checks: ['unit'], target_required_checks: ['verify main', 'e2e main'] };
+      expect(verdict(['verify main', 'e2e main'], both, ['--target'])).toEqual({ status: 0, pending: [] });
+      expect(verdict(['verify main'], both, ['--target'])).toEqual({ status: 3, pending: ['e2e main'] });
+      expect(verdict(['verify main', 'e2e main'], both)).toEqual({ status: 3, pending: ['unit'] });
+      expect(verdict(['unit'], both, ['--target', '--required', 'unit'])).toEqual({ status: 0, pending: [] });
+      expect(verdict(['other'], { required_checks: ['unit'] }, ['--target'])).toEqual({ status: 3, pending: ['unit'] });
+      expect(verdict(['unit'], both, ['--target', 'main'])).toEqual({ status: 2, pending: null });
+    });
+  });
+
   const row = (id: number, conclusion: string, name = 'test') => ({ id, name, status: 'completed', conclusion, check_suite: { id } });
   const run = (suite: number, conclusion: string, workflow = 5) =>
     ({ check_suite_id: suite, workflow_id: workflow, event: 'pull_request', head_branch: 'feat', pull_requests: [{ number: 7, base: { ref: 'main' } }], conclusion });
