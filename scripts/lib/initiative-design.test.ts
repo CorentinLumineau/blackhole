@@ -332,6 +332,11 @@ describe('order', () => {
       expect(ids(p)).toEqual([[1], [2, 3], [4]]);
     }
   });
+  test('a group that waited on another one joins once that one is in the same milestone', () => {
+    const at = (touch_paths: string[], extra: Record<string, unknown> = {}) => ({ size: 'xs', touch_paths, ...extra });
+    const p = designInitiative(queue({ 1: at(['web/a.ts'], { milestone: 'v1', depends_on: [2] }), 2: at(['web/d.ts'], { depends_on: [3] }), 3: at(['web/a.ts', 'web/d.ts'], { milestone: 'v1' }) }), sizingForInitiative(sizing, null));
+    expect(ids(p)).toEqual([[1, 2, 3]]);
+  });
   test('a done dependency adds no edge', () => {
     const p = designInitiative({ ...queue({ 2: scored(50, 1, { depends_on: [1] }) }), '1': entry({ status: 'merged' }) }, sizing);
     expect(p.milestones[0].depends_on).toEqual([]);

@@ -130,6 +130,7 @@ function waitsOnItself(issues: Issues, members: number[], unitOf: (n: number) =>
   return false;
 }
 
+/** What `groupBySurface` needs beside the issues and the budgets; both parts are optional. */
 export type SurfaceOptions = {
   defaultTouchPaths?: readonly string[];
   /** Two issues of different topics never share a milestone. */
@@ -162,14 +163,18 @@ export function groupBySurface(issues: Issues, sizing: PrSizing, candidates: num
     const link = (group: number[]): number => Math.max(...group.map((m) => pair(narrowed, m, n, sizing)));
     const near = alone.has(n) ? [] : groups.filter((g) => !alone.has(g[0]) && g.some((m) => belong(m, n))).sort((a, b) => link(b) - link(a) || a[0] - b[0]);
     let joined = [n];
-    const taken = new Set<number[]>();
-    for (const group of near) {
-      const members = [...group, ...joined];
-      if (!fits(sized, members, sizing) || waitsOnItself(issues, members, unitOf)) continue;
-      joined = members;
-      taken.add(group);
+    let left = near;
+    // A refused group is tried again after each join: the group it waited on may be inside by then.
+    for (let tried = -1; tried !== left.length; ) {
+      tried = left.length;
+      for (const group of left) {
+        const members = [...group, ...joined];
+        if (!fits(sized, members, sizing) || waitsOnItself(issues, members, unitOf)) continue;
+        joined = members;
+        left = left.filter((g) => g !== group);
+      }
     }
-    groups = [...groups.filter((g) => !taken.has(g)), joined.sort((a, b) => a - b)];
+    groups = [...groups.filter((g) => !near.includes(g) || left.includes(g)), joined.sort((a, b) => a - b)];
   }
   return groups.sort((a, b) => a[0] - b[0]);
 }

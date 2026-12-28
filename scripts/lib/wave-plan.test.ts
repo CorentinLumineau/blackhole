@@ -419,6 +419,13 @@ describe('checkProposal R6 per-initiative budget', () => {
     expect(at(8, true)).toContain('max_loc');
   });
 
+  test('a lone issue of an initiative keeps the global limit on plan tasks', () => {
+    const plans = { 'r#1': { files: 1, domains: 1, tasks: 13 } };
+    const alone = checkProposal(milestone(true, [1]), { units: [unit(1, 'implement')] }, { sizing: PR_SIZING_DEFAULTS, plans }).violations;
+    expect(alone.filter((v) => v.rule === 'R6').map((v) => v.message).join()).toContain('max_criteria');
+    expect(r6(PR_SIZING_DEFAULTS, true, plans)).toBe('');
+  });
+
   test('a tighter override refuses a unit the global budget accepts', () => {
     expect(r6(PR_SIZING_DEFAULTS, true)).not.toContain('max_issues');
     expect(r6(sizingWith({ max_issues: 2 }), true)).toContain('max_issues');
