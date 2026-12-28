@@ -150,7 +150,9 @@ const step = (queuePath: string, deps: StepDeps): StepResult => {
   for (const queued of queue.prs) {
     if (chosen !== null) {
       if (queued.status === 'merged' || queued.status === 'dropped') continue;
-      const stored = queued.status === 'blocked' ? 'blocked' : queued.last_class === 'stuck' ? 'stuck' : null;
+      const stored = queued.status === 'blocked' || queued.last_class === 'blocked' ? 'blocked' : queued.last_class === 'stuck' ? 'stuck' : null;
+      // Its checks can pass and start again unseen, so the stuck timer starts over at the next read. One already stuck keeps it.
+      if (stored !== 'stuck') setEntry({ ...queued, gate_absent_since: null });
       classes.push(stored ? { pr: queued.pr, class: stored, reason: queued.last_reason ?? stored } : { pr: queued.pr, class: 'waiting', reason: `not read: #${chosen} merges first` });
       continue;
     }

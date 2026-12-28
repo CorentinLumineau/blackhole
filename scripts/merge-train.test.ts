@@ -121,6 +121,38 @@ describe('merge-train step', () => {
     expect(next.result.pr).toBe(2);
   });
 
+  test('time in which a PR was not read does not count for its stuck report (#3918)', () => {
+    writeQueue([{ pr: 1 }, { pr: 2 }, { pr: 3, last_class: 'stuck', last_reason: 'gate run absent for 21 min', gate_absent_since: '2026-12-03T10:00:00.000Z' }]);
+    const h = harness();
+    const pending = { blocking_reasons: ['checks-pending'] };
+    h.state.readiness = { 1: readiness(1, pending), 2: readiness(2, pending), 3: readiness(3, { gate_run: 'absent' }) };
+    const stepAt = (minutes: number) => {
+      h.state.now = new Date(T0.getTime() + minutes * 60_000);
+      const run = runStep(queuePath, h.deps) as Extract<StepRun, { exitCode: 0 }>;
+      return run.result.classes.find((c) => c.pr === 2);
+    };
+    expect(stepAt(0)).toEqual({ pr: 2, class: 'waiting', reason: 'checks pending' });
+    expect(entryOf(2).gate_absent_since).toBe(T0.toISOString());
+    h.state.readiness[1] = readiness(1);
+    expect(stepAt(5)).toEqual({ pr: 2, class: 'waiting', reason: 'not read: #1 merges first' });
+    expect(entryOf(3).gate_absent_since).toBe('2026-12-03T10:00:00.000Z');
+    expect(stepAt(36)).toEqual({ pr: 2, class: 'waiting', reason: 'checks pending' });
+    expect(stepAt(57)).toEqual({ pr: 2, class: 'stuck', reason: 'checks pending for 21 min' });
+  });
+
+  test('a PR that is not read keeps a blocked class with its stored reason (#3918)', () => {
+    writeQueue([{ pr: 1 }, { pr: 2 }]);
+    const h = harness();
+    h.state.readiness = { 1: readiness(1, { blocking_reasons: ['checks-pending'] }), 2: readiness(2, { labels: ['needs-chef'] }) };
+    const classOf2 = () => (runStep(queuePath, h.deps) as Extract<StepRun, { exitCode: 0 }>).result.classes.find((c) => c.pr === 2);
+    expect(classOf2()).toEqual({ pr: 2, class: 'blocked', reason: 'needs-chef' });
+    expect(entryOf(2).status).toBe('queued');
+    h.state.readiness[1] = readiness(1);
+    expect(classOf2()).toEqual({ pr: 2, class: 'blocked', reason: 'needs-chef' });
+    expect(h.merged).toEqual([1]);
+    expect(entryOf(2).status).toBe('queued');
+  });
+
   test('a held target reads the whole queue: nothing merges, so later PRs still reconcile (#3238)', () => {
     writeQueue([{ pr: 1 }, { pr: 2 }]);
     const h = harness();
