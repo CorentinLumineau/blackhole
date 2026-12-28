@@ -479,9 +479,9 @@ describe('forge-sync owner-decision recheck', () => {
     const config = { repo: 'acme/widgets', forge: 'gitea', merge_mode: 'leave-open', decisions: { owner_gate: { pending_label: 'gate:pending' } } };
     fs.writeFileSync(path.join(campaign(), 'config.json'), JSON.stringify(config));
     fs.writeFileSync(path.join(campaign(), 'queue.json'), JSON.stringify({ issues: { '1': { title: 'Issue 1', status: 'blocked', phase: 'plan', pr: null, notes: null, labels: ['gate:pending'] } } }));
-    const comments = { 1: [{ id: 1, body: 'Owner decision PD-0', createdAt: '2026-11-17T11:00:00Z', authorAssociation: 'OWNER' }] };
+    const comments = { 1: [{ id: 1, body: 'Owner decision PD-5', createdAt: '2026-11-17T11:00:00Z', authorAssociation: 'OWNER' }] };
     await runForgeSync(campaign(), { adapter: fakeForge({ issues: [issue(1, { labels: [{ name: 'gate:pending' }] })], prs: { all: [] }, comments }), now: NOW });
-    expect((read('queue.json').issues as Record<string, unknown>)['1']).toMatchObject({ status: 'ready', recheck_decision: 'PD-0' });
+    expect((read('queue.json').issues as Record<string, unknown>)['1']).toMatchObject({ status: 'ready', recheck_decision: 'PD-5' });
   });
 
   test('names each blocked issue whose comments could not be read, and still reads the others', async () => {
