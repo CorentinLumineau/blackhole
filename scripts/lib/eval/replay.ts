@@ -55,6 +55,19 @@ export interface ReviewerReplayResult {
   error?: string;
 }
 
+/** Why a reviewer replay failed; never empty, so a check can put it in its detail as it is. */
+export function formatReviewerFailure(
+  r: Pick<ReviewerReplayResult, 'error' | 'missing' | 'underSeverity' | 'cleanBlocksCount'>,
+): string {
+  if (r.error) return r.error;
+  const parts = [
+    ...r.missing,
+    ...r.underSeverity,
+    ...(r.cleanBlocksCount > 0 ? [`${r.cleanBlocksCount} unexpected BLOCK finding(s) on clean fixture`] : []),
+  ];
+  return parts.length > 0 ? parts.join(', ') : 'non-complete reviewer status';
+}
+
 export interface AllReplayResults {
   workers: WorkerReplayResult[];
   reviewers: ReviewerReplayResult[];

@@ -2251,7 +2251,7 @@
       "line": 121,
       "expected": "Acceptance criteria name a deployed or running surface but the review records no functional QA evidence from it and no reason why none was possible",
       "severity": "WARN",
-      "site": "phase-review.md § Audit Checklist Extensions",
+      "site": "reviewer.md § Runtime Proof Audit",
       "tier": 1,
       "tests": [],
       "exemption": {

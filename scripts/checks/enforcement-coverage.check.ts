@@ -5,7 +5,7 @@ import {
   checkEvalFixtureLocks,
 } from '../lib/eval/enforcement-coverage.ts';
 import { DEFAULT_EVALS_REL } from '../lib/eval/fixture-lock.ts';
-import { type ReviewerReplayResult, replayAll } from '../lib/eval/replay.ts';
+import { formatReviewerFailure, replayAll } from '../lib/eval/replay.ts';
 import { SCORE_BASELINE_PATH, collectScoreInputs, compareScoreToBaseline, scoreDimensions } from '../lib/eval/scorer.ts';
 import type { EvalScoreReport } from '../lib/eval/types.ts';
 import { readJsonFile } from '../lib/fs.ts';
@@ -56,18 +56,6 @@ export const checkFixtureStalenessLocks = (repoRoot: string = root): CheckResult
   const detail = [...res.failures, ...scoreAdvisories(repoRoot)].join('; ');
   return { id: 'V-EVAL-02', ok: res.ok, ...(detail ? { detail } : {}) };
 };
-
-function formatReviewerFailure(
-  r: Pick<ReviewerReplayResult, 'error' | 'missing' | 'underSeverity' | 'cleanBlocksCount'>,
-): string {
-  if (r.error) return r.error;
-  const parts = [
-    ...r.missing,
-    ...r.underSeverity,
-    ...(r.cleanBlocksCount > 0 ? [`${r.cleanBlocksCount} unexpected BLOCK finding(s) on clean fixture`] : []),
-  ];
-  return parts.length > 0 ? parts.join(', ') : 'non-complete reviewer status';
-}
 
 export const checkOfflineBehaviourReplay = (repoRoot: string = root): CheckResult => {
   const evalsRoot = path.join(repoRoot, DEFAULT_EVALS_REL);
