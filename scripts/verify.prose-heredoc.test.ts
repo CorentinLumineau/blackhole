@@ -175,6 +175,18 @@ describe('findHeredocDocWrites', () => {
     expect(findHeredocDocWrites(fence('echo "$(echo "a") see cat <<done"', move, 'done'))).toEqual([2]);
   });
 
+  test('a $$ before a parenthesis in a string opens no substitution', () => {
+    const move = 'mv /tmp/a documentation/a.md';
+    expect(findHeredocDocWrites(fence('echo "pid $$( cat <<done"', move, 'done'))).toEqual([2]);
+    expect(findHeredocDocWrites(fence(`echo "it's pid $$( cat <<done"`, move, 'done'))).toEqual([2]);
+    expect(findHeredocDocWrites(fence(`echo "$$ $(cat <<'EOF'`, '> documentation/x', 'EOF', ')"'))).toEqual([]);
+  });
+
+  test('a # after an escaped character starts no comment, and one after an escaped backslash and a space does', () => {
+    expect(findHeredocDocWrites(fence(`echo a\\ #b; cat <<'EOF' > /tmp/a`, '> documentation/x', 'EOF'))).toEqual([]);
+    expect(findHeredocDocWrites(fence('echo a\\\\ # cat <<done', 'mv /tmp/a documentation/a.md', 'done'))).toEqual([2]);
+  });
+
   test('a heredoc in an open command substitution inside double quotes opens a body', () => {
     expect(findHeredocDocWrites(fence(`gh pr comment 1 --body "$(cat <<'EOF'`, '> documentation/x', 'EOF', ')"'))).toEqual([]);
     expect(findHeredocDocWrites(fence(`echo "$(echo "a" && cat <<'EOF'`, '> documentation/x', 'EOF', ')"'))).toEqual([]);

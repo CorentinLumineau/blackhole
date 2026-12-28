@@ -17,8 +17,14 @@ type Delimiter = { word: string; stripTabs: boolean };
 // in double quotes (`"$(cat <<EOF`) is code again only while it is still open.
 const isQuotedOrComment = (before: string): boolean => {
   const stack: ('"' | '$(' | '(' | '`')[] = [];
+  let escapedAt = -1; // an escaped character is part of a word, so no comment starts after it
   for (let i = 0; i < before.length; i++) {
     const ch = before[i];
+    // `$$` is the process id, so `$$(` opens no substitution.
+    if (ch === '$' && before[i + 1] === '$') {
+      i++;
+      continue;
+    }
     if (stack[stack.length - 1] === '"') {
       if (ch === '\\') i++;
       else if (ch === '"') stack.pop();
@@ -28,13 +34,13 @@ const isQuotedOrComment = (before: string): boolean => {
       } else if (ch === '`') stack.push('`');
       continue;
     }
-    if (ch === '\\') i++;
+    if (ch === '\\') escapedAt = ++i;
     else if (ch === "'") {
       const end = before.indexOf("'", i + 1);
       if (end === -1) return true;
       i = end;
     } else if (ch === '"') stack.push('"');
-    else if (ch === '#' && (i === 0 || /[\s;&|()]/.test(before[i - 1]))) return true;
+    else if (ch === '#' && (i === 0 || (escapedAt !== i - 1 && /[\s;&|()]/.test(before[i - 1])))) return true;
     else if (ch === '$' && before[i + 1] === '(') {
       stack.push('$(');
       i++;
