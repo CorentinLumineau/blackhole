@@ -89,4 +89,17 @@ describe('validateEntries (direct import)', () => {
       },
     ]);
   });
+
+  test('skips primitive and array entries without throwing while keeping valid siblings', () => {
+    const allMissing =
+      'missing required field(s): route, sub_mode, produced_by, declared_at, staged_path, target_path, target_kind';
+    const { valid, skipped } = validateEntries(['bad-entry', 42, true, [], baseEntry]);
+    expect(valid).toEqual([baseEntry]);
+    expect(skipped).toEqual([
+      { index: 0, reason: allMissing },
+      { index: 1, reason: allMissing },
+      { index: 2, reason: allMissing },
+      { index: 3, reason: allMissing },
+    ]);
+  });
 });
