@@ -217,11 +217,13 @@ export const extractScriptCalls = (md: string): ScriptCall[] => {
       text += lines[i]!;
     }
     const levels = nestingLevels(text);
-    for (const match of text.matchAll(CALL)) {
+    const matches = [...text.matchAll(CALL)];
+    for (const [n, match] of matches.entries()) {
       const from = match.index! + match[0].length;
-      const own = ownText(text, levels, levels[match.index!]!, from);
-      const next = own.search(CALL);
-      const rest = next < 0 ? own : own.slice(0, next);
+      const level = levels[match.index!]!;
+      // `ownText` blanks a quoted path or `--cwd` value, so only the original text shows every next call.
+      const next = matches.slice(n + 1).find((m) => levels[m.index!] === level);
+      const rest = ownText(text, levels, level, from).slice(0, next && next.index! - from);
       const grouped = fenced ? rest.replace(/\([^()]*\)/g, (g) => g.replace(/\|/g, '/')) : rest;
       const cut = grouped.split(fenced ? /`| \| | && | ; | > | 2>|\s#\s/ : /`| \| | && | ; | > | 2>|\s#\s|\)\s|\(/)[0]!;
       const cleaned = cut.replace(/"[^"]*"|'[^']*'|<[^>]*>/g, ' ');
