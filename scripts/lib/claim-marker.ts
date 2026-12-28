@@ -14,6 +14,7 @@ export const SESSION_ID = /^[\w.:-]+$/;
 const SESSION_ENV_VARS = ['T3CODE_THREAD_ID', HOST_SESSION_ENV] as const;
 const MARKER = /<!--\s*claim:\s*lane=(\S+)\s+session=([\w.:-]+)(?:\s+[a-z_]+=[\w.:-]+)*\s*-->/;
 
+/** Whether a comment body holds a claim marker, whoever wrote it and however old it is. */
 export const hasClaimMarker = (body: string): boolean => MARKER.test(body);
 
 /** This session's id from the env, or null when no variable holds a valid one. */
@@ -30,7 +31,8 @@ export function readMarkerAuthors(config: { trusted_marker_authors?: unknown }):
 /**
  * The session other than `session` that holds the issue for `lane`, or null. With no `session` every live marker is another
  * one's. A marker of an account that has no write access and is not in `trusted` is ignored: anyone may comment on a public repository.
- * A marker whose author association the forge does not say (null) counts.
+ * A marker counts when its author's association is unknown (null): the forge does not say it, or this account may not read it.
+ * Another session may hold that issue, and the lease ends the wait.
  */
 export function otherMarkerHolder(comments: IssueComment[], lane: string, session: string | null, now: number, trusted: ReadonlySet<string> = new Set()): string | null {
   const live = comments.flatMap(({ id, body, createdAt, authorAssociation, authorLogin }) => {

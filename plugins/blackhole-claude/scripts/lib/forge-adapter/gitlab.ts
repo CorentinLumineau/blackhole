@@ -13,7 +13,7 @@ import {
   type PhaseResult,
   type PhaseTarget,
 } from './phase.ts';
-import { isUnavailable, readDependencies, repoAsNamed, writeDependencies, type BodyChannel, type NativeDependencyChannel } from './dependencies.ts';
+import { isForbidden, isUnavailable, readDependencies, repoAsNamed, writeDependencies, type BodyChannel, type NativeDependencyChannel } from './dependencies.ts';
 import type {
   ClaimLease,
   ClaimResult,
@@ -469,15 +469,19 @@ export class GitLabForgeAdapter implements ForgeAdapter {
     return `projects/${encodeURIComponent(this.repo)}/issues/${issue}/notes`;
   }
 
-  private mapGlabNotes(notes: GlabNote[]): IssueComment[] {
-    const associations = new Map<number, string>();
-    const associationOf = (authorId: number): string => {
+  private mapGlabNotes(notes: GlabNote[], unknownAccess = false): IssueComment[] {
+    const associations = new Map<number, string | null>();
+    const associationOf = (authorId: number): string | null => {
       const known = associations.get(authorId);
-      if (known) return known;
+      if (known !== undefined) return known;
       let level = 0;
       try {
         level = glabApiJson<{ access_level?: number }>(`projects/${encodeURIComponent(this.repo)}/members/all/${authorId}`)?.access_level ?? 0;
       } catch (error) {
+        if (unknownAccess && isForbidden(String(error))) {
+          associations.set(authorId, null);
+          return null;
+        }
         if (!isUnavailable(String(error))) throw error;
       }
       const association = level >= 50 ? 'OWNER' : level >= 30 ? 'COLLABORATOR' : 'NONE';
@@ -496,11 +500,12 @@ export class GitLabForgeAdapter implements ForgeAdapter {
   /**
    * GitLab notes carry no author-association field, so it comes from the author's project access
    * level (one lookup per distinct author). A system note or an author-less note answers `null`; a
-   * 404 means "not a member" (`NONE`); any other failure throws, so an unread level is never an owner's.
+   * 404 means "not a member" (`NONE`); with `unknownAccess` a 403 answers `null`; any other failure throws, so an
+   * unread level is never an owner's.
    */
-  async issueComments(issue: number, wants?: (body: string) => boolean): Promise<IssueComment[]> {
+  async issueComments(issue: number, wants?: (body: string) => boolean, unknownAccess = false): Promise<IssueComment[]> {
     const notes = this.listNotesRaw(issue);
-    return this.mapGlabNotes(wants ? notes.filter((n) => !n.system && wants(n.body ?? '')) : notes);
+    return this.mapGlabNotes(wants ? notes.filter((n) => !n.system && wants(n.body ?? '')) : notes, unknownAccess);
   }
 
   async prComments(mr: number): Promise<IssueComment[]> {

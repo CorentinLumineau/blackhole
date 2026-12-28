@@ -76,7 +76,7 @@ export async function runInitiativeClaim(argv: string[], deps: Deps = {}): Promi
   const session = typeof flags.session === 'string' ? flags.session : sessionFromEnv(deps.env ?? process.env);
   const trusted = readMarkerAuthors(config);
   const heldByMarker = async (n: number): Promise<boolean> =>
-    adapter.issueComments !== undefined && otherMarkerHolder(await adapter.issueComments(n, hasClaimMarker), claimLane, session, Date.now(), trusted) !== null;
+    adapter.issueComments !== undefined && otherMarkerHolder(await adapter.issueComments(n, hasClaimMarker, true), claimLane, session, Date.now(), trusted) !== null;
   const install = (sections: Pick<QueueJson, 'issues' | 'initiatives'>, at: string): string | null => {
     const written = installStateFile({ livePath: queuePath, archiveDir: path.join(campaignDir, 'archive'), content: `${JSON.stringify({ ...queue, refreshed_at: at, ...sections }, null, 2)}\n`, entityKey: 'issues' });
     return written.ok ? null : written.reason;

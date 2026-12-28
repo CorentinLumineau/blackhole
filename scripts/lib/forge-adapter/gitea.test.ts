@@ -889,6 +889,20 @@ describe('GiteaForgeAdapter claim and release', () => {
         await expect(adapter.issueComments(78, (body) => body.startsWith('Owner decision'))).rejects.toThrow('needs admin access');
       });
 
+      test('there, with unknownAccess the association is null, asked once, and another failure still throws', async () => {
+        mock$(answers, denied(null));
+        expect((await adapter.issueComments(78, undefined, true)).map((c) => c.authorAssociation)).toEqual([null, null, null, null]);
+        expect(permissionCalls()).toHaveLength(1);
+        expect(apiCalls.filter((c) => c.endpoint.endsWith('/teams'))).toHaveLength(1);
+        mock$(answers, denied('gt api: HTTP 500'));
+        await expect(adapter.issueComments(78, undefined, true)).rejects.toThrow('HTTP 500');
+      });
+
+      test('on a user\'s repo unknownAccess changes nothing: the assignee list still tells a writer from an outsider', async () => {
+        mock$(answers, denied('gt api: repo is not owned by an organization (HTTP 405 GET /api/v1/x)'));
+        expect((await adapter.issueComments(78, undefined, true)).map((c) => c.authorAssociation)).toEqual(['NONE', 'NONE', 'COLLABORATOR', 'NONE']);
+      });
+
       test('an unreadable owner kind throws', async () => {
         mock$(answers, denied('gt api: HTTP 500'));
         await expect(adapter.issueComments(78)).rejects.toThrow('HTTP 500');

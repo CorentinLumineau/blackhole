@@ -331,9 +331,10 @@ export interface ForgeAdapter {
   /**
    * Every comment of an issue, oldest first. A failed read throws, never `[]` or a part of the thread. Optional; see
    * `readOwnerDecisions` for an adapter without it. With `wants`, only the comments a person wrote whose body it accepts:
-   * the forge is then asked for the access of those authors alone.
+   * the forge is then asked for the access of those authors alone. An author whose access this account may not read (HTTP 403)
+   * fails the read, or with `unknownAccess` gets a null `authorAssociation`; only a caller that is safe with an unknown author sets it.
    */
-  issueComments?(issue: number, wants?: (body: string) => boolean): Promise<IssueComment[]>;
+  issueComments?(issue: number, wants?: (body: string) => boolean, unknownAccess?: boolean): Promise<IssueComment[]>;
   /** The login the forge CLI is authenticated as. */
   viewerLogin(): Promise<string>;
 }

@@ -865,6 +865,19 @@ describe('GitLabForgeAdapter claim and release', () => {
       await expect(adapter.issueComments(7)).rejects.toThrow('500');
     });
 
+    test('a 403 member lookup throws, and with unknownAccess answers null, asked once per author', async () => {
+      let lookups = 0;
+      apiSpy = spyOn(glabCli, 'runGlabText').mockImplementation(((args: string[]) => {
+        if (!args[1].includes('/members/all/')) return JSON.stringify([note(1, 9), note(2, 9)]);
+        lookups += 1;
+        throw new Error('glab: 403 Forbidden (HTTP 403)');
+      }) as never);
+      await expect(adapter.issueComments(7)).rejects.toThrow('403');
+      lookups = 0;
+      expect((await adapter.issueComments(7, undefined, true)).map((c) => c.authorAssociation)).toEqual([null, null]);
+      expect(lookups).toBe(1);
+    });
+
     test('a failure that merely contains 404 (a project path) is not a 404 and throws', async () => {
       apiSpy = spyOn(glabCli, 'runGlabText').mockImplementation(((args: string[]) => {
         if (args[1].includes('/members/all/')) throw new Error('glab: HTTP 500: group/app-404 Internal Server Error');

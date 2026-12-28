@@ -298,6 +298,22 @@ describe('per-session claim markers', () => {
     expect(await run(f, args('--release'))).toMatchObject({ released: [1, 2] });
   });
 
+  test('a claim and a release accept an author whose access is unreadable: only a live marker of this lane holds', async () => {
+    const f = fakeAdapter();
+    const thread: Record<number, ReturnType<typeof marker>[]> = {
+      1: [marker('other', 60, { association: null, login: 'outsider' })],
+      2: [marker('other', 48 * 3600, { association: null, login: 'outsider' }), marker('other', 60, { id: 2, lane: 'cursor', association: null, login: 'outsider' })],
+    };
+    f.adapter.issueComments = async (n: number, wants = () => true, unknownAccess = false) => {
+      if (!unknownAccess) throw new Error('needs admin access');
+      return (thread[n] ?? []).filter((c) => wants(c.body));
+    };
+    write();
+    expect(await run(f, args())).toMatchObject({ claimed: [2], dropped: [{ issue: 1, reason: 'claimed-elsewhere' }] });
+    claimedQueue();
+    expect(await run(f, args('--release'))).toMatchObject({ released: [2], label_kept: [1] });
+  });
+
   const bot = () => marker('other', 60, { association: 'NONE', login: 'Host-App[bot]' });
   const trusting = { trusted_marker_authors: ['host-app[bot]'] };
 
