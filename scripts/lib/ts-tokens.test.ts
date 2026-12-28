@@ -41,6 +41,11 @@ describe('tokenizeTsSource', () => {
       "f(a) / 2; 'a/b'",
       "rule.if(a) / 2; 'a/b'",
       "rule.return / 2; 'a/b'",
+      "this.#for(a) / 2; 'a/b'",
+      "this.#default / 2; 'a/b'",
+      "#if in a; this.#if / 2; 'a/b'",
+      "préfor(a) / 2; 'a/b'",
+      "forêt / 2; 'a/b'",
       "if ((a) / 2 > '/'.length) b();",
     ])('a division: %s', (src) => {
       expect(regexes(src)).toEqual([]);
@@ -60,6 +65,10 @@ describe('tokenizeTsSource', () => {
     ])('a regex: %s', (src) => {
       expect(regexes(src)).toEqual(["/'/"]);
     });
+  });
+
+  test('reads a name with letters outside ASCII as one identifier', () => {
+    expect(tokenizeTsSource('préfor + 名前 + 𝒳y;').filter((t) => t.kind === 'ident').map((t) => t.value)).toEqual(['préfor', '名前', '𝒳y']);
   });
 
   test('ends a string at a raw newline and accepts a line continuation', () => {

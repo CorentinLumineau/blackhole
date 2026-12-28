@@ -39,7 +39,7 @@ const NON_CODE_TOKEN_KINDS = new Set<TsTokenKind>(['string', 'template_head', 't
 // A raw newline ends no string: an unclosed quote is a punctuator, and the code after it stays visible.
 const STRING_RE = /'((?:\\(?:\r\n|[\s\S])|[^'\\\n])*)'|"((?:\\(?:\r\n|[\s\S])|[^"\\\n])*)"/y;
 const REGEX_RE = /\/(?:\\.|\[(?:\\.|[^\]\n])*\]|[^/\\\n])+\/[a-zA-Z]*/y;
-const IDENT_RE = /[A-Za-z_$][\w$]*/y;
+const IDENT_RE = /[\p{ID_Start}_$][\p{ID_Continue}$\u200c\u200d]*/uy;
 const NUMBER_RE = /[0-9][0-9a-zA-Z_.]*/y;
 const PUNCT_RE = /===|!==|=>|==|!=|<=|>=|\+\+|--|./y;
 
@@ -65,12 +65,14 @@ class OperandTracker {
   /** The last token closes an operand. */
   endsOperand = false;
   private dots = 0;
+  private afterHash = false;
   private controlHead = false;
   private readonly controlParens: boolean[] = [];
 
   /** `gap` is the text between the last token and this one. */
   push(tok: TsToken, gap: string): void {
-    const isProperty = this.dots === 1;
+    const isProperty = this.dots === 1 || this.afterHash;
+    this.afterHash = tok.kind === 'punct' && tok.value === '#';
     this.dots = tok.kind === 'punct' && tok.value === '.' ? this.dots + 1 : 0;
     const wasControlHead = this.controlHead;
     this.controlHead =
