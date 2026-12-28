@@ -274,6 +274,32 @@ describe('several calls on one line', () => {
     }
   });
 
+  test.each([
+    ['an escaped quote before a command that ends the substitution', String.raw`bun run scripts/tool.ts --id "$(grep -c \" f)" --must 1 @ && echo \"done\"`],
+    ['an unbalanced bracket in a JSON string', String.raw`"command": "x=$(bun run scripts/tool.ts --id \"a) b\" --must 1 @)",`],
+    ['an unbalanced bracket in a JSON array', String.raw`["bash", "-c", "x=$(bun run scripts/tool.ts --id \"a) b\" --must 1 @)"]`],
+    ['an unbalanced bracket in a YAML value', String.raw`command: "x=$(bun run scripts/tool.ts --id \"a) b\" --must 1 @)"`],
+    ['an unbalanced bracket in bash -c', String.raw`bash -c "x=\$(bun run scripts/tool.ts --id \"a) b\" --must 1 @)"`],
+    ['an unbalanced bracket in bash -c over ssh', String.raw`ssh h "bash -c \"x=\\\$(bun run scripts/tool.ts --id \\\"1) first\\\" --must 1 @)\""`],
+    ['a single quote in double quotes in single quotes', String.raw`v=$(tr -d '"'"'" < f) && bun run scripts/tool.ts --id "$v" --must 1 @`],
+    ['a value spliced into single quotes', String.raw`bash -c 'echo "'"$v"'"' && bun run scripts/tool.ts --must "$v" @`],
+  ])('%s hides no flag, in a code block or inline', (_case, line) => {
+    for (const wrap of [fence, (text: string) => `See \`${text}\` now`]) {
+      expect(scanScriptCalls(wrap(line.replace(' @', '')), usage).drifts).toEqual([]);
+      const drifts = scanScriptCalls(wrap(line.replace('@', '--bogus')), usage).drifts;
+      expect(drifts.map((drift) => drift.replace(/^md:\d /, ''))).toEqual(['scripts/tool.ts: unknown flag --bogus']);
+    }
+  });
+
+  test.each([
+    ['in double quotes', 'gh pr comment --body "Run `bun run scripts/tool.ts --id "$n" --must 1 @` now"'],
+    ['after a closed quote', 'echo "$(date): `bun run scripts/tool.ts --id "$n" --must 1 @`"'],
+    ['after an inch mark', 'a 5" pipe: `bun run scripts/tool.ts --id "$n" --must 1 @`'],
+  ])('a backticked command %s in a code block keeps its own quotes', (_case, line) => {
+    expect(scanScriptCalls(fence(line.replace(' @', '')), usage).drifts).toEqual([]);
+    expect(scanScriptCalls(fence(line.replace('@', '--bogus')), usage).drifts).toEqual(['md:2 scripts/tool.ts: unknown flag --bogus']);
+  });
+
   test('thousands of calls on one line are read in linear time', () => {
     const line = Array(8000).fill('bun run scripts/a.ts --one "x"').join(' ; ');
     const start = performance.now();

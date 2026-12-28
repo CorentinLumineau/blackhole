@@ -137,69 +137,111 @@ const CALL = new RegExp(String.raw`bun run(?:\s+${CWD_CLAUSE})? (?:"[^"]*"|\S)*?
 /** The level of a character that opens or closes a nested text; it belongs to neither side. */
 const EDGE = Number.POSITIVE_INFINITY;
 
+/** A mark that can open or close a nested text, with its backslashes. */
+const MARK = /(\\*)(\$\(|["'()`])/g;
+/** A quote written inside a single-quoted text: `'\''` or `'"'"'`, also with the backslashes a JSON string adds. */
+const QUOTE_IN_SINGLE = /'(?:\\+'|\\*"'\\*")'/y;
+/** What stands before the value of a JSON or YAML string, whose backslashes a decoder removes before a shell reads the text. */
+const DATA_STRING = /(?:"\s*:\s*|\[|",\s*|(?:^|`)\s*(?:- )?[\w-]+:\s+)$/;
+const MAX_NESTING = 50;
+
+type Mark = { mark: string; at: number; end: number; slashes: number };
 /**
- * A mark that can open or close a nested text, with its backslashes, or a backtick. `'\\''` and `'"'"'` write a quote inside a
- * single-quoted text, so each is one mark that leaves that text open.
+ * A nested text. `closer` ends it. `quote` is the number of backslashes that a plain double quote has in the command it holds:
+ * each double-quoted text or data string around a command adds a layer of them, and a `$(...)` starts again at its own layer.
+ * `data` says that a data string is around it. `outer` holds the closers of the texts around it that end it too.
  */
-const MARK = /(\\*)('(?:\\+'|\\*"'\\*")'|\$\(|["'()`])/g;
+type Nested = { closer: string; quote: number; data: boolean; outer: string[]; depth: number };
+type Span = { from: number; open: number; close: number; end: number; shared: boolean; inner: Span[] };
+
+/** How a closer is written; the backslashes before a single quote are part of the text it ends. */
+const written = ({ mark, slashes }: Mark): string => (mark === "'" ? mark : '\\'.repeat(slashes) + mark);
+
+/** The nested texts between two positions. A mark opens one only when its closer follows before a text around it ends, so an apostrophe or a stray quote in prose nests nothing. */
+const nestedTexts = (text: string, from: number, to: number): Span[] => {
+  const marks: Mark[] = [...text.slice(from, to).matchAll(MARK)].map((match) => {
+    const [whole, before, mark] = [match[0], match[1]!.length, match[2]!];
+    const end = from + match.index + whole.length;
+    // An even number of backslashes before a double quote are characters of their own.
+    return { mark, at: end - mark.length, end, slashes: mark === '"' && before % 2 === 0 ? 0 : before };
+  });
+  const known = new Map<string, { close: number; end: number; next: number; inner: Span[] } | null>();
+
+  const child = (m: Mark, parent: Nested | null): Nested | null => {
+    const { mark, slashes } = m;
+    const data = parent?.data ?? false;
+    const outer = !parent || parent.closer === ')' ? (parent?.outer ?? []) : [...new Set([...parent.outer, parent.closer])];
+    const depth = (parent?.depth ?? 0) + 1;
+    if (mark === '$(' || mark === '`') {
+      const quote = slashes ? slashes | 1 : data ? 1 : 0;
+      const kept = outer.filter((closer) => !closer.endsWith('"') || closer.length - 1 < quote);
+      return { closer: mark === '`' ? written(m) : ')', quote, data, outer: kept, depth };
+    }
+    if (mark === '(') return parent?.closer === ')' && !slashes ? { ...parent, depth } : null;
+    // A quote right after a word is an apostrophe, or a character as in `cut -d\"`.
+    if ((mark === "'" || slashes) && /\w/.test(text[m.at - slashes - 1] ?? '')) return null;
+    if (mark === "'") return slashes ? null : { closer: mark, quote: parent?.quote ?? 0, data, outer, depth };
+    if (mark !== '"') return null;
+    // Where a command is read, a quote with more backslashes than a plain one is a character. Text in double quotes and a line that can be the middle of a longer command leave that open.
+    if (parent && !parent.closer.endsWith('"') && slashes > parent.quote) return null;
+    const isData = !slashes && DATA_STRING.test(text.slice(Math.max(0, m.at - 80), m.at));
+    return { closer: written(m), quote: 2 * slashes + 1, data: data || isData, outer, depth };
+  };
+
+  const read = (start: number, self: Nested | null): { close: number; end: number; next: number; inner: Span[] } | null => {
+    const key = self && `${start} ${self.closer} ${self.quote} ${self.data} ${self.outer.join(' ')}`;
+    if (key && known.has(key)) return known.get(key)!;
+    const inner: Span[] = [];
+    let found: { close: number; end: number; next: number; inner: Span[] } | null = null;
+    for (let n = start; n < marks.length; n += 1) {
+      const m = marks[n]!;
+      let mark = m;
+      let closer = written(m);
+      if (m.mark === "'" && self && [self.closer, ...self.outer].includes("'")) {
+        QUOTE_IN_SINGLE.lastIndex = m.at;
+        const token = QUOTE_IN_SINGLE.exec(text)?.[0];
+        if (token) [mark, closer] = [{ ...m, end: m.at + token.length }, token];
+      }
+      let next = n + 1;
+      while (next < marks.length && marks[next]!.at < mark.end) next += 1;
+      if (closer === self?.closer) {
+        found = { close: m.at, end: mark.end, next, inner };
+        break;
+      }
+      if (self?.outer.includes(closer)) break;
+      const nested = (self?.depth ?? 0) < MAX_NESTING ? child(m, self) : null;
+      const body = nested && read(next, mark === m ? nested : { ...nested, closer });
+      if (body) inner.push({ from: m.at, open: mark.end, close: body.close, end: body.end, shared: m.mark === '(', inner: body.inner });
+      n = (body ? body.next : next) - 1;
+    }
+    if (!self) return { close: to, end: to, next: marks.length, inner };
+    known.set(key!, found);
+    return found;
+  };
+  return read(0, null)!.inner;
+};
 
 /**
- * The nesting level of each character: 0 outside, and a higher number of its own for each quoted text and `$(...)`. Marks pair as
- * they are written, not as one shell would read them, because a line can hold a command inside a command: `\"` closes only `\"`.
- * A mark opens only when its closer follows before the next backtick and, for a quote, before the text around it ends, so an
- * apostrophe or a stray quote in prose nests nothing. In a code block (`fenced`) a backtick ends no text.
+ * The nesting level of each character: 0 outside, and a higher number of its own for each quoted text, `$(...)` and, in a code
+ * block (`fenced`), backticked command. Elsewhere a backtick ends an inline span, and no text goes past it.
  */
 const nestingLevels = (text: string, fenced: boolean): number[] => {
-  const marks = [...text.matchAll(MARK)].map((match) => {
-    const slashes = match[1]!;
-    const mark = match[2]!;
-    // An outer text doubles the backslash of `\(` but adds none to a bare parenthesis, so any backslash makes one plain.
-    const escaped = mark !== '$(' && (/[()]/.test(mark) ? slashes !== '' : slashes.length % 2 === 1);
-    return { mark, at: match.index + slashes.length, name: escaped ? match[0] : mark };
-  });
-  type Mark = (typeof marks)[number];
-  // Single quotes know no escape, so a backslash before their closer is part of the text.
-  const closes = ({ name, mark }: Mark, closer: string): boolean => name === closer || (closer === "'" && mark === "'");
-  const opens = (m: Mark, n: number, around: string): boolean => {
-    if (m.mark === '`' || (/[()]$/.test(m.name) && m.name !== '$(')) return false;
-    if (m.mark.startsWith("'") && /\w/.test(text[m.at - 1] ?? '')) return false;
-    let depth = 0;
-    for (let i = n + 1; i < marks.length; i += 1) {
-      const x = marks[i]!;
-      if (x.mark === '`' && !fenced) return false;
-      if (closes(x, m.name === '$(' ? ')' : m.name)) return true;
-      if (m.name === '$(') continue;
-      if (around !== ')') {
-        if (closes(x, around)) return false;
-      } else if (text[m.at - 1] === '\\') {
-        // A `)` is plain text inside quotes, so it bounds no quote that opens in `$(...)`. An escaped quote can also be a lone
-        // character there (`cut -d\"`): it is one when the `)` of that `$(...)` comes first and no closer follows it directly.
-        if (x.name === '(' || x.name === '$(') depth += 1;
-        else if (x.name === ')' && (depth -= 1) < 0 && !text.startsWith(m.name, x.at + 1)) return false;
-      }
-    }
-    return false;
-  };
-  const levels: number[] = [];
-  const open = [{ level: 0, closer: '' }];
+  const levels = Array<number>(text.length).fill(0);
   let last = 0;
-  marks.forEach((m, n) => {
-    const { level, closer } = open.at(-1)!;
-    while (levels.length < m.at) levels.push(level);
-    let own = level;
-    if (closes(m, closer)) {
-      open.pop();
-      // A subshell inside `$(...)` shares its level, so its closer is not an edge.
-      own = open.at(-1)!.level === level ? level : EDGE;
-    } else if (m.name === '(' && closer === ')') open.push({ level, closer });
-    else if (opens(m, n, closer)) {
-      last += 1;
-      open.push({ level: last, closer: m.name === '$(' ? ')' : m.name });
-      own = EDGE;
+  const mark = (spans: Span[], level: number): void => {
+    for (const span of spans) {
+      const own = span.shared ? level : (last += 1);
+      levels.fill(span.shared ? level : EDGE, span.from, span.end);
+      levels.fill(own, span.open, span.close);
+      mark(span.inner, own);
     }
-    levels.push(...Array<number>(m.mark.length).fill(own));
-  });
-  while (levels.length < text.length) levels.push(open.at(-1)!.level);
+  };
+  for (let from = 0; from <= text.length; ) {
+    const tick = fenced ? -1 : text.indexOf('`', from);
+    const to = tick < 0 ? text.length : tick;
+    mark(nestedTexts(text, from, to), 0);
+    from = to + 1;
+  }
   return levels;
 };
 
@@ -241,7 +283,7 @@ export const extractScriptCalls = (md: string): ScriptCall[] => {
       const rest = ownText(text, levels, level, from, next?.index ?? text.length);
       const grouped = fenced ? rest.replace(/\([^()]*\)/g, (g) => g.replace(/\|/g, '/')) : rest;
       const cut = grouped.split(fenced ? /`| \| | && | ; | > | 2>|\s#\s/ : /`| \| | && | ; | > | 2>|\s#\s|\)\s|\(/)[0]!;
-      const cleaned = cut.replace(/"[^"]*"|'[^']*'|<[^>]*>/g, ' ');
+      const cleaned = cut.replace(/<[^>]*>/g, ' ');
       const word = cleaned.trim().split(/\s+/)[0] ?? '';
       calls.push({
         script: match[1]!,
