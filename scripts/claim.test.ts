@@ -804,6 +804,29 @@ describe('per-session claim markers', () => {
     expect(await run(withComments({ 12: [bot()] }), ['--claim', '12'])).toMatchObject({ verdict: 'CLAIMED', issue: 12 });
   });
 
+  test.each([
+    ['--claim', 'the default lease', 'CLAIMED', undefined],
+    ['--claim', 'claim_marker_lease_hours 6', 'HELD', 6],
+    ['--release', 'the default lease', 'RELEASED', undefined],
+    ['--release', 'claim_marker_lease_hours 6', 'HELD', 6],
+  ])('%s with a 4 h old marker of another session under %s answers %s', async (verb, _lease, verdict, claim_marker_lease_hours) => {
+    writeConfig({ catchup: { lane: 'acct-a' }, ...(claim_marker_lease_hours ? { claim_marker_lease_hours } : {}) });
+    const { store } = memoryStore();
+    const f = withComments({ 12: [marker('other', 4 * 3600)] });
+    expect(await run(f, [verb, '12'], { store })).toMatchObject({ verdict, issue: 12 });
+    if (verdict === 'HELD') expect(f.calls).toEqual([]);
+  });
+
+  test.each([['zero', 0], ['a string', '6'], ['null', null]])('a claim_marker_lease_hours that is %s throws before touching labels or claim refs', async (_name, claim_marker_lease_hours) => {
+    writeConfig({ catchup: { lane: 'acct-a' }, claim_marker_lease_hours });
+    const { store, refs } = memoryStore();
+    const f = withComments({});
+    await expect(run(f, ['--claim', '12'], { store })).rejects.toThrow('claim_marker_lease_hours');
+    await expect(run(f, ['--release', '12'], { store })).rejects.toThrow('claim_marker_lease_hours');
+    expect(f.calls).toEqual([]);
+    expect([...refs.keys()]).toEqual([]);
+  });
+
   test.each([['a bare string', 'host-app[bot]'], ['an empty login', ['']], ['a number', [7]]])(
     'a malformed trusted_marker_authors (%s) throws before touching labels or claim refs',
     async (_name, trusted_marker_authors) => {
