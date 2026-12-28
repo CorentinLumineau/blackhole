@@ -451,6 +451,7 @@
 | plans/plan-initiative-design-apply-activate-installs-an-initiative-through-installstatefile.md | initiative-design.ts --apply --activate installs initiatives.<id> through installStateFile (issue #2692) | plan | archived | on issue-close #2692 |
 | plans/plan-initiatives-take-milestones-from-a-plan-file-in-the-repo-and-write-their-results.md | Initiatives: take milestones from a plan file in the repo and write their results back | plan | archived | on issue-close #2724 |
 | plans/plan-journal-de-d-cisions-consultable.md | Plan for the docs-only design slice of the shared mercure and blackhole decision-record contract: ADR-083 with three follow-up slices, brainstorm, index rows and Active Constraints | plan | archived | on issue-close #2046 |
+| plans/plan-kaizen-a-staged-constraint-fragment-with-a-nested-bullet-is-appended-at-every-ca.md | [Kaizen] a staged constraint fragment with a nested bullet is appended at every carry | plan | archived | on issue-close #3941 |
 | plans/plan-kaizen-appendconstraintbulletifabsent-treats-distinct-uncited-constraint-bullets.md | [Kaizen] appendConstraintBulletIfAbsent treats distinct uncited constraint bullets as duplicates because null === null | plan | archived | on issue-close #3847 |
 | plans/plan-kaizen-avoid-duplicate-uncached-gh-api-issue-fetches-in-scripts-pr-lint-sh.md | [Kaizen] Avoid duplicate uncached gh api issue fetches in scripts/pr-lint.sh | plan | archived | on issue-close #3301 |
 | plans/plan-kaizen-bug-forge-sync-releases-a-fold-delivered-issue-to-ready-when-its-closed-p.md | Fix forge-sync releasing a fold-delivered issue to ready when its closed PR is in the prList window | plan | archived | on issue-close #2344 |
@@ -968,6 +969,7 @@
 | reviews/review-forge-sync-ts-writes-tracked-blackhole-state-without-the-behind-origin-guard-cam.md | Review artifact for issue #2608 (LGTM) | review | current | on file change |
 | reviews/review-initiatives-take-milestones-from-a-plan-file-in-the-repo-and-write-their-results.md | Review artifact for issue #2724 (LGTM) | review | current | on file change |
 | reviews/review-journal-de-d-cisions-consultable.md | Review artifact for issue #2046 (LGTM) | review | current | on file change |
+| reviews/review-kaizen-a-staged-constraint-fragment-with-a-nested-bullet-is-appended-at-every-ca.md | Review artifact for issue #3941 (LGTM) | review | current | on file change |
 | reviews/review-kaizen-appendconstraintbulletifabsent-treats-distinct-uncited-constraint-bullets.md | Review artifact for issue #3847 (LGTM) | review | current | on file change |
 | reviews/review-kaizen-avoid-duplicate-uncached-gh-api-issue-fetches-in-scripts-pr-lint-sh.md | Review artifact for issue #3301 (LGTM) | review | current | on file change |
 | reviews/review-kaizen-bug-forge-sync-releases-a-fold-delivered-issue-to-ready-when-its-closed-p.md | Review artifact for issue #2344 (LGTM) | review | current | on file change |

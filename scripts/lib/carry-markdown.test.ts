@@ -182,6 +182,59 @@ describe('constraint bullets that wrap onto more lines', () => {
   });
 });
 
+describe('a staged fragment with more than one bullet', () => {
+  const HEAD = '# Architecture\n\n## Active Constraints\n';
+  const carried = (section: string, staged: string) => !appendConstraintBulletIfAbsent(`${HEAD}${section}\n`, staged).appended;
+
+  test.each([
+    ['nested', '- Rule:\n  - sub'],
+    ['nested, after a blank line', '- Rule:\n\n  - sub'],
+    ['top-level', '- One rule\n- Another rule'],
+    ['wrapped and nested', '- Rule that\n  wraps:\n  - sub that\n    wraps too'],
+    ['cited above an uncited one', '- Rule (ADR-001)\n  - detail'],
+    ['CRLF', '- Rule:\r\n  - sub'],
+  ])('is added once when it is carried twice (%s)', (_name, staged) => {
+    const once = appendConstraintBulletIfAbsent(HEAD, staged);
+    expect(once.appended).toBe(true);
+    expect(once.content).toContain(staged);
+    expect(appendConstraintBulletIfAbsent(once.content, staged)).toEqual({ content: once.content, appended: false });
+  });
+
+  test('is added when one of its bullets is missing, whether the missing one is cited or not', () => {
+    expect(carried('- Rule:', '- Rule:\n  - sub')).toBe(false);
+    expect(carried('- sub', '- Rule:\n  - sub')).toBe(false);
+    expect(carried('- Second (ADR-002)', '- First (ADR-001)\n- Second (ADR-002)')).toBe(false);
+    expect(carried('- First (ADR-001)', '- First (ADR-001)\n- Second')).toBe(false);
+    expect(carried('- Rule', '- First (one\n- two)')).toBe(false);
+  });
+
+  test('that ends in a citation stays carried when its uncited bullet was reworded', () => {
+    expect(carried('- Rule, reworded:\n  - sub (ADR-001)', '- Rule:\n  - sub (ADR-001)')).toBe(true);
+  });
+
+  test.each([
+    ['the same bullet under another parent', '- Hooks must not:\n  - write\n- Workers must not:\n  - push', '- Workers must not:\n  - write'],
+    ['top-level rules that are nested there', '- Hooks must not:\n  - write\n  - push', '- write\n- push'],
+    ['a last word in parentheses that is no citation', '- Run lint (always)\n- Second', '- Never log secrets (always)\n- Second'],
+    ['the same bullets with another one between them', '- First\n- Other\n- Second', '- First\n- Second'],
+    ['a parent with another list sign between them', '- Hooks must not:\n* Workers must not:\n  - write', '- Hooks must not:\n  - write'],
+    ['a heading between them', '- Hooks must not:\n\n### Workers\n\n  - write', '- Hooks must not:\n  - write'],
+    ['a line of text between them', '- Hooks must not:\nWorkers must not:\n  - write', '- Hooks must not:\n  - write'],
+    ['a fence between them', '- First\n```\ncode\n```\n- Second', '- First\n- Second'],
+  ])('is added when the section only looks like it (%s)', (_name, section, staged) => {
+    expect(carried(section, staged)).toBe(false);
+  });
+
+  test.each(['- Rule\nand its exception', '- Rule\n```\ncode\n```', '- Rule\n* Other rule', '* Rule', 'Rule'])('is added when its bullets leave text out (%j)', (staged) => {
+    expect(carried('- Rule', staged)).toBe(false);
+  });
+
+  test.each(['', ' \n'])('an empty one never counts as carried (%j)', (staged) => {
+    expect(carried('- Rule', staged)).toBe(false);
+    expect(appendConstraintBulletIfAbsent(HEAD, staged).appended).toBe(true);
+  });
+});
+
 describe('appendConstraintBulletIfAbsent (direct import)', () => {
   test('inserts under existing ## Active Constraints and deduplicates by citation suffix', () => {
     const doc = '# Architecture\n\n## Active Constraints\n- First rule (ADR-001)\n';
