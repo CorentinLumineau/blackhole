@@ -1,7 +1,7 @@
 #!/usr/bin/env bun
 import * as fs from 'fs';
 import * as path from 'path';
-import { parseFlags, unknownFlagKeys } from './lib/argv-flags.ts';
+import { parseFlags, validateFlagShape } from './lib/argv-flags.ts';
 import { parseFrontmatterFields, parseMdFrontmatter } from './lib/build/content.ts';
 import { readJsonFile } from './lib/fs.ts';
 import { checkCampaignPlanBase } from './lib/plan-base.ts';
@@ -27,24 +27,14 @@ const parseBool = (value: unknown): boolean | null => {
   return null;
 };
 
-const hasUnexpectedArg = (argv: string[]): boolean => {
-  for (let i = 0; i < argv.length; i++) {
-    const arg = argv[i]!;
-    if (arg === '--' || !arg.startsWith('--')) return true;
-    if (i + 1 < argv.length && !argv[i + 1]!.startsWith('--')) i++;
-  }
-  return false;
-};
-
 export const main = (argv: string[] = process.argv.slice(2)): number => {
   const usage = (): number => {
     console.error(USAGE);
     return 2;
   };
 
-  if (hasUnexpectedArg(argv)) return usage();
+  if (validateFlagShape(argv, { valueFlags: KNOWN_FLAGS })) return usage();
   const flags = parseFlags(argv);
-  if (unknownFlagKeys(flags, KNOWN_FLAGS).length > 0) return usage();
 
   const rawIssue = flags.issue;
   if (typeof rawIssue !== 'string' || !/^[1-9]\d*$/.test(rawIssue)) return usage();

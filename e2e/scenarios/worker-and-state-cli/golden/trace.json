@@ -253,7 +253,7 @@
     ],
     "exit": 2,
     "stdout": "",
-    "stderr": "--plugin-root requires a directory path\nUsage: bun run scripts/plugin-update-signal.ts [--campaign-dir <dir>] [--plugin-root <dir>] [--remote <url>]\n"
+    "stderr": "--plugin-root requires a non-empty value\nUsage: bun run scripts/plugin-update-signal.ts [--campaign-dir <dir>] [--plugin-root <dir>] [--remote <url>]\n"
   },
   {
     "step": 19,
@@ -276,6 +276,6 @@
     ],
     "exit": 2,
     "stdout": "",
-    "stderr": "--remote requires a git remote URL or path\nUsage: bun run scripts/plugin-update-signal.ts [--campaign-dir <dir>] [--plugin-root <dir>] [--remote <url>]\n"
+    "stderr": "--remote requires a non-empty value\nUsage: bun run scripts/plugin-update-signal.ts [--campaign-dir <dir>] [--plugin-root <dir>] [--remote <url>]\n"
   }
 ]
