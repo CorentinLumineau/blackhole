@@ -84,8 +84,9 @@ run hits `Module not found`. The same check warns when an install folder is untr
 
 #### Running a checkout's own scripts (Claude Code)
 
-By default the agents run the scripts of the installed plugin, also in a blackhole checkout. To run a
-checkout's scripts instead, pin the root before Claude Code starts:
+The playbooks in a checkout's `.claude` run most scripts from the working directory (`bun run scripts/x.ts`): those are the
+scripts of the branch that is checked out there, with or without a pin. The calls with `$BLACKHOLE_PLUGIN_ROOT` run the
+installed plugin's scripts. To run a checkout's scripts there too, pin the root before Claude Code starts:
 
 ```bash
 BLACKHOLE_PLUGIN_ROOT=/absolute/path/to/blackhole claude
@@ -97,6 +98,7 @@ BLACKHOLE_PLUGIN_ROOT=/absolute/path/to/blackhole claude
 - `env` in a `.claude/settings.json` or `.claude/settings.local.json` of the project wins over the variable you start with
   (seen with Claude Code 2.1.358). Do not set the root in your user settings, where it also applies to your other repositories.
 - Sub-agents get the same root. When it lacks a script, Bun's error names the root and the script.
+- Without a plugin and without a pin these calls stop with `blackhole plugin root unset`.
 
 ---
 
