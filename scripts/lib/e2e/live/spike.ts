@@ -42,6 +42,7 @@ export function evaluateSpike(input: { baseline: SpikeSide; plugin: SpikeSide; d
     ...(initHostPlugins(baseline.events).length > 0 ? ['host-plugin-leak'] : []),
     ...(initMcpServers(baseline.events).length + initMcpServers(plugin.events).length > 0 ? ['mcp-leak'] : []),
     ...exitReason(input.plugin, 'claude'),
+    ...(streamIsIntact(plugin) ? [] : ['plugin-stream-unparsable']),
     ...(hitBudget(baseline.events) || hitBudget(plugin.events) ? ['budget-error'] : []),
     ...(successfulHookEvents(plugin.events).some((e) => declared.has(e)) ? [] : ['no-plugin-hook']),
   ];
