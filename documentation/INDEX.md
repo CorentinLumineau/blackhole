@@ -810,6 +810,7 @@
 | reviews/review-feat-gh-budget-github-rest-rate-limit-verdict-ok-back-off-stop.md | Review artifact for issue #1870 (LGTM) | review | current | on file change |
 | reviews/review-feat-hooks-an-opt-in-pre-push-hook-runs-the-secret-scan-and-a-fast-typecheck.md | Review artifact for issue #3209 (LGTM) | review | current | on file change |
 | reviews/review-feat-host-introduce-hostadapter-interface-and-supported-host-matrix-1754.md | Review artifact for issue #1754 (LGTM) | review | current | on file change |
+| reviews/review-feat-initiative-design-add-ready-issues-to-an-active-initiative-without-designin.md | Review artifact for issue #3927 (LGTM) | review | current | on file change |
 | reviews/review-feat-launch-gate-release-contract-card-to-confirm-edit-or-keep-undeclared.md | Review artifact for issue #2292 (LGTM) | review | current | on file change |
 | reviews/review-feat-merge-gate-opt-in-batched-verification-with-per-pr-fallback-1853.md | Review artifact for issue #1853 (LGTM) | review | current | on file change |
 | reviews/review-feat-migrate-ledger-schema-support-ledger-path-for-consumer-ledgers-1746.md | Review artifact for issue #1746 (LGTM) | review | current | on file change |
