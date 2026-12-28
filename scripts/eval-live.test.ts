@@ -66,11 +66,16 @@ describe('eval-live --effort', () => {
     expect(String(log.mock.calls[0]?.[0])).not.toContain('## Effort');
   });
 
-  it.each([['max'], ['low,low'], ['low,'], ['']])('refuses --effort %p before any run', async (value) => {
+  it.each([
+    ['max', '--effort takes each level at most once'],
+    ['low,low', '--effort takes each level at most once'],
+    ['low,', '--effort takes each level at most once'],
+    ['', '--effort requires a non-empty value'],
+  ])('refuses --effort %p before any run', async (value, expectedError) => {
     const seen: ClaudeRunRequest[] = [];
     expect(await runCli(['--fixtures', ROUTER, '--effort', value], { runner: fakeRouter(seen), skipAuthCheck: true })).toBe(2);
     expect(seen).toEqual([]);
-    expect(String(error.mock.calls[0]?.[0])).toContain('--effort takes each level at most once');
+    expect(String(error.mock.calls[0]?.[0])).toContain(expectedError);
   });
 });
 
