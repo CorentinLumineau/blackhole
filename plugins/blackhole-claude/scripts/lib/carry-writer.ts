@@ -70,11 +70,20 @@ export const regenerateRootDocIndex = (
   skipped: Array<{ index: number; reason: string }>,
 ): void => {
   const indexAbs = path.join(repoRoot, ROOT_DOC_INDEX_PATH);
-  const existing = fs.existsSync(indexAbs) ? fs.readFileSync(indexAbs, 'utf-8') : null;
   const indexRefusal = realPathRefusal(indexAbs, ROOT_DOC_INDEX_PATH, repoRoot, packageRoot);
   if (indexRefusal !== null) {
     skipped.push({ index: -1, reason: indexRefusal });
     return;
+  }
+  let existing: string | null = null;
+  if (fs.existsSync(indexAbs)) {
+    try {
+      existing = fs.readFileSync(indexAbs, 'utf-8');
+    } catch (error) {
+      const message = error instanceof Error ? error.message : String(error);
+      skipped.push({ index: -1, reason: `read failed for target_path "${ROOT_DOC_INDEX_PATH}": ${message}` });
+      return;
+    }
   }
   if (!isRegenerableRootIndex(existing)) {
     skipped.push({
