@@ -49,6 +49,23 @@ describe('orchestratorMayGitRestoreBlackhole', () => {
     expect(
       grants.orchestratorMayGitRestoreBlackhole('orchestrator', ['.blackhole/config.json']),
     ).toBe(true);
+    expect(
+      grants.orchestratorMayGitRestoreBlackhole('orchestrator', ['./.blackhole/queue.json']),
+    ).toBe(true);
+    expect(
+      grants.orchestratorMayGitRestoreBlackhole('orchestrator', ['.blackhole\\queue.json']),
+    ).toBe(true);
+    expect(
+      grants.orchestratorMayGitRestoreBlackhole('orchestrator', ['.blackhole/plans/issue-1.md']),
+    ).toBe(true);
+    expect(
+      grants.orchestratorMayGitRestoreBlackhole('orchestrator', ['.blackhole/archive/other.json']),
+    ).toBe(true);
+    expect(
+      grants.orchestratorMayGitRestoreBlackhole('orchestrator', [
+        '.blackhole/archive/queue-2026.json',
+      ]),
+    ).toBe(true);
   });
 
   test('denies non-orchestrator restore even for .blackhole paths', () => {
@@ -63,5 +80,65 @@ describe('orchestratorMayGitRestoreBlackhole', () => {
       false,
     );
     expect(grants.orchestratorMayGitRestoreBlackhole('orchestrator', ['../outside'])).toBe(false);
+    expect(
+      grants.orchestratorMayGitRestoreBlackhole('orchestrator', [
+        '.blackhole/archive/HOOK-EVENTS-2026/x',
+      ]),
+    ).toBe(false);
+  });
+
+  test('denies non-canonical directory targets and dot-segment bypasses', () => {
+    expect(grants.orchestratorMayGitRestoreBlackhole('orchestrator', ['.blackhole'])).toBe(false);
+    expect(grants.orchestratorMayGitRestoreBlackhole('orchestrator', ['.blackhole/'])).toBe(false);
+    expect(grants.orchestratorMayGitRestoreBlackhole('orchestrator', ['.blackhole//'])).toBe(false);
+    expect(grants.orchestratorMayGitRestoreBlackhole('orchestrator', ['.blackhole/.'])).toBe(false);
+    expect(grants.orchestratorMayGitRestoreBlackhole('orchestrator', ['.blackhole/./'])).toBe(false);
+    expect(
+      grants.orchestratorMayGitRestoreBlackhole('orchestrator', ['.blackhole/./hook-events/x']),
+    ).toBe(false);
+    expect(
+      grants.orchestratorMayGitRestoreBlackhole('orchestrator', [
+        '.blackhole/archive/./hook-events-1',
+      ]),
+    ).toBe(false);
+    expect(
+      grants.orchestratorMayGitRestoreBlackhole('orchestrator', [
+        '.blackhole/plans/../hook-events/x',
+      ]),
+    ).toBe(false);
+  });
+
+  test('denies bare archive directory targets that would recursively cover hook-events archives', () => {
+    expect(grants.orchestratorMayGitRestoreBlackhole('orchestrator', ['.blackhole/archive'])).toBe(
+      false,
+    );
+    expect(grants.orchestratorMayGitRestoreBlackhole('orchestrator', ['.blackhole/archive/'])).toBe(
+      false,
+    );
+    expect(grants.orchestratorMayGitRestoreBlackhole('orchestrator', ['.blackhole/ARCHIVE/'])).toBe(
+      false,
+    );
+    expect(grants.orchestratorMayGitRestoreBlackhole('orchestrator', ['.blackhole/archive/.'])).toBe(
+      false,
+    );
+  });
+
+  test('denies git glob and pathspec magic characters', () => {
+    expect(grants.orchestratorMayGitRestoreBlackhole('orchestrator', ['.blackhole/*'])).toBe(false);
+    expect(
+      grants.orchestratorMayGitRestoreBlackhole('orchestrator', ['.blackhole/hook-events*']),
+    ).toBe(false);
+    expect(
+      grants.orchestratorMayGitRestoreBlackhole('orchestrator', ['.blackhole/hook-event?']),
+    ).toBe(false);
+    expect(
+      grants.orchestratorMayGitRestoreBlackhole('orchestrator', ['.blackhole/[h]ook-events']),
+    ).toBe(false);
+    expect(
+      grants.orchestratorMayGitRestoreBlackhole('orchestrator', [':(glob).blackhole/queue.json']),
+    ).toBe(false);
+    expect(
+      grants.orchestratorMayGitRestoreBlackhole('orchestrator', ['.blackhole/:(exclude)foo']),
+    ).toBe(false);
   });
 });
