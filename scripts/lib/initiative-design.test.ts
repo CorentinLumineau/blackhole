@@ -533,6 +533,17 @@ describe('designExtension', () => {
     }
   });
 
+  test('a pending milestone whose member carries milestone_id without initiative stays treated as started', () => {
+    const issues = queue({ 1: at(['a/x.ts'], { milestone_id: 'M1' }), 2: at(['b/y.ts']), 3: at(['a/x.ts']) });
+    const p = extend(issues, [ms('M1', [1, 2])]);
+    expect(p.extended).toEqual([]);
+    expect(fresh(p)).toEqual([['M2', [3], []]]);
+    expect(p.excluded).toEqual([
+      { issue: 1, reason: 'started-milestone' },
+      { issue: 2, reason: 'started-milestone' },
+    ]);
+  });
+
   test('two seeds linked by one candidate: the closest takes it and they stay apart', () => {
     const issues = queue({ 1: at(['a/x.ts']), 2: at(['b/y.ts'], { milestone: 'v1' }), 3: at(['a/x.ts', 'b/y.ts'], { milestone: 'v1' }) });
     const p = extend(issues, two());
@@ -797,6 +808,8 @@ describe('designExtension', () => {
     for (const tag of [{ initiative: 'a', milestone_id: 'M2' }, { milestone_id: 'M2' }, { initiative: 'other', milestone_id: 'M1' }]) {
       const p = runWith(tag);
       expect(p.excluded.filter((e) => e.reason === 'would-cycle')).toEqual([]);
+      expect(p.excluded).toContainEqual({ issue: 1, reason: 'pending-milestone' });
+      expect(p.excluded).not.toContainEqual({ issue: 1, reason: 'started-milestone' });
       expect(added(p)).toEqual([['M1', [4]]]);
       expect(p.extended[0].budget).toEqual({ ok: true, findings: [] });
       expect(fresh(p)).toEqual([['M3', [3], ['M1']]]);
