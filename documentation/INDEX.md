@@ -1123,6 +1123,7 @@
 | reviews/review-refactor-facts-retire-expected-check-count-derived-counter-and-its-string-litera.md | Review artifact for issue #704 (LGTM) | review | current | on file change |
 | reviews/review-refactor-hooks-validate-bash-command-js-repeats-the-same-tier-dispatch-block-fou.md | Review artifact for issue #980 (LGTM) | review | current | on file change |
 | reviews/review-refactor-merge-risk-read-the-release-contract-through-readreleasecontract.md | Review artifact for issue #2291 (LGTM) | review | current | on file change |
+| reviews/review-refactor-usage-keep-the-usage-lines-always-on-adr-148-steps-1-to-3-m2.md | Review artifact for issue #4036 (LGTM) | review | current | on file change |
 | reviews/review-refactor-validate-worker-json-dedupe-the-dispatch-reverify-guard.md | Review artifact for issue #1849 (LGTM) | review | current | on file change |
 | reviews/review-refs-fold-intake-ship-a-change-and-triage-production-gaps-into-handle-hunt-refer.md | Review artifact for issue #2305 (LGTM) | review | current | on file change |
 | reviews/review-refs-fold-review-and-fix-gaps-code-review-gate-chef-review-root-cause-fix-archit.md | Review artifact for issue #2304 (LGTM) | review | current | on file change |
