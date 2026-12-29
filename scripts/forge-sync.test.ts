@@ -176,6 +176,49 @@ describe('forge-sync from a fresh checkout (only config.json)', () => {
       expect(r.closed).toEqual([2]);
       expect(status(2)).toMatchObject({ status: 'closed', phase: 'done' });
     });
+
+    test('#4072 skips live cross-repo queue entries in readIssues, linkedPrs, and readLandedDeps', async () => {
+      fs.writeFileSync(
+        path.join(campaign(), 'queue.json'),
+        JSON.stringify({
+          issues: {
+            '1': { title: 'Issue 1', status: 'ready', phase: 'handle', pr: null },
+            'other/repo#42': { title: 'Cross-repo dep', status: 'ready', phase: 'handle', pr: 10, depends_on: [99] },
+          },
+        }),
+      );
+      const listStates: Array<string | undefined> = [];
+      const base = fakeForge({
+        forge: 'github',
+        issues: [issue(1)],
+        issueViews: { [Number.NaN]: null, 99: issue(99, { state: 'CLOSED' }) },
+        prs: { all: [prRow(10, { mergeable: undefined, labels: [{ name: 'ai-review:LGTM' }] })] },
+        views: { 10: prRow(10, { mergeable: false }) },
+      });
+      const adapter = Object.assign(Object.create(base), {
+        async issueList(filter: { state?: 'open' | 'closed' | 'all'; limit?: number } = {}) {
+          listStates.push(filter.state);
+          return base.issueList(filter);
+        },
+      });
+      const labelGapCalls: number[] = [];
+      const r = await runForgeSync(campaign(), {
+        adapter,
+        now: NOW,
+        dryRun: true,
+        labelGap: (pr) => {
+          labelGapCalls.push(pr.number);
+          return null;
+        },
+      });
+      expect(listStates).toEqual(['open']);
+      expect(base.calls.filter((c) => c.startsWith('issueView'))).toEqual([]);
+      expect(base.calls.filter((c) => c.startsWith('prView'))).toEqual([]);
+      expect(labelGapCalls).toEqual([]);
+      expect(r.closed).toEqual([]);
+      expect(r.queue.issues['other/repo#42']).toMatchObject({ status: 'ready', phase: 'handle', title: 'Cross-repo dep', pr: 10 });
+      expect(r.queue.issues['1']).toMatchObject({ status: 'ready' });
+    });
   });
 
   describe('mergeability of a linked open PR', () => {
