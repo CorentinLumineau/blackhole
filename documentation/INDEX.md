@@ -505,6 +505,7 @@
 | plans/plan-kaizen-launch-summary-says-a-pinned-floor-waits-for-the-line-to-rise-while-its-v.md | [Kaizen] launch summary says a pinned floor waits for the line to rise while its verdict is STOP-CAMPAIGN | plan | archived | on issue-close #3908 |
 | plans/plan-kaizen-lifecycle-check-ts-hand-writes-an-eighth-source-file-not-a-test-filter.md | [Kaizen] lifecycle.check.ts hand-writes an eighth 'source file, not a test' filter | plan | archived | on issue-close #3969 |
 | plans/plan-kaizen-loop-silent-catches.md | [Kaizen] loop silent-catches | plan | archived | on issue-close #2810 |
+| plans/plan-kaizen-merge-ready-config-fail-closed-non-object.md | [Kaizen] readMergeReadyField silently ignores non-object merge_ready config values instead of failing closed | plan | archived | on issue-close #4023 |
 | plans/plan-kaizen-merge-risk-snapshot-reject-malformed-head-fields.md | Reject non-string headRef and non-boolean headIsFork in parseMergeRiskSnapshot instead of silently coercing to undefined and failing open to automerge | plan | archived | on issue-close #4021 |
 | plans/plan-kaizen-merge-train-target-skipped-required-check-walkback.md | Allow ignored-path walkback in evaluateTargetHealth when a required check completes as SKIPPED on the tip | plan | archived | on issue-close #4022 |
 | plans/plan-kaizen-modularize-786-line-workflows-campaign-chains-js-validate-cc-18-designone.md | [Kaizen] Modularize 786-line workflows/campaign-chains.js (validate CC=18, designOne CC=19) into build-assembled source parts | plan | archived | on issue-close #3421 |
