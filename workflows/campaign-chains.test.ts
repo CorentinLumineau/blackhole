@@ -549,6 +549,29 @@ describe('dispatch mode, waves and memory floor', () => {
     expect(calls).toHaveLength(1);
   });
 
+  test('an undefined resource return waits without throwing', async () => {
+    const stub = (p: string, opts: Record<string, any>) => (opts.label === 'resource gate' ? undefined : answer({ exit: 0 })(p, opts));
+    const { result, calls } = await run({ mode: 'dispatch', ...BASE, issues: [{ issue: 1, route: {} }] }, { agent: stub });
+    expect(result).toEqual({ mode: 'dispatch', outcomes: [], waiting: { reason: 'resource gate returned nothing' } });
+    expect(calls).toHaveLength(1);
+  });
+
+  test.each([['string', 'defer'], ['array', []]])('a non-object (%s) resource return waits without throwing', async (_label, badHost) => {
+    const stub = (p: string, opts: Record<string, any>) => (opts.label === 'resource gate' ? badHost : answer({ exit: 0 })(p, opts));
+    const { result, calls } = await run({ mode: 'dispatch', ...BASE, issues: [{ issue: 1, route: {} }] }, { agent: stub });
+    expect(result).toEqual({ mode: 'dispatch', outcomes: [], waiting: { reason: 'resource gate returned nothing' } });
+    expect(calls).toHaveLength(1);
+  });
+
+  test('a defer verdict with non-array reasons waits cleanly without throwing', async () => {
+    const { result, calls } = await run(
+      { mode: 'dispatch', ...BASE, issues: [{ issue: 1, route: {} }] },
+      { agent: answer({ exit: 0 }, { verdict: 'defer', reasons: 'MemAvailable 2000MB < 2500MB' }) },
+    );
+    expect(result).toEqual({ mode: 'dispatch', outcomes: [], waiting: { reason: '' } });
+    expect(calls).toHaveLength(1);
+  });
+
   test('an unavailable verdict does not wait', async () => {
     const { result } = await run(
       { mode: 'dispatch', ...BASE, issues: [{ issue: 1, route: {} }] },

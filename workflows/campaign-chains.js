@@ -812,8 +812,13 @@ const host = await agent(
   `Run \`${bun('resource-gate.ts')} --requested ${issues.length} --config ${campaignDir}/config.json\` and return its verdict and reasons.`,
   { agentType: 'general-purpose', model: 'haiku', label: 'resource gate', phase: 'Resource', schema: VERDICT_SCHEMA },
 )
-if (host === null || host.verdict === 'defer') {
-  const reasons = host === null ? ['resource gate returned nothing'] : host.reasons || []
+const missing = !host || typeof host !== 'object' || Array.isArray(host)
+if (missing || host.verdict === 'defer') {
+  const reasons = missing
+    ? ['resource gate returned nothing']
+    : Array.isArray(host.reasons)
+      ? host.reasons
+      : []
   log(`memory floor: waiting, nothing spawned (${reasons.join('; ')})`)
   return { mode, outcomes: [], waiting: { reason: reasons.join('; ') } }
 }
