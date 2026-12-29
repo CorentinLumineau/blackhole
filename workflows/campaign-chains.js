@@ -319,8 +319,7 @@ const argsProblem = (input) => {
 }
 
 const issuesProblem = (entries) => {
-  const bad = entries.find((it) => !it || !Number.isInteger(it.issue) || it.issue < 1)
-  if (bad !== undefined) return 'every issue needs a positive integer issue number'
+  if (entries.findIndex((it) => !it || !Number.isInteger(it.issue) || it.issue < 1) !== -1) return 'every issue needs a positive integer issue number'
   if (!entries.every((it) => it.brief === undefined || nonEmpty(it.brief))) return 'brief must be a non-empty string'
   if (!entries.every((it) => it.design_approved === undefined || typeof it.design_approved === 'boolean')) return 'design_approved must be a boolean'
   return null
