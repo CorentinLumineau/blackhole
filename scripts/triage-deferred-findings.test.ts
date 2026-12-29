@@ -689,11 +689,15 @@ describe('pattern modes (--tag-pattern, --promote)', () => {
 
   test('a refused invocation exits non-zero and writes nothing', async () => {
     const before = ledger();
+    const relativeLedger = path.relative(process.cwd(), ledgerPath);
+    expect(path.isAbsolute(relativeLedger)).toBe(false);
+    expect(fs.existsSync(relativeLedger)).toBe(true);
+    const relativeLedgerArgs = ['--tag-pattern', 'copied-parser', '--ids', 'F-00001', '--ledger', relativeLedger];
     const refused = [
       ['--tag-pattern', 'copied-parser', '--ids', 'F-00001,F-00099', '--ledger', ledgerPath],
       ['--tag-pattern', 'Bad_Slug', '--ids', 'F-00001', '--ledger', ledgerPath],
       ['--tag-pattern', 'copied-parser', '--ids', 'F-00001'],
-      ['--tag-pattern', 'copied-parser', '--ids', 'F-00001', '--ledger', '.blackhole/findings-ledger.json'],
+      relativeLedgerArgs,
       ['--tag-pattern', 'copied-parser', '--ledger', ledgerPath],
       ['--ids', 'F-00001', '--ledger', ledgerPath],
       ['--promote', '--tag-pattern', 'copied-parser', '--ids', 'F-00001', '--ledger', ledgerPath],
@@ -703,27 +707,48 @@ describe('pattern modes (--tag-pattern, --promote)', () => {
       ['--manual-batch', '5', '--promote', '--ledger', ledgerPath],
     ];
     config({ forge: 'github' });
-    for (const args of refused) {
-      const { code, stderr } = await run(args);
-      expect({ args, code, silent: stderr === '' }).toEqual({ args, code: 1, silent: false });
+    const error = spyOn(console, 'error').mockImplementation(() => {});
+    try {
+      for (const args of refused) {
+        error.mockClear();
+        const code = await runPatternMode(args);
+        const stderr = error.mock.calls.flat().join('\n');
+        expect({ args, code, silent: stderr === '' }).toEqual({ args, code: 1, silent: false });
+        if (args === relativeLedgerArgs) {
+          expect(stderr).toContain('--ledger <absolute path> is required');
+        }
+      }
+    } finally {
+      error.mockRestore();
     }
+    // Keep one real CLI subprocess check to prove the entrypoint propagates non-zero exit + stderr.
+    const cli = await run(refused[0]!);
+    expect({ args: refused[0], code: cli.code, silent: cli.stderr === '' }).toEqual({
+      args: refused[0],
+      code: 1,
+      silent: false,
+    });
     expect(ledger()).toBe(before);
   });
 
   test('--promote reads the repository from the config beside the ledger, not from the working directory', async () => {
     config({ repo: 'owner/consumer', forge: 'github' });
     const seen: unknown[] = [];
-    const code = await runPatternMode(['--promote', '--ledger', ledgerPath], (target) => {
-      seen.push(target);
-      return { issueList: async () => [], issueCreate: async () => { throw new Error('nothing is due'); } };
-    });
-    expect(code).toBe(0);
-    expect(seen).toEqual([{ repo: 'owner/consumer', forge: 'github', checkout: path.dirname(path.dirname(ledgerPath)) }]);
+    const log = spyOn(console, 'log').mockImplementation(() => {});
+    try {
+      const code = await runPatternMode(['--promote', '--ledger', ledgerPath], (target) => {
+        seen.push(target);
+        return { issueList: async () => [], issueCreate: async () => { throw new Error('nothing is due'); } };
+      });
+      expect(code).toBe(0);
+      expect(seen).toEqual([{ repo: 'owner/consumer', forge: 'github', checkout: path.dirname(path.dirname(ledgerPath)) }]);
+    } finally {
+      log.mockRestore();
+    }
   });
 
   test('--promote files nothing when an argument is not one it takes, and names the milestone to set when it files or reuses', async () => {
     config({ repo: 'owner/consumer', forge: 'github', scope_milestone: 'v2' });
-    await run(['--tag-pattern', 'copied-parser', '--ids', 'F-00001,F-00002', '--ledger', ledgerPath]);
     const filed: string[] = [];
     const existing: ForgeIssue[] = [];
     const promote = (...extra: string[]) =>
@@ -734,15 +759,18 @@ describe('pattern modes (--tag-pattern, --promote)', () => {
           return { number: 7, title, body, labels: labels ?? [], state: 'OPEN', milestone: null };
         },
       }));
-    for (const slip of [['--dryrun'], ['dry-run'], ['-dry-run'], ['-n'], ['--'], ['--', '--dry-run']]) {
-      expect({ slip, code: await promote(...slip, '--ledger', ledgerPath) }).toEqual({ slip, code: 1 });
-      expect({ slip, code: await promote('--ledger', ledgerPath, ...slip) }).toEqual({ slip, code: 1 });
-    }
-    expect(filed).toEqual([]);
-
-    const untouched = ledger();
     const log = spyOn(console, 'log').mockImplementation(() => {});
+    const error = spyOn(console, 'error').mockImplementation(() => {});
     try {
+      expect(await runPatternMode(['--tag-pattern', 'copied-parser', '--ids', 'F-00001,F-00002', '--ledger', ledgerPath])).toBe(0);
+      for (const slip of [['--dryrun'], ['dry-run'], ['-dry-run'], ['-n'], ['--'], ['--', '--dry-run']]) {
+        expect({ slip, code: await promote(...slip, '--ledger', ledgerPath) }).toEqual({ slip, code: 1 });
+        expect({ slip, code: await promote('--ledger', ledgerPath, ...slip) }).toEqual({ slip, code: 1 });
+      }
+      expect(filed).toEqual([]);
+
+      const untouched = ledger();
+      log.mockClear();
       expect(await promote('--ledger', ledgerPath)).toBe(0);
       expect(filed).toEqual(['[Kaizen] promote: copied-parser']);
       expect(log.mock.calls.flat()).toEqual(['Filed #7 to promote copied-parser.', 'Set milestone v2 on #7.']);
@@ -754,6 +782,7 @@ describe('pattern modes (--tag-pattern, --promote)', () => {
       expect(filed).toHaveLength(1);
       expect(log.mock.calls.flat()).toEqual(['Promotion of copied-parser reuses #8.', 'Set milestone v2 on #8.']);
     } finally {
+      error.mockRestore();
       log.mockRestore();
     }
   });
@@ -767,7 +796,12 @@ describe('pattern modes (--tag-pattern, --promote)', () => {
 
   test('--promote --dry-run names the due pattern and writes nothing', async () => {
     config({ repo: 'owner/consumer', forge: 'github' });
-    await run(['--tag-pattern', 'copied-parser', '--ids', 'F-00001,F-00002', '--ledger', ledgerPath]);
+    const log = spyOn(console, 'log').mockImplementation(() => {});
+    try {
+      expect(await runPatternMode(['--tag-pattern', 'copied-parser', '--ids', 'F-00001,F-00002', '--ledger', ledgerPath])).toBe(0);
+    } finally {
+      log.mockRestore();
+    }
     const before = ledger();
     const { code, stdout } = await run(['--promote', '--dry-run', '--ledger', ledgerPath]);
     expect(code).toBe(0);
