@@ -32,6 +32,18 @@ describe('reviewer audit prose', () => {
     expect(flat('references/review-core.md')).toContain('| Implementer return |');
     expect(flat('references/phase-review.md').split('## Reviewer prompt must include')[1]).toContain('Implementer return');
   });
+
+  test('V-AUTO-03 is skipped for a foreign, non-adopted PR and unwaived for own and adopted PRs', () => {
+    const section = flat('references/audit-modules/25-staged-artifact-carry-audit.md').split('### Route-Promised Artifact Audit')[1] ?? '';
+    expect(section).toContain('authoring lane');
+    expect(section).toContain('not adopted');
+    expect(section).toContain('live `adopted`');
+    expect(section).toContain('`verification_legs[]`');
+    expect(section).toContain('Adopting another lane\'s PR');
+    expect(section).toContain('Own-lane PR with no recorded route');
+    const phaseReviewAudit = flat('references/phase-review.md').split('**Staged Artifact Carry Audit')[1]?.split('## Gating')[0] ?? '';
+    expect(phaseReviewAudit).toContain('own and adopted PRs');
+  });
 });
 
 describe('retrospective hunt kind', () => {
