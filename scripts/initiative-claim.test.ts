@@ -88,6 +88,18 @@ describe('runInitiativeClaim', () => {
     expect(f.calls[0][1]).toBe(2);
   });
 
+  test('with decisions.owner_gate.pending_label configured, that label holds a blocked entry and needs-owner alone does not', async () => {
+    write(
+      { issues: { 1: { status: 'blocked', labels: ['ask-owner'] }, 2: { status: 'blocked', labels: ['needs-owner'] } } },
+      { issues: [1, 2] },
+      { decisions: { owner_gate: { pending_label: 'ask-owner' } } },
+    );
+    const f = fakeAdapter();
+    expect(await runInitiativeClaim(args(), { adapter: f.adapter, remoteBranches: noHeads })).toMatchObject({ claimed: [2], held: [1] });
+    expect(f.calls).toHaveLength(1);
+    expect(f.calls[0][1]).toBe(2);
+  });
+
   test('an accepted issue whose text was edited since is not claimed, and the listed authors reach the claim', async () => {
     const row = { number: 1, title: 't', body: 'As CSV.', labels: [], milestone: null, state: 'OPEN' as const, author: { login: 'someone' }, authorAssociation: 'NONE' };
     write({ issues: { 1: { status: 'ready', accepted_text: textDigest(row) }, 2: { status: 'ready' } } }, {}, { trusted_authors: ['helper[bot]'] });

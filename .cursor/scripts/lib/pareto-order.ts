@@ -195,7 +195,7 @@ const hasOwnerGateNote = (issue: QueueIssue): boolean => {
   return OWNER_GATE.test(notes) || (issue.kind === 'audit' && AUDIT_DONE.test(notes));
 };
 
-/** Whether `issue` carries an owner hold (acceptance, owner-gate note, audit draft, or a label in `ownerGateLabel`), whatever foreign note sits before it. */
+/** Whether `issue` carries an owner hold (acceptance, owner-gate note even behind a foreign note, leading audit draft note, or a label in `ownerGateLabel`). */
 export const hasOwnerHold = (issue: QueueIssue, ownerGateLabel: HoldLabels = DEFAULT_OWNER_GATE_LABEL): boolean =>
   awaitsAcceptance(issue) || hasOwnerGateNote(issue) || holdingLabelOf(issue, ownerGateLabel) !== undefined;
 
