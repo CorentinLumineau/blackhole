@@ -492,6 +492,7 @@
 | plans/plan-kaizen-flattenconfigkeys-drops-empty-object-keys-letting-unregistered-config-blo.md | [Kaizen] flattenConfigKeys drops empty-object keys ({}), letting unregistered config blocks bypass V-CONFIG-02 | plan | archived | on issue-close #3878 |
 | plans/plan-kaizen-gitleaks-scan-sh-git-quoted-paths-bypass-gitleaksignore-gitleaks-toml-ref.md | [Kaizen] gitleaks-scan.sh: git-quoted paths bypass .gitleaksignore/.gitleaks.toml refusal | plan | archived | on issue-close #3892 |
 | plans/plan-kaizen-haspostacceptanceamendmentcitingissue-uses-substring-includes-allowing-71.md | [Kaizen] hasPostAcceptanceAmendmentCitingIssue uses substring includes(), allowing #7120 to satisfy a supersession check for #712 | plan | archived | on issue-close #3849 |
+| plans/plan-kaizen-holdgate-ignores-unmet-depends-on-on-folded-issues.md | [Kaizen] holdGate ignores unmet depends_on on folded issues | plan | archived | on issue-close #3982 |
 | plans/plan-kaizen-install-hook-sh-crashes-with-not-a-directory-in-any-linked-git-worktree.md | [Kaizen] install-hook.sh: crashes with "Not a directory" in any linked git worktree | plan | archived | on issue-close #3894 |
 | plans/plan-kaizen-launch-summary-says-a-pinned-floor-waits-for-the-line-to-rise-while-its-v.md | [Kaizen] launch summary says a pinned floor waits for the line to rise while its verdict is STOP-CAMPAIGN | plan | archived | on issue-close #3908 |
 | plans/plan-kaizen-lifecycle-check-ts-hand-writes-an-eighth-source-file-not-a-test-filter.md | [Kaizen] lifecycle.check.ts hand-writes an eighth 'source file, not a test' filter | plan | archived | on issue-close #3969 |
@@ -1016,6 +1017,7 @@
 | reviews/review-kaizen-gitleaks-scan-sh-git-quoted-paths-bypass-gitleaksignore-gitleaks-toml-ref.md | Review artifact for issue #3892 (LGTM) | review | current | on file change |
 | reviews/review-kaizen-guardfor-re-reads-queue-json-and-re-spawns-git-for-each-ref-per-issue-in.md | Review artifact for issue #3251 (LGTM) | review | current | on file change |
 | reviews/review-kaizen-haspostacceptanceamendmentcitingissue-uses-substring-includes-allowing-71.md | Review artifact for issue #3849 (LGTM) | review | current | on file change |
+| reviews/review-kaizen-holdgate-ignores-unmet-depends-on-on-folded-issues.md | Review artifact for issue #3982 (LGTM) | review | current | on file change |
 | reviews/review-kaizen-install-hook-sh-crashes-with-not-a-directory-in-any-linked-git-worktree.md | Review artifact for issue #3894 (LGTM) | review | current | on file change |
 | reviews/review-kaizen-launch-summary-says-a-pinned-floor-waits-for-the-line-to-rise-while-its-v.md | Review artifact for issue #3908 (LGTM) | review | current | on file change |
 | reviews/review-kaizen-lifecycle-check-ts-hand-writes-an-eighth-source-file-not-a-test-filter.md | Review artifact for issue #3969 (LGTM) | review | current | on file change |
