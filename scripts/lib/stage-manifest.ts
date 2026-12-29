@@ -1,4 +1,5 @@
 import { loadManifest, validateEntries, type Manifest } from './carry-staged-artifacts.ts';
+import { withRefusedEntries } from './carry-manifest.ts';
 import { writeJsonAtomic } from './fs.ts';
 
 const assertIssue = (manifest: Manifest, manifestPath: string, issue: number): void => {
@@ -31,7 +32,8 @@ export const appendManifestEntry = (manifestPath: string, issue: number, entry: 
     updated_at: new Date().toISOString(),
     entries: [...(existing?.entries ?? []), valid[0]],
   };
-  writeJsonAtomic(manifestPath, next, { ensureDir: true, cleanupTmpOnError: true });
+  const entries = existing ? withRefusedEntries(existing, next.entries) : next.entries;
+  writeJsonAtomic(manifestPath, { ...next, entries }, { ensureDir: true, cleanupTmpOnError: true });
   return next;
 };
 
@@ -49,7 +51,8 @@ export const waiveManifestEntries = (manifestPath: string, issue: number, reason
   assertIssue(existing, manifestPath, issue);
   const waived = existing.entries.filter((e) => !waiverReasonOf(e.waiver_reason)).length;
   if (waived > 0) {
-    const entries = existing.entries.map((e) => (waiverReasonOf(e.waiver_reason) ? e : { ...e, waiver_reason }));
+    const waivedEntries = existing.entries.map((e) => (waiverReasonOf(e.waiver_reason) ? e : { ...e, waiver_reason }));
+    const entries = withRefusedEntries(existing, waivedEntries);
     writeJsonAtomic(manifestPath, { ...existing, updated_at: new Date().toISOString(), entries }, { cleanupTmpOnError: true });
   }
   return { waived, entries: existing.entries.length };
