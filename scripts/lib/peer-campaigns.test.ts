@@ -550,6 +550,8 @@ describe('pid-verified liveness helpers (#4079)', () => {
     expect(isHostProcessVerified(r, exact)).toBe(true);
     expect(isHostProcessVerified(r, { ...exact, zombie: true })).toBe(false);
     expect(isHostProcessVerified(r, { ...exact, startedAtMs: null })).toBe(false);
+    // Load-bearing on legacy records (host_pid_started_at undefined): null must not coerce to 0 <= heartbeat_at.
+    expect(isHostProcessVerified(record({ host_pid: 500, heartbeat_at: minutesAgo(90) }), { ...exact, startedAtMs: null })).toBe(false);
     expect(isHostProcessVerified(r, { ...exact, args: '/bin/sleep 99' })).toBe(false);
     expect(isHostProcessVerified(r, { ...exact, startedAtMs: Date.parse(minutesAgo(10)) })).toBe(false);
     // Explicit session id in argv verifies even without matching start time (e.g. resumed session),
