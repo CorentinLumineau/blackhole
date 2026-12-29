@@ -124,6 +124,15 @@ describe('settleInitiatives', () => {
     expect(settleInitiatives(forever, { '1': done() }).replan).toEqual([]);
     const held = { '1': done(), '2': { status: 'ready', labels: ['wait'] } as QueueIssue };
     expect(settleInitiatives(forever, held, undefined, ['wait']).replan).toEqual([]);
+    const judged = { '1': done(), '2': { status: 'ready', notes: 'awaiting-user: PD-1 hold' } as QueueIssue };
+    expect(settleInitiatives(forever, { '1': done(), '2': { status: 'ready' } }, undefined, [], judged).replan).toEqual([]);
+  });
+
+  test('judged holds do not mask a foreign-lane note when deciding whether an in-flight milestone is abandoned', () => {
+    const raw = { '1': { status: 'blocked', notes: 'another lane: in-progress:cursor', labels: ['in-progress:cursor'] } as QueueIssue };
+    const judged = { '1': { ...raw['1'], notes: `${raw['1'].notes}; awaiting-user: PD-1 hold` } };
+    const r = settleInitiatives(initiative([milestone('M1', [1])]), raw, undefined, [], judged);
+    expect(r.moved).toEqual([{ initiative: 'a', milestone: 'M1', status: 'pending' }]);
   });
 
   test('a paused initiative still closes its milestones and stays paused; a proposed one is not touched', () => {

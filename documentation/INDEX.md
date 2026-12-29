@@ -394,6 +394,7 @@
 | plans/plan-fix-merge-next-a-dependency-that-landed-outside-the-queue-is-listed-as-a-blocker.md | The Merge next list leaves out a dependency that landed outside the queue, by the queue's own rule for unmet dependencies | plan | archived | on issue-close #3935 |
 | plans/plan-fix-merge-risk-a-change-to-a-local-action-under-github-actions-is-not-held-for-t.md | fix(merge-risk): a change to a local action under .github/actions is not held for the owner | plan | archived | on issue-close #3346 |
 | plans/plan-fix-merge-train-a-pr-the-step-does-not-read-can-be-reported-stuck-too-early-or-w.md | fix(merge-train): a PR the step does not read can be reported stuck too early, or waiting although it is blocked | plan | archived | on issue-close #3918 |
+| plans/plan-fix-owner-hold-initiative-claim-perpetual-replan.md | Catch owner holds in initiative claim and perpetual initiative replan (#3936) | plan | archived | on issue-close #3936 |
 | plans/plan-fix-peers-peer-campaigns-detect-is-clone-scoped-and-reports-solo-while-other-lan.md | peer-campaigns detect gains a forge leg (--issue) so an open PR, another lane's claim or a recent issue branch is a peer, not solo | plan | archived | on issue-close #2112 |
 | plans/plan-fix-pipeline-a-ci-verdict-does-not-outlive-its-commit-when-the-drain-cannot-read.md | The forge sync removes a CI watch of an older commit, and the review manifest entry names declared_at | plan | archived | on issue-close #3167 |
 | plans/plan-fix-pipeline-async-ci-mode-waits-on-a-pull-request-for-a-check-that-only-runs-on.md | fix(pipeline): async CI mode waits on a pull request for a check that only runs on the target branch | plan | archived | on issue-close #3899 |
@@ -1124,6 +1125,7 @@
 | reviews/review-test-state-write-guard-s-zero-collapse-refusal-is-untested-the-one-branch-that-p.md | Review artifact for issue #983 (LGTM) | review | current | on file change |
 | reviews/review-test-windows-run-gh-gt-cli-stub-tests-on-windows-latest.md | Review artifact for issue #1774 (LGTM) | review | current | on file change |
 | reviews/review-the-planned-step-follows-an-answer-that-does-not-move-the-head.md | Review artifact for issue #3188 (LGTM) | review | current | on file change |
+| reviews/review-three-edge-cases-where-the-claim-or-the-forge-sync-misses-an-owner-hold.md | Review artifact for issue #3936 (LGTM) | review | current | on file change |
 | reviews/review-two-prs-that-only-append-to-the-decision-log-are-refused-as-overlapping.md | Review artifact for issue #3197 (LGTM) | review | current | on file change |
 | reviews/review-usage-normalize-pin-mixed-shape-precedence-and-the-expired-desktop-window-in-fil.md | Review artifact for issue #1374 (LGTM) | review | current | on file change |
 | reviews/review-usage-probe-from-oauth-ignores-the-macos-keychain-so-catchup-always-skips-on-mac.md | Review artifact for issue #2088 (LGTM) | review | current | on file change |

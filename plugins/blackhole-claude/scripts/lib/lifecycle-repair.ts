@@ -114,10 +114,18 @@ export function releaseMilestone(issues: Issues, initiatives: Initiatives, id: s
 /**
  * Writes the status that follows from the issues: a milestone with none left is `merged` or `closed`, an `in-flight` one
  * nothing holds any more is `pending` again, and an active initiative with no open milestone is `done`, unless it is perpetual
- * or `keeps` says other work of it goes on. A perpetual one asks for a new design once an issue is free (`candidatesOf`). A drain milestone ends by its own condition (`settleDrains`); a paused initiative
- * stays paused, since only its owner decides what comes next.
+ * or `keeps` says other work of it goes on. A perpetual one asks for a new design once an issue is free (`candidatesOf`, read
+ * from `judged` when given so answered owner holds and paused initiatives keep it quiet without altering `issues`). A drain
+ * milestone ends by its own condition (`settleDrains`); a paused initiative stays paused, since only its owner decides what
+ * comes next.
  */
-export function settleInitiatives(initiatives: Initiatives, issues: Issues, keeps: (id: string) => boolean = () => false, holdLabels: readonly string[] = []): SettleResult {
+export function settleInitiatives(
+  initiatives: Initiatives,
+  issues: Issues,
+  keeps: (id: string) => boolean = () => false,
+  holdLabels: readonly string[] = [],
+  judged: Issues = issues,
+): SettleResult {
   const next = structuredClone(initiatives);
   const out: SettleResult = { initiatives: next, moved: [], finished: [], replan: [] };
   for (const [id, ini] of Object.entries(next)) {
@@ -131,7 +139,7 @@ export function settleInitiatives(initiatives: Initiatives, issues: Issues, keep
     }
     if (ini.status !== 'active' || ini.milestones.some(isMilestoneOpen)) continue;
     if (ini.perpetual) {
-      if (candidatesOf(issues, new Set(), holdLabels).candidates.length) out.replan.push(id);
+      if (candidatesOf(judged, new Set(), holdLabels).candidates.length) out.replan.push(id);
     } else if (!keeps(id)) {
       ini.status = 'done';
       out.finished.push(id);
