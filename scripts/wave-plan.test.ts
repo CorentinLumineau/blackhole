@@ -292,6 +292,15 @@ describe('wave-plan check-batch', () => {
     expect(rq.out).toBe('');
     expect(rq.err).toContain('wave-plan: cannot read the queue');
 
+    for (const raw of ['null', '[]', '"corrupt"']) {
+      const nonObj = campaign(queue);
+      fs.writeFileSync(path.join(nonObj, 'queue.json'), raw);
+      const rNonObj = run('check-batch', '1', '--campaign-dir', nonObj);
+      expect(rNonObj.code).toBe(1);
+      expect(rNonObj.out).toBe('');
+      expect(rNonObj.err).toContain('wave-plan: cannot read the queue');
+    }
+
     const badConfig = campaign(queue);
     fs.writeFileSync(path.join(badConfig, 'config.json'), '{not json');
     const rc = run('check-batch', '1', '--campaign-dir', badConfig);
@@ -388,6 +397,18 @@ describe('wave-plan check', () => {
     expect(rNull.code).toBe(3);
     expect(rNull.out).toBe('');
     expect(rNull.err).toContain('wave-plan: cannot read the config');
+  });
+
+  test('a non-object queue.json (null, array, or primitive) exits 3 and writes no receipt', () => {
+    for (const raw of ['null', '[]', '"corrupt"']) {
+      const dir = campaign(drain);
+      fs.writeFileSync(path.join(dir, 'queue.json'), raw);
+      const r = run('check', '--campaign-dir', dir, ...GATES, ...proposal([]));
+      expect(r.code).toBe(3);
+      expect(r.out).toBe('');
+      expect(r.err).toContain('wave-plan: cannot read the queue');
+      expect(fs.existsSync(path.join(dir, 'wave-receipt.json'))).toBe(false);
+    }
   });
 
   test('a missing or malformed --proposal file exits 2 cleanly, while a valid --proposal file exits 0', () => {

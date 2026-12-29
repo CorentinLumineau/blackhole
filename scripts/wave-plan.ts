@@ -93,7 +93,11 @@ function readQueue(dir: string, failCode: number): QueueJson {
   const queuePath = path.join(dir, 'queue.json');
   if (!fs.existsSync(queuePath)) return fail(failCode, `wave-plan: no queue at ${queuePath}`);
   try {
-    return readJsonFile(queuePath, queuePath) as QueueJson;
+    const parsed = readJsonFile(queuePath, queuePath);
+    if (parsed === null || typeof parsed !== 'object' || Array.isArray(parsed)) {
+      return fail(failCode, `wave-plan: cannot read the queue: ${queuePath}: expected a JSON object`);
+    }
+    return parsed as QueueJson;
   } catch (error) {
     return fail(failCode, `wave-plan: cannot read the queue: ${error instanceof Error ? error.message : String(error)}`);
   }
@@ -397,7 +401,7 @@ function recordMilestones(drops: NonNullable<ReturnType<typeof planWave>['milest
     const mine = drops.filter((d) => d.repo === repo);
     if (!mine.length) continue;
     const livePath = path.join(dir, 'queue.json');
-    const queue = readJsonFile(livePath, livePath) as QueueJson;
+    const queue = readQueue(dir, 1);
     const next = { ...queue, refreshed_at: at, initiatives: applyMilestoneDrops(queue.initiatives ?? {}, mine, at, queue.issues ?? {}) };
     const result = installStateFile({ livePath, archiveDir: path.join(dir, 'archive'), content: `${JSON.stringify(next, null, 2)}\n`, entityKey: 'issues' });
     if (!result.ok) fail(1, `wave-plan: queue write refused: ${result.reason}`);
