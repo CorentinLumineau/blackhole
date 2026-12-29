@@ -9,11 +9,11 @@ const fixture = (name: string): string => fs.readFileSync(path.join(import.meta.
 
 type ApiReply = { stdout?: unknown; stderr?: string; status?: number };
 
-/** Spies on `runGtApiJson`: `stdout` becomes the parsed `data`, `stderr` the response headers; a non-zero status throws like `gt api`. */
+/** Spies on `runGtApiJsonAsync`: `stdout` becomes the parsed `data`, `stderr` the response headers; a non-zero status rejects like `gt api`. */
 const gtApi = (reply: (method: string, endpoint: string, body: unknown) => ApiReply) => {
   // Each call as [method, endpoint, body?]; the instance it names has its own test.
   const calls: unknown[][] = [];
-  const spy = spyOn(gtCli, 'runGtApiJson').mockImplementation(((method: string, endpoint: string, body?: unknown) => {
+  const spy = spyOn(gtCli, 'runGtApiJsonAsync').mockImplementation((async (method: string, endpoint: string, body?: unknown) => {
     calls.push(body === undefined ? [method, endpoint] : [method, endpoint, body]);
     const r = reply(method, endpoint, body);
     if ((r.status ?? 0) !== 0) throw new Error(r.stderr ?? 'gt api failed');
@@ -361,11 +361,11 @@ describe('GiteaForgeAdapter', () => {
   });
 
   describe('create through REST', () => {
-    let apiSpy: ReturnType<typeof spyOn<typeof gtCli, 'runGtApiJson'>>;
+    let apiSpy: ReturnType<typeof spyOn<typeof gtCli, 'runGtApiJsonAsync'>>;
     let calls: Array<{ method: string; endpoint: string; body: unknown }>;
     const mockApi = (reply: (method: string, endpoint: string) => unknown, headers = '') => {
       calls = [];
-      apiSpy = spyOn(gtCli, 'runGtApiJson').mockImplementation(((method: string, endpoint: string, body?: unknown) => {
+      apiSpy = spyOn(gtCli, 'runGtApiJsonAsync').mockImplementation((async (method: string, endpoint: string, body?: unknown) => {
         calls.push({ method, endpoint, body });
         return { data: reply(method, endpoint), headers };
       }) as never);
@@ -554,7 +554,7 @@ describe('GiteaForgeAdapter', () => {
   });
 
   test('every call names the repository and the checkout, so gt is told which instance to use', async () => {
-    const spy = spyOn(gtCli, 'runGtApiJson').mockImplementation(((_m: string, endpoint: string) => ({ data: endpoint === 'user' ? { login: 'me' } : apiPr(4), headers: '' })) as never);
+    const spy = spyOn(gtCli, 'runGtApiJsonAsync').mockImplementation((async (_m: string, endpoint: string) => ({ data: endpoint === 'user' ? { login: 'me' } : apiPr(4), headers: '' })) as never);
     const adapter = new GiteaForgeAdapter('owner/repo', '/work/widgets');
     await adapter.viewerLogin();
     await adapter.prView(4);
@@ -694,7 +694,7 @@ describe('GiteaForgeAdapter claim and release', () => {
     { id: 10, name: 'phase:handle' },
     { id: 11, name: 'phase:plan' },
   ];
-  let apiSpy: ReturnType<typeof spyOn<typeof gtCli, 'runGtApiJson'>>;
+  let apiSpy: ReturnType<typeof spyOn<typeof gtCli, 'runGtApiJsonAsync'>>;
   let apiCalls: Array<{ method: string; endpoint: string; body: unknown }> = [];
   let created: Array<{ id: number; name: string }> = [];
 
@@ -702,7 +702,7 @@ describe('GiteaForgeAdapter claim and release', () => {
   const mock$ = (reply: (method: string, endpoint: string) => unknown, fail: (method: string, endpoint: string) => string | null = () => null) => {
     apiCalls = [];
     created = [];
-    apiSpy = spyOn(gtCli, 'runGtApiJson').mockImplementation(((method: string, endpoint: string, body?: unknown) => {
+    apiSpy = spyOn(gtCli, 'runGtApiJsonAsync').mockImplementation((async (method: string, endpoint: string, body?: unknown) => {
       apiCalls.push({ method, endpoint, body });
       // A create lands even when the reply is a failure, like a concurrent session winning the race.
       if (method === 'POST' && endpoint === 'repos/owner/repo/labels') created.push({ id: 3, name: (body as { name: string }).name });
@@ -1182,5 +1182,26 @@ describe('GiteaForgeAdapter label dedup against a server that accepts duplicate 
     await adapter.setPhase({ type: 'issue', number: 7 }, 'plan');
     expect(gitea.creates().map((c) => c[2])).toEqual([{ name: 'phase:plan', color: '#C8B2F7', description: expect.any(String) }]);
     expect(gitea.attached).toEqual([[1]]);
+  });
+
+  test('concurrent prView and prChecks calls overlap via runGtApiJsonAsync instead of serializing', async () => {
+    let active = 0;
+    let peak = 0;
+    const spy = spyOn(gtCli, 'runGtApiJsonAsync').mockImplementation((async (_m: string, endpoint: string) => {
+      active++;
+      peak = Math.max(peak, active);
+      await Bun.sleep(20);
+      active--;
+      const n = Number(/pulls\/(\d+)$/.exec(endpoint)?.[1] ?? 1);
+      return { data: { number: n, title: `t${n}`, body: '', state: 'open', mergeable: true, labels: [], head: { ref: 'b', sha: `sha${n}` }, base: { ref: 'main' } }, headers: '' };
+    }) as never);
+    try {
+      const a = new GiteaForgeAdapter('host/owner/repo');
+      const prs = await Promise.all([a.prView(1), a.prView(2), a.prView(3)]);
+      expect(prs.map((p) => p.number)).toEqual([1, 2, 3]);
+      expect(peak).toBe(3);
+    } finally {
+      spy.mockRestore();
+    }
   });
 });
