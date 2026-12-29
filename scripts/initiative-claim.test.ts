@@ -3,7 +3,8 @@ import { spawnSync } from 'child_process';
 import * as fs from 'fs';
 import * as os from 'os';
 import * as path from 'path';
-import { runInitiativeClaim } from './initiative-claim.ts';
+import { lsRemoteHeads, runInitiativeClaim } from './initiative-claim.ts';
+import { cleanGitEnv, runGit } from './lib/test-fixtures.ts';
 import { textDigest } from './lib/author-trust.ts';
 import { hasClaimMarker } from './lib/claim-marker.ts';
 import { UsageError } from './lib/claim-cli.ts';
@@ -327,6 +328,70 @@ describe('runInitiativeClaim', () => {
     write();
     const r = spawnSync('bun', ['run', path.join(import.meta.dir, 'initiative-claim.ts'), '--campaign-dir', dir], { encoding: 'utf8' });
     expect(r.status).toBe(2);
+  });
+
+  test('lsRemoteHeads and default runInitiativeClaim query target repo origin regardless of cwd or inherited GIT_REPO_ENV_VARS (#4092)', async () => {
+    const initRepoWithOrigin = (name: string, branches: string[]) => {
+      const bare = path.join(dir, `${name}-origin.git`);
+      const work = path.join(dir, name);
+      fs.mkdirSync(bare, { recursive: true });
+      fs.mkdirSync(work, { recursive: true });
+      runGit(bare, ['init', '--bare', '--quiet']);
+      runGit(work, ['init', '--quiet', '-b', 'main']);
+      fs.appendFileSync(path.join(work, '.git', 'config'), '[user]\n\temail = test@example.invalid\n\tname = test\n[commit]\n\tgpgsign = false\n');
+      runGit(work, ['remote', 'add', 'origin', bare]);
+      runGit(work, ['commit', '--allow-empty', '-m', 'init']);
+      runGit(work, ['push', '-u', 'origin', 'main', '--quiet']);
+      for (const b of branches) {
+        runGit(work, ['branch', b]);
+        runGit(work, ['push', 'origin', b, '--quiet']);
+      }
+      return work;
+    };
+
+    const targetRepo = initRepoWithOrigin('target', ['antigravity/issue-2']);
+    const foreignRepo = initRepoWithOrigin('foreign', ['antigravity/issue-1']);
+    const nonGitDir = path.join(dir, 'non-git');
+    fs.mkdirSync(nonGitDir, { recursive: true });
+
+    const poisonedEnv: NodeJS.ProcessEnv = {
+      ...process.env,
+      GIT_DIR: path.join(foreignRepo, '.git'),
+      GIT_WORK_TREE: foreignRepo,
+      GIT_INDEX_FILE: path.join(foreignRepo, '.git', 'index'),
+    };
+
+    // 1. Direct lsRemoteHeads ignores inherited GIT_REPO_ENV_VARS pointing at foreignRepo.
+    const heads = await lsRemoteHeads(targetRepo, poisonedEnv);
+    expect(heads.sort()).toEqual(['antigravity/issue-2', 'main']);
+
+    // 2. Running from a non-git cwd (and from a different git repo with poisoned GIT_* env) reads targetRepo's origin.
+    const probeScript = `import { lsRemoteHeads } from ${JSON.stringify(path.join(import.meta.dir, 'initiative-claim.ts'))}; console.log(JSON.stringify(await lsRemoteHeads(process.argv[1])));`;
+    for (const [cwd, env] of [
+      [nonGitDir, cleanGitEnv()],
+      [foreignRepo, poisonedEnv],
+    ] as const) {
+      const r = spawnSync(process.execPath, ['-e', probeScript, targetRepo], { cwd, encoding: 'utf8', env });
+      expect(r.status).toBe(0);
+      expect((JSON.parse(r.stdout.trim()) as string[]).sort()).toEqual(['antigravity/issue-2', 'main']);
+    }
+
+    // 3. Default runInitiativeClaim (no remoteBranches override) targets path.dirname(campaignDir)'s origin,
+    // dropping #2 (present on targetRepo's origin) and claiming #1 (present only on foreignRepo's origin).
+    const campaignDir = path.join(targetRepo, '.blackhole');
+    fs.mkdirSync(campaignDir, { recursive: true });
+    fs.writeFileSync(path.join(campaignDir, 'config.json'), JSON.stringify({ repo: 'o/r', forge: 'github' }));
+    fs.writeFileSync(
+      path.join(campaignDir, 'queue.json'),
+      JSON.stringify({
+        issues: { 1: { status: 'ready' }, 2: { status: 'ready' } },
+        initiatives: { x: { topic: 't', status: 'active', milestones: [{ id: 'M1', issues: [1, 2], status: 'pending' }] } },
+      }),
+    );
+    const f = fakeAdapter();
+    const out = await runInitiativeClaim(['--campaign-dir', campaignDir, '--initiative', 'x', '--milestone', 'M1'], { adapter: f.adapter });
+    expect(out).toMatchObject({ claimed: [1], dropped: [{ issue: 2, reason: 'claimed-elsewhere' }] });
+    expect(f.calls.map((c) => [c[0], c[1]])).toEqual([['claim', 1]]);
   });
 });
 
