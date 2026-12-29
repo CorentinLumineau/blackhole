@@ -398,11 +398,20 @@ describe('release-cadence.yml workflow contract', () => {
     const stubs = createStubs([[]], 601);
     const fn = new AsyncFunction('github', 'context', 'core', 'require', 'process', step!.with!.script!);
     await fn(stubs.github, defaultContext(), stubs.core, repoRequire, {
-      env: { PUBLISH_RESULT: 'failure', TAG: 'v2.0.0' },
+      env: { PUBLISH_RESULT: 'failure', DISPATCH_VERIFY_RESULT: 'success', TAG: 'v2.0.0' },
     });
 
     expect(stubs.createCalls).toHaveLength(1);
     expect(stubs.createCalls[0]!.body).toContain('v2.0.0 is tagged and has no GitHub Release.');
     expect(stubs.notices).toEqual(['Opened tracking issue #601']);
+
+    const dispatchStubs = createStubs([[]], 602);
+    await fn(dispatchStubs.github, defaultContext(), dispatchStubs.core, repoRequire, {
+      env: { PUBLISH_RESULT: 'success', DISPATCH_VERIFY_RESULT: 'failure', TAG: 'v2.0.0' },
+    });
+
+    expect(dispatchStubs.createCalls).toHaveLength(1);
+    expect(dispatchStubs.createCalls[0]!.body).toContain('The dispatch-verify job of the release cadence failed: v2.0.0');
+    expect(dispatchStubs.notices).toEqual(['Opened tracking issue #602']);
   });
 });

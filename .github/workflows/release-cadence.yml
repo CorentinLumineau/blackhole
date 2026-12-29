@@ -52,6 +52,7 @@ jobs:
     timeout-minutes: 30
     outputs:
       tag: ${{ steps.cut.outputs.tag }}
+      release_sha: ${{ steps.cut.outputs.release_sha }}
       # A tag of an earlier run that has no GitHub Release. Never merged into `tag`, which
       # closes the failing-cut issue.
       unpublished: ${{ steps.cut.outputs.unpublished }}
@@ -110,6 +111,7 @@ jobs:
           after=$(git tag -l 'v*' --sort=-v:refname | head -n1)
           if [ -n "$after" ] && [ "$after" != "$before" ]; then
             echo "tag=$after" >> "$GITHUB_OUTPUT"
+            echo "release_sha=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
           fi
 
       - name: Close the failing-cut issue
@@ -122,7 +124,9 @@ jobs:
 
   # A commit pushed to main with GITHUB_TOKEN starts no `push` workflow run, leaving main's tip
   # without Verify checks after every cut (#4061). `workflow_dispatch` is allowed under GITHUB_TOKEN,
-  # so dispatch verify.yml on main with least-privilege `actions: write` whenever a new tag was cut.
+  # so dispatch verify.yml on main whenever a new tag was cut and main's tip is still that release
+  # commit (if another commit landed on main in the gap, it already has its own `push` Verify run,
+  # and dispatching would cancel that run under the shared `verify-refs/heads/main` concurrency group).
   dispatch-verify:
     needs: cut
     if: needs.cut.outputs.tag != ''
@@ -131,11 +135,20 @@ jobs:
     timeout-minutes: 5
     permissions:
       actions: write
+      contents: read
     steps:
       - name: Dispatch Verify on main
         env:
           GH_TOKEN: ${{ github.token }}
-        run: gh workflow run verify.yml --repo "${{ github.repository }}" --ref main
+          RELEASE_SHA: ${{ needs.cut.outputs.release_sha }}
+        run: |
+          set -euo pipefail
+          live=$(gh api "repos/${{ github.repository }}/git/ref/heads/main" --jq .object.sha)
+          if [ -n "$RELEASE_SHA" ] && [ "$live" != "$RELEASE_SHA" ]; then
+            echo "::notice title=Verify dispatch skipped::main moved to $live after release commit $RELEASE_SHA; the newer commit has its own push Verify run."
+            exit 0
+          fi
+          gh workflow run verify.yml --repo "${{ github.repository }}" --ref main
 
   # A tag pushed with GITHUB_TOKEN does not trigger release.yml's `push: tags`,
   # so the cadence calls it directly for the tag it just pushed, or for an earlier one
@@ -151,9 +164,9 @@ jobs:
       tag: ${{ needs.cut.outputs.tag || needs.cut.outputs.unpublished }}
 
   report-failure:
-    needs: [cut, publish]
+    needs: [cut, publish, dispatch-verify]
     # A job that runs into its timeout ends as `cancelled`, which failure() does not see.
-    if: always() && (needs.cut.result == 'failure' || needs.publish.result == 'failure' || needs.publish.result == 'cancelled')
+    if: always() && (needs.cut.result == 'failure' || needs.publish.result == 'failure' || needs.publish.result == 'cancelled' || needs.dispatch-verify.result == 'failure' || needs.dispatch-verify.result == 'cancelled')
     name: report-failure (tracking issue)
     runs-on: ubuntu-latest
     timeout-minutes: 5
@@ -170,6 +183,7 @@ jobs:
         uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9
         env:
           PUBLISH_RESULT: ${{ needs.publish.result }}
+          DISPATCH_VERIFY_RESULT: ${{ needs.dispatch-verify.result }}
           TAG: ${{ needs.cut.outputs.tag || needs.cut.outputs.unpublished }}
         with:
           script: |
@@ -179,5 +193,6 @@ jobs:
               context,
               core,
               publishResult: process.env.PUBLISH_RESULT,
+              dispatchVerifyResult: process.env.DISPATCH_VERIFY_RESULT,
               tag: process.env.TAG,
             });

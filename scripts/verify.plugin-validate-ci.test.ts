@@ -122,6 +122,7 @@ const EVENTS: Record<string, Record<string, unknown>> = {
   sameRepoPr: { event_name: 'pull_request', repository: repoName, event: { pull_request: { head: { repo: { full_name: repoName } } } } },
   forkPr: { event_name: 'pull_request', repository: repoName, event: { pull_request: { head: { repo: { full_name: 'x/r' } } } } },
   forkPrTarget: { event_name: 'pull_request_target', repository: repoName, event: { pull_request: { head: { repo: { full_name: 'x/r' } } } } },
+  workflowDispatch: { event_name: 'workflow_dispatch', repository: repoName, event: {} },
 };
 const ctx = (name: string) => EVENTS[name];
 const POOL = ['self-hosted', 'macmini'];
@@ -150,6 +151,7 @@ describe('CI runner trust gate, evaluated per job', () => {
     expect(resolveRunner(line, ctx('sameRepoPr'))).toEqual(POOL);
     expect(resolveRunner(line, ctx('forkPr'))).toEqual(['macos-latest']);
     expect(resolveRunner(line, ctx('forkPrTarget'))).toEqual(['macos-latest']);
+    expect(resolveRunner(line, ctx('workflowDispatch'))).toEqual(['macos-latest']);
   });
 
   test('the aggregate keeps always() and hosted needs only (not verify-macos), and never selects the pool', () => {
@@ -254,6 +256,7 @@ describe('verify.yml macOS need detection and green-tree step skipping', () => {
     ['push', 'documentation/a/b.md\nREADME.md\n', 'macos=false'],
     ['push', 'documentation/a.md\nsrc/x.md\n', 'macos=true'],
     ['push', 'src/code.ts\n', 'macos=true'],
+    ['workflow_dispatch', '', 'macos=true'],
   ])('detect classifier: %s of %j gives %s', (event, files, expected) => {
     expect(classify(files, event)).toBe(expected);
   });
