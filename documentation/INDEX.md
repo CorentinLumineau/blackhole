@@ -1023,6 +1023,7 @@
 | reviews/review-kaizen-decompose-830-line-e2e-fake-forge-into-argv-porcelain-and-route-modules.md | Review artifact for issue #3369 (LGTM) | review | current | on file change |
 | reviews/review-kaizen-detect-doc-schema-sh-frontmatter-mode-misclassifies-body-horizontal-rules.md | Review artifact for issue #3895 (LGTM) | review | current | on file change |
 | reviews/review-kaizen-detect-monorepo-sh-go-work-parser-emits-go-comments-and-double-quotes-as.md | Review artifact for issue #3896 (LGTM) | review | current | on file change |
+| reviews/review-kaizen-evaluatetargethealth-blocks-ignored-path-walkback-when-a-required-check-c.md | Review artifact for issue #4022 (LGTM) | review | current | on file change |
 | reviews/review-kaizen-expandcodecell-drops-multi-hyphen-v-codes-v-doc-gov-v-qa-live-01-from-e2e.md | Review artifact for issue #3822 (LGTM) | review | current | on file change |
 | reviews/review-kaizen-extract-bounded-stream-collector-and-kill-timeout-helpers-out-of-124-line.md | Review artifact for issue #3355 (LGTM) | review | current | on file change |
 | reviews/review-kaizen-extract-budget-and-catchup-pacing-row-builders-out-of-479-line-launch-sum.md | Review artifact for issue #3351 (LGTM) | review | current | on file change |
