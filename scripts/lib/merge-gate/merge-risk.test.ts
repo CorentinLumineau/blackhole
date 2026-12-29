@@ -521,6 +521,30 @@ describe('parseMergeRiskSnapshot', () => {
       'merge-risk snapshot.headIsFork must be a boolean',
     );
   });
+
+  test.each([
+    ['empty file path', { files: [{ path: '', status: 'M' }] }, 'files[0].path must not be empty'],
+    ['whitespace file path', { files: [{ path: '   ', status: 'M' }] }, 'files[0].path must not be empty'],
+    ['empty rename previousPath', { files: [{ path: 'src/a.ts', status: 'R', previousPath: '' }] }, 'files[0].previousPath must not be empty'],
+    ['whitespace rename previousPath', { files: [{ path: 'src/a.ts', status: 'R', previousPath: ' \t ' }] }, 'files[0].previousPath must not be empty'],
+    ['empty copy previousPath', { files: [{ path: 'src/a.ts', status: 'C', previousPath: '' }] }, 'files[0].previousPath must not be empty'],
+    ['empty patch path', { files: [{ path: 'src/a.ts', status: 'M' }], patches: [{ path: '', patch: '+x' }] }, 'patches[0].path must not be empty'],
+    ['whitespace patch path', { files: [{ path: 'src/a.ts', status: 'M' }], patches: [{ path: '   ', patch: '+x' }] }, 'patches[0].path must not be empty'],
+  ])('rejects %s', (_, payload, message) => {
+    expect(() => parseMergeRiskSnapshot(payload)).toThrow(message);
+  });
+
+  test('valid rename snapshot from data/x.csv still classifies as deletes-data', () => {
+    const parsed = parseMergeRiskSnapshot({
+      files: [{ path: 'src/a.ts', status: 'R', previousPath: 'data/x.csv' }],
+      headRef: 'blackhole/issue-1',
+      headIsFork: false,
+    });
+    expect(classifyMergeRisk(parsed)).toMatchObject({
+      automerge: false,
+      reasons: [{ category: 'deletes-data', paths: ['data/x.csv'] }],
+    });
+  });
 });
 
 describe('isTestPath', () => {
@@ -625,6 +649,11 @@ describe('merge-risk CLI', () => {
     ['headRef-null', { files: [{ path: 'src/a.ts', status: 'M' }], headRef: null, headIsFork: false }, 'snapshot.headRef must be a string'],
     ['headRef-number', { files: [{ path: 'src/a.ts', status: 'M' }], headRef: 123, headIsFork: false }, 'snapshot.headRef must be a string'],
     ['headIsFork-null', { files: [{ path: 'src/a.ts', status: 'M' }], headIsFork: null }, 'snapshot.headIsFork must be a boolean'],
+    ['empty-path', { files: [{ path: '', status: 'M' }], headRef: 'blackhole/issue-1', headIsFork: false }, 'files[0].path must not be empty'],
+    ['whitespace-path', { files: [{ path: '   ', status: 'M' }], headRef: 'blackhole/issue-1', headIsFork: false }, 'files[0].path must not be empty'],
+    ['rename-empty-previousPath', { files: [{ path: 'src/a.ts', status: 'R', previousPath: '' }], headRef: 'blackhole/issue-1', headIsFork: false }, 'files[0].previousPath must not be empty'],
+    ['rename-whitespace-previousPath', { files: [{ path: 'src/a.ts', status: 'R', previousPath: '   ' }], headRef: 'blackhole/issue-1', headIsFork: false }, 'files[0].previousPath must not be empty'],
+    ['empty-patch-path', { files: [{ path: 'src/a.ts', status: 'M' }], patches: [{ path: '', patch: '@@ -1 +1 @@\n-a\n+b' }], headRef: 'blackhole/issue-1', headIsFork: false }, 'patches[0].path must not be empty'],
   ])('malformed snapshot (%s) fails closed with exit 2', (name, payload, message) => {
     const snap = path.join(tmp, `malformed-${name}.json`);
     fs.writeFileSync(snap, JSON.stringify(payload));

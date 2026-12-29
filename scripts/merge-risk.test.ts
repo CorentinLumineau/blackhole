@@ -116,6 +116,39 @@ describe('merge-risk CLI', () => {
       fs.rmSync(dir, { recursive: true, force: true });
     }
   });
+  test('exits 2 on empty or whitespace-only path or rename previousPath in --files snapshots, while valid rename holds deletes-data', () => {
+    const dir = makeTempDir('merge-risk-cli-empty-paths');
+    try {
+      const cases: Array<[string, unknown, string]> = [
+        ['empty-path.json', { files: [{ path: '', status: 'M' }], headRef: 'blackhole/issue-4054', headIsFork: false }, 'files[0].path must not be empty'],
+        ['ws-path.json', { files: [{ path: '   ', status: 'M' }], headRef: 'blackhole/issue-4054', headIsFork: false }, 'files[0].path must not be empty'],
+        ['empty-prev.json', { files: [{ path: 'src/a.ts', status: 'R', previousPath: '' }], headRef: 'blackhole/issue-4054', headIsFork: false }, 'files[0].previousPath must not be empty'],
+        ['ws-prev.json', { files: [{ path: 'src/a.ts', status: 'R', previousPath: '  \t ' }], headRef: 'blackhole/issue-4054', headIsFork: false }, 'files[0].previousPath must not be empty'],
+      ];
+      for (const [name, payload, expectedErr] of cases) {
+        const snap = path.join(dir, name);
+        fs.writeFileSync(snap, JSON.stringify(payload));
+        const res = spawnSync('bun', ['run', script, '--files', snap], { encoding: 'utf-8' });
+        expect(res.status, name).toBe(2);
+        expect(res.stdout, name).toBe('');
+        expect(res.stderr, name).toContain(expectedErr);
+      }
+
+      const validRename = path.join(dir, 'valid-rename.json');
+      fs.writeFileSync(
+        validRename,
+        JSON.stringify({ files: [{ path: 'src/a.ts', status: 'R', previousPath: 'data/x.csv' }], headRef: 'blackhole/issue-4054', headIsFork: false }),
+      );
+      const rHeld = spawnSync('bun', ['run', script, '--files', validRename], { encoding: 'utf-8' });
+      expect(rHeld.status).toBe(1);
+      expect(JSON.parse(rHeld.stdout)).toMatchObject({
+        automerge: false,
+        reasons: [{ category: 'deletes-data', paths: ['data/x.csv'] }],
+      });
+    } finally {
+      fs.rmSync(dir, { recursive: true, force: true });
+    }
+  });
 });
 
 describe('merge-risk --patches', () => {
@@ -258,12 +291,18 @@ describe('parseMergeRiskSnapshot', () => {
     [{ files: {} }, 'merge-risk snapshot.files must be an array'],
     [{ files: [null] }, 'files[0] must be an object'],
     [{ files: [{ path: 'a' }] }, 'files[0] needs string path and status'],
+    [{ files: [{ path: '', status: 'M' }] }, 'files[0].path must not be empty'],
+    [{ files: [{ path: '   ', status: 'M' }] }, 'files[0].path must not be empty'],
     [{ files: [{ path: 'a', status: 'renamed' }] }, 'files[0] is a rename and needs its previousPath'],
+    [{ files: [{ path: 'a', status: 'R', previousPath: '' }] }, 'files[0].previousPath must not be empty'],
+    [{ files: [{ path: 'a', status: 'R', previousPath: '   ' }] }, 'files[0].previousPath must not be empty'],
     [{ files: [], headRef: '' }, 'merge-risk snapshot.headRef must not be empty'],
     [{ files: [], headRef: 1 }, 'merge-risk snapshot.headRef must be a string'],
     [{ files: [], headIsFork: 'true' }, 'merge-risk snapshot.headIsFork must be a boolean'],
     [{ files: [], patches: ['x'] }, 'patches[0] must be an object'],
     [{ files: [], patches: [{ path: 'a', patch: 2 }] }, 'patches[0] needs string path and patch'],
+    [{ files: [], patches: [{ path: '', patch: '+x' }] }, 'patches[0].path must not be empty'],
+    [{ files: [], patches: [{ path: '   ', patch: '+x' }] }, 'patches[0].path must not be empty'],
   ])('rejects %j', (raw, message) => {
     expect(() => parseMergeRiskSnapshot(raw)).toThrow(message as string);
   });
