@@ -958,6 +958,7 @@
 | reviews/review-fix-merge-gate-review-artifact-content-verification-against-live-ledger.md | Review artifact for issue #806 (LGTM, 2 deferred WARN) | review | current | on file change |
 | reviews/review-fix-merge-next-a-dependency-that-landed-outside-the-queue-is-listed-as-a-blocker.md | Review artifact for issue #3935 (LGTM) | review | current | on file change |
 | reviews/review-fix-merge-risk-a-change-to-a-local-action-under-github-actions-is-not-held-for-t.md | Review artifact for issue #3346 (LGTM) | review | current | on file change |
+| reviews/review-fix-merge-risk-an-empty-path-or-previouspath-in-a-snapshot-gives-automerge-true.md | Review artifact for issue #4054 (LGTM) | review | current | on file change |
 | reviews/review-fix-merge-train-a-pr-the-step-does-not-read-can-be-reported-stuck-too-early-or-w.md | Review artifact for issue #3918 (LGTM) | review | current | on file change |
 | reviews/review-fix-orchestrator-refresh-main-clone-from-origin-main-post-merge-and-turn-start.md | Review artifact for issue #792 (LGTM, 1 deferred WARN) | review | current | on file change |
 | reviews/review-fix-pace-gate-catchup-burn-asap-no-longer-blocked-by-compartment-stop-new.md | Review artifact for issue #1775 (LGTM) | review | current | on file change |
