@@ -2,7 +2,7 @@ import { spawnSync } from 'child_process';
 import * as fs from 'fs';
 import * as path from 'path';
 import { githubRunReader, recordAgentWait, type ReadRuns } from './lib/agent-wait.ts';
-import { booleanFlag, parseFlags, unknownFlagKeys } from './lib/argv-flags.ts';
+import { booleanFlag, parseFlags, unknownFlagKeys, validateFlagShape } from './lib/argv-flags.ts';
 import { readScope } from './forge-scope.ts';
 import { ownerGateLabelOf, ownerHoldLabelsOf } from './lib/campaign-status/blocked-classes.ts';
 import { REVIEW_LABEL } from './lib/campaign-status/pr-signals.ts';
@@ -548,21 +548,43 @@ export async function runForgeSync(
   return result;
 }
 
+const VALUE_FLAGS = ['campaign-dir', 'lane'] as const;
+const BOOLEAN_FLAGS = ['dry-run'] as const;
+const KNOWN_FLAGS = [...VALUE_FLAGS, ...BOOLEAN_FLAGS];
+
+export type ForgeSyncCliArgs = { campaignDir: string; dryRun: boolean; lane?: string };
+
+/** Parses `forge-sync.ts` CLI arguments; an `{ error }` result means print usage and exit 2. */
+export function parseCliArgs(argv: string[], cwd: string = process.cwd()): ForgeSyncCliArgs | { error: string } {
+  const flags = parseFlags(argv);
+  const unknown = unknownFlagKeys(flags, KNOWN_FLAGS);
+  if (unknown.length) return { error: `Unknown flag(s): ${unknown.join(', ')}` };
+
+  const problem = validateFlagShape(argv, {
+    valueFlags: VALUE_FLAGS,
+    booleanFlags: BOOLEAN_FLAGS,
+    unexpectedArgPrefix: 'Unexpected argument',
+  });
+  if (problem) return { error: problem };
+
+  const dir = typeof flags['campaign-dir'] === 'string' ? flags['campaign-dir'] : '.blackhole';
+  const lane = typeof flags.lane === 'string' ? flags.lane : undefined;
+  return {
+    campaignDir: path.resolve(cwd, dir),
+    dryRun: booleanFlag(flags, 'dry-run'),
+    ...(lane !== undefined ? { lane } : {}),
+  };
+}
+
 async function main(): Promise<void> {
-  const flags = parseFlags(process.argv.slice(2));
-  const unknown = unknownFlagKeys(flags, ['campaign-dir', 'dry-run', 'lane']);
-  if (unknown.length) {
-    console.error(`Unknown flag(s): ${unknown.join(', ')}\n${USAGE}`);
+  const args = parseCliArgs(process.argv.slice(2));
+  if ('error' in args) {
+    console.error(`${args.error}\n${USAGE}`);
     process.exit(2);
   }
-  const dryRun = booleanFlag(flags, 'dry-run', (message) => {
-    console.error(`${message}\n${USAGE}`);
-    return process.exit(2);
-  });
-  const dir = typeof flags['campaign-dir'] === 'string' ? flags['campaign-dir'] : '.blackhole';
-  const campaignDir = path.resolve(process.cwd(), dir);
+  const { campaignDir, dryRun, lane } = args;
   try {
-    const result = await runForgeSync(campaignDir, { dryRun, lane: typeof flags.lane === 'string' ? flags.lane : undefined });
+    const result = await runForgeSync(campaignDir, { dryRun, lane });
     if (dryRun) console.log(JSON.stringify(result.queue, null, 2));
     const config = readJsonFile(path.join(campaignDir, 'config.json'), 'config.json') as Config;
     console.log(summaryLine(result, readScope(config)));
