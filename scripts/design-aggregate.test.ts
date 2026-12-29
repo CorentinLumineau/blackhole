@@ -533,6 +533,28 @@ describe('aggregateDesign — scorer_results shape', () => {
 const AMENDED_ADR = `---\ntype: adr\nstatus: accepted\n---\n\n# ADR-007: Fixture\n\n## Post-acceptance amendments\n\n- 2026-09-02 — #712 reverses R3′.\n`;
 const UNAMENDED_ADR = `---\ntype: adr\nstatus: accepted\n---\n\n# ADR-007: Fixture\n`;
 
+const MALFORMED_RESOLVE_CASES: Array<[string, Record<string, unknown>, string]> = [
+  ['critics containing null elements', { critics: [null, null] }, 'critic 0'],
+  ['primary.adr_citations is a non-array', { primary: { ...basePrimaryInput(), adr_citations: 'ADR-007' } }, 'primary.adr_citations'],
+  ['primary.adr_citations contains null element', { primary: { ...basePrimaryInput(), adr_citations: [null] } }, 'primary.adr_citations'],
+  [
+    'primary.adr_citations contains non-string adr',
+    { primary: { ...basePrimaryInput(), adr_citations: [{ adr: 123, option: 'Option A', amendment_acknowledged: true }] } },
+    'primary.adr_citations',
+  ],
+  [
+    'critic has non-array adr_citations',
+    { critics: [{ ...baseCriticScore(), adr_citations: 'ADR-007' }, baseCriticScore()] },
+    'critic 0',
+  ],
+  [
+    'critic has adr_citations containing null element',
+    { critics: [baseCriticScore(), { ...baseCriticScore(), adr_citations: [null] }] },
+    'critic 1',
+  ],
+  ['primary is an array', { primary: [] }, 'missing primary input'],
+];
+
 describe('resolveAdrAmendmentTruth (CLI-layer ground-truth resolver)', () => {
   test('resolves has_amendment: true for a cited ADR carrying the amendments section', () => {
     withTempDir('design-aggregate-', (dir) => {
@@ -641,7 +663,37 @@ describe('resolveAdrAmendmentTruth (CLI-layer ground-truth resolver)', () => {
       expect(resolved.primary.adr_citations?.[0].has_amendment).toBe(false);
     });
   });
+
+  test.each(MALFORMED_RESOLVE_CASES)(
+    'passes malformed input through to validateInput without throwing: %s',
+    (_label, overrides, expectedDetail) => {
+      withTempDir('design-aggregate-', (dir) => {
+        const input = baseInput(overrides as never);
+        const resolved = resolveAdrAmendmentTruth(input, dir);
+        expectMalformedBlocked(aggregateDesign(resolved), expectedDetail);
+      });
+    },
+  );
+
+  test('passes non-string adr citation entry through unchanged without attaching has_amendment', () => {
+    withTempDir('design-aggregate-', (dir) => {
+      const entry = { adr: 123, option: 'Option A', amendment_acknowledged: true };
+      const input = baseInput({
+        primary: basePrimaryInput({ adr_citations: [entry as unknown as AdrCitation] }),
+      });
+      const resolved = resolveAdrAmendmentTruth(input, dir);
+      expect(resolved.primary.adr_citations).toEqual([entry as unknown as AdrCitation]);
+    });
+  });
 });
+
+function expectMalformedBlocked(result: ReturnType<typeof aggregateDesign>, detailFragment: string): void {
+  expect(result.status).toBe('blocked');
+  expect(result.winner).toBeNull();
+  expect(result.reasons).toEqual(['malformed-input']);
+  expect(result.scorer_results).toEqual([]);
+  expect(result.detail).toContain(detailFragment);
+}
 
 describe('aggregateDesign — malformed input is blocked with its reason', () => {
   const primary = (overrides: Record<string, unknown>) => ({ ...basePrimaryInput(), ...overrides });
@@ -676,4 +728,17 @@ describe('design-aggregate CLI', () => {
       expect(cli([]).exitCode).toBe(1);
     });
   });
+
+  test.each(MALFORMED_RESOLVE_CASES)(
+    'returns exit 0 with fail-safe blocked JSON when %s',
+    (_label, overrides, expectedDetail) => {
+      withTempDir('design-aggregate-cli-', (dir) => {
+        const inputPath = path.join(dir, 'input.json');
+        fs.writeFileSync(inputPath, JSON.stringify(baseInput(overrides as never)));
+        const res = cli(['--input-file', inputPath, '--repo-root', dir]);
+        expect(res.exitCode).toBe(0);
+        expectMalformedBlocked(JSON.parse(res.stdout.toString()), expectedDetail);
+      });
+    },
+  );
 });

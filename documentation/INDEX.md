@@ -479,6 +479,7 @@
 | plans/plan-kaizen-decodeyamlscalar-returns-non-string-json-values-null-boolean-number-array.md | Keep non-string frontmatter scalars as raw text in decodeYamlScalar so doc-index rendering no longer throws TypeError. | plan | archived | on issue-close #3527 |
 | plans/plan-kaizen-decompose-411-line-e2e-scenario-runner-into-sandbox-git-and-forge-events.md | [Kaizen] Decompose 411-line e2e scenario runner into sandbox-git and forge-events modules | plan | archived | on issue-close #3366 |
 | plans/plan-kaizen-decompose-830-line-e2e-fake-forge-into-argv-porcelain-and-route-modules.md | Split the e2e fake forge into state, argv, porcelain and route modules | plan | archived | on issue-close #3369 |
+| plans/plan-kaizen-design-aggregate-resolveadramendmenttruth-malformed-input.md | [Kaizen] Guard resolveAdrAmendmentTruth against malformed critics and adr_citations in design-aggregate CLI | plan | archived | on issue-close #3638 |
 | plans/plan-kaizen-detect-doc-schema-sh-frontmatter-mode-misclassifies-body-horizontal-rules.md | Frontmatter detection requires the opening delimiter on the first line | plan | archived | on issue-close #3895 |
 | plans/plan-kaizen-detect-monorepo-sh-go-work-parser-emits-go-comments-and-double-quotes-as.md | The go.work reader drops comments and quotes from package paths | plan | archived | on issue-close #3896 |
 | plans/plan-kaizen-doc-health-verify-passes-a-documentation-index-whose-rows-are-out-of-orde.md | [Kaizen] doc-health: verify passes a documentation index whose rows are out of order | plan | archived | on issue-close #2825 |
@@ -1011,6 +1012,7 @@
 | reviews/review-kaizen-bug-forge-sync-releases-a-fold-delivered-issue-to-ready-when-its-closed-p.md | Review artifact for issue #2344 (LGTM) | review | current | on file change |
 | reviews/review-kaizen-catchup-launch-summary-omits-pinned-flag-for-floor-reporting-pace-wait-in.md | Review artifact for issue #3814 (LGTM) | review | current | on file change |
 | reviews/review-kaizen-checkgeminibuild-throws-unhandled-enoent-when-compiled-blackhole-protocol.md | Review artifact for issue #3877 (LGTM) | review | current | on file change |
+| reviews/review-kaizen-cli-runs-resolveadramendmenttruth-before-validateinput-crashing-with-type.md | Review artifact for issue #3638 (LGTM) | review | current | on file change |
 | reviews/review-kaizen-consumer-promote-review-sh-relative-ledger-out-dir-paths-break-or-write-i.md | Review artifact for issue #3893 (LGTM) | review | current | on file change |
 | reviews/review-kaizen-decompose-411-line-e2e-scenario-runner-into-sandbox-git-and-forge-events.md | Review artifact for issue #3366 (LGTM) | review | current | on file change |
 | reviews/review-kaizen-decompose-830-line-e2e-fake-forge-into-argv-porcelain-and-route-modules.md | Review artifact for issue #3369 (LGTM) | review | current | on file change |
