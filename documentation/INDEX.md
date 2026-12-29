@@ -896,6 +896,7 @@
 | reviews/review-fix-catchup-mark-an-owner-pinned-floor-explicitly-not-by-0-05-pt-tolerance.md | Review artifact for issue #2011 (LGTM) | review | current | on file change |
 | reviews/review-fix-catchup-no-spawn-at-the-5h-caps-waits-with-a-wake-instead-of-idling-2004-par.md | Review artifact for issue #2009 (LGTM) | review | current | on file change |
 | reviews/review-fix-catchup-the-5-hour-cap-overrides-the-launch-summary-accepts-never-reach-usag.md | Review artifact for issue #2123 (LGTM) | review | current | on file change |
+| reviews/review-fix-checks-the-script-call-parser-misreads-escaped-and-nested-quotes-since-3929.md | Review artifact for issue #3976 (LGTM) | review | current | on file change |
 | reviews/review-fix-ci-the-script-that-lets-green-tree-skip-post-merge-checks-is-not-held-by-the.md | Review artifact for issue #3356 (LGTM) | review | current | on file change |
 | reviews/review-fix-ci-the-secret-scan-passes-what-git-log-leaves-out-diff-files-nul-bytes-merge.md | Review artifact for issue #3216 (LGTM) | review | current | on file change |
 | reviews/review-fix-claim-an-initiative-milestone-claims-and-re-claims-issues-that-wait-for-the.md | Review artifact for issue #3926 (LGTM) | review | current | on file change |
