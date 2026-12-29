@@ -806,6 +806,13 @@ describe('designExtension', () => {
     expect(runWith({ initiative: 'a', milestone_id: 'M2' }, { depends_on: ['M2'] }).excluded).toContainEqual({ issue: 3, reason: 'would-cycle' });
   });
 
+  test('a milestone stored without touch_paths takes none from an issue that left it', () => {
+    const issues = base({ 2: at(['b/y.ts'], { initiative: 'a', milestone_id: 'M2' }), 4: at(['a/x.ts']) });
+    const p = extend(issues, [ms('M1', [1, 2], { touch_paths: undefined }), ms('M2', [2], { status: 'in-flight' })]);
+    expect(added(p)).toEqual([['M1', [4]]]);
+    expect(p.extended[0].touch_paths).toEqual(['a/x.ts']);
+  });
+
   test('applyExtension changes only the milestone that takes, keeps unknown keys and order, and a second run adds nothing', () => {
     const issues = { ...base({ 3: at(['a/x.ts']), 5: at(['e/v.ts']) }), '3': entry({ ...at(['a/x.ts']), initiative: undefined }) };
     const existing = [{ status: 'pending', issues: [1], id: 'M1', note: 'kept' }, { status: 'pending', issues: [2], id: 'M2' }] as never;
