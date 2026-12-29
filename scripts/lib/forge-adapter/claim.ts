@@ -2,7 +2,7 @@ import { isClaimStale, laneLabel, laneOfLabel, ownLanes, LANE_LABEL_PREFIX, DEFA
 import { parseCampaignWorkerBranch } from '../campaign-branch.ts';
 import { closedIssues } from '../campaign-status/merged.ts';
 import { isOutsidePr, withAssociations } from '../author-trust.ts';
-import type { ClaimGuard, ClaimLease, ClaimResult, ForgeAuthor, ForgePr, ReleaseResult } from './types.ts';
+import type { ClaimGuard, ClaimLease, ClaimResult, ForgeAdapter, ForgeAuthor, ForgePr, ReleaseResult } from './types.ts';
 
 // The one claim and release flow behind every backend's `claim`/`release` (ADR-054 C4), the way
 // `dependencies.ts` holds the dependency flow: a backend supplies its channel, this module decides.
@@ -77,7 +77,7 @@ export async function claimIssue(ops: ClaimOps, issue: number, lane: string, use
   const probeOnly = guard?.probeOnly === true;
   const own = laneLabel(lane);
   const hasOwn = !probeOnly && snap.labels.includes(own);
-  const assigned = snap.assignees.includes(user);
+  const assigned = user === '' || snap.assignees.includes(user);
   const foreign = guard?.adopted === true ? [] : foreignLabels(snap.labels, probeOnly ? null : lane, guard?.ownLanes);
   const now = lease?.now ?? Date.now();
   const leaseHours = lease?.leaseHours ?? DEFAULT_CLAIM_LEASE_HOURS;
@@ -122,11 +122,25 @@ export async function claimIssue(ops: ClaimOps, issue: number, lane: string, use
   return { verdict: stale.length > 0 ? 'RECLAIMED' : 'CLAIMED' };
 }
 
+/**
+ * The authenticated login for a claim or release, or `''` when a GitHub App installation token
+ * cannot read `GET /user` (HTTP 403 "Resource not accessible by integration"). The lane label is
+ * the claim, so an empty login skips only assignment and unassignment; any other failure propagates.
+ */
+export async function claimUser(adapter: Pick<ForgeAdapter, 'viewerLogin'>): Promise<string> {
+  try {
+    return await adapter.viewerLogin();
+  } catch (err) {
+    if (/Resource not accessible by integration/i.test(String(err))) return '';
+    throw err;
+  }
+}
+
 export async function releaseIssue(ops: ClaimOps, issue: number, lane: string, user: string): Promise<ReleaseResult> {
   const snap = await ops.read(issue);
   const own = laneLabel(lane);
   if (!snap.labels.includes(own)) return { verdict: 'NOT-HELD' };
   await ops.labelRemove(issue, own);
-  if (snap.assignees.includes(user)) await ops.unassign(issue, user, snap.assignees);
+  if (user !== '' && snap.assignees.includes(user)) await ops.unassign(issue, user, snap.assignees);
   return { verdict: 'RELEASED' };
 }

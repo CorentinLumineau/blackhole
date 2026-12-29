@@ -356,6 +356,7 @@
 | plans/plan-fix-ci-the-secret-scan-passes-what-git-log-leaves-out-diff-files-nul-bytes-merge.md | The secret scan reads what git log leaves out by default, and refuses a range git could not read | plan | archived | on issue-close #3216 |
 | plans/plan-fix-ci-verdict-a-check-s-newest-run-does-not-supersede-an-older-failure-in-anoth.md | ci-verdict: a newer run of the same proved PR workflow replaces an older FAILURE or CANCELLED run, and pull_request_target suites prove a producer (issue #1796) | plan | archived | on issue-close #1796 |
 | plans/plan-fix-claim-an-initiative-milestone-claims-and-re-claims-issues-that-wait-for-the.md | Plan for issue 3926: one reader of the owner hold labels (decisions.owner_gate.pending_label plus the new hold_labels) used by the wave plan, the initiative design and the initiative claim, which lists a held issue under held without claiming it | plan | archived | on issue-close #3926 |
+| plans/plan-fix-claim-github-app-token-403-fallback.md | Share GitHub App token 403 fallback across release, claim, and initiative-claim (#3930) | plan | archived | on issue-close #3930 |
 | plans/plan-fix-claim-initiative-claim-ts-claims-and-releases-over-another-session-s-live-cl.md | A claim marker of another session of the same lane holds the issue | plan | archived | on issue-close #3744 |
 | plans/plan-fix-cleanup-merged-branch-sweep-is-an-inert-no-op-on-gitlab-closed-mr-list-exclu.md | Plan for #1819: list merged GitLab MRs for the closed state and map head sha and target branch | plan | archived | on issue-close #1819 |
 | plans/plan-fix-config-registration-parent-key-coverage-for-nested-config-blocks-router-conf.md | Bugfix plan for V-CONFIG-02 nested-block leaf coverage — parent-row `(sub-keys: ...)` marker convention for `router_confidence_thresholds` | plan | archived | on file change |
@@ -742,6 +743,7 @@
 | reviews/review-ci-verify-run-verify-matrix-on-ubuntu-macos-and-windows-1756.md | Review artifact for issue #1756 (LGTM) | review | current | on file change |
 | reviews/review-ci-verify-widen-the-windows-portable-subset-now-that-1755-has-merged.md | Review artifact for issue #1805 (LGTM) | review | current | on file change |
 | reviews/review-claim-ref-of-a-stopped-session-blocks-the-same-lane-for-6-hours-with-the-local-s.md | Review artifact for issue #2951 (LGTM) | review | current | on file change |
+| reviews/review-claiming-with-a-github-app-token-fails-with-403-while-releasing-works.md | Review artifact for issue #3930 (LGTM) | review | current | on file change |
 | reviews/review-decision-journal-data-source-decision-record-contract-section-projection-module.md | Review artifact for issue #2058 (LGTM) | review | current | on file change |
 | reviews/review-design-track-critic-fan-out-for-the-pattern-b-orchestrator-and-unharnessed-worke.md | Review artifact for issue #2179 (LGTM) | review | current | on file change |
 | reviews/review-discovery-10-non-review-docs-have-no-summary-frontmatter-empty-cells-in-the-gene.md | Review artifact for issue #1003 (LGTM) | review | current | on file change |

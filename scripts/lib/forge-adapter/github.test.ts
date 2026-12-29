@@ -2,6 +2,7 @@ import { afterEach, describe, expect, spyOn, test } from 'bun:test';
 import * as childProcess from 'child_process';
 import { EventEmitter } from 'events';
 import { readFileSync } from 'node:fs';
+import { claimUser } from './claim.ts';
 import { GitHubForgeAdapter, listNativeStacks, listNativeStacksAsync } from './github.ts';
 import { classifyUpdateBranchFailure, mapRestCheckRun, mapRestStatus, repoSlugFromOrigin, suiteProducers } from './github-rest.ts';
 
@@ -632,6 +633,17 @@ describe('GitHubForgeAdapter (REST)', () => {
       expect(calls.find((c) => c.endpoint.endsWith('/assignees'))?.body).toEqual({ assignees: ['me'] });
     });
 
+    test('claim with an empty user posts only the lane label and skips assignees', async () => {
+      mockApi((_m, endpoint) => (endpoint.includes('/pulls') ? { stdout: [] } : { stdout: issueRow(7, { labels: [], assignees: [], updated_at: fresh }) }));
+      expect(await adapter.claim(7, 'acct-a', '')).toEqual({ verdict: 'CLAIMED' });
+      expect(calls.filter((c) => c.method !== 'GET').map((c) => `${c.method} ${c.endpoint}`)).toEqual(['POST repos/owner/repo/issues/7/labels']);
+
+      calls = [];
+      mockApi((_m, endpoint) => (endpoint.includes('/pulls') ? { stdout: [] } : { stdout: issueRow(7, { labels: [{ name: 'in-progress:acct-a' }], assignees: [], updated_at: fresh }) }));
+      expect(await adapter.claim(7, 'acct-a', '')).toEqual({ verdict: 'ALREADY-OWN' });
+      expect(calls.every((c) => c.method === 'GET')).toBe(true);
+    });
+
     test('a live foreign claim is HELD with no write', async () => {
       mockApi((_m, endpoint) => (endpoint.endsWith('/pulls?state=open&per_page=100&page=1') ? { stdout: [] } : { stdout: issueRow(7, { labels: [{ name: 'in-progress:acct-b' }], updated_at: fresh }) }));
       expect(await adapter.claim(7, 'acct-a', 'me')).toEqual({ verdict: 'HELD', held_by: 'acct-b' });
@@ -672,10 +684,17 @@ describe('GitHubForgeAdapter (REST)', () => {
       await expect(adapter.release(7, 'acct-a')).rejects.toThrow(/Bad credentials/);
     });
 
-    test('viewerLogin reads GET user', async () => {
+    test('viewerLogin reads GET user and claimUser falls back to empty only on GitHub App 403', async () => {
       mockApi(() => ({ stdout: { login: 'me' } }));
       expect(await adapter.viewerLogin()).toBe('me');
       expect(calls[0]).toMatchObject({ method: 'GET', endpoint: 'user' });
+      expect(await claimUser(adapter)).toBe('me');
+
+      mockApi(() => ({ status: 1, stderr: 'gh: Resource not accessible by integration (HTTP 403)' }));
+      expect(await claimUser(adapter)).toBe('');
+
+      mockApi(() => ({ status: 1, stderr: 'gh: Internal Server Error (HTTP 500)' }));
+      await expect(claimUser(adapter)).rejects.toThrow(/HTTP 500/);
     });
 
     test('issueList maps assignees and updatedAt, and omits them when absent', async () => {

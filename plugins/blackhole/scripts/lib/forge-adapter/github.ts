@@ -30,7 +30,7 @@ import {
   toIssueComment,
   type GithubCommentRow,
 } from './github-rest.ts';
-import { claimIssue, latestClosingPrActivity, releaseIssue, type ClaimOps } from './claim.ts';
+import { claimIssue, claimUser, latestClosingPrActivity, releaseIssue, type ClaimOps } from './claim.ts';
 import { readTextTimes, textTimesRequest, type TextTimes } from './text-times.ts';
 import {
   clearPhase as clearTargetPhase,
@@ -256,21 +256,7 @@ export class GitHubForgeAdapter implements ForgeAdapter {
   }
 
   async release(issue: number, lane: string): Promise<ReleaseResult> {
-    return releaseIssue(this.claimOps(), issue, lane, await this.releaseUser());
-  }
-
-  /**
-   * The login whose assignment `release` drops. A GitHub App installation token cannot call
-   * `GET /user` (403 "Resource not accessible by integration"); the lane label is the claim, so an
-   * empty login skips only the unassign and the label is still removed. Any other failure propagates.
-   */
-  private async releaseUser(): Promise<string> {
-    try {
-      return await this.viewerLogin();
-    } catch (err) {
-      if (/Resource not accessible by integration/i.test(String(err))) return '';
-      throw err;
-    }
+    return releaseIssue(this.claimOps(), issue, lane, await claimUser(this));
   }
 
   async setPhase(target: PhaseTarget, phase: LifecyclePhase): Promise<PhaseResult> {

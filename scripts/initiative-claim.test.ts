@@ -199,6 +199,46 @@ describe('runInitiativeClaim', () => {
     expect(q.initiatives.x.milestones[0]).toMatchObject({ status: 'pending', dropped: [{ issue: 1, reason: 'claimed-elsewhere' }] });
   });
 
+  test('claim without --user skips assignee on GitHub App 403 and propagates other viewerLogin errors', async () => {
+    write();
+    const { store, refs } = memoryStore();
+    const labels: Record<number, string[]> = { 1: [], 2: [] };
+    const assigned: Array<[number, string]> = [];
+    const opsFor = (issue: number): ClaimOps => ({
+      read: async () => ({ state: 'OPEN', labels: [...labels[issue]], assignees: [] }),
+      prActivity: async () => null,
+      ensureLabel: async () => {},
+      labelAdd: async (_i, l) => void labels[issue].push(l),
+      labelRemove: async (_i, l) => void (labels[issue] = labels[issue].filter((x) => x !== l)),
+      assign: async (i, u) => void assigned.push([i, u]),
+      unassign: async () => {},
+    });
+    const appAdapter = {
+      claim: async (issue: number, lane: string, user: string, lease?: ClaimLease) => claimIssue(opsFor(issue), issue, lane, user, lease),
+      release: async (issue: number, lane: string) => releaseIssue(opsFor(issue), issue, lane, ''),
+      viewerLogin: async () => {
+        throw new Error('gh: Resource not accessible by integration (HTTP 403)');
+      },
+    } as unknown as ForgeAdapter;
+    const out = await runInitiativeClaim(args(), { adapter: appAdapter, remoteBranches: noHeads, store });
+    expect(out).toMatchObject({ claimed: [1, 2], dropped: [] });
+    expect(labels).toEqual({ 1: ['in-progress:claude'], 2: ['in-progress:claude'] });
+    expect(assigned).toEqual([]);
+    expect([1, 2].map((n) => refs.get(n)?.record.state)).toEqual(['held', 'held']);
+
+    write();
+    const before = fs.readFileSync(queuePath(), 'utf8');
+    const failing = memoryStore();
+    const bad = fakeAdapter();
+    bad.adapter.viewerLogin = async () => {
+      throw new Error('gh: Internal Server Error (HTTP 500)');
+    };
+    await expect(runInitiativeClaim(args(), { adapter: bad.adapter, remoteBranches: noHeads, store: failing.store })).rejects.toThrow('HTTP 500');
+    expect(bad.calls).toEqual([]);
+    expect([...failing.refs.keys()]).toEqual([]);
+    expect(fs.readFileSync(queuePath(), 'utf8')).toBe(before);
+  });
+
   test('--release gives the milestone back: labels off under the resolved host lane, claim fields cleared, milestone pending', async () => {
     const claimed = (over: object) => ({ issues: { 1: { status: 'ready', phase: 'implement', initiative: 'x', milestone_id: 'M1', ...over }, 2: { status: 'ready' } }, initiatives: { x: { topic: 't', status: 'active', milestones: [{ id: 'M1', issues: [1, 2], status: 'in-flight' }] } } });
     const queue = () => JSON.parse(fs.readFileSync(queuePath(), 'utf8'));
