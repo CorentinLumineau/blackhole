@@ -36,6 +36,29 @@ const cleanReplayStubs = (tip: string) => ({
   }) as GitRunner,
 });
 
+/** `repair --apply` flags for child #2 of parent #1, run from the child worktree. */
+const repairFlags = (queue: string, worktree: string) => ({
+  queue,
+  'repo-root': worktree,
+  'repo-slug': 'o/r',
+  base: 'main',
+  'parent-issue': '1',
+  'child-issue': '2',
+  apply: true,
+});
+
+/** PR lookup answering open child PR #20 plus `parents`, recording each queried number. */
+const prRows = (queried: number[], parents: Record<number, object>) => {
+  const rows: Record<number, object> = {
+    20: { state: 'open', head: { ref: 'blackhole/issue-2', sha: 'b'.repeat(40) } },
+    ...parents,
+  };
+  return ((_forge, _repo, pr) => {
+    queried.push(pr);
+    return rows[pr] ?? null;
+  }) as NonNullable<Parameters<typeof repair>[1]>;
+};
+
 describe('applyOneRepair', () => {
   test('skips git work and returns true when parent was folded into top PR', () => {
     const gitCalls: string[][] = [];
@@ -167,16 +190,7 @@ describe('repair', () => {
       };
       try {
         const code = repair(
-          {
-            queue: queuePath,
-            'repo-root': worktree,
-            'repo-slug': 'o/r',
-            base: 'main',
-            'parent-issue': '1',
-            'child-issue': '2',
-            'parent-state': 'merged',
-            apply: true,
-          },
+          { ...repairFlags(queuePath, worktree), 'parent-state': 'merged' },
           () => null,
           git,
         );
@@ -213,16 +227,7 @@ describe('repair', () => {
       ];
       try {
         const code = repair(
-          {
-            queue: queuePath,
-            'repo-root': worktree,
-            'repo-slug': 'o/r',
-            base: 'main',
-            'parent-issue': '1',
-            'child-issue': '2',
-            'parent-state': 'merged',
-            apply: true,
-          },
+          { ...repairFlags(queuePath, worktree), 'parent-state': 'merged' },
           () => null,
           replay.git,
         );
@@ -293,16 +298,7 @@ describe('repair', () => {
       ];
       try {
         const code = repair(
-          {
-            queue: queuePath,
-            'repo-root': worktree,
-            'repo-slug': 'o/r',
-            base: 'main',
-            'parent-issue': '1',
-            'child-issue': '2',
-            'parent-state': 'merged',
-            apply: true,
-          },
+          { ...repairFlags(queuePath, worktree), 'parent-state': 'merged' },
           () => null,
           replay.git,
         );
@@ -345,22 +341,11 @@ describe('repair', () => {
       ];
       try {
         repair(
-          {
-            queue: queuePath,
-            'repo-root': worktree,
-            'repo-slug': 'o/r',
-            base: 'main',
-            'parent-issue': '1',
-            'child-issue': '2',
-            apply: true,
-          },
-          (_forge, _repo, pr) => {
-            queriedPrs.push(pr);
-            if (pr === 20) return { state: 'open', head: { ref: 'blackhole/issue-2', sha: 'b'.repeat(40) } };
-            if (pr === 100) return { state: 'closed', merged: false, merged_at: null, head: { sha: tip } };
-            if (pr === 150) return { state: 'open', merged: false, merged_at: null };
-            return null;
-          },
+          repairFlags(queuePath, worktree),
+          prRows(queriedPrs, {
+            100: { state: 'closed', merged: false, merged_at: null, head: { sha: tip } },
+            150: { state: 'open', merged: false, merged_at: null },
+          }),
           replay.git,
         );
         expect(queriedPrs).toContain(100);
@@ -401,21 +386,10 @@ describe('repair', () => {
       ];
       try {
         const code = repair(
-          {
-            queue: queuePath,
-            'repo-root': worktree,
-            'repo-slug': 'o/r',
-            base: 'main',
-            'parent-issue': '1',
-            'child-issue': '2',
-            apply: true,
-          },
-          (_forge, _repo, pr) => {
-            queriedPrs.push(pr);
-            if (pr === 20) return { state: 'open', head: { ref: 'blackhole/issue-2', sha: 'b'.repeat(40) } };
-            if (pr === 150) return { state: 'closed', merged: true, merged_at: '2026-01-01T00:00:00Z', head: { sha: tip } };
-            return null;
-          },
+          repairFlags(queuePath, worktree),
+          prRows(queriedPrs, {
+            150: { state: 'closed', merged: true, merged_at: '2026-01-01T00:00:00Z', head: { sha: tip } },
+          }),
           replay.git,
         );
         expect(code).toBe(0);
