@@ -298,6 +298,12 @@ describe('several calls on one line', () => {
     ['a closing quote at the start of the line', "'; bun run scripts/tool.ts --id 'x' --must 1 @"],
     ['an apostrophe in a comment', "# don't: bun run scripts/tool.ts --id 'x' --must 1 @"],
     ['placeholders with an apostrophe', "bun run scripts/tool.ts --id <the owner's file> --must <the run's number> @"],
+    ['a quoted separator glued to an option', 'cut -d" " -f1 f && bun run scripts/tool.ts --id "x" --must 1 @'],
+    ['a single-quoted separator glued to an option', "awk -F' ' 1 f | bun run scripts/tool.ts --id 'x' --must 1 @"],
+    ['a quoted text glued to a variable', "echo $v' a' && bun run scripts/tool.ts --id 'x' --must 1 @"],
+    ['the end of a multi-line awk program', "  print $1}' f | bun run scripts/tool.ts --id 'x' --must \"it's\" @"],
+    ['a separator before a text that goes on in the next line', 'cut -d" " -f1 f && bun run scripts/tool.ts --id "x" --must 1 @ && echo "goes on'],
+    ['two apostrophes around the call', "# it's bun run scripts/tool.ts --id 'x' --must 1 @ and that's all"],
     ['an emoji', 'echo "🚀 $(date)" && bun run scripts/tool.ts --id "🚀" --must 1 @'],
   ])('%s hides no flag, in a code block or inline', (_case, line) => {
     for (const wrap of [fence, (text: string) => `See \`${text}\` now`]) {
@@ -329,8 +335,14 @@ describe('several calls on one line', () => {
     expect(calls.map((c) => [c.script, c.flags])).toEqual([['a', ['--one']], ['b', ['--two']]]);
   });
 
-  test('a quote inside a word belongs to that word', () => {
-    expect(scanScriptCalls(fence("bun run scripts/tool.ts --must 1 --id pre'see --bogus'"), usageWithId).drifts).toEqual([]);
+  test.each(['see', 's', 't', 'd', 'm', 're', 've', 'll'])("a quote inside a word belongs to that word: pre'%s", (rest) => {
+    for (const line of [`bun run scripts/tool.ts --must 1 --id pre'${rest} --bogus'`, `x="$(bun run scripts/tool.ts --id pre'${rest} --bogus' --must 1)"`]) {
+      expect(scanScriptCalls(fence(line), usageWithId)).toEqual({ drifts: [], checked: 1, partial: 0, skipped: 0 });
+    }
+  });
+
+  test('a line of thousands of marks that never close is skipped, not reported', () => {
+    expect(scanScriptCalls(fence(`bun run scripts/tool.ts --must 1 ${'$( '.repeat(3000)} --id "--bogus"`), usageWithId).drifts).toEqual([]);
   });
 
   test.each([

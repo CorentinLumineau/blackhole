@@ -138,6 +138,8 @@ const CALL = new RegExp(String.raw`bun run(?:\s+${CWD_CLAUSE})? (?:"[^"]*"|\S)*?
 type Layer = { text: string; at: number[] };
 /** A layer that was read: `own` is its text with everything nested deeper blanked. */
 type Command = Layer & { own: string };
+/** What the texts of one line share: whether a backtick nests a command (in a code block), and the steps taken so far. */
+type Line = { ticks: boolean; steps: number };
 type Closer = '"' | '\\"' | ')' | '`';
 
 /** What stands before the value of a JSON or YAML string, and what follows it. */
@@ -146,8 +148,8 @@ const DATA_END = /^\s*(?:[,}\]:]|#|$)/;
 /** What stands between two strings of a list or an object written without spaces. */
 const NEXT_STRING = /^[}\]]*[,:][[{]*\\?['"]/;
 const MAX_DEPTH = 50;
-/** Bounds the time on a line of marks that never close. The marks left after it are read as plain characters. */
-const MAX_STEPS = 1_000_000;
+/** Bounds the time on a line of marks that never close. No call is read from a line that needs more. */
+const MAX_STEPS = 2_000_000;
 
 const slice = ({ text, at }: Layer, from: number, to: number): Layer => ({ text: text.slice(from, to), at: at.slice(from, to) });
 
@@ -161,27 +163,80 @@ const unescaped = (layer: Layer, escaped: string): Layer => {
   return { text: kept.map((i) => layer.text[i]).join(''), at: kept.map((i) => layer.at[i]!) };
 };
 
-/** An apostrophe, as in `don't` or `<the owner's file>`. */
+/** A quote with its neighbours that can be an apostrophe, as in `don't`. */
 const APOSTROPHE = /^\w'(?:s|t|re|ve|ll|d|m)\b/;
-/** A quote with its two neighbours where it ends a text: it stands after a word or at the start (`^`), and nothing is glued to it. */
+/** A quote with its neighbours that can end a text: it stands after a word or at the start (`^`), and nothing is glued to it. */
 const CLOSING_QUOTE = /^[\^\w}\])/;.!?]['"][\s;|&<>)]?$/;
+/** A quote with its neighbours that can open a text which goes on in the next line. */
+const OPENING_QUOTE = /^[\s=(:,[{^]['"][^\s;|&)]?$/;
 
-/** The end of the single-quoted text that opens at `open`, or -1 when the mark there is a character. In `$'...'` a backslash escapes. */
-const singleQuoteEnd = (text: string, open: number): number => {
-  if (APOSTROPHE.test(text.slice(Math.max(0, open - 1), open + 4))) return -1;
-  let end = text.indexOf("'", open + 1);
-  if (text[open - 1] !== '$') return end;
-  for (end = open + 1; end < text.length && text[end] !== "'"; ) end += text[end] === '\\' ? 2 : 1;
-  return end < text.length ? end : -1;
+const around = (text: string, i: number, after: number): string => (text[i - 1] ?? '^') + text.slice(i, i + after);
+const canBeApostrophe = (text: string, i: number): boolean => APOSTROPHE.test(around(text, i, 4));
+/** The apostrophe of a placeholder, as in `<the owner's file>` or `<the owners' file>`. */
+const inPlaceholder = (text: string, i: number): boolean =>
+  (canBeApostrophe(text, i) || /^s' \w/.test(around(text, i, 3))) &&
+  /<[^<>'"]*$/.test(text.slice(Math.max(0, i - 80), i)) &&
+  /^'[^<>'"]*\w>/.test(text.slice(i, i + 80));
+
+type Quotes = {
+  /** The end of the quoted text that opens at `i`, without regard for what nests in it, or -1. In `$'...'` a backslash escapes. */
+  end: (i: number) => number;
+  /** Whether the quote at `i` is a character. `closing`: it can also be the end of a text of an earlier line. */
+  isCharacter: (i: number, closing?: boolean) => boolean;
+};
+
+/**
+ * Tells a quote that opens a text from an apostrophe or the end of a text of an earlier line. Both readings are tried on the rest
+ * of the text, and the one that leaves no quote open holds. When that does not decide, it is a
+ * character in a comment, and where the quoted text would hide a call.
+ */
+const quotesOf = (text: string): Quotes => {
+  /** Whether `'...\'` would end the text at `i`: right for bash, but such a quote is nearly always an escaped one outside quotes. */
+  const endsAtEscape = (i: number, end: number): boolean => text[i] === "'" && text[i - 1] !== '$' && text[end - 1] === '\\' && (end > i + 2 || text[end + 1] === "'");
+  let table: { ends: Int32Array; closes: Uint8Array } | undefined;
+  const build = (): { ends: Int32Array; closes: Uint8Array } => {
+    const size = text.length;
+    const ends = new Int32Array(size + 2).fill(-1);
+    const closes = new Uint8Array(size + 2).fill(1);
+    let nextSingle = -1;
+    /** The next `'` and `"` that no backslash escapes, from each place on. */
+    const single = new Int32Array(size + 2).fill(-1);
+    const double = new Int32Array(size + 2).fill(-1);
+    for (let i = size - 1; i >= 0; i -= 1) {
+      const ch = text[i]!;
+      const step = ch === '\\' ? 2 : 1;
+      single[i] = ch === "'" ? i : single[i + step]!;
+      double[i] = ch === '"' ? i : double[i + step]!;
+      closes[i] = closes[Math.min(i + step, size)]!;
+      if (ch === '"' || (ch === "'" && !inPlaceholder(text, i))) {
+        const end = ch === '"' ? double[i + 1]! : text[i - 1] === '$' ? single[i + 1]! : nextSingle;
+        ends[i] = end;
+        const asCharacter = canBeApostrophe(text, i) && closes[i + 1] === 1;
+        closes[i] = asCharacter || (end < 0 ? OPENING_QUOTE.test(around(text, i, 2)) : closes[end + 1] === 1 && !endsAtEscape(i, end)) ? 1 : 0;
+        if (ch === "'") nextSingle = i;
+      }
+    }
+    return { ends, closes };
+  };
+  const end = (i: number): number => (table ??= build()).ends[i]!;
+  return {
+    end,
+    isCharacter: (i, closing = false) => {
+      if (end(i) < 0) return true;
+      if (!closing && !canBeApostrophe(text, i)) return false;
+      const asQuote = table!.closes[end(i) + 1] === 1 && !endsAtEscape(i, end(i));
+      const asCharacter = table!.closes[i + 1] === 1;
+      return asQuote === asCharacter ? /^\s*#/.test(text) || text.slice(i, end(i)).includes('scripts/') : asCharacter;
+    },
+  };
 };
 
 /**
  * Finds where a nested text of a shell command ends: the index of its closer, or -1 when it never closes. Whatever opens inside
- * it is skipped as a whole, and a mark inside it that never closes is a character. In a code block (`ticks`) a backtick nests too.
+ * it is skipped as a whole, and a mark inside it that never closes is a character.
  */
-const closerFinder = (text: string, ticks: boolean): ((closer: Closer, from: number) => number) => {
+const closerFinder = (text: string, line: Line, quotes = quotesOf(text)): ((closer: Closer, from: number) => number) => {
   const known = new Map<string, number>();
-  let steps = 0;
   const find = (closer: Closer, from: number, depth: number): number => {
     const key = closer + from;
     if (known.has(key)) return known.get(key)!;
@@ -190,7 +245,7 @@ const closerFinder = (text: string, ticks: boolean): ((closer: Closer, from: num
       const end = depth < MAX_DEPTH ? find(inner, start, depth + 1) : -1;
       return end < 0 ? start - 1 : end;
     };
-    for (let i = from; i < text.length && (steps += 1) < MAX_STEPS; i += 1) {
+    for (let i = from; i < text.length && (line.steps += 1) < MAX_STEPS; i += 1) {
       const ch = text[i]!;
       if (closer === '\\"' ? ch === '\\' && text[i + 1] === '"' : ch === closer) {
         found = i;
@@ -201,10 +256,10 @@ const closerFinder = (text: string, ticks: boolean): ((closer: Closer, from: num
       if (ch === '\\') i += closer === '\\"' && text.startsWith('\\\\\\"', i) ? 3 : 1;
       else if (closer === '`' || closer === '\\"') continue;
       else if (ch === '$' && text[i + 1] === '(') i = skip(')', i + 2);
-      else if (ch === '`' && ticks) i = skip('`', i + 1);
+      else if (ch === '`' && line.ticks) i = skip('`', i + 1);
       else if (closer === ')' && ch === '(') i = skip(')', i + 1);
       else if (closer === ')' && ch === '"') i = skip('"', i + 1);
-      else if (closer === ')' && ch === "'") i = Math.max(i, singleQuoteEnd(text, i));
+      else if (closer === ')' && ch === "'") i = quotes.isCharacter(i) ? i : quotes.end(i);
     }
     known.set(key, found);
     return found;
@@ -220,16 +275,17 @@ const dataStringEnd = (text: string, open: number): number => {
   if (end >= text.length || !DATA_END.test(text.slice(end + 1, end + 80))) return -1;
   // A shell quote inside `$(...)` ends it in the middle: what stands before that quote leaves the `$(` open.
   const value = unescaped({ text: text.slice(open + 1, end), at: [] }, '"\\').text;
-  return closerFinder(`${value})`, false)(')', 0) < 0 ? -1 : end;
+  return closerFinder(`${value})`, { ticks: false, steps: 0 })(')', 0) < 0 ? -1 : end;
 };
 
 /**
  * The commands in a text, from the outside in. A quoted word is read again as a command after its quotes and one layer of
  * backslashes are gone, as `bash -c`, `ssh` and a JSON reader see it; a `$(...)` is read as it stands.
  */
-const readCommands = (layer: Layer, ticks: boolean, depth = 0): Command[] => {
+const readCommands = (layer: Layer, line: Line, depth = 0): Command[] => {
   const { text, at } = layer;
-  const find = closerFinder(text, ticks);
+  const quotes = quotesOf(text);
+  const find = closerFinder(text, line, quotes);
   const own = text.split('');
   const nested: Command[] = [];
   let word: Layer = { text: '', at: [] };
@@ -240,7 +296,7 @@ const readCommands = (layer: Layer, ticks: boolean, depth = 0): Command[] => {
   let first = depth === 0;
 
   const descend = (inner: Layer): void => {
-    if (depth < MAX_DEPTH && inner.text.includes('scripts/')) nested.push(...readCommands(inner, ticks, depth + 1));
+    if (depth < MAX_DEPTH && inner.text.includes('scripts/')) nested.push(...readCommands(inner, line, depth + 1));
   };
   const add = (part: Layer): void => {
     word.text += part.text;
@@ -253,7 +309,7 @@ const readCommands = (layer: Layer, ticks: boolean, depth = 0): Command[] => {
   };
   /** Reads the `$(...)` or backticked command at `i`, if one closes there, and gives the index after it. */
   const substitution = (i: number): number => {
-    const tick = ticks && text[i] === '`';
+    const tick = line.ticks && text[i] === '`';
     if (!tick && !text.startsWith('$(', i)) return i;
     const from = i + (tick ? 1 : 2);
     const end = find(tick ? '`' : ')', from);
@@ -278,17 +334,16 @@ const readCommands = (layer: Layer, ticks: boolean, depth = 0): Command[] => {
     const ch = text[i]!;
     let after = substitution(i);
     const quote = ch === "'" || ch === '"';
-    const closes = quote && first && CLOSING_QUOTE.test((i === indent ? '^' : text[i - 1]) + text.slice(i, i + 2));
-    if (closes) first = false;
-    else if (ch === "'") {
-      const end = singleQuoteEnd(text, i);
-      if (end > 0) {
+    const closing = quote && first && CLOSING_QUOTE.test(i === indent ? `^${text.slice(i, i + 2)}` : around(text, i, 2));
+    if (ch === "'") {
+      const end = quotes.isCharacter(i, closing) ? -1 : quotes.end(i);
+      if (end >= 0) {
         const part = slice(layer, i + 1, end);
         add(text[i - 1] === '$' ? unescaped(part, '\'"\\') : part);
         after = end + 1;
         quoted = true;
       }
-    } else if (ch === '"') {
+    } else if (ch === '"' && !(closing && quotes.isCharacter(i, closing))) {
       const data = dataStringEnd(text, i);
       const end = data < 0 ? find('"', i + 1) : data;
       if (data >= 0) {
@@ -308,6 +363,7 @@ const readCommands = (layer: Layer, ticks: boolean, depth = 0): Command[] => {
         quoted = true;
       }
     }
+    if (closing) first = false;
     if (after > i) {
       own.fill(' ', i, after);
       i = after;
@@ -332,7 +388,9 @@ const lineCommands = (text: string, fenced: boolean): Command[] => {
   const ends = fenced ? [] : [...text.matchAll(SPAN_END)].filter((mark) => mark[0] === '`').map((mark) => mark.index);
   return [...ends, text.length].flatMap((end, n) => {
     const from = n ? ends[n - 1]! + 1 : 0;
-    return readCommands({ text: text.slice(from, end), at: Array.from({ length: end - from }, (_, i) => from + i) }, fenced);
+    const line = { ticks: fenced, steps: 0 };
+    const commands = readCommands({ text: text.slice(from, end), at: Array.from({ length: end - from }, (_, i) => from + i) }, line);
+    return line.steps < MAX_STEPS ? commands : [];
   });
 };
 
