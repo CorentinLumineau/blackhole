@@ -522,6 +522,7 @@
 | plans/plan-kaizen-prune-ignored-directories-and-avoid-redundant-monorepo-re-traversal-in-sc.md | [Kaizen] Prune ignored directories and avoid redundant monorepo re-traversal in scripts/detect-frontend.sh | plan | archived | on issue-close #3302 |
 | plans/plan-kaizen-regeneraterootdocindex-reads-documentation-index-md-before-realpathrefusa.md | [Kaizen] regenerateRootDocIndex reads documentation/INDEX.md before realPathRefusal security gate, crashing on symlink-to-directory targets | plan | archived | on issue-close #3844 |
 | plans/plan-kaizen-release-cadence-decide-whether-the-model-token-for-release-notes-goes-awa.md | [Kaizen] release-cadence: decide whether the model token for release notes goes away | plan | archived | on issue-close #2750 |
+| plans/plan-kaizen-release-cadence-force-freshness-gates.md | Enforce Verify freshness on --force dry-run, --force prepare, and post-lock cut re-check | plan | archived | on issue-close #4024 |
 | plans/plan-kaizen-release-cadence-publish-a-pushed-tag-that-has-no-release.md | [Kaizen] release-cadence: publish a pushed tag that has no release | plan | archived | on issue-close #2760 |
 | plans/plan-kaizen-remove-dead-adr-047-064-exports-iscampaignagenttype-hasnoagenttype-iscamp.md | [Kaizen] Remove dead ADR-047/064 exports (isCampaignAgentType, hasNoAgentType, isCampaignScoped) from campaign-scope.js | plan | archived | on issue-close #3334 |
 | plans/plan-kaizen-repeated-uncached-fs-readfilesync-expandincludes-and-heading-parsing-per.md | The V-code citation check reads and expands each cited file once | plan | archived | on issue-close #3224 |
@@ -1024,6 +1025,7 @@
 | reviews/review-kaizen-decompose-830-line-e2e-fake-forge-into-argv-porcelain-and-route-modules.md | Review artifact for issue #3369 (LGTM) | review | current | on file change |
 | reviews/review-kaizen-detect-doc-schema-sh-frontmatter-mode-misclassifies-body-horizontal-rules.md | Review artifact for issue #3895 (LGTM) | review | current | on file change |
 | reviews/review-kaizen-detect-monorepo-sh-go-work-parser-emits-go-comments-and-double-quotes-as.md | Review artifact for issue #3896 (LGTM) | review | current | on file change |
+| reviews/review-kaizen-dryrunstatus-ignores-freshness-ok-on-force-and-evaluatecutgates-omits-fre.md | Review artifact for issue #4024 (LGTM) | review | current | on file change |
 | reviews/review-kaizen-evaluatetargethealth-blocks-ignored-path-walkback-when-a-required-check-c.md | Review artifact for issue #4022 (LGTM) | review | current | on file change |
 | reviews/review-kaizen-expandcodecell-drops-multi-hyphen-v-codes-v-doc-gov-v-qa-live-01-from-e2e.md | Review artifact for issue #3822 (LGTM) | review | current | on file change |
 | reviews/review-kaizen-extract-bounded-stream-collector-and-kill-timeout-helpers-out-of-124-line.md | Review artifact for issue #3355 (LGTM) | review | current | on file change |

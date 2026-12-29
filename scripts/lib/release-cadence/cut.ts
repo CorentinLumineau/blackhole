@@ -139,6 +139,12 @@ function evaluateCutGates(deps: CadenceEvaluateDeps & CadenceLogDeps, gateForce:
     );
     return null;
   }
+  if (!second.freshness.ok) {
+    deps.log(
+      `Post-lock re-check: Verify freshness not satisfied: ${second.freshness.reason} — skipping cadence cut.`,
+    );
+    return null;
+  }
   return second;
 }
 
