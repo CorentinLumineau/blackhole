@@ -35,6 +35,8 @@ export type LocalGateInput = {
   head: string;
   mode: StackMergeMode;
   lane: string | null;
+  /** Optional stacked-merge target branch (`--stacked-into`); when it names the parent PR's branch, the stack edge and `depends_on` naming that parent do not block gate 1. */
+  stackedInto?: string | null;
   now: number;
   config: LocalGateConfig;
   queue: () => QueueJson;
@@ -59,6 +61,43 @@ const PASS: Outcome = { answer: 'pass' };
 const issueList = (issues: number[]): string => issues.map((n) => `#${n}`).join(', ');
 
 const isUnfinished = (issue: QueueIssue | undefined): issue is QueueIssue => issue !== undefined && !DONE_STATUSES.includes(issue.status ?? '');
+
+/**
+ * When `--stacked-into` names the open parent PR's branch (which must also be this PR's base),
+ * drops the stack edge (`stacked_on` / `stacked_on_pr`) and any `depends_on` naming that parent
+ * on this PR's landed issues so gate 1 allows a stacked merge into the parent. Owner holds and
+ * explicit `merge_after` edges stay intact.
+ */
+const withoutStackedParentOrder = (
+  issues: Record<string, QueueIssue>,
+  open: ForgePr[],
+  pr: ForgePr,
+  landed: number[],
+  stackedInto: string | null | undefined,
+): { issues: Record<string, QueueIssue>; parentIssues: Set<number> } => {
+  if (!stackedInto || stackedInto !== pr.baseRefName) return { issues, parentIssues: new Set() };
+  const parentPr = open.find((row) => row.number !== pr.number && !row.headRepoIsFork && row.headRefName === stackedInto);
+  if (!parentPr) return { issues, parentIssues: new Set() };
+  const parentIssues = new Set(openIssuesOfPr(issues, parentPr.number));
+  const landedSet = new Set(landed);
+  const next: Record<string, QueueIssue> = {};
+  for (const [key, issue] of Object.entries(issues)) {
+    if (!isSameRepoKey(key) || !landedSet.has(Number(key))) {
+      next[key] = issue;
+      continue;
+    }
+    const dropStackedOn = issue.stacked_on != null && parentIssues.has(issue.stacked_on);
+    const dropStackedPr = issue.stacked_on_pr === parentPr.number;
+    const depends = issue.depends_on?.filter((dep) => !parentIssues.has(dep));
+    next[key] = {
+      ...issue,
+      ...(dropStackedOn ? { stacked_on: null } : {}),
+      ...(dropStackedPr ? { stacked_on_pr: null } : {}),
+      ...(issue.depends_on !== undefined ? { depends_on: depends } : {}),
+    };
+  }
+  return { issues: next, parentIssues };
+};
 
 type Members = {
   issues: Record<string, QueueIssue>;
@@ -205,11 +244,12 @@ const holdGate = async (input: LocalGateInput, isApproved: () => boolean): Promi
   });
   if (heldFolds.length) return { answer: 'hold', code: 'held', reason: `${issueList(heldFolds)}, folded into this pull request, waits for the owner` };
   assertOrder(issues, landedBy(all));
-  const waitsOn = (issue: QueueIssue): number[] => [...(issue.merge_after ?? []).filter((n) => !issues[String(n)] || isUnfinished(issues[String(n)])), ...unmetDependencies(issue, issues)];
-  const before = [...new Set(all.folded.flatMap((n) => waitsOn(issues[String(n)]!)))].filter((n) => !landedBy(all).includes(n));
+  const { issues: orderIssues } = withoutStackedParentOrder(issues, open, pr, landedBy(all), input.stackedInto);
+  const waitsOn = (issue: QueueIssue): number[] => [...(issue.merge_after ?? []).filter((n) => !issues[String(n)] || isUnfinished(issues[String(n)])), ...unmetDependencies(issue, orderIssues)];
+  const before = [...new Set(all.folded.flatMap((n) => waitsOn(orderIssues[String(n)]!)))].filter((n) => !landedBy(all).includes(n));
   if (before.length) return { answer: 'wait', code: 'order', reason: `an issue folded into this pull request merges after ${issueList(before)}` };
 
-  const { items, cycles } = mergeNextOrder(issues, trunkFixIssues(issues));
+  const { items, cycles } = mergeNextOrder(orderIssues, trunkFixIssues(orderIssues));
   const cycle = cycles.find((lead) => lead.some((n) => issues[String(n)]?.pr === pr.number));
   if (cycle) return { answer: 'wait', code: 'cycle', reason: `${issueList(cycle)} wait on each other` };
   const item = items.find((i) => i.pr === pr.number);
