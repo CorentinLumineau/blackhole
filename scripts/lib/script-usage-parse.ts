@@ -134,127 +134,183 @@ export const parseScriptUsage = (content: string): UsageForm[] => {
 const FENCE = /^\s*(?:[*>-]\s+)?```/;
 const CALL = new RegExp(String.raw`bun run(?:\s+${CWD_CLAUSE})? (?:"[^"]*"|\S)*?scripts\/([a-z0-9-]+)\.ts(?![\w-])`, 'g');
 
-/** The level of a character that opens or closes a nested text; it belongs to neither side. */
-const EDGE = Number.POSITIVE_INFINITY;
+/** A text to read as a command, with the place of each of its characters in the markdown text. */
+type Layer = { text: string; at: number[] };
+/** A layer that was read: `own` is its text with everything nested deeper blanked. */
+type Command = Layer & { own: string };
+type Closer = '"' | '\\"' | ')' | '`';
 
-/** A mark that can open or close a nested text, with its backslashes. */
-const MARK = /(\\*)(\$\(|["'()`])/g;
-/** A quote written inside a single-quoted text: `'\''` or `'"'"'`, also with the backslashes a JSON string adds. */
-const QUOTE_IN_SINGLE = /'(?:\\+'|\\*"'\\*")'/y;
-/** What stands before the value of a JSON or YAML string, whose backslashes a decoder removes before a shell reads the text. */
-const DATA_STRING = /(?:"\s*:\s*|\[|",\s*|(?:^|`)\s*(?:- )?[\w-]+:\s+)$/;
-const MAX_NESTING = 50;
+/** What stands before the value of a JSON or YAML string, and what follows it. */
+const DATA_KEY = /(?:"\s*:\s*|[[,]\s*|^\s*(?:- )?[\w-]+:\s+)$/;
+const DATA_END = /^\s*(?:[,}\]:]|#|$)/;
+const MAX_DEPTH = 50;
+/** Bounds the time on a line of marks that never close. The marks left after it are read as plain characters. */
+const MAX_STEPS = 1_000_000;
 
-type Mark = { mark: string; at: number; end: number; slashes: number };
+const slice = ({ text, at }: Layer, from: number, to: number): Layer => ({ text: text.slice(from, to), at: at.slice(from, to) });
+
+/** The text without one layer of backslashes: each one before a character of `escaped` is dropped. */
+const unescaped = (layer: Layer, escaped: string): Layer => {
+  const kept: number[] = [];
+  for (let i = 0; i < layer.text.length; i += 1) {
+    if (layer.text[i] === '\\' && escaped.includes(layer.text[i + 1] ?? ' ')) i += 1;
+    kept.push(i);
+  }
+  return { text: kept.map((i) => layer.text[i]).join(''), at: kept.map((i) => layer.at[i]!) };
+};
+
 /**
- * A nested text. `closer` ends it. `quote` is the number of backslashes that a plain double quote has in the command it holds:
- * each double-quoted text or data string around a command adds a layer of them, and a `$(...)` starts again at its own layer.
- * `data` says that a data string is around it. `outer` holds the closers of the texts around it that end it too.
+ * Finds where a nested text of a shell command ends: the index of its closer, or -1 when it never closes. Whatever opens inside
+ * it is skipped as a whole, and a mark inside it that never closes is a character. In a code block (`ticks`) a backtick nests too.
  */
-type Nested = { closer: string; quote: number; data: boolean; outer: string[]; depth: number };
-type Span = { from: number; open: number; close: number; end: number; shared: boolean; inner: Span[] };
-
-/** How a closer is written; the backslashes before a single quote are part of the text it ends. */
-const written = ({ mark, slashes }: Mark): string => (mark === "'" ? mark : '\\'.repeat(slashes) + mark);
-
-/** The nested texts between two positions. A mark opens one only when its closer follows before a text around it ends, so an apostrophe or a stray quote in prose nests nothing. */
-const nestedTexts = (text: string, from: number, to: number): Span[] => {
-  const marks: Mark[] = [...text.slice(from, to).matchAll(MARK)].map((match) => {
-    const [whole, before, mark] = [match[0], match[1]!.length, match[2]!];
-    const end = from + match.index + whole.length;
-    // An even number of backslashes before a double quote are characters of their own.
-    return { mark, at: end - mark.length, end, slashes: mark === '"' && before % 2 === 0 ? 0 : before };
-  });
-  const known = new Map<string, { close: number; end: number; next: number; inner: Span[] } | null>();
-
-  const child = (m: Mark, parent: Nested | null): Nested | null => {
-    const { mark, slashes } = m;
-    const data = parent?.data ?? false;
-    const outer = !parent || parent.closer === ')' ? (parent?.outer ?? []) : [...new Set([...parent.outer, parent.closer])];
-    const depth = (parent?.depth ?? 0) + 1;
-    if (mark === '$(' || mark === '`') {
-      const quote = slashes ? slashes | 1 : data ? 1 : 0;
-      const kept = outer.filter((closer) => !closer.endsWith('"') || closer.length - 1 < quote);
-      return { closer: mark === '`' ? written(m) : ')', quote, data, outer: kept, depth };
-    }
-    if (mark === '(') return parent?.closer === ')' && !slashes ? { ...parent, depth } : null;
-    // A quote right after a word is an apostrophe, or a character as in `cut -d\"`.
-    if ((mark === "'" || slashes) && /\w/.test(text[m.at - slashes - 1] ?? '')) return null;
-    if (mark === "'") return slashes ? null : { closer: mark, quote: parent?.quote ?? 0, data, outer, depth };
-    if (mark !== '"') return null;
-    // Where a command is read, a quote with more backslashes than a plain one is a character. Text in double quotes and a line that can be the middle of a longer command leave that open.
-    if (parent && !parent.closer.endsWith('"') && slashes > parent.quote) return null;
-    const isData = !slashes && DATA_STRING.test(text.slice(Math.max(0, m.at - 80), m.at));
-    return { closer: written(m), quote: 2 * slashes + 1, data: data || isData, outer, depth };
-  };
-
-  const read = (start: number, self: Nested | null): { close: number; end: number; next: number; inner: Span[] } | null => {
-    const key = self && `${start} ${self.closer} ${self.quote} ${self.data} ${self.outer.join(' ')}`;
-    if (key && known.has(key)) return known.get(key)!;
-    const inner: Span[] = [];
-    let found: { close: number; end: number; next: number; inner: Span[] } | null = null;
-    for (let n = start; n < marks.length; n += 1) {
-      const m = marks[n]!;
-      let mark = m;
-      let closer = written(m);
-      if (m.mark === "'" && self && [self.closer, ...self.outer].includes("'")) {
-        QUOTE_IN_SINGLE.lastIndex = m.at;
-        const token = QUOTE_IN_SINGLE.exec(text)?.[0];
-        if (token) [mark, closer] = [{ ...m, end: m.at + token.length }, token];
-      }
-      let next = n + 1;
-      while (next < marks.length && marks[next]!.at < mark.end) next += 1;
-      if (closer === self?.closer) {
-        found = { close: m.at, end: mark.end, next, inner };
+const closerFinder = (text: string, ticks: boolean): ((closer: Closer, from: number) => number) => {
+  const known = new Map<string, number>();
+  let steps = 0;
+  const find = (closer: Closer, from: number, depth: number): number => {
+    const key = closer + from;
+    if (known.has(key)) return known.get(key)!;
+    let found = -1;
+    const skip = (inner: Closer, start: number): number => {
+      const end = depth < MAX_DEPTH ? find(inner, start, depth + 1) : -1;
+      return end < 0 ? start - 1 : end;
+    };
+    for (let i = from; i < text.length && (steps += 1) < MAX_STEPS; i += 1) {
+      const ch = text[i]!;
+      if (closer === '\\"' ? ch === '\\' && text[i + 1] === '"' : ch === closer) {
+        found = i;
         break;
       }
-      if (self?.outer.includes(closer)) break;
-      const nested = (self?.depth ?? 0) < MAX_NESTING ? child(m, self) : null;
-      const body = nested && read(next, mark === m ? nested : { ...nested, closer });
-      if (body) inner.push({ from: m.at, open: mark.end, close: body.close, end: body.end, shared: m.mark === '(', inner: body.inner });
-      n = (body ? body.next : next) - 1;
+      // An unescaped quote ends the text around a pair of escaped ones.
+      if (closer === '\\"' && ch === '"') break;
+      if (ch === '\\') i += closer === '\\"' && text.startsWith('\\\\\\"', i) ? 3 : 1;
+      else if (closer === '`' || closer === '\\"') continue;
+      else if (ch === '$' && text[i + 1] === '(') i = skip(')', i + 2);
+      else if (ch === '`' && ticks) i = skip('`', i + 1);
+      else if (closer === ')' && ch === '(') i = skip(')', i + 1);
+      else if (closer === ')' && ch === '"') i = skip('"', i + 1);
+      else if (closer === ')' && ch === "'") i = Math.max(i, text.indexOf("'", i + 1));
     }
-    if (!self) return { close: to, end: to, next: marks.length, inner };
-    known.set(key!, found);
+    known.set(key, found);
     return found;
   };
-  return read(0, null)!.inner;
+  return (closer, from) => find(closer, from, 0);
+};
+
+/** The end of the JSON or YAML string that opens at `open`, or -1 when the quote there is one of a shell command. */
+const dataStringEnd = (text: string, open: number): number => {
+  if (!DATA_KEY.test(text.slice(Math.max(0, open - 80), open))) return -1;
+  let end = open + 1;
+  while (end < text.length && text[end] !== '"') end += text[end] === '\\' ? 2 : 1;
+  if (end >= text.length || !DATA_END.test(text.slice(end + 1, end + 80))) return -1;
+  // A shell quote inside `$(...)` ends it in the middle: what stands before that quote leaves the `$(` open.
+  const value = unescaped({ text: text.slice(open + 1, end), at: [] }, '"\\').text;
+  return closerFinder(`${value})`, false)(')', 0) < 0 ? -1 : end;
 };
 
 /**
- * The nesting level of each character: 0 outside, and a higher number of its own for each quoted text, `$(...)` and, in a code
- * block (`fenced`), backticked command. Elsewhere a backtick ends an inline span, and no text goes past it.
+ * The commands in a text, from the outside in. A quoted word is read again as a command after its quotes and one layer of
+ * backslashes are gone, as `bash -c`, `ssh` and a JSON reader see it; a `$(...)` is read as it stands.
  */
-const nestingLevels = (text: string, fenced: boolean): number[] => {
-  const levels = Array<number>(text.length).fill(0);
-  let last = 0;
-  const mark = (spans: Span[], level: number): void => {
-    for (const span of spans) {
-      const own = span.shared ? level : (last += 1);
-      levels.fill(span.shared ? level : EDGE, span.from, span.end);
-      levels.fill(own, span.open, span.close);
-      mark(span.inner, own);
+const readCommands = (layer: Layer, ticks: boolean, depth = 0): Command[] => {
+  const { text, at } = layer;
+  const find = closerFinder(text, ticks);
+  const own = text.split('');
+  const nested: Command[] = [];
+  let word: Layer = { text: '', at: [] };
+  let quoted = false;
+
+  const descend = (inner: Layer): void => {
+    if (depth < MAX_DEPTH && inner.text.includes('scripts/')) nested.push(...readCommands(inner, ticks, depth + 1));
+  };
+  const add = (part: Layer): void => {
+    word.text += part.text;
+    for (const place of part.at) word.at.push(place);
+  };
+  const endWord = (): void => {
+    if (quoted) descend(word);
+    word = { text: '', at: [] };
+    quoted = false;
+  };
+  /** Reads the `$(...)` or backticked command at `i`, if one closes there, and gives the index after it. */
+  const substitution = (i: number): number => {
+    const tick = ticks && text[i] === '`';
+    if (!tick && !text.startsWith('$(', i)) return i;
+    const from = i + (tick ? 1 : 2);
+    const end = find(tick ? '`' : ')', from);
+    if (end < 0) return i;
+    descend(tick ? unescaped(slice(layer, from, end), '`$\\') : slice(layer, from, end));
+    add({ text: '_', at: [at[i]!] });
+    return end + 1;
+  };
+  const doubleQuoted = (from: number, to: number): void => {
+    for (let i = from; i < to; ) {
+      const after = substitution(i);
+      if (after > i) i = after;
+      else {
+        if (text[i] === '\\' && '"\\$`'.includes(text[i + 1]!)) i += 1;
+        add(slice(layer, i, i + 1));
+        i += 1;
+      }
     }
   };
-  for (let from = 0; from <= text.length; ) {
-    const tick = fenced ? -1 : text.indexOf('`', from);
-    const to = tick < 0 ? text.length : tick;
-    mark(nestedTexts(text, from, to), 0);
-    from = to + 1;
+
+  for (let i = 0; i < text.length; ) {
+    const ch = text[i]!;
+    let after = substitution(i);
+    if (after === i && ch === "'") {
+      const end = text.indexOf("'", i + 1);
+      if (end > 0) {
+        add(slice(layer, i + 1, end));
+        after = end + 1;
+        quoted = true;
+      }
+    } else if (after === i && ch === '"') {
+      const data = dataStringEnd(text, i);
+      const end = data < 0 ? find('"', i + 1) : data;
+      if (data >= 0) {
+        endWord();
+        descend(unescaped(slice(layer, i + 1, end), '"\\'));
+      } else if (end >= 0) {
+        doubleQuoted(i + 1, end);
+        quoted = true;
+      }
+      if (end >= 0) after = end + 1;
+    } else if (depth === 0 && text.startsWith('\\"', i) && !/\w/.test(text[i - 1] ?? '')) {
+      // The line can be the middle of a longer quoted command, where escaped quotes are the plain ones.
+      const end = find('\\"', i + 2);
+      if (end >= 0) {
+        add(unescaped(slice(layer, i + 2, end), '"\\$`'));
+        after = end + 2;
+        quoted = true;
+      }
+    }
+    if (after > i) {
+      own.fill(' ', i, after);
+      i = after;
+      continue;
+    }
+    if (/[\s;|&<>()]/.test(ch)) endWord();
+    else add(slice(layer, ch === '\\' ? i + 1 : i, i + (ch === '\\' ? 2 : 1)));
+    i += ch === '\\' ? 2 : 1;
   }
-  return levels;
+  endWord();
+  return [{ ...layer, own: own.join('') }, ...nested];
 };
 
-/** The text from `from` to `end` or the end of the nesting level `level`, with everything nested deeper blanked. */
-const ownText = (text: string, levels: number[], level: number, from: number, end: number): string => {
-  let own = '';
-  for (let i = from; i < end && levels[i]! >= level; i += 1) own += levels[i] === level ? text[i]! : ' ';
-  return own;
+/** The commands of a markdown line. Outside a code block a backtick ends an inline span, and no command goes past it. */
+const lineCommands = (text: string, fenced: boolean): Command[] => {
+  if (!text.includes('scripts/')) return [];
+  let start = 0;
+  return (fenced ? [text] : text.split('`')).flatMap((part) => {
+    const from = start;
+    start += part.length + 1;
+    return readCommands({ text: part, at: Array.from({ length: part.length }, (_, i) => from + i) }, fenced);
+  });
 };
 
 // Calls quoted in a markdown file. `complete` is false when the call may continue past what the
 // parser saw (an inline span with no closing backtick on the line, or a `...` elision). A call's
-// arguments are the text of its own nesting level, up to the next call of that level.
+// arguments are the text of its own command, up to the next call in it.
 export const extractScriptCalls = (md: string): ScriptCall[] => {
   const calls: ScriptCall[] = [];
   const lines = md.split('\n');
@@ -273,26 +329,30 @@ export const extractScriptCalls = (md: string): ScriptCall[] => {
       starts.push(text.length);
       text += lines[i]!;
     }
-    const levels = nestingLevels(text, fenced);
-    const matches = [...text.matchAll(CALL)];
-    for (const [n, match] of matches.entries()) {
-      const from = match.index! + match[0].length;
-      const level = levels[match.index!]!;
-      // `ownText` blanks a quoted path or `--cwd` value, so only the original text shows every next call.
-      const next = matches.slice(n + 1).find((m) => levels[m.index!] === level);
-      const rest = ownText(text, levels, level, from, next?.index ?? text.length);
-      const grouped = fenced ? rest.replace(/\([^()]*\)/g, (g) => g.replace(/\|/g, '/')) : rest;
-      const cut = grouped.split(fenced ? /`| \| | && | ; | > | 2>|\s#\s/ : /`| \| | && | ; | > | 2>|\s#\s|\)\s|\(/)[0]!;
-      const cleaned = cut.replace(/<[^>]*>/g, ' ');
-      const word = cleaned.trim().split(/\s+/)[0] ?? '';
-      calls.push({
-        script: match[1]!,
-        subcommand: /^[a-z][a-z0-9-]*$/.test(word) ? word : /^<[^>]*>/.test(cut.trim()) ? '*' : null,
-        flags: [...new Set(cleaned.match(FLAG) ?? [])],
-        complete: (fenced || text.includes('`', from)) && !/\.\.\./.test(cut),
-        line: first + 1 + starts.findLastIndex((s) => s <= match.index!),
-      });
+    const found: { at: number; call: ScriptCall }[] = [];
+    for (const command of lineCommands(text, fenced)) {
+      const matches = [...command.text.matchAll(CALL)].filter((match) => command.own[match.index] !== ' ');
+      for (const [n, match] of matches.entries()) {
+        const at = command.at[match.index]!;
+        const from = match.index + match[0].length;
+        const rest = command.own.slice(from, matches[n + 1]?.index);
+        const grouped = fenced ? rest.replace(/\([^()]*\)/g, (g) => g.replace(/\|/g, '/')) : rest;
+        const cut = grouped.split(fenced ? /`| \| | && | ; | > | 2>|\s#\s/ : /`| \| | && | ; | > | 2>|\s#\s|\)\s|\(/)[0]!;
+        const cleaned = cut.replace(/<[^>]*>/g, ' ');
+        const word = cleaned.trim().split(/\s+/)[0] ?? '';
+        found.push({
+          at,
+          call: {
+            script: match[1]!,
+            subcommand: /^[a-z][a-z0-9-]*$/.test(word) ? word : /^<[^>]*>/.test(cut.trim()) ? '*' : null,
+            flags: [...new Set(cleaned.match(FLAG) ?? [])],
+            complete: (fenced || text.includes('`', at)) && !/\.\.\./.test(cut),
+            line: first + 1 + starts.findLastIndex((s) => s <= at),
+          },
+        });
+      }
     }
+    calls.push(...found.sort((a, b) => a.at - b.at).map(({ call }) => call));
   }
   return calls;
 };

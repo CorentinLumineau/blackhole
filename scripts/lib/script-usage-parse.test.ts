@@ -274,6 +274,7 @@ describe('several calls on one line', () => {
     }
   });
 
+  const single = (text: string) => `'${text.replace(/'/g, `'\\''`)}'`;
   const usageWithId = { tool: parseScriptUsage('// Usage: bun run scripts/tool.ts --must <n> [--id <t>]') };
   test.each([
     ['an escaped quote before a command that ends the substitution', String.raw`bun run scripts/tool.ts --id "$(grep -c \" f)" --must 1 @ && echo \"done\"`],
@@ -284,6 +285,13 @@ describe('several calls on one line', () => {
     ['an unbalanced bracket in bash -c over ssh', String.raw`ssh h "bash -c \"x=\\\$(bun run scripts/tool.ts --id \\\"1) first\\\" --must 1 @)\""`],
     ['a single quote in double quotes in single quotes', String.raw`v=$(tr -d '"'"'" < f) && bun run scripts/tool.ts --id "$v" --must 1 @`],
     ['a value spliced into single quotes', String.raw`bash -c 'echo "'"$v"'"' && bun run scripts/tool.ts --must "$v" @`],
+    ['a colon between two quoted texts', String.raw`echo "$a":"$(bun run scripts/tool.ts --id "$n" --must 1 @)"`],
+    ['a comma between two quoted texts', String.raw`echo "$a", "$(bun run scripts/tool.ts --id "$n" --must 1 @)"`],
+    ['a comma as a quoted value in brackets', String.raw`["$(cut -d "," f | bun run scripts/tool.ts --id "," --must 1 @)"]`],
+    ['a shell quote in a here-document that looks like JSON', String.raw`{"version": "$(bun run scripts/tool.ts --id "$n" --must 1 @)"}`],
+    ['a volume option', String.raw`docker run -v "$PWD":"$(bun run scripts/tool.ts --must "$n" @)" img`],
+    ['bash -c in bash -c in a JSON string', `{"command": ${JSON.stringify(`bash -c ${single(`bash -c ${single("bun run scripts/tool.ts --id 'x y' --must 1 @")}`)}`)}}`],
+    ['an emoji', 'echo "🚀 $(date)" && bun run scripts/tool.ts --id "🚀" --must 1 @'],
   ])('%s hides no flag, in a code block or inline', (_case, line) => {
     for (const wrap of [fence, (text: string) => `See \`${text}\` now`]) {
       expect(scanScriptCalls(wrap(line.replace(' @', '')), usageWithId).drifts).toEqual([]);
@@ -299,6 +307,20 @@ describe('several calls on one line', () => {
   ])('a backticked command %s in a code block keeps its own quotes', (_case, line) => {
     expect(scanScriptCalls(fence(line.replace(' @', '')), usageWithId).drifts).toEqual([]);
     expect(scanScriptCalls(fence(line.replace('@', '--bogus')), usageWithId).drifts).toEqual(['md:2 scripts/tool.ts: unknown flag --bogus']);
+  });
+
+  test('a quote inside a word belongs to that word', () => {
+    expect(scanScriptCalls(fence("bun run scripts/tool.ts --must 1 --id pre'see --bogus'"), usageWithId).drifts).toEqual([]);
+  });
+
+  test.each([
+    ['quotes that never close, each a layer deeper', Array.from({ length: 40 }, (_, i) => `${'\\'.repeat(2 * i + 1)}"$(`).join(' ')],
+    ['substitutions that never close', '"$('.repeat(20_000)],
+    ['substitutions that close in the wrong order', `${'"$('.repeat(20_000)}${')"'.repeat(20_000)}`],
+  ])('a line of %s is read in bounded time', (_case, marks) => {
+    const start = performance.now();
+    extractScriptCalls(fence(`bun run scripts/a.ts --one ${marks}`));
+    expect(performance.now() - start).toBeLessThan(2000);
   });
 
   test('thousands of calls on one line are read in linear time', () => {
