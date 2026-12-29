@@ -92,22 +92,44 @@ const hasExecutedJobs = (run: RestWorkflowRunRow, jobs?: Map<number, RestRunJob[
 };
 
 /**
+ * Reflects a passing completed run's fetched jobs on the run row itself: an empty job list or any
+ * pending, failed, or skipped job downgrades the run so it neither reports `success` nor supersedes
+ * an earlier failure.
+ */
+const effectiveRun = (run: RestWorkflowRunRow, jobs?: Map<number, RestRunJob[]>): RestWorkflowRunRow => {
+  if (run.status !== 'completed' || !PASSING.has(run.conclusion ?? '')) return run;
+  const list = runJobsOf(run, jobs);
+  if (list === undefined) return run;
+  if (list.length === 0) return { ...run, conclusion: 'skipped' };
+  const worst = worstRun(
+    list.map((j) => ({ status: j.status.toLowerCase() as GateRun['status'], conclusion: j.conclusion ? j.conclusion.toLowerCase() : null })),
+  );
+  if (worst === 'absent' || (worst.status === 'completed' && PASSING.has(worst.conclusion ?? ''))) return run;
+  return { ...run, status: worst.status, conclusion: worst.conclusion };
+};
+
+/**
  * The gate's runs as checks, without superseded older failures or a cancelled one that a successful
  * run of its producer covers. A run's own success says nothing about its jobs, so both cancelled
  * and failed runs are checked by jobs: a cancelled run needs a successful run of its producer that
- * ran every job of it and skipped none; a failed run is superseded only when newer runs of its
- * proved producer supersede every non-passing job of it via `withoutSupersededRuns` (or, when the
- * failed run recorded no non-passing job — e.g. startup failure — a newer run whose jobs all
- * executed supersedes it). Jobs that were not read cover or supersede nothing.
+ * ran every job of it and skipped none; a passing run with fetched jobs that skipped or failed a
+ * job is downgraded via `effectiveRun` and cannot supersede earlier failures; a failed run is
+ * superseded only when newer executed runs of its proved producer supersede every failed and
+ * skipped job of it via `withoutSupersededRuns` (or, when the failed run recorded no non-passing
+ * job — e.g. startup failure — a newer run whose jobs all executed supersedes it). Jobs that were
+ * not read cover or supersede nothing.
  */
 const gateChecksFromRuns = (runs: readonly RestWorkflowRunRow[], workflow: string, jobs?: Map<number, RestRunJob[]>): ForgeCheck[] => {
   const own = runs.filter((r) => r.name === workflow);
+  const effectiveOwn = own.map((r) => effectiveRun(r, jobs));
   const suites = rest.suiteProducers({ workflow_runs: own });
-  const runChecks = checksFromRuns(own);
+  const runChecks = checksFromRuns(effectiveOwn);
   const keptRunChecks = new Set(withoutSupersededRuns(runChecks));
   const jobChecksByRun = new Map<RestWorkflowRunRow, ForgeCheck[]>();
   const allJobChecks: ForgeCheck[] = [];
-  for (const r of own) {
+  for (let i = 0; i < own.length; i++) {
+    const r = own[i];
+    const eff = effectiveOwn[i];
     const rJobs = runJobsOf(r, jobs);
     if (!rJobs) continue;
     const mapped = rJobs.map((j) =>
@@ -117,7 +139,9 @@ const gateChecksFromRuns = (runs: readonly RestWorkflowRunRow[], workflow: strin
       ),
     );
     jobChecksByRun.set(r, mapped);
-    allJobChecks.push(...mapped);
+    if (eff.status !== 'completed' || !NON_EXECUTED_JOB.has(eff.conclusion ?? '')) {
+      allJobChecks.push(...mapped);
+    }
   }
   const keptJobChecks = new Set(withoutSupersededRuns(allJobChecks));
 
@@ -137,6 +161,13 @@ const gateChecksFromRuns = (runs: readonly RestWorkflowRunRow[], workflow: strin
     if (keptRunChecks.has(runChecks[index])) return false;
     const mappedJobs = jobChecksByRun.get(run);
     if (mappedJobs === undefined || mappedJobs.some((c) => c.status !== 'COMPLETED')) return false;
+    const skippedCovered = mappedJobs
+      .filter((c) => c.conclusion === 'SKIPPED')
+      .every((s) => {
+        const probe: ForgeCheck = { ...s, conclusion: 'FAILURE' };
+        return !withoutSupersededRuns([probe, ...allJobChecks]).includes(probe);
+      });
+    if (!skippedCovered) return false;
     const failedJobs = mappedJobs.filter((c) => !CHECK_PASSING.has(c.conclusion ?? ''));
     if (failedJobs.length > 0) return failedJobs.every((c) => !keptJobChecks.has(c));
     const candidates = [runChecks[index], ...runChecks.filter((_c, j) => j !== index && hasExecutedJobs(own[j], jobs))];
@@ -144,9 +175,9 @@ const gateChecksFromRuns = (runs: readonly RestWorkflowRunRow[], workflow: strin
   };
 
   return runChecks.filter((_c, i) => {
-    const r = own[i];
-    if (isCancelled(r)) return !isCoveredCancelled(r);
-    if (isNonPassingCompleted(r)) return !isSupersededFailure(r, i);
+    const eff = effectiveOwn[i];
+    if (isCancelled(eff)) return !isCoveredCancelled(own[i]);
+    if (isNonPassingCompleted(eff)) return !isSupersededFailure(own[i], i);
     return true;
   });
 };

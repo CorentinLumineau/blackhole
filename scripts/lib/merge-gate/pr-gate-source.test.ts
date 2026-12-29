@@ -322,6 +322,119 @@ describe('evaluateGateSource', () => {
     expect(evaluateGateSource({ kind: 'workflow-runs', runs, jobs: new Map([[102, [row('gate', 'completed', 'success')]]]) }, GATE)).toEqual(failClosed);
     expect(evaluateGateSource({ kind: 'workflow-runs', runs, jobs: new Map([[101, [row('gate', 'completed', 'failure')]]]) }, GATE)).toEqual(failClosed);
   });
+
+  test('workflow-runs fallback stays fail-closed on a needs-chain failure whose downstream gate job stays skipped', () => {
+    const check = (id: number, suite: number, name: string, conclusion: string) => ({
+      ...row(`pr-fast-gate / ${name}`, 'completed', conclusion),
+      id,
+      check_suite: { id: suite },
+    });
+    const evalChain = (entries: Array<{ id: number; suite: number; conclusion: string; jobs: RestRunJob[] }>, newestFirst: boolean) => {
+      const ordered = newestFirst ? [...entries].reverse() : entries;
+      const runs = ordered.map((e) => suiteRun(e.id, e.suite, e.conclusion, 'pr-fast-gate'));
+      const jobs = new Map<number, RestRunJob[]>(entries.map((e) => [e.id, e.jobs]));
+      const checkRuns = ordered.flatMap((e) => e.jobs.map((j, jIdx) => check(e.id * 10 + jIdx, e.suite, j.name, j.conclusion ?? 'failure')));
+      return {
+        fromChecks: evaluateGateSource(
+          { kind: 'check-runs', snapshot: { check_runs: checkRuns, check_runs_total_count: checkRuns.length }, runs },
+          GATE,
+        ),
+        fromRuns: evaluateGateSource({ kind: 'workflow-runs', runs, jobs }, GATE),
+      };
+    };
+
+    const failedOut = { gate_run: { status: 'completed', conclusion: 'failure' }, reasons: ['gate-failed:failure'] };
+    const skippedOut = { gate_run: { status: 'completed', conclusion: 'skipped' }, reasons: ['gate-pending'] };
+
+    for (const newestFirst of [false, true]) {
+      const needsChainStillSkipped = evalChain(
+        [
+          { id: 101, suite: 10, conclusion: 'failure', jobs: [row('setup', 'completed', 'failure'), row('gate', 'completed', 'skipped')] },
+          { id: 102, suite: 11, conclusion: 'success', jobs: [row('setup', 'completed', 'success'), row('gate', 'completed', 'skipped')] },
+        ],
+        newestFirst,
+      );
+      expect(needsChainStillSkipped.fromChecks, `repro-a checks newestFirst=${newestFirst}`).toEqual(skippedOut);
+      expect(needsChainStillSkipped.fromRuns, `repro-a runs newestFirst=${newestFirst}`).toEqual(failedOut);
+    }
+  });
+
+  test('workflow-runs fallback stays fail-closed when a newer success run introduces a skipped gate job', () => {
+    const check = (id: number, suite: number, name: string, conclusion: string) => ({
+      ...row(`pr-fast-gate / ${name}`, 'completed', conclusion),
+      id,
+      check_suite: { id: suite },
+    });
+    const failedOut = { gate_run: { status: 'completed', conclusion: 'failure' }, reasons: ['gate-failed:failure'] };
+    const skippedOut = { gate_run: { status: 'completed', conclusion: 'skipped' }, reasons: ['gate-pending'] };
+
+    for (const newestFirst of [false, true]) {
+      const entries = [
+        { id: 101, suite: 10, conclusion: 'failure', jobs: [row('setup', 'completed', 'failure')] },
+        { id: 102, suite: 11, conclusion: 'success', jobs: [row('setup', 'completed', 'success'), row('gate', 'completed', 'skipped')] },
+      ];
+      const ordered = newestFirst ? [...entries].reverse() : entries;
+      const runs = ordered.map((e) => suiteRun(e.id, e.suite, e.conclusion, 'pr-fast-gate'));
+      const jobs = new Map<number, RestRunJob[]>(entries.map((e) => [e.id, e.jobs]));
+      const checkRuns = ordered.flatMap((e) => e.jobs.map((j, jIdx) => check(e.id * 10 + jIdx, e.suite, j.name, j.conclusion ?? 'failure')));
+      expect(
+        evaluateGateSource({ kind: 'check-runs', snapshot: { check_runs: checkRuns, check_runs_total_count: checkRuns.length }, runs }, GATE),
+        `repro-b checks newestFirst=${newestFirst}`,
+      ).toEqual(skippedOut);
+      expect(evaluateGateSource({ kind: 'workflow-runs', runs, jobs }, GATE), `repro-b runs newestFirst=${newestFirst}`).toEqual(failedOut);
+    }
+  });
+
+  test('workflow-runs fallback stays fail-closed in a 3-run chain when the latest success run skips a gate job', () => {
+    const check = (id: number, suite: number, name: string, conclusion: string) => ({
+      ...row(`pr-fast-gate / ${name}`, 'completed', conclusion),
+      id,
+      check_suite: { id: suite },
+    });
+    const failedOut = { gate_run: { status: 'completed', conclusion: 'failure' }, reasons: ['gate-failed:failure'] };
+    const skippedOut = { gate_run: { status: 'completed', conclusion: 'skipped' }, reasons: ['gate-pending'] };
+
+    for (const newestFirst of [false, true]) {
+      const entries = [
+        { id: 101, suite: 10, conclusion: 'failure', jobs: [row('gate', 'completed', 'failure'), row('e2e', 'completed', 'success')] },
+        { id: 102, suite: 11, conclusion: 'failure', jobs: [row('gate', 'completed', 'success'), row('e2e', 'completed', 'failure')] },
+        { id: 103, suite: 12, conclusion: 'success', jobs: [row('gate', 'completed', 'skipped'), row('e2e', 'completed', 'success')] },
+      ];
+      const ordered = newestFirst ? [...entries].reverse() : entries;
+      const runs = ordered.map((e) => suiteRun(e.id, e.suite, e.conclusion, 'pr-fast-gate'));
+      const jobs = new Map<number, RestRunJob[]>(entries.map((e) => [e.id, e.jobs]));
+      const checkRuns = ordered.flatMap((e) => e.jobs.map((j, jIdx) => check(e.id * 10 + jIdx, e.suite, j.name, j.conclusion ?? 'failure')));
+      expect(
+        evaluateGateSource({ kind: 'check-runs', snapshot: { check_runs: checkRuns, check_runs_total_count: checkRuns.length }, runs }, GATE),
+        `repro-c checks newestFirst=${newestFirst}`,
+      ).toEqual(skippedOut);
+      expect(evaluateGateSource({ kind: 'workflow-runs', runs, jobs }, GATE), `repro-c runs newestFirst=${newestFirst}`).toEqual(failedOut);
+    }
+  });
+
+  test('workflow-runs fallback stays fail-closed if a skipped downstream job vanishes on re-run, and passes when it runs and succeeds', () => {
+    const failedOut = { gate_run: { status: 'completed', conclusion: 'failure' }, reasons: ['gate-failed:failure'] };
+
+    for (const newestFirst of [false, true]) {
+      const baseRuns = [suiteRun(101, 10, 'failure', 'pr-fast-gate'), suiteRun(102, 11, 'success', 'pr-fast-gate')];
+      const runs = newestFirst ? [...baseRuns].reverse() : baseRuns;
+
+      const missingDownstream = new Map<number, RestRunJob[]>([
+        [101, [row('setup', 'completed', 'failure'), row('gate', 'completed', 'skipped')]],
+        [102, [row('setup', 'completed', 'success')]],
+      ]);
+      expect(evaluateGateSource({ kind: 'workflow-runs', runs, jobs: missingDownstream }, GATE), `missing newestFirst=${newestFirst}`).toEqual(failedOut);
+
+      const legitimate = new Map<number, RestRunJob[]>([
+        [101, [row('setup', 'completed', 'failure'), row('gate', 'completed', 'skipped')]],
+        [102, [row('setup', 'completed', 'success'), row('gate', 'completed', 'success')]],
+      ]);
+      expect(evaluateGateSource({ kind: 'workflow-runs', runs, jobs: legitimate }, GATE), `legitimate newestFirst=${newestFirst}`).toEqual({
+        gate_run: { status: 'completed', conclusion: 'success' },
+        reasons: [],
+      });
+    }
+  });
 });
 
 describe('readGateSource', () => {
