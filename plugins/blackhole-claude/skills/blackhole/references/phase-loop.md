@@ -418,16 +418,13 @@ On campaign complete, release the keep-awake hold: `bun "${BLACKHOLE_PLUGIN_ROOT
 `bun run "${BLACKHOLE_PLUGIN_ROOT:-${CLAUDE_PLUGIN_ROOT:?blackhole plugin root unset, see blackhole#1269}}"/scripts/release-claims.ts --campaign-dir .blackhole` (`orchestrator-dispatch.md` § Contract
 claim labels), so the finished campaign leaves no `claim_labels` entry on an issue it is not working.
 
-`kaizen.trigger` gates whether this on-empty check ever fires at all: it only applies when
-`kaizen.trigger == "on-empty"` (default) or `kaizen.trigger == "manual"` is not the deciding
-factor here — `manual` only ever dispatches via the `hunt [kind]` SKILL mode, never
-automatically on-empty or every-n-loops. When `kaizen.trigger == "every-n-loops"`, this
-on-empty check still applies as a secondary path (both triggers may fire hunt waves; they are
-not mutually exclusive) — this preserves ADR-006's stated behavior that the campaign should
-not report "complete" while kaizen has unexhausted territory left to hunt, independent of
-which trigger mode is configured. When `kaizen` is absent or `kaizen.enabled: false`, this
-whole check is skipped and campaign-complete behavior is byte-for-byte identical to
-pre-ADR-006 (config-template.md's contract note).
+`kaizen.trigger` decides when hunt waves fire (ADR-006):
+
+- `on-empty` (default) — hunts only when the backlog is empty (this on-empty check).
+- `every-n-loops` — hunts on its loop count (§ Next batch step 0) and also when the backlog is empty (this on-empty check still runs so an unexhausted territory does not report campaign complete).
+- `manual` — hunts only on the explicit `hunt [kind]` command (`SKILL.md` Modes table), never automatically on empty or every-n-loops.
+
+When `kaizen` is absent or `kaizen.enabled: false`, this whole check is skipped and campaign-complete behavior is byte-for-byte identical to pre-ADR-006 (`config-template.md`'s contract note).
  
 Report to user: SHIPPED summary, LEDGER OPEN count, any deferred issues filed.
 Then ask, via the coordinator's `AskQuestion` convention (through `askOrPark()`, `clarify-gates.md` § C3 adapter): "Start a new
