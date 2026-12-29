@@ -1012,6 +1012,7 @@
 | reviews/review-kaizen-bug-forge-sync-releases-a-fold-delivered-issue-to-ready-when-its-closed-p.md | Review artifact for issue #2344 (LGTM) | review | current | on file change |
 | reviews/review-kaizen-catchup-launch-summary-omits-pinned-flag-for-floor-reporting-pace-wait-in.md | Review artifact for issue #3814 (LGTM) | review | current | on file change |
 | reviews/review-kaizen-checkgeminibuild-throws-unhandled-enoent-when-compiled-blackhole-protocol.md | Review artifact for issue #3877 (LGTM) | review | current | on file change |
+| reviews/review-kaizen-cli-runs-resolveadramendmenttruth-before-validateinput-crashing-with-type.md | Review artifact for issue #3638 (LGTM) | review | current | on file change |
 | reviews/review-kaizen-consumer-promote-review-sh-relative-ledger-out-dir-paths-break-or-write-i.md | Review artifact for issue #3893 (LGTM) | review | current | on file change |
 | reviews/review-kaizen-decompose-411-line-e2e-scenario-runner-into-sandbox-git-and-forge-events.md | Review artifact for issue #3366 (LGTM) | review | current | on file change |
 | reviews/review-kaizen-decompose-830-line-e2e-fake-forge-into-argv-porcelain-and-route-modules.md | Review artifact for issue #3369 (LGTM) | review | current | on file change |
