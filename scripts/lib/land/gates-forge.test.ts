@@ -74,6 +74,7 @@ const makeInput = (over: Partial<ForgeGateInput> = {}): ForgeGateInput => ({
   repo: 'owner/repo',
   forge: 'github',
   repoRoot: '/repo',
+  queuePath: '/repo/.blackhole/queue.json',
   buildOutput: false,
   stackApi: 'unknown',
   config: { merge_ready: { required_checks: ['verify'] } },
@@ -116,14 +117,37 @@ describe('forgeGates (gates 4 to 9)', () => {
     expect(res.gates.find((g) => g.gate === 'stack')).toMatchObject({ answer: 'hold', code: 'unstackable' });
   });
 
-  test('gate 4 (stack): overlapping older own PR -> delegate with restack command', async () => {
+  test('gate 4 (stack): overlapping older own PR -> delegate with restack command carrying --queue, omitted when unqueued', async () => {
     const older = snapPr({ number: 10, headRefName: 'claude/issue-5', headSha: OTHER_HEAD, files: ['src/a.ts'] });
     const res = await evalForge({
       snapshot: () => ({ status: 'ok', prs: [older, snapPr()], filesSource: 'refs' }),
       git: okGit({ 10: OTHER_HEAD, 20: HEAD }, true),
     });
     expect(res).toMatchObject({ answer: 'delegate', gate: 'stack' });
-    expect(res.command).toContain('stack-repair.ts restack --apply --child-issue 7 --parent-branch claude/issue-5 --parent-pr 10');
+    expect(res.command).toContain(
+      'stack-repair.ts restack --apply --child-issue 7 --parent-branch claude/issue-5 --parent-pr 10 --repo-slug owner/repo --repo-root /repo --forge github --queue /repo/.blackhole/queue.json',
+    );
+
+    const noMember = await evalForge({
+      queue: () => ({ issues: {} }),
+      snapshot: () => ({ status: 'ok', prs: [older, snapPr()], filesSource: 'refs' }),
+      git: okGit({ 10: OTHER_HEAD, 20: HEAD }, true),
+    });
+    expect(noMember).toMatchObject({ answer: 'delegate', gate: 'stack' });
+    expect(noMember.command).toBeUndefined();
+  });
+
+  test('gate 4 (stack): keep (already stacked on open parent, overlaps another chain) -> pass', async () => {
+    const parent = snapPr({ number: 10, headRefName: 'claude/issue-5', headSha: OTHER_HEAD, baseRefName: 'main', files: ['src/p.ts'] });
+    const otherChain = snapPr({ number: 11, headRefName: 'claude/issue-6', headSha: 'd'.repeat(40), baseRefName: 'main', files: ['src/a.ts'] });
+    const me = snapPr({ number: 20, baseRefName: 'claude/issue-5', files: ['src/a.ts'] });
+    const res = await evalForge({
+      pr: prRow({ baseRefName: 'claude/issue-5' }),
+      stackedInto: 'claude/issue-5',
+      snapshot: () => ({ status: 'ok', prs: [parent, otherChain, me], filesSource: 'refs' }),
+      git: okGit({ 10: OTHER_HEAD, 11: 'd'.repeat(40), 20: HEAD }, true),
+    });
+    expect(res.gates.find((g) => g.gate === 'stack')).toEqual({ gate: 'stack', answer: 'pass' });
   });
 
   test('gate 4 (stack): defer (depth cap) -> wait', async () => {
@@ -187,6 +211,19 @@ describe('forgeGates (gates 4 to 9)', () => {
 
     const ok = await evalForge(withChild);
     expect(ok.answer).toBe('merge');
+
+    // Folded issue's stacked child is also checked by gate 6.
+    const foldedChildNoTip = await evalForge({
+      queue: () => ({
+        issues: {
+          '7': { status: 'in-flight', pr: 20 },
+          '9': { status: 'in-flight', pr: null, folded_into: 20 },
+          '10': { status: 'in-flight', pr: 22, stacked_on: 9, parent_tip_sha: null },
+        },
+      }),
+      fetchPrRow: () => null,
+    });
+    expect(foldedChildNoTip).toMatchObject({ answer: 'wait', gate: 'children' });
   });
 
   test('gate 7 (base): wrong base -> refuse; stackedInto matching base -> pass; non-bottom native stack -> refuse; unknown snapshot -> wait', async () => {
@@ -243,6 +280,16 @@ describe('forgeGates (gates 4 to 9)', () => {
     // Non-GitHub forge with gate_workflow set (readiness null) -> wait.
     const unsupported = await evalForge({ forge: 'gitea', config: gateConfig, readiness: null });
     expect(unsupported).toMatchObject({ answer: 'wait', gate: 'ci' });
+
+    // Pending (in-progress) check -> wait (ci-pending).
+    const pending = await evalForge({ readChecks: () => [{ name: 'verify', status: 'IN_PROGRESS', conclusion: null }] });
+    expect(pending.gates.find((g) => g.gate === 'ci')).toMatchObject({ answer: 'wait', code: 'ci-pending' });
+
+    // Throwing readChecks or readiness -> wait (unreadable).
+    const checksThrow = await evalForge({ readChecks: () => { throw new Error('network down'); } });
+    expect(checksThrow.gates.find((g) => g.gate === 'ci')).toMatchObject({ answer: 'wait', code: 'unreadable' });
+    const readinessThrow = await evalForge({ config: gateConfig, readiness: () => { throw new Error('rate limit'); } });
+    expect(readinessThrow.gates.find((g) => g.gate === 'ci')).toMatchObject({ answer: 'wait', code: 'unreadable' });
   });
 
   test('gate 9 (target): runs only in gated-batch; green passes, red/pending/no-reader wait', async () => {

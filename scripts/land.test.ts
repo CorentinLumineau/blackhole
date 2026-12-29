@@ -233,6 +233,53 @@ describe('land command (T5)', () => {
       baseDeps(adapter, { git: fakeGit({ 10: OTHER_HEAD, 12: HEAD }) }),
     );
     expect(withHold).toMatchObject({ answer: 'hold', gate: 'hold' });
+
+    // Held parent PR (needs-chef) still holds the child even under --stacked-into (fail-closed).
+    makeParentQueue();
+    const heldParentAdapter = readOnlyAdapter({
+      pr: child,
+      open: [basePr({ number: 10, body: 'Closes #5', headRefName: 'claude/issue-5', headRefOid: OTHER_HEAD, labels: ['needs-chef'] }), child],
+      files: { 10: ['src/p.ts'], 12: ['src/a.ts'] },
+    });
+    const withHeldParent = await runLand(
+      { pr: 12, campaignDir, repoRoot: dir, stackedInto: 'claude/issue-5' },
+      baseDeps(heldParentAdapter, { git: fakeGit({ 10: OTHER_HEAD, 12: HEAD }) }),
+    );
+    expect(withHeldParent).toMatchObject({ answer: 'hold', gate: 'hold' });
+  });
+
+  test('folded issues are included in LandAnswer.issues and defaultDeps resolves omitted lane without null', async () => {
+    seedCampaign('immediate', {
+      '9': {
+        status: 'in-flight',
+        phase: 'review',
+        pr: null,
+        folded_into: 12,
+        last_review: { status: 'approved', head_sha: HEAD, at: '2026-12-28T11:00:00Z' },
+      },
+    });
+    const pr = basePr({ body: 'Closes #7\nCloses #9' });
+    const res = await runLand({ pr: 12, campaignDir, repoRoot: dir }, baseDeps(readOnlyAdapter({ pr, open: [pr] })));
+    expect(res.answer).toBe('merge');
+    expect(res.issues).toEqual([7, 9]);
+
+    // Default lane (catchup.lane absent -> null) resolves to 'claude' in claimHolder and matches an own claim ref.
+    const withoutMe = baseDeps(readOnlyAdapter({ pr, open: [pr] }));
+    delete withoutMe.me;
+    const expectedMe = (await import('./lib/claim-ref.ts')).claimHolder(campaignDir, 'claude');
+    const ownClaimRes = await runLand(
+      { pr: 12, campaignDir, repoRoot: dir },
+      {
+        ...withoutMe,
+        claims: () => ({
+          read: () =>
+            new Map([
+              [7, { sha: '1'.repeat(40), record: { v: 1 as const, issue: 7, ...expectedMe, at: '2026-12-28T11:59:00Z', lease_ms: 3_600_000 } }],
+            ]),
+        }),
+      },
+    );
+    expect(ownClaimRes.answer).toBe('merge');
   });
 
   test('main exits 0 on merge, 1 on wait/hold/delegate/refuse, and 2 on bad flags or config', async () => {

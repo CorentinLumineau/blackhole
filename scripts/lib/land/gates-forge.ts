@@ -1,5 +1,5 @@
 import { ownerGateConfig } from '../campaign-status/owner-gate.ts';
-import { openIssuesOfPr } from '../campaign-status/queue.ts';
+import { DONE_STATUSES, isSameRepoKey, openIssuesOfPr } from '../campaign-status/queue.ts';
 import type { QueueJson } from '../campaign-status/types.ts';
 import type { ForgeCheck, ForgePr, ForgeType, RepoMergeSettings } from '../forge-adapter/types.ts';
 import type { PrRowFetcher } from '../forge-adapter/pr-landing.ts';
@@ -37,6 +37,8 @@ export type ForgeGateInput = {
   repo: string;
   forge: ForgeType;
   repoRoot: string;
+  /** Path to `queue.json`, passed as `--queue` in a restack `command` when gate 4 delegates. */
+  queuePath: string;
   buildOutput: boolean;
   stackApi: StackApiStatus;
   config: ForgeGateConfig;
@@ -79,12 +81,15 @@ const stackGate = async (input: ForgeGateInput): Promise<Outcome> => {
       return PASS;
     case 'stack': {
       const members = openIssuesOfPr(input.queue().issues ?? {}, input.pr.number);
-      const childFlag = members[0] !== undefined ? ` --child-issue ${members[0]}` : '';
+      const command =
+        members[0] !== undefined
+          ? `bun run scripts/stack-repair.ts restack --apply --child-issue ${members[0]} --parent-branch ${res.parentBranch} --parent-pr ${res.parent} --repo-slug ${input.repo} --repo-root ${input.repoRoot} --forge ${input.forge} --queue ${input.queuePath}`
+          : undefined;
       return {
         answer: 'delegate',
         code: 'restack',
         reason: `overlaps older open PR #${res.parent} (${res.parentBranch})`,
-        command: `bun run scripts/stack-repair.ts restack --apply${childFlag} --parent-branch ${res.parentBranch} --parent-pr ${res.parent} --repo-slug ${input.repo} --repo-root ${input.repoRoot} --forge ${input.forge}`,
+        ...(command === undefined ? {} : { command }),
       };
     }
     case 'unstackable':
@@ -109,11 +114,16 @@ const mergeableGate = (input: ForgeGateInput): Outcome => {
 const childrenGate = (input: ForgeGateInput): Outcome => {
   const issues = input.queue().issues ?? {};
   const members = openIssuesOfPr(issues, input.pr.number);
+  const folded = Object.keys(issues)
+    .filter((key) => isSameRepoKey(key) && issues[key]!.folded_into === input.pr.number && !DONE_STATUSES.includes(issues[key]!.status ?? ''))
+    .map(Number)
+    .filter((n) => !members.includes(n));
+  const landed = [...members, ...folded];
   const fetchRow: PrRowFetcher =
     input.fetchPrRow ??
     ((_forge, _repo, prNum) =>
       prNum === input.pr.number ? { head: { sha: input.head, ref: input.pr.headRefName } } : null);
-  const children = members.flatMap((parentIssue) => {
+  const children = landed.flatMap((parentIssue) => {
     const found = findStackedChildren(issues, parentIssue);
     return found.length ? deriveParentTips(found, issues, parentIssue, input.forge, input.repo, fetchRow) : [];
   });

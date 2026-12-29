@@ -5,17 +5,19 @@ import * as path from 'path';
 import { parseFlags, unknownFlagKeys } from './lib/argv-flags.ts';
 import { ownsBuildOutput } from './lib/build/paths.ts';
 import { ownerGateConfig } from './lib/campaign-status/owner-gate.ts';
-import { openIssuesOfPr } from './lib/campaign-status/queue.ts';
+import { DONE_STATUSES, isSameRepoKey, openIssuesOfPr } from './lib/campaign-status/queue.ts';
 import { readDecisions } from './lib/campaign-status/record.ts';
 import type { QueueJson } from './lib/campaign-status/types.ts';
 import { claimHolder, gitClaimStore, type ClaimHolder, type ClaimStore } from './lib/claim-ref.ts';
 import { adapterForCampaign } from './lib/forge-adapter/for-campaign.ts';
 import { listCheckRunsSnapshot, listWorkflowRunsForSha, viewBranchHeadSha, viewCommitSummary } from './lib/forge-adapter/github-rest.ts';
+import { createForgeAdapter } from './lib/forge-adapter/index.ts';
 import { readRepoMergeSettings } from './lib/forge-adapter/merge-settings.ts';
 import type { ForgeAdapter, ForgePr, ForgeType, RepoMergeSettings } from './lib/forge-adapter/types.ts';
 import { readJsonFile } from './lib/fs.ts';
 import { gitFailureText, gitSpawnGuard } from './lib/git-network.ts';
 import { readLoops } from './lib/improvement-loop/read-loops.ts';
+import { resolveInitiativeLane } from './lib/initiative-claim.ts';
 import { readLaneConfig } from './lib/lane.ts';
 import { evaluateLand, type LandAnswer } from './lib/land/evaluate.ts';
 import { forgeGates } from './lib/land/gates-forge.ts';
@@ -78,6 +80,25 @@ const runGit = (repoRoot: string, args: string[]): GitResult => {
   return { code: r.status ?? 1, stdout: r.stdout ?? '', stderr: gitFailureText(r) };
 };
 
+const ensureRefsFetched = (
+  git: (args: string[]) => GitResult,
+  pr: number,
+  targetBranch: string,
+  head: string,
+): void => {
+  const hasHead = git(['cat-file', '-e', `${head}^{commit}`]).code === 0;
+  const hasBase = git(['rev-parse', '--verify', '--quiet', `origin/${targetBranch}^{commit}`]).code === 0;
+  if (hasHead && hasBase) return;
+  git([
+    'fetch',
+    '--no-tags',
+    '--quiet',
+    'origin',
+    `+refs/pull/${pr}/head:refs/blackhole/pr/${pr}`,
+    `+refs/heads/${targetBranch}:refs/remotes/origin/${targetBranch}`,
+  ]);
+};
+
 const readDiff = (repoRoot: string, targetBranch: string, head: string): { nameStatus: string; patches: string } => {
   const baseRef = `origin/${targetBranch}`;
   const ns = runGit(repoRoot, ['diff', '--name-status', `${baseRef}...${head}`]);
@@ -103,16 +124,31 @@ const parseConfig = (campaignDir: string): { config: LandConfig; repo: string; f
 const defaultDeps = (opts: LandOptions, parsed: ReturnType<typeof parseConfig>): LandDeps => {
   const { config, repo, forge } = parsed;
   const { lane } = readLaneConfig(config);
-  const adapter = adapterForCampaign(opts.campaignDir, { repo, forge }, opts.repoRoot);
+  const adapter = adapterForCampaign(opts.campaignDir, { repo, forge }, {
+    createAdapter: (cfg) => createForgeAdapter({ ...cfg, checkout: opts.repoRoot }),
+  });
   const stackApi = readRecordedStackApi(opts.campaignDir);
+  const git = (args: string[]) => runGit(opts.repoRoot, args);
+  let fetched = false;
+  const ensureFetched = (targetBranch: string, head: string): void => {
+    if (fetched) return;
+    fetched = true;
+    ensureRefsFetched(git, opts.pr, targetBranch, head);
+  };
   return {
     now: () => Date.now(),
     adapter,
-    git: (args) => runGit(opts.repoRoot, args),
-    diff: (targetBranch, head) => readDiff(opts.repoRoot, targetBranch, head),
-    headGap: (reviewed, head) => promotionGap(opts.repoRoot, reviewed, head),
+    git,
+    diff: (targetBranch, head) => {
+      ensureFetched(targetBranch, head);
+      return readDiff(opts.repoRoot, targetBranch, head);
+    },
+    headGap: (reviewed, head) => {
+      ensureFetched(parsed.targetBranch, head);
+      return promotionGap(opts.repoRoot, reviewed, head);
+    },
     claims: () => gitClaimStore(opts.repoRoot),
-    me: claimHolder(opts.campaignDir, lane),
+    me: claimHolder(opts.campaignDir, resolveInitiativeLane(lane)),
     buildOutput: ownsBuildOutput(opts.repoRoot),
     stackApi,
     mergeSettings: () => readRepoMergeSettings(forge, repo, opts.repoRoot),
@@ -136,13 +172,20 @@ export async function runLand(opts: LandOptions, depsOverride?: Partial<LandDeps
   const { config, repo, forge, targetBranch, mode } = parsed;
   const { lane } = readLaneConfig(config);
 
-  const readQueue = (): QueueJson => readJsonFile(path.join(campaignDir, 'queue.json'), 'queue.json') as QueueJson;
+  const queuePath = path.join(campaignDir, 'queue.json');
+  const readQueue = (): QueueJson => readJsonFile(queuePath, 'queue.json') as QueueJson;
   let cachedQueue: QueueJson | undefined;
   const queue = (): QueueJson => (cachedQueue ??= readQueue());
 
   let issues: number[] = [];
   try {
-    issues = openIssuesOfPr(queue().issues ?? {}, opts.pr);
+    const map = queue().issues ?? {};
+    const members = openIssuesOfPr(map, opts.pr);
+    const folded = Object.keys(map)
+      .filter((key) => isSameRepoKey(key) && map[key]!.folded_into === opts.pr && !DONE_STATUSES.includes(map[key]!.status ?? ''))
+      .map(Number)
+      .filter((n) => !members.includes(n));
+    issues = [...members, ...folded].sort((a, b) => a - b);
   } catch {
     issues = [];
   }
@@ -215,6 +258,7 @@ export async function runLand(opts: LandOptions, depsOverride?: Partial<LandDeps
         repo,
         forge,
         repoRoot,
+        queuePath,
         buildOutput: deps.buildOutput,
         stackApi: deps.stackApi,
         config,
