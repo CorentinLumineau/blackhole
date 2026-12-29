@@ -53,9 +53,6 @@ describe('orchestratorMayGitRestoreBlackhole', () => {
       grants.orchestratorMayGitRestoreBlackhole('orchestrator', ['./.blackhole/queue.json']),
     ).toBe(true);
     expect(
-      grants.orchestratorMayGitRestoreBlackhole('orchestrator', ['.blackhole\\queue.json']),
-    ).toBe(true);
-    expect(
       grants.orchestratorMayGitRestoreBlackhole('orchestrator', ['.blackhole/plans/issue-1.md']),
     ).toBe(true);
     expect(
@@ -139,6 +136,26 @@ describe('orchestratorMayGitRestoreBlackhole', () => {
     ).toBe(false);
     expect(
       grants.orchestratorMayGitRestoreBlackhole('orchestrator', ['.blackhole/:(exclude)foo']),
+    ).toBe(false);
+    expect(
+      grants.orchestratorMayGitRestoreBlackhole('orchestrator', ['.blackhole\\queue.json']),
+    ).toBe(false);
+    expect(
+      grants.orchestratorMayGitRestoreBlackhole('orchestrator', ['.blackhole\\foo']),
+    ).toBe(false);
+    expect(
+      grants.orchestratorMayGitRestoreBlackhole('orchestrator', ['.blackhole/h\\ook-events/x']),
+    ).toBe(false);
+    expect(
+      grants.orchestratorMayGitRestoreBlackhole('orchestrator', ['.blackhole/hook\\-events/x']),
+    ).toBe(false);
+    expect(
+      grants.orchestratorMayGitRestoreBlackhole('orchestrator', ['.blackhole/a\\rchive']),
+    ).toBe(false);
+    expect(
+      grants.orchestratorMayGitRestoreBlackhole('orchestrator', [
+        '.blackhole/archive/h\\ook-events-1',
+      ]),
     ).toBe(false);
   });
 });

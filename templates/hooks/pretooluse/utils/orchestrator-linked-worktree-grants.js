@@ -41,15 +41,14 @@ const orchestratorMayWriteConfigJson = (agentType, candidatePath, stateRoot) => 
   return !isProtectedStateSegments(segments);
 };
 
-const PATHSPEC_MAGIC_OR_GLOB = /[*?[\]:\0]/;
+const PATHSPEC_MAGIC_OR_GLOB = /[*?[\]:\\\0]/;
 
 /** Normalize a git pathspec token from `git restore -- <spec>` for allow-list checks. */
 const normalizePathSpec = (spec) => {
   if (typeof spec !== 'string' || !spec) return null;
   if (PATHSPEC_MAGIC_OR_GLOB.test(spec)) return null;
-  const slash = spec.replace(/\\/g, '/');
-  if (slash.split('/').includes('..')) return null;
-  const norm = path.posix.normalize(slash);
+  if (spec.split('/').includes('..')) return null;
+  const norm = path.posix.normalize(spec);
   if (norm.split('/').includes('..')) return null;
   return norm;
 };
