@@ -13,8 +13,9 @@ import { writeGovernanceActive, type DocsGovernanceConfig } from '../merge-gate/
 import { findAuthorClosedWithoutRecheck } from '../merge-gate/review-independence.ts';
 import type { StackMergeMode } from '../merge-modes.ts';
 import { mergeNextOrder, trunkFixIssues } from '../merge-next.ts';
+import { answeredHolds, withAnsweredHolds } from '../owner-hold.ts';
 import { drainStep, isTrunkHeld } from '../pareto-order.ts';
-import { batchIssues, prHolds } from '../pr-drain.ts';
+import { batchIssues, issueWaitsOnOwner, prHolds } from '../pr-drain.ts';
 import { NON_CLOSING_LINK } from '../pr-state.ts';
 import { isClosedFinding, type LedgerFinding } from '../promote-review-artifact.ts';
 import { evaluatePreMergeStagedGate, sweepStaged, type SweepInput } from '../staged-promotion-sweep.ts';
@@ -183,14 +184,23 @@ const holdGate = async (input: LocalGateInput, isApproved: () => boolean): Promi
   const { queue, open } = isApproved() ? withoutChefHold(read.queue, read.open, pr.number) : read;
   const issues = queue.issues ?? {};
 
+  const decisions = input.decisions();
+  const loops = input.loops();
+
   // The batch wait is no owner hold, so it is judged apart, below.
-  const { held, running } = prHolds(queue, input.decisions(), open, { ...input.config, merge_mode: 'immediate' }, { loops: input.loops(), lane });
+  const { held, running } = prHolds(queue, decisions, open, { ...input.config, merge_mode: 'immediate' }, { loops, lane });
   if (held.has(pr.number)) return { answer: 'hold', code: 'held', reason: 'waits for the owner, or merges after something that does' };
   if (running.has(pr.number)) return { answer: 'wait', code: 'running', reason: 'a worker is on it' };
 
   // A hold or an order set on a folded issue moved with it to this pull request (`queue-dag.md`).
   const all = membersOf(issues, pr.number);
-  const heldFolds = all.folded.filter((n) => issues[String(n)]!.merge_hold === true || held.has(issues[String(n)]!.pr as number));
+  const answered = all.folded.length ? (withAnsweredHolds(queue, decisions, loops).issues ?? {}) : issues;
+  const answeredHold = answeredHolds(decisions);
+  const heldFolds = all.folded.filter((n) => {
+    const issue = answered[String(n)]!;
+    const refs = typeof issue.pr === 'number' ? [n, issue.pr] : [n];
+    return (typeof issue.pr === 'number' && held.has(issue.pr)) || answeredHold(...refs) !== undefined || issueWaitsOnOwner(issue, answered);
+  });
   if (heldFolds.length) return { answer: 'hold', code: 'held', reason: `${issueList(heldFolds)}, folded into this pull request, waits for the owner` };
   assertOrder(issues, landedBy(all));
   const waitsOn = (issue: QueueIssue): number[] => [...(issue.merge_after ?? []).filter((n) => !issues[String(n)] || isUnfinished(issues[String(n)])), ...unmetDependencies(issue, issues)];
