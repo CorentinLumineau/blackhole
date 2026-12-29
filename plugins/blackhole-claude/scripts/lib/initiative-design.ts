@@ -1,4 +1,4 @@
-import { DONE_STATUSES } from './campaign-status/queue.ts';
+import { DONE_STATUSES, isSameRepoKey } from './campaign-status/queue.ts';
 import type { Initiative, InitiativeMilestone, QueueIssue, QueueJson } from './campaign-status/types.ts';
 import { checkGroupPlan } from './group-plan.ts';
 import { LANE_LABEL_PREFIX } from './lane.ts';
@@ -61,7 +61,7 @@ export function candidatesOf(issues: Issues, kept: ReadonlySet<number> = new Set
   const excluded: Exclusion[] = [];
   const open = new Set<number>();
   for (const [key, issue] of Object.entries(issues)) {
-    if (issue.status !== 'ready') continue;
+    if (!isSameRepoKey(key) || issue.status !== 'ready') continue;
     const reserved = issue.initiative !== undefined ? null : kept.has(Number(key)) ? 'started-milestone' : listed.has(Number(key)) ? 'pending-milestone' : null;
     const reason = reserved ?? exclusionOf(issue, holdLabels) ?? (cyclic.has(Number(key)) ? 'would-cycle' : null);
     if (reason) excluded.push({ issue: Number(key), reason });

@@ -168,3 +168,24 @@ describe('releaseMilestone', () => {
     expect(statusOf(releaseMilestone({ '1': claimed(done()) }, initiative([milestone('M1', [1])]), 'a', 'M1'))).toEqual(['active', 'merged']);
   });
 });
+
+describe('repairOrphans cross-repo entries (#4077)', () => {
+  test('leaves cross-repo in-flight entries untouched and never reports NaN in orphans or unproven', () => {
+    const bare: QueueIssue = { status: 'in-flight', pr: null };
+    const stamped: QueueIssue = {
+      status: 'in-flight',
+      pr: null,
+      dispatch: { receipt_id: 'r', role: 'implementer', step: 'implement', at: '2026-11-17T00:00:00Z' },
+    };
+    const issues: Record<string, QueueIssue> = {
+      '1': { status: 'ready', pr: null },
+      'other/repo#42': bare,
+      'other/repo#43': stamped,
+    };
+    const res = repairOrphans(issues, { now: '2026-11-17T12:00:00Z', activityAt: () => null });
+    expect(res.orphans).toEqual([]);
+    expect(res.unproven).toEqual([]);
+    expect(res.issues['other/repo#42']).toEqual(bare);
+    expect(res.issues['other/repo#43']).toEqual(stamped);
+  });
+});

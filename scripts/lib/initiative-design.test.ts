@@ -794,4 +794,14 @@ describe('designExtension', () => {
     expect(out.initiatives!.a.milestones[1].issues).toEqual([1, 3]);
     expect(out.issues!['3']).not.toHaveProperty('milestone_id');
   });
+
+  test('candidatesOf skips cross-repo ready entries without throwing or returning NaN (#4077)', () => {
+    const issues = {
+      '1': entry({ status: 'ready', depends_on: [] }),
+      'other/repo#42': entry({ status: 'ready', pr: null }),
+    };
+    const res = candidatesOf(issues);
+    expect(res.candidates).toEqual([1]);
+    expect(res.excluded).toEqual([]);
+  });
 });

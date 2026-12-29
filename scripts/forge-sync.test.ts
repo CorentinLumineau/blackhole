@@ -219,6 +219,111 @@ describe('forge-sync from a fresh checkout (only config.json)', () => {
       expect(r.queue.issues['other/repo#42']).toMatchObject({ status: 'ready', phase: 'handle', title: 'Cross-repo dep', pr: 10 });
       expect(r.queue.issues['1']).toMatchObject({ status: 'ready' });
     });
+
+    test('#4077 cross-repo entries do not crash perpetual initiative replan, hold a colliding PR drain, or emit NaN in orphan repair', async () => {
+      // 1. Ready cross-repo entry with an active perpetual initiative that has no open milestone -> sync completes without throwing.
+      fs.writeFileSync(
+        path.join(campaign(), 'queue.json'),
+        JSON.stringify({
+          issues: {
+            '1': { title: 'Issue 1', status: 'ready', phase: 'handle', pr: null },
+            'other/repo#42': { title: 'Cross-repo ready', status: 'ready', phase: 'handle', pr: null },
+            'other/repo#43': { title: 'Cross-repo bare in-flight', status: 'in-flight', phase: 'implement', pr: null },
+          },
+          initiatives: {
+            perp: {
+              topic: 'Perpetual',
+              status: 'active',
+              perpetual: true,
+              milestones: [{ id: 'M1', issues: [2], status: 'merged', depends_on: [], pr: null }],
+            },
+          },
+        }),
+      );
+      const r1 = await runForgeSync(campaign(), {
+        adapter: fakeForge({ forge: 'github', issues: [issue(1)], prs: { all: [], open: [] } }),
+        now: NOW,
+        dryRun: true,
+      });
+      expect(r1.queue.issues['other/repo#42']).toMatchObject({ status: 'ready' });
+      expect(r1.queue.issues['other/repo#43']).toMatchObject({ status: 'in-flight' });
+      expect(r1.unproven).toBeUndefined();
+      expect(r1.orphans).toBeUndefined();
+
+      // 2. Blocked cross-repo entry with pr: 10 must not mark this repo's open PR #10 held or close its drain.
+      const ownPr10 = prRow(10, { headRefName: 'blackhole/issue-1', body: 'Closes #1', state: 'OPEN' });
+      fs.writeFileSync(
+        path.join(campaign(), 'queue.json'),
+        JSON.stringify({
+          issues: {
+            '1': { title: 'Issue 1', status: 'in-flight', phase: 'review', pr: 10, notes: null },
+            'other/repo#42': { title: 'Cross-repo held', status: 'blocked', phase: 'handle', pr: 10, notes: 'awaiting-user: waiting on owner' },
+          },
+          initiatives: {
+            a: {
+              topic: 'Drain check',
+              status: 'active',
+              milestones: [{ id: 'D1', issues: [1], status: 'pending', depends_on: [], pr: null, drain: { prs: [10] } }],
+            },
+          },
+        }),
+      );
+      const r2 = await runForgeSync(campaign(), {
+        adapter: fakeForge({ forge: 'github', issues: [issue(1)], prs: { all: [ownPr10], open: [ownPr10] } }),
+        now: NOW,
+        dryRun: true,
+      });
+      expect(r2.drains).toEqual([{ initiative: 'a', milestone: 'D1', open: [10] }]);
+      expect(r2.queue.initiatives?.a.milestones[0].status).toBe('pending');
+    });
+
+    test('#4077 pins readLandedDeps recorded-deps guard and openOf isSameRepoKey guard against cross-repo entries', async () => {
+      // Guard 1 (readLandedDeps): cross-repo landed_deps: [99] must not satisfy same-repo depends_on: [99].
+      fs.writeFileSync(
+        path.join(campaign(), 'queue.json'),
+        JSON.stringify({
+          issues: {
+            '1': { title: 'Issue 1', status: 'ready', phase: 'handle', pr: null, depends_on: [99] },
+            'other/repo#42': { title: 'Cross-repo dep', status: 'ready', phase: 'handle', pr: null, landed_deps: [99] },
+          },
+        }),
+      );
+      const depAdapter = fakeForge({
+        forge: 'github',
+        issues: [issue(1)],
+        issueViews: { 99: issue(99, { state: 'OPEN' }) },
+        prs: { all: [], open: [] },
+      });
+      const rDep = await runForgeSync(campaign(), { adapter: depAdapter, now: NOW, dryRun: true });
+      expect(depAdapter.calls).toContain('issueView:99');
+      expect(rDep.queue.issues['1'].landed_deps).toBeUndefined();
+
+      // Guard 2 (openOf): paused initiative's open issue list excludes cross-repo entries (no NaN).
+      fs.writeFileSync(
+        path.join(campaign(), 'queue.json'),
+        JSON.stringify({
+          issues: {
+            '42': { title: 'Issue 42', status: 'ready', phase: 'review', pr: 77, notes: null, initiative: 'a', milestone_id: 'M1' },
+            'other/repo#42': { title: 'Cross-repo member', status: 'ready', phase: 'handle', pr: null, notes: null, initiative: 'a', milestone_id: 'M1' },
+          },
+          initiatives: {
+            a: {
+              topic: 'Stop rule',
+              status: 'active',
+              stop_rules: { max_consecutive_failures: 1 },
+              milestones: [{ id: 'M1', issues: [42], status: 'in-flight', depends_on: [], pr: null }],
+            },
+          },
+        }),
+      );
+      const rPaused = await runForgeSync(campaign(), {
+        adapter: fakeForge({ forge: 'github', issues: [issue(42)], prs: { all: [], open: [] } }),
+        now: NOW,
+        dryRun: true,
+        readLanding: () => ({ state: 'closed-unmerged', mergedAt: null, mergeCommitSha: null }),
+      });
+      expect(rPaused.paused).toEqual([{ id: 'a', issues: [42] }]);
+    });
   });
 
   describe('mergeability of a linked open PR', () => {
