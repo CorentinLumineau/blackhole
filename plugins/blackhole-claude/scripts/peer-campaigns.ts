@@ -106,10 +106,11 @@ function defaultSessionAlive(session: string): boolean {
 
 function scanLiveProcesses(): Map<number, LiveProcessInfo> {
   if (process.platform === 'win32') return new Map();
+  // Pin TZ=UTC and LC_ALL=C (as in keep-awake.ts identifyWith) so `lstart` parses identically across local timezones.
   const r = spawnSync('ps', ['-ww', '-eo', 'pid=,stat=,lstart=,args='], {
     encoding: 'utf-8',
     timeout: 2000,
-    env: { ...process.env, LC_ALL: 'C' },
+    env: { ...process.env, TZ: 'UTC', LC_ALL: 'C' },
   });
   if (r.status !== 0 || !r.stdout) return new Map();
   return liveProcessesFromPs(r.stdout);
@@ -120,7 +121,7 @@ function defaultProcessInfo(pid: number): LiveProcessInfo | null {
   const r = spawnSync('ps', ['-ww', '-p', String(pid), '-o', 'pid=,stat=,lstart=,args='], {
     encoding: 'utf-8',
     timeout: 2000,
-    env: { ...process.env, LC_ALL: 'C' },
+    env: { ...process.env, TZ: 'UTC', LC_ALL: 'C' },
   });
   if (r.status !== 0 || !r.stdout) return null;
   return liveProcessesFromPs(r.stdout).get(pid) ?? null;

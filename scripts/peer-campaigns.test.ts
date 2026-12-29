@@ -1690,4 +1690,104 @@ describe('lapsed heartbeat with verified live host process (#4079)', () => {
       expect(afterExit?.verdict).toBe('solo');
     }
   });
+
+  const readRecord = (session: string) => JSON.parse(fs.readFileSync(path.join(registry, `${session}.json`), 'utf-8'));
+
+  test('heartbeat does not take claims of a lapsed pid-verified peer on the same campaign dir', () => {
+    const hostPid = 42428;
+    const procInfo = (pid: number): LiveProcessInfo | null =>
+      pid === hostPid ? { pid, startedAtMs: T0 - 5_000, args: '/usr/local/bin/claude' } : null;
+    fs.writeFileSync(
+      path.join(campaign(wt1), 'queue.json'),
+      JSON.stringify({ issues: { '77': { status: 'in-flight', pr: null } } }),
+    );
+    const writerDeps: RegistryDeps = {
+      ...realDeps,
+      hostSessionId: () => WAITING,
+      hostPid: () => hostPid,
+      pidAlive: (p) => p === hostPid,
+      processInfo: procInfo,
+      sessionAlive: () => false,
+      nowMs: () => T0,
+    };
+    expect(ensureHeartbeatForCampaign(campaign(wt1), writerDeps, { claim: 77 })).toBe(true);
+    expect(readRecord(WAITING).claims).toEqual([77]);
+
+    const observerDeps: RegistryDeps = {
+      ...realDeps,
+      hostSessionId: () => OBSERVER,
+      hostPid: () => process.pid,
+      pidAlive: (p) => p === hostPid || p === process.pid,
+      processInfo: procInfo,
+      sessionAlive: () => false,
+      nowMs: () => T_PAST,
+    };
+    expect(ensureHeartbeatForCampaign(campaign(wt1), observerDeps, { claim: 77 })).toBe(true);
+    expect(readRecord(OBSERVER).claims).toEqual([]);
+  });
+
+  test('refreshSessionPidForCampaign clears stale host_pid_started_at and host_pid_cmd when the new pid has no processInfo', () => {
+    const oldPid = 42429;
+    const newPid = 42430;
+    const writerDeps: RegistryDeps = {
+      ...realDeps,
+      hostSessionId: () => WAITING,
+      hostPid: () => oldPid,
+      pidAlive: (p) => p === oldPid,
+      processInfo: (pid) => (pid === oldPid ? { pid, startedAtMs: T0 - 5_000, args: '/usr/local/bin/claude' } : null),
+      nowMs: () => T0,
+    };
+    expect(run(['heartbeat', '--campaign-dir', campaign(wt1), '--turn', '1'], writerDeps).code).toBe(0);
+    expect(readRecord(WAITING)).toMatchObject({ host_pid: oldPid, host_pid_cmd: 'claude' });
+    expect(readRecord(WAITING).host_pid_started_at).toBeDefined();
+
+    const refreshDeps: RegistryDeps = {
+      ...realDeps,
+      hostSessionId: () => WAITING,
+      hostPid: () => newPid,
+      processInfo: () => null,
+      nowMs: () => T0 + 10_000,
+    };
+    expect(refreshSessionPidForCampaign(campaign(wt1), refreshDeps)).toBe(true);
+    const updated = readRecord(WAITING);
+    expect(updated.host_pid).toBe(newPid);
+    expect(updated.host_pid_started_at).toBeUndefined();
+    expect(updated.host_pid_cmd).toBeUndefined();
+  });
+
+  test.skipIf(IS_WINDOWS)('a dead session forked via --resume <id> --fork-session is not kept alive by detect', async () => {
+    const child = spawn(process.execPath, ['-e', 'setTimeout(() => {}, 30000)', '--', '--resume', WAITING, '--fork-session'], { stdio: 'ignore' });
+    try {
+      const deadPid = 999998;
+      fs.mkdirSync(registry, { recursive: true });
+      fs.writeFileSync(
+        path.join(registry, `${WAITING}.json`),
+        JSON.stringify({
+          version: 1,
+          session: WAITING,
+          worktree: recordedWorktree(fs.realpathSync(wt1)),
+          host: realDeps.hostname(),
+          host_session: null,
+          host_pid: deadPid,
+          role: 'solo',
+          manager_session: null,
+          turn: 1,
+          started_at: new Date(T0).toISOString(),
+          heartbeat_at: new Date(T0).toISOString(),
+          claims: [77],
+        }),
+      );
+      const observerDeps: RegistryDeps = {
+        ...realDeps,
+        hostSessionId: () => OBSERVER,
+        hostPid: () => process.pid,
+        pidAlive: (p) => p !== deadPid && realDeps.pidAlive(p),
+        nowMs: () => T_PAST,
+      };
+      expect(detectForCampaign(campaign(wt2), observerDeps)?.verdict).toBe('solo');
+    } finally {
+      child.kill('SIGKILL');
+      await new Promise((resolve) => child.once('exit', resolve));
+    }
+  });
 });

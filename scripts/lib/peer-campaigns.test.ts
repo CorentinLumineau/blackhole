@@ -514,7 +514,7 @@ describe('pid-verified liveness helpers (#4079)', () => {
     expect(commandOfArgs('   ')).toBeNull();
   });
 
-  test('liveProcessesFromPs parses lstart, zombie state and args, and excludes excludePid', () => {
+  test('liveProcessesFromPs parses UTC lstart, zombie state and args, and excludes excludePid', () => {
     const sample = [
       '  101 Ss   Tue Dec 29 10:35:00 2026     /usr/local/bin/claude',
       '  202 Z+   Tue Dec 29 10:36:00 2026     (claude)',
@@ -524,36 +524,63 @@ describe('pid-verified liveness helpers (#4079)', () => {
     expect(map.has(303)).toBe(false);
     expect(map.get(101)).toEqual({
       pid: 101,
-      startedAtMs: Date.parse('Tue Dec 29 10:35:00 2026'),
+      startedAtMs: Date.parse('Tue Dec 29 10:35:00 2026 UTC'),
       args: '/usr/local/bin/claude',
       zombie: false,
     });
     expect(map.get(202)?.zombie).toBe(true);
   });
 
-  test('isHostProcessVerified rejects zombies and reused pids and accepts matching identity or session argv', () => {
+  test('liveResumedSessionsFromPs ignores --fork-session processes so forked ancestors are not kept alive', () => {
+    const forked = '11111111-1111-4111-8111-111111111111';
+    const live = '22222222-2222-4222-8222-222222222222';
+    const sample = [
+      `  101 Ss   claude --resume ${forked} --fork-session`,
+      `  102 Ss   claude -r ${forked} --fork-session`,
+      `  103 Ss   claude --resume ${live}`,
+    ].join('\n');
+    const sessions = liveResumedSessionsFromPs(sample);
+    expect(sessions.has(forked)).toBe(false);
+    expect(sessions.has(live)).toBe(true);
+  });
+
+  test('isHostProcessVerified rejects zombies, null startedAtMs, forked argv and reused pids, and accepts matching identity or session argv', () => {
     const r = record({ host_pid: 500, heartbeat_at: minutesAgo(90), host_pid_started_at: minutesAgo(95), host_pid_cmd: 'claude' });
     const exact: LiveProcessInfo = { pid: 500, startedAtMs: Date.parse(minutesAgo(95)) + 1_000, args: '/usr/local/bin/claude', zombie: false };
     expect(isHostProcessVerified(r, exact)).toBe(true);
     expect(isHostProcessVerified(r, { ...exact, zombie: true })).toBe(false);
+    expect(isHostProcessVerified(r, { ...exact, startedAtMs: null })).toBe(false);
     expect(isHostProcessVerified(r, { ...exact, args: '/bin/sleep 99' })).toBe(false);
     expect(isHostProcessVerified(r, { ...exact, startedAtMs: Date.parse(minutesAgo(10)) })).toBe(false);
-    // Explicit session id in argv verifies even without matching start time (e.g. resumed session).
+    // Explicit session id in argv verifies even without matching start time (e.g. resumed session),
+    // unless --fork-session is present (a forked child runs a new session id).
     expect(isHostProcessVerified(r, { pid: 500, startedAtMs: Date.parse(minutesAgo(1)), args: `claude --resume ${r.session}`, zombie: false })).toBe(true);
+    expect(isHostProcessVerified(r, { pid: 500, startedAtMs: Date.parse(minutesAgo(1)), args: `claude --resume ${r.session} --fork-session`, zombie: false })).toBe(false);
   });
 
-  test('pidVerifiedSessions excludes records with no host_pid, other hosts, within-lease records, and unverified pids', () => {
+  test('pidVerifiedSessions excludes records with no host_pid, other hosts, within-lease records, and unverified pids, and keeps resumed sessions via sessionAlive', () => {
     const ok = record({ session: 'a0000000-0000-4000-8000-000000000001', host_pid: 10, heartbeat_at: minutesAgo(90), host_pid_started_at: minutesAgo(95), host_pid_cmd: 'claude' });
     const noPid = record({ session: 'b0000000-0000-4000-8000-000000000002', host_pid: null, heartbeat_at: minutesAgo(90) });
     const otherHost = record({ session: 'c0000000-0000-4000-8000-000000000003', host: 'other-box', host_pid: 10, heartbeat_at: minutesAgo(90), host_pid_started_at: minutesAgo(95), host_pid_cmd: 'claude' });
     const reused = record({ session: 'd0000000-0000-4000-8000-000000000004', host_pid: 20, heartbeat_at: minutesAgo(90), host_pid_started_at: minutesAgo(95), host_pid_cmd: 'claude' });
     const withinLease = record({ session: 'e0000000-0000-4000-8000-000000000005', host_pid: 10, heartbeat_at: minutesAgo(5), host_pid_started_at: minutesAgo(95), host_pid_cmd: 'claude' });
+    const resumedNewPid = record({ session: 'f0000000-0000-4000-8000-000000000006', host_pid: 99, heartbeat_at: minutesAgo(90), host_pid_started_at: minutesAgo(95), host_pid_cmd: 'claude' });
     const procs: Record<number, LiveProcessInfo> = {
       10: { pid: 10, startedAtMs: Date.parse(minutesAgo(95)), args: 'claude', zombie: false },
       20: { pid: 20, startedAtMs: Date.parse(minutesAgo(2)), args: '/bin/sleep 999', zombie: false },
     };
-    const verified = pidVerifiedSessions([ok, noPid, otherHost, reused, withinLease], 'box', self.session, NOW, (p) => p in procs, (p) => procs[p] ?? null);
-    expect(verified).toEqual([ok.session]);
+    // Even if sessionAlive returns true for noPid, a record with host_pid: null keeps pure lease behaviour.
+    const aliveSessions = new Set([resumedNewPid.session, noPid.session]);
+    const verified = pidVerifiedSessions(
+      [ok, noPid, otherHost, reused, withinLease, resumedNewPid],
+      'box',
+      self.session,
+      NOW,
+      (p) => p in procs,
+      (p) => procs[p] ?? null,
+      (s) => aliveSessions.has(s),
+    );
+    expect(verified).toEqual([ok.session, resumedNewPid.session]);
   });
 });
 

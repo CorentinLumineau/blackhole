@@ -222,6 +222,7 @@ const PS_LINE = /^\s*(\d+)\s+(\S+)\s+(.*)$/;
 const PS_LSTART_LINE = /^\s*(\d+)\s+(\S+)\s+([A-Z][a-z]{2}\s+[A-Z][a-z]{2}\s+\d{1,2}\s+\d{2}:\d{2}:\d{2}\s+\d{4})\s+(.*)$/;
 const RESUME_FLAG_ID = /(?:^|\s)(?:--resume|--session-id)(?:=|\s+)(['"]?)([A-Za-z0-9_][A-Za-z0-9_-]{0,63})\1(?=\s|$)/g;
 const CLAUDE_SHORT_RESUME_ID = /(?:^|\s)-r(?:=|\s+)(['"]?)([A-Za-z0-9_][A-Za-z0-9_-]{0,63})\1(?=\s|$)/g;
+const FORK_SESSION_FLAG = /(?:^|\s)--fork-session(?=\s|$)/;
 
 /** Allowed rounding/jitter window between `ps lstart` (1s precision) and a recorded process start or heartbeat timestamp. */
 export const PID_START_TOLERANCE_MS = 2_000;
@@ -237,18 +238,25 @@ export type LiveProcessInfo = {
   zombie?: boolean;
 };
 
-const isClaudeProcess = (args: string): boolean => {
-  const tokens = args.trim().split(/\s+/);
-  const base = (tok: string | undefined): string => (tok ? tok.replace(/^.*\//, '').replace(/\.exe$/i, '') : '');
+const baseName = (tok: string | undefined): string => (tok ? tok.replace(/^.*\//, '').replace(/\.exe$/i, '') : '');
+
+/** Splits `ps args` and unwraps a leading `env [VAR=VAL|-i|-0]* [--]` wrapper. */
+const unwrapEnvTokens = (args: string): string[] => {
+  const tokens = args.trim().split(/\s+/).filter(Boolean);
   let i = 0;
-  if (base(tokens[0]) === 'env') {
+  if (baseName(tokens[0]) === 'env') {
     i = 1;
     while (i < tokens.length && (/^[A-Za-z_][A-Za-z0-9_]*=/.test(tokens[i]!) || tokens[i] === '-i' || tokens[i] === '-0')) i += 1;
     if (tokens[i] === '--') i += 1;
   }
-  const cmd = base(tokens[i]);
+  return tokens.slice(i);
+};
+
+const isClaudeProcess = (args: string): boolean => {
+  const tokens = unwrapEnvTokens(args);
+  const cmd = baseName(tokens[0]);
   if (cmd === 'claude') return true;
-  return (cmd === 'node' || cmd === 'bun') && base(tokens[i + 1]) === 'claude';
+  return (cmd === 'node' || cmd === 'bun') && baseName(tokens[1]) === 'claude';
 };
 
 /**
@@ -257,21 +265,17 @@ const isClaudeProcess = (args: string): boolean => {
  */
 export function commandOfArgs(args: string): string | null {
   if (isClaudeProcess(args)) return 'claude';
-  const tokens = args.trim().split(/\s+/).filter(Boolean);
-  if (tokens.length === 0) return null;
-  const base = (tok: string | undefined): string => (tok ? tok.replace(/^.*\//, '').replace(/\.exe$/i, '') : '');
-  let i = 0;
-  if (base(tokens[0]) === 'env') {
-    i = 1;
-    while (i < tokens.length && (/^[A-Za-z_][A-Za-z0-9_]*=/.test(tokens[i]!) || tokens[i] === '-i' || tokens[i] === '-0')) i += 1;
-    if (tokens[i] === '--') i += 1;
-  }
-  const cmd = base(tokens[i]);
+  const cmd = baseName(unwrapEnvTokens(args)[0]);
   return cmd && CMD_NAME.test(cmd) ? cmd : null;
 }
 
-/** True when `args` explicitly carries `session` via `--resume`, `--session-id`, or (`claude`) `-r`. */
+/**
+ * True when `args` explicitly runs `session` via `--resume`, `--session-id`, or (`claude`) `-r`.
+ * Returns false when `--fork-session` is present: a forked session runs a new session id even
+ * though its command line still names the ancestor session it forked from.
+ */
 export function processArgsNamesSession(args: string, session: string): boolean {
+  if (FORK_SESSION_FLAG.test(args)) return false;
   for (const hit of args.matchAll(RESUME_FLAG_ID)) {
     if (hit[2] === session) return true;
   }
@@ -284,7 +288,7 @@ export function processArgsNamesSession(args: string, session: string): boolean 
 }
 
 /**
- * Parses `LC_ALL=C ps -ww -eo pid=,stat=,lstart=,args=` into a map of pid → process info.
+ * Parses `TZ=UTC LC_ALL=C ps -ww -eo pid=,stat=,lstart=,args=` into a map of pid → process info.
  * Skips `excludePid` and unparseable lines.
  */
 export function liveProcessesFromPs(psOutput: string, excludePid?: number): Map<number, LiveProcessInfo> {
@@ -295,7 +299,7 @@ export function liveProcessesFromPs(psOutput: string, excludePid?: number): Map<
     const pid = Number(m[1]);
     if (!isPid(pid) || pid === excludePid) continue;
     const stat = m[2]!;
-    const parsedStart = Date.parse(m[3]!);
+    const parsedStart = Date.parse(`${m[3]!} UTC`);
     const args = m[4]!;
     out.set(pid, {
       pid,
@@ -345,7 +349,7 @@ export function liveResumedSessionsFromPs(psOutput: string, excludePid?: number)
     const pid = Number(m[1]);
     const stat = m[2]!;
     const args = m[3]!;
-    if (pid === excludePid || stat.startsWith('Z')) continue;
+    if (pid === excludePid || stat.startsWith('Z') || FORK_SESSION_FLAG.test(args)) continue;
     for (const hit of args.matchAll(RESUME_FLAG_ID)) {
       if (isSessionId(hit[2])) live.add(hit[2]);
     }
