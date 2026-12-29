@@ -612,4 +612,37 @@ describe('renderStatusHtml — the Decisions panel below the stage board', () =>
   test('the fixture journal holds a route record, so the route exclusion above is exercised', () => {
     expect(FIXTURE_JOURNAL.records.some((r) => r.kind === 'route')).toBe(true);
   });
+
+  test('status collection and HTML rendering accept pace-log.jsonl rows without a pace field (ADR-148 step 1)', async () => {
+    const { collectStatusReport } = await import('./collect.ts');
+    const { decideScale } = await import('../scale.ts');
+    await withTempDir('html-no-pace-log', async (root) => {
+      const dir = path.join(root, '.blackhole');
+      fs.mkdirSync(dir, { recursive: true });
+      fs.writeFileSync(path.join(dir, 'config.json'), JSON.stringify({ repo: 'acme/widgets', merge_mode: 'immediate' }));
+      fs.writeFileSync(path.join(dir, 'queue.json'), JSON.stringify({ issues: {} }));
+      fs.writeFileSync(path.join(dir, 'findings-ledger.json'), JSON.stringify({ findings: [] }));
+      fs.writeFileSync(path.join(dir, 'campaign-checkpoint.md'), '---\norchestrator_turn_id: 1\n---\n');
+      const scale = decideScale({ live: 0, ready: 3, parallel_max: 4 });
+      fs.writeFileSync(
+        path.join(dir, 'pace-log.jsonl'),
+        `${JSON.stringify({
+          at: '2026-12-29T10:00:00.000Z',
+          planned: 3,
+          resource: { verdict: 'go', batch_size: 3, reasons: [] },
+          usage: { verdict: 'GO', workers: 3, five_hour_pct: 20, weekly_pct: 30, wake_at: null },
+          scale,
+          effective: 3,
+          rate_limit_stop: false,
+          reasons: ['stop lines clear'],
+        })}\n`,
+      );
+      const { report: collected, host } = await collectStatusReport(dir, true, '2026-12-29T10:05:00.000Z');
+      expect(host.pace).toContain('usage GO');
+      expect(collected.host.pace).toContain('usage GO');
+      const html = renderStatusHtml(collected);
+      expect(html).toContain('usage GO');
+      expect(html).not.toContain('Pace: no record yet');
+    });
+  });
 });

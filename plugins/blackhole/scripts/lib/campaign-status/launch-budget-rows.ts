@@ -25,8 +25,8 @@ export function rowSettings(config: Record<string, unknown>): { settings: UsageB
 
 const NO_LIMIT = 'No usage limit:';
 
-/** The row enforces no usage cap on the run: invalid block, pacing off, no reading, or a reading with no current window. A catchup fails closed instead, so it is never unlimited. */
-const noLimit = (b: BudgetPanel, invalid: string | null, settings: UsageBudgetConfig, catchup: boolean): boolean => !catchup && (invalid !== null || !settings.enabled || !b.probed || b.verdict === 'unavailable');
+/** The row enforces no usage cap on the run: invalid block, no reading, or a reading with no current window (stop lines stay active even when `enabled: false`, ADR-148). A catchup fails closed instead, so it is never unlimited. */
+const noLimit = (b: BudgetPanel, invalid: string | null, catchup: boolean): boolean => !catchup && (invalid !== null || !b.probed || b.verdict === 'unavailable');
 
 const NO_LIMIT_OPTIONS: GateOption[] = [
   { label: 'Set usage caps', description: 'Open step 4: parallel_max, then enabled, the 5-hour stop line and the weekly target.' },
@@ -41,7 +41,6 @@ function budgetConsequence({ b, settings, invalid, workers, parallelMax, catchup
   }
   const unlimited = (why: string) => `${NO_LIMIT} ${why}, so up to ${plural(parallelMax, 'worker')} (parallel_max) run whatever the usage.`;
   if (invalid) return unlimited('usage_budget is invalid');
-  if (!settings.enabled) return unlimited('pacing is off');
   if (!b.probed) return unlimited('usage not probed');
   if (b.verdict === 'unavailable') return unlimited('no current usage window');
   const t = { ...settings.five_hour, ...settings.weekly };
@@ -93,12 +92,12 @@ export function budgetRow(b: BudgetPanel, config: Record<string, unknown>, floor
   const { settings, invalid } = floorBudget ? { settings: floorBudget, invalid: null } : rowSettings(config);
   const { workers: parallelMax, note: capNote } = cappedParallelMax(config, workerCap);
   const weekly = weeklyOnly(b, settings);
-  const sized = invalid !== null || !settings.enabled || !b.probed || b.verdict === 'unavailable' || b.workers_allowed === null;
-  const failClosed = catchup && (sized || b.verdict === 'SKIP');
-  const verdictWorkers = catchup ? (failClosed ? 0 : (b.workers_allowed as number)) : (sized ? parallelMax : (b.workers_allowed as number));
+  const unavailable = invalid !== null || !b.probed || b.verdict === 'unavailable' || b.workers_allowed === null;
+  const failClosed = catchup && (unavailable || b.verdict === 'SKIP');
+  const verdictWorkers = catchup ? (failClosed ? 0 : (b.workers_allowed as number)) : (unavailable ? parallelMax : (b.workers_allowed as number));
   const workers = capWorkersByRoute(verdictWorkers, workerCap).workers;
   const capped = workers < verdictWorkers;
-  const head = invalid ? 'usage_budget invalid, unavailable' : !settings.enabled ? 'pacing off' : b.probed ? (b.verdict ?? 'unavailable') : '';
+  const head = invalid ? 'usage_budget invalid, unavailable' : b.probed ? (b.verdict ?? 'unavailable') : '';
   const usage = b.probed
     ? [
         ...(weekly ? [] : [b.five_hour_pct === null ? '5h n/a' : `5h ${pct(b.five_hour_pct)}${b.five_hour_resets_at ? ` (resets ${when(b.five_hour_resets_at)})` : ''}`]),
@@ -113,7 +112,7 @@ export function budgetRow(b: BudgetPanel, config: Record<string, unknown>, floor
     ? failClosed
       ? 'autoscaled: 0 workers (fail-closed)'
       : `autoscaled: ${plural(workers, 'worker')} now (${catchupCap !== null ? `capped at ${catchupCap} by --parallel-max` : 'smaller gap under lines; resource & gh gates cap'}${capped ? '; worktree cap' : ''})`
-    : sized
+    : unavailable || (!settings.enabled && b.verdict === 'GO')
       ? `${plural(workers, 'worker')} (${capNote ?? 'parallel_max'})`
       : `${plural(workers, 'worker')} allowed${capped ? ' (worktree cap)' : ''}`;
   const parts = [
@@ -126,7 +125,7 @@ export function budgetRow(b: BudgetPanel, config: Record<string, unknown>, floor
     ...(b.probed ? [forecastText(b, stop_campaign_at)] : []),
   ].filter(Boolean);
   const consequence = budgetConsequence({ b, settings, invalid, workers, parallelMax, catchup, catchupCap, pinned });
-  const options = noLimit(b, invalid, settings, catchup) ? { options: NO_LIMIT_OPTIONS } : {};
+  const options = noLimit(b, invalid, catchup) ? { options: NO_LIMIT_OPTIONS } : {};
   return { key: 'budget', label: 'Budget', header: 'Budget', value: parts.join(' · '), consequence, adjustable: true, ...options };
 }
 

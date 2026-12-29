@@ -80,11 +80,10 @@ call without a receipt, whoever built it. `check-batch` is the drain-first sub-c
 
    | Verdict | Behaviour |
    |---------|-----------|
-   | `GO` | Cap the target at `workers` |
-   | `unavailable` or a non-zero exit | No cut (`workers` is `parallel_max`); log the reason |
-   | `NO-NEW-STARTS` | Start no new issue (none leaves `ready`); workers that continue an issue already past handle still spawn at the other gates' target |
-   | `NO-SPAWN` | Spawn nothing this round; in-flight workers finish; the next turn re-runs the gates (run mode: no wake, the verdict carries no `wake_at`; under catchup the gate returns it as `PACE-WAIT` with `wake_at` at the five-hour reset) |
-   | `STOP-WORKERS`, `PACE-WAIT` | **Drain and wake**: spawn nothing, let in-flight workers finish, then run `phase-stop.md` § Usage stop with the verdict's `wake_at` |
+   | `GO` | Cap the target at `workers` (`parallel_max` when `usage_budget.enabled` is `false`; quota-sized when `true`) |
+   | `unavailable` or a non-zero exit | Cap the target at `workers` (`1` on a stale rate-limit cache, `parallel_max` when no reading exists); log the reason |
+   | `NO-NEW-STARTS` | Start no new issue (none leaves `ready`); workers that continue an issue already past handle still spawn at the other gates' target. When nothing is left to continue, run `phase-stop.md` § Usage stop with the verdict's `wake_at` (weekly reset) |
+   | `NO-SPAWN`, `STOP-WORKERS`, `PACE-WAIT` | **Drain and wake**: spawn nothing, let in-flight workers finish, then run `phase-stop.md` § Usage stop with the verdict's `wake_at` (five-hour reset for `NO-SPAWN` and `STOP-WORKERS`) |
    | `STOP-CAMPAIGN` | Drain and stop: `phase-stop.md` § Usage stop with `wake_at: null`, and tell the owner the weekly line was crossed |
 
    Every usage verdict is a pause, the same as `STOP-NEW`.
@@ -110,8 +109,9 @@ call without a receipt, whoever built it. `check-batch` is the drain-first sub-c
    marked `failed` or `blocked`, no ledger row, no retry counter bumped), the checkpoint notes
    "paused by pace gate" with the reason, and the turn ends. The next turn re-runs step 1 and
    resumes normally the first time the verdict is no longer `STOP-NEW`; `unavailable` resumes too.
-   Issues left `ready` stay `ready`. A `defer` from the resource gate and a `NO-SPAWN` from the
-   usage gate are handled the same way; the usage drain-and-wake verdicts add the wake below.
+   Issues left `ready` stay `ready`. A `defer` from the resource gate is handled the same way;
+   the usage drain-and-wake verdicts (`NO-SPAWN`, `STOP-WORKERS`, `PACE-WAIT`, and `NO-NEW-STARTS`
+   when nothing is left to continue) add the wake in `phase-stop.md` § Usage stop.
 4. Log `WAVE <N>: issues [...]` before the first spawn.
 5. Take the keep-awake hold for the workers now in flight:
    `bun "${BLACKHOLE_PLUGIN_ROOT:-.cursor}"/scripts/campaign-record.ts keep-awake --workers <n>` (`keep-awake.md`); idempotent, and an

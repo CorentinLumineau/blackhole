@@ -21,13 +21,13 @@ describe('workersAllowed verdicts and boundaries', () => {
     ['5h 85 is NO-SPAWN', 85, 10, 'NO-SPAWN'],
     ['5h 89.9 is NO-SPAWN', 89.9, 10, 'NO-SPAWN'],
     ['5h 90 is STOP-WORKERS', 90, 10, 'STOP-WORKERS'],
-    ['weekly 77.9 is GO', 10, 77.9, 'GO'],
-    ['weekly 78 is NO-NEW-STARTS', 10, 78, 'NO-NEW-STARTS'],
-    ['weekly 79.9 is NO-NEW-STARTS', 10, 79.9, 'NO-NEW-STARTS'],
-    ['weekly 80 is STOP-CAMPAIGN', 10, 80, 'STOP-CAMPAIGN'],
-    ['STOP-CAMPAIGN beats STOP-WORKERS', 95, 80, 'STOP-CAMPAIGN'],
-    ['STOP-WORKERS beats NO-NEW-STARTS', 90, 78, 'STOP-WORKERS'],
-    ['NO-NEW-STARTS beats NO-SPAWN', 85, 78, 'NO-NEW-STARTS'],
+    ['weekly 91.9 is GO', 10, 91.9, 'GO'],
+    ['weekly 92 is NO-NEW-STARTS', 10, 92, 'NO-NEW-STARTS'],
+    ['weekly 94.9 is NO-NEW-STARTS', 10, 94.9, 'NO-NEW-STARTS'],
+    ['weekly 95 is STOP-CAMPAIGN', 10, 95, 'STOP-CAMPAIGN'],
+    ['STOP-CAMPAIGN beats STOP-WORKERS', 95, 95, 'STOP-CAMPAIGN'],
+    ['STOP-WORKERS beats NO-SPAWN and NO-NEW-STARTS', 90, 93, 'STOP-WORKERS'],
+    ['NO-SPAWN beats NO-NEW-STARTS (weekly 93% with five-hour 87% gives NO-SPAWN)', 87, 93, 'NO-SPAWN'],
   ];
   for (const [name, five, week, verdict] of rows) {
     test(name, () => {
@@ -35,14 +35,35 @@ describe('workersAllowed verdicts and boundaries', () => {
     });
   }
 
-  test('every blocking verdict allows zero workers; only STOP-WORKERS carries a wake time', () => {
-    expect(decide(usage(85, 10)).workers).toBe(0);
-    expect(decide(usage(10, 78)).workers).toBe(0);
-    expect(decide(usage(10, 80)).workers).toBe(0);
+  test('every blocking verdict allows zero workers with ADR-148 wake_at rules', () => {
+    const noSpawn = decide(usage(85, 10));
+    expect(noSpawn.workers).toBe(0);
+    expect(noSpawn.wake_at).toBe(NOW + 4 * HOUR);
+    const noNew = decide(usage(10, 92));
+    expect(noNew.workers).toBe(0);
+    expect(noNew.wake_at).toBe(NOW + 3 * 24 * HOUR);
+    const stopCampaign = decide(usage(10, 95));
+    expect(stopCampaign.workers).toBe(0);
+    expect(stopCampaign.wake_at).toBeNull();
     const stop = decide(usage(90, 10));
     expect(stop.workers).toBe(0);
     expect(stop.wake_at).toBe(NOW + 4 * HOUR);
-    expect(decide(usage(85, 10)).wake_at).toBeNull();
+  });
+
+  test('with enabled: false, stop lines still apply and GO returns parallelMax without sizing', () => {
+    const off: UsageBudgetConfig = { ...DEFAULT_USAGE_BUDGET, enabled: false };
+    // Even with five-hour 80% (where sizing would pick 1), enabled: false returns parallelMax (4)
+    expect(workersAllowed(usage(80, 10), NOW, off, 4)).toMatchObject({ verdict: 'GO', workers: 4, wake_at: null, weekly_fit: null });
+    expect(workersAllowed(usage(87, 93), NOW, off, 4)).toMatchObject({ verdict: 'NO-SPAWN', workers: 0, wake_at: NOW + 4 * HOUR });
+    expect(workersAllowed(usage(90, 10), NOW, off, 4)).toMatchObject({ verdict: 'STOP-WORKERS', workers: 0, wake_at: NOW + 4 * HOUR });
+    expect(workersAllowed(usage(10, 93), NOW, off, 4)).toMatchObject({ verdict: 'NO-NEW-STARTS', workers: 0, wake_at: NOW + 3 * 24 * HOUR });
+    expect(workersAllowed(usage(10, 95), NOW, off, 4)).toMatchObject({ verdict: 'STOP-CAMPAIGN', workers: 0, wake_at: null });
+  });
+
+  test('with enabled: true and weekly target_at_reset, PACE-WAIT at the weekly first line keeps its later weekly-reset wake over five-hour NO-SPAWN', () => {
+    const paced = resolveUsageBudget({ usage_budget: { enabled: true, weekly: { target_at_reset: 90, no_new_starts_at: 92, stop_campaign_at: 95 } } });
+    const r = workersAllowed(usage(87, 93), NOW, paced, 4);
+    expect(r).toMatchObject({ verdict: 'PACE-WAIT', workers: 0, wake_at: NOW + 3 * 24 * HOUR });
   });
 });
 
@@ -85,8 +106,8 @@ describe('weekly-only usage (no five_hour window) gates on the weekly rules alon
     expect(r.reasons.filter((l) => l.startsWith('five_hour absent'))).toHaveLength(1);
   });
   test('five_hour absent: the weekly lines still stop new starts and the campaign', () => {
-    expect(decide(usage(null, 79)).verdict).toBe('NO-NEW-STARTS');
-    expect(decide(usage(null, 80)).verdict).toBe('STOP-CAMPAIGN');
+    expect(decide(usage(null, 93)).verdict).toBe('NO-NEW-STARTS');
+    expect(decide(usage(null, 95)).verdict).toBe('STOP-CAMPAIGN');
   });
   test('weekly absent skips weekly rules and says so', () => {
     const r = decide(usage(10, null));
@@ -113,14 +134,28 @@ describe('resolveUsageBudget', () => {
     expect(r.enabled).toBe(true);
     expect(r.five_hour).toEqual({ no_spawn_at: 70, stop_workers_at: 90 });
   });
+  test('missing-line rule derives the omitted line with default or gap without mutating what the owner wrote (ADR-148)', () => {
+    expect(resolveUsageBudget({ usage_budget: { weekly: { stop_campaign_at: 90 } } }).weekly).toEqual({ no_new_starts_at: 87, stop_campaign_at: 90, target_at_reset: null });
+    expect(resolveUsageBudget({ usage_budget: { weekly: { stop_campaign_at: 98 } } }).weekly).toEqual({ no_new_starts_at: 92, stop_campaign_at: 98, target_at_reset: null });
+    expect(resolveUsageBudget({ usage_budget: { weekly: { no_new_starts_at: 80 } } }).weekly).toEqual({ no_new_starts_at: 80, stop_campaign_at: 95, target_at_reset: null });
+    expect(resolveUsageBudget({ usage_budget: { weekly: { no_new_starts_at: 95 } } }).weekly).toEqual({ no_new_starts_at: 95, stop_campaign_at: 98, target_at_reset: null });
+    expect(resolveUsageBudget({ usage_budget: { weekly: { no_new_starts_at: 98 } } }).weekly).toEqual({ no_new_starts_at: 98, stop_campaign_at: 100, target_at_reset: null });
+    expect(resolveUsageBudget({ usage_budget: { five_hour: { no_spawn_at: 90 } } }).five_hour).toEqual({ no_spawn_at: 90, stop_workers_at: 95 });
+    expect(resolveUsageBudget({ usage_budget: { five_hour: { no_spawn_at: 97 } } }).five_hour).toEqual({ no_spawn_at: 97, stop_workers_at: 100 });
+    expect(resolveUsageBudget({ usage_budget: { five_hour: { stop_workers_at: 80 } } }).five_hour).toEqual({ no_spawn_at: 75, stop_workers_at: 80 });
+    expect(resolveUsageBudget({ usage_budget: { five_hour: { stop_workers_at: 95 } } }).five_hour).toEqual({ no_spawn_at: 85, stop_workers_at: 95 });
+    expect(resolveUsageBudget({ usage_budget: { five_hour: { stop_workers_at: 3 } } }).five_hour).toEqual({ no_spawn_at: 0, stop_workers_at: 3 });
+  });
   const invalid: [string, Record<string, unknown>, string][] = [
     ['usage_budget not an object', { usage_budget: 3 }, 'usage_budget must be an object'],
     ['enabled not boolean', { usage_budget: { enabled: 'yes' } }, 'usage_budget.enabled'],
     ['no_spawn_at zero', { usage_budget: { five_hour: { no_spawn_at: 0 } } }, 'usage_budget.five_hour.no_spawn_at'],
     ['stop_workers_at above 100', { usage_budget: { five_hour: { stop_workers_at: 101 } } }, 'usage_budget.five_hour.stop_workers_at'],
-    ['no_spawn_at not below stop_workers_at', { usage_budget: { five_hour: { no_spawn_at: 90 } } }, 'usage_budget.five_hour.no_spawn_at must be less'],
+    ['no_spawn_at not below stop_workers_at', { usage_budget: { five_hour: { no_spawn_at: 90, stop_workers_at: 90 } } }, 'usage_budget.five_hour.no_spawn_at must be less'],
+    ['no_spawn_at 100 leaves no room for stop_workers_at', { usage_budget: { five_hour: { no_spawn_at: 100 } } }, 'usage_budget.five_hour.no_spawn_at must be less'],
     ['no_new_starts_at wrong type', { usage_budget: { weekly: { no_new_starts_at: '78' } } }, 'usage_budget.weekly.no_new_starts_at'],
-    ['no_new_starts_at not below stop_campaign_at', { usage_budget: { weekly: { no_new_starts_at: 80 } } }, 'usage_budget.weekly.no_new_starts_at must be less'],
+    ['no_new_starts_at not below stop_campaign_at', { usage_budget: { weekly: { no_new_starts_at: 95, stop_campaign_at: 95 } } }, 'usage_budget.weekly.no_new_starts_at must be less'],
+    ['no_new_starts_at 100 leaves no room for stop_campaign_at', { usage_budget: { weekly: { no_new_starts_at: 100 } } }, 'usage_budget.weekly.no_new_starts_at must be less'],
     ['stop_campaign_at above 100', { usage_budget: { weekly: { stop_campaign_at: 120 } } }, 'usage_budget.weekly.stop_campaign_at'],
     ['orchestrator rate zero', { usage_budget: { rates: { orchestrator_pct_per_hour: 0 } } }, 'usage_budget.rates.orchestrator_pct_per_hour'],
     ['worker rate negative', { usage_budget: { rates: { worker_pct_per_hour: -1 } } }, 'usage_budget.rates.worker_pct_per_hour'],
@@ -147,11 +182,11 @@ describe('forecastWeekly', () => {
     expect(forecastWeekly([{ at: NOW, used_percentage: 10 }], NOW, weekly)).toEqual(none);
   });
   test('2 samples extrapolate linearly to each threshold', () => {
-    // 1 pct/h, 50% now: 78 in 28h, 80 in 30h
+    // 1 pct/h, 50% now: 92 in 42h, 95 in 45h
     const f = forecastWeekly([{ at: NOW - HOUR, used_percentage: 49 }, { at: NOW, used_percentage: 50 }], NOW, weekly);
     expect(f.pct_per_hour).toBeCloseTo(1, 6);
-    expect(f.reaches_at_pct.no_new_starts_at).toBe(NOW + 28 * HOUR);
-    expect(f.reaches_at_pct.stop_campaign_at).toBe(NOW + 30 * HOUR);
+    expect(f.reaches_at_pct.no_new_starts_at).toBe(NOW + 42 * HOUR);
+    expect(f.reaches_at_pct.stop_campaign_at).toBe(NOW + 45 * HOUR);
   });
   test('a flat or falling slope gives nothing', () => {
     expect(forecastWeekly([{ at: NOW - HOUR, used_percentage: 50 }, { at: NOW, used_percentage: 50 }], NOW, weekly)).toEqual(none);
@@ -161,9 +196,9 @@ describe('forecastWeekly', () => {
     expect(forecastWeekly([{ at: NOW, used_percentage: 1 }, { at: NOW, used_percentage: 2 }], NOW, weekly)).toEqual(none);
   });
   test('an already-crossed threshold is null while the other still projects', () => {
-    const f = forecastWeekly([{ at: NOW - HOUR, used_percentage: 78 }, { at: NOW, used_percentage: 79 }], NOW, weekly);
+    const f = forecastWeekly([{ at: NOW - HOUR, used_percentage: 92 }, { at: NOW, used_percentage: 93 }], NOW, weekly);
     expect(f.reaches_at_pct.no_new_starts_at).toBeNull();
-    expect(f.reaches_at_pct.stop_campaign_at).toBe(NOW + HOUR);
+    expect(f.reaches_at_pct.stop_campaign_at).toBe(NOW + 2 * HOUR);
   });
 });
 
@@ -172,7 +207,7 @@ describe('config registration of the usage_budget block (V-CONFIG-02)', () => {
     usage_budget: {
       enabled: true,
       five_hour: { no_spawn_at: 85, stop_workers_at: 90 },
-      weekly: { no_new_starts_at: 78, stop_campaign_at: 80 },
+      weekly: { no_new_starts_at: 92, stop_campaign_at: 95 },
       rates: { orchestrator_pct_per_hour: 6, worker_pct_per_hour: 7 },
       coordination: { role: 'solo', manager_session: null },
     },
@@ -329,18 +364,25 @@ describe('weekly pacing to target_at_reset', () => {
 });
 
 describe('resolveUsageBudget weekly target keys', () => {
-  test('target absent keeps the existing weekly defaults', () => {
-    expect(resolveUsageBudget({}).weekly).toEqual({ no_new_starts_at: 78, stop_campaign_at: 80, target_at_reset: null });
+  test('target absent keeps the new weekly defaults (92/95)', () => {
+    expect(resolveUsageBudget({}).weekly).toEqual({ no_new_starts_at: 92, stop_campaign_at: 95, target_at_reset: null });
   });
-  test('target set moves both unset weekly lines to the target', () => {
-    expect(resolveUsageBudget({ usage_budget: { weekly: { target_at_reset: 100 } } }).weekly).toEqual({
+  test('target set with enabled: true moves both unset weekly lines to the target', () => {
+    expect(resolveUsageBudget({ usage_budget: { enabled: true, weekly: { target_at_reset: 100 } } }).weekly).toEqual({
       no_new_starts_at: 100,
       stop_campaign_at: 100,
       target_at_reset: 100,
     });
   });
+  test('target set with enabled: false keeps the missing-line rule defaults (92/95)', () => {
+    expect(resolveUsageBudget({ usage_budget: { enabled: false, weekly: { target_at_reset: 100 } } }).weekly).toEqual({
+      no_new_starts_at: 92,
+      stop_campaign_at: 95,
+      target_at_reset: 100,
+    });
+  });
   test('explicit weekly lines win over the target', () => {
-    const w = resolveUsageBudget({ usage_budget: { weekly: { target_at_reset: 90, no_new_starts_at: 95, stop_campaign_at: 100 } } }).weekly;
+    const w = resolveUsageBudget({ usage_budget: { enabled: true, weekly: { target_at_reset: 90, no_new_starts_at: 95, stop_campaign_at: 100 } } }).weekly;
     expect(w).toEqual({ no_new_starts_at: 95, stop_campaign_at: 100, target_at_reset: 90 });
   });
   test('an explicit target_at_reset null is the same as absent', () => {
@@ -354,9 +396,9 @@ describe('resolveUsageBudget weekly target keys', () => {
   const invalid: [string, Record<string, unknown>, string][] = [
     ['target zero', { usage_budget: { weekly: { target_at_reset: 0 } } }, 'usage_budget.weekly.target_at_reset'],
     ['target above 100', { usage_budget: { weekly: { target_at_reset: 101 } } }, 'usage_budget.weekly.target_at_reset'],
-    ['stop_campaign_at below the target', { usage_budget: { weekly: { target_at_reset: 100, stop_campaign_at: 80 } } }, 'usage_budget.weekly.stop_campaign_at must be >= usage_budget.weekly.target_at_reset'],
-    ['no_new_starts_at below the target', { usage_budget: { weekly: { target_at_reset: 100, no_new_starts_at: 78 } } }, 'usage_budget.weekly.no_new_starts_at must be >= usage_budget.weekly.target_at_reset'],
-    ['no_new_starts_at above stop_campaign_at with a target', { usage_budget: { weekly: { target_at_reset: 90, no_new_starts_at: 100, stop_campaign_at: 95 } } }, 'usage_budget.weekly.no_new_starts_at must be at most'],
+    ['stop_campaign_at below the target', { usage_budget: { enabled: true, weekly: { target_at_reset: 100, stop_campaign_at: 80 } } }, 'usage_budget.weekly.stop_campaign_at must be >= usage_budget.weekly.target_at_reset'],
+    ['no_new_starts_at below the target', { usage_budget: { enabled: true, weekly: { target_at_reset: 100, no_new_starts_at: 78 } } }, 'usage_budget.weekly.no_new_starts_at must be >= usage_budget.weekly.target_at_reset'],
+    ['no_new_starts_at above stop_campaign_at with a target', { usage_budget: { enabled: true, weekly: { target_at_reset: 90, no_new_starts_at: 100, stop_campaign_at: 95 } } }, 'usage_budget.weekly.no_new_starts_at must be at most'],
     ['weekly worker rate zero', { usage_budget: { rates: { worker_weekly_pct_per_hour: 0 } } }, 'usage_budget.rates.worker_weekly_pct_per_hour'],
     ['weekly orchestrator rate string', { usage_budget: { rates: { orchestrator_weekly_pct_per_hour: '1' } } }, 'usage_budget.rates.orchestrator_weekly_pct_per_hour'],
   ];

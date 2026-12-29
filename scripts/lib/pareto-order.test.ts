@@ -1305,6 +1305,41 @@ describe('planWave sizes the wave from the total', () => {
   test('a pause is named in the decision', () => {
     expect(wave({ usage: usage({ verdict: 'STOP-CAMPAIGN', workers: 0, reasons: ['weekly 80% >= 80%'] }) }).scale).toMatchObject({ slots: 0, limited_by: 'stop', reason: '4 to 2: limited by stop (usage STOP-CAMPAIGN: weekly 80% >= 80%)' });
   });
+
+  test('stale unavailable reading (workers 1, fit 1) caps the wave to 1 even with a scaling block or CI reading (ADR-148)', () => {
+    const staleWithScaling = wave({
+      scaling: { floor: 2, cap: 12, mb_per_worker: 1000 },
+      usage: usage({ verdict: 'unavailable', workers: 1, fit: 1, ci: null, free_slots: null, reasons: ['rate-limit cache stale (900s > 600s)'] }),
+    });
+    expect(staleWithScaling.scale).toMatchObject({ capacity: 1, slots: 0, limited_by: 'tokens' });
+
+    const staleWithCi = wave({
+      scaling: { floor: 2, cap: 12, mb_per_worker: 1000 },
+      usage: usage({
+        verdict: 'unavailable',
+        workers: 1,
+        fit: 1,
+        ci: { idle_runners: 4, queued_jobs: 0 },
+        free_slots: null,
+        reasons: ['rate-limit cache stale (900s > 600s)'],
+      }),
+    });
+    expect(staleWithCi.scale).toMatchObject({ capacity: 1, slots: 0, limited_by: 'tokens' });
+
+    // Non-stale unavailable where CI lowered workers (fit stays parallel_max 4): soft CI term yields to scaling.floor 2.
+    const nonStaleCi = wave({
+      scaling: { floor: 2, cap: 12, mb_per_worker: 1000 },
+      usage: usage({
+        verdict: 'unavailable',
+        workers: 1,
+        fit: 4,
+        ci: { idle_runners: 0, busy_runners: 2, queued_jobs: 3 },
+        free_slots: null,
+        reasons: ['no rate-limit cache'],
+      }),
+    });
+    expect(nonStaleCi.scale).toMatchObject({ capacity: 2, limited_by: 'floor' });
+  });
 });
 
 test('#2956 a dependency outside the queue is met once the sync recorded it in landed_deps', () => {

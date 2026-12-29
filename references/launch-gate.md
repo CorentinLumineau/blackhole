@@ -222,8 +222,8 @@ Release on every refusal too. A waiting session that kept its record would block
 next bootstrap.
 After the adjusted steps, write the answers as step 6 does (atomic write, one decision record per
 answer), re-print the summary, and continue the bootstrap order.
-With no usage limit (`usage_budget` invalid, `enabled` false, or enabled with no reading or no current usage window; a catchup
-is excluded, it fails closed) the Budget question begins `No usage limit:` and offers `Set usage
+With no usage limit (`usage_budget` invalid, no reading, or no current usage window; stop lines stay active even when `enabled` is `false`, and a catchup
+is excluded because it fails closed) the Budget question begins `No usage limit:` and offers `Set usage
 caps` then `Run with no limit`, not Accept; `Set usage caps` opens the Budget Adjust form, and its
 answers become the `usage_budget` block `campaign-status.ts usage-caps` prints.
 

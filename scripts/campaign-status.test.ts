@@ -1249,7 +1249,7 @@ describe('status --summary (the launch summary)', () => {
     const out = proc.stdout.toString();
     expect(out).toContain('## Launch summary');
     for (const label of ['Scope', 'Order', 'Roadmap', 'Merge', 'Pacing', 'Budget', 'Status page', 'Kaizen and staging', 'Autonomy', 'Resource policy', 'Wave scheduling', 'Peers', 'Decisions', 'Other config']) expect(out).toContain(`| ${label} |`);
-    expect(out).toContain('pacing off');
+    expect(out).toContain('stops 5h 85/90%, weekly 92/95%');
   });
 
   test('--json returns the rows and the question cards', () => {
@@ -1874,7 +1874,16 @@ describe('usage-caps subcommand', () => {
 
       const r3 = run(equalCleared, '--enabled', 'true', '--target-at-reset', 'none');
       expect(r3.exitCode).toBe(0);
-      expect(JSON.parse(r3.stdout.toString()).weekly).toEqual({ target_at_reset: null });
+      expect(JSON.parse(r3.stdout.toString()).weekly).toEqual({ no_new_starts_at: 82, stop_campaign_at: 85, target_at_reset: null });
+
+      const stopAlone = campaignWith({ usage_budget: { weekly: { stop_campaign_at: 90 } } });
+      try {
+        const rStop = run(stopAlone, '--enabled', 'true', '--target-at-reset', 'none');
+        expect(rStop.exitCode).toBe(0);
+        expect(JSON.parse(rStop.stdout.toString()).weekly).toEqual({ stop_campaign_at: 90, target_at_reset: null });
+      } finally {
+        fs.rmSync(stopAlone, { recursive: true, force: true });
+      }
 
       const r4 = run(preservedHigh, '--enabled', 'true', '--target-at-reset', '85');
       expect(r4.exitCode).toBe(0);

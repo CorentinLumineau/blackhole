@@ -211,24 +211,32 @@ describe('usageCapsPatch', () => {
       weekly: { no_new_starts_at: 90, stop_campaign_at: 90, target_at_reset: 80 },
     });
   });
-  test('drops conflicting weekly stop lines when clearing target_at_reset to null (#3813)', () => {
+  test('reconcileWeekly uses the missing-line rule and never deletes a line the owner wrote (ADR-148)', () => {
+    // stop_campaign_at: 90 alone through Adjust preserves 90 (missing first line resolves to 87)
     expect(
-      usageCapsPatch({ enabled: true, stopWorkersAt: null, targetAtReset: null }, { enabled: true, weekly: { no_new_starts_at: 85, stop_campaign_at: 85, target_at_reset: 85 } }),
+      usageCapsPatch({ enabled: true, stopWorkersAt: null, targetAtReset: null }, { weekly: { stop_campaign_at: 90 } }),
     ).toEqual({
       enabled: true,
-      weekly: { target_at_reset: null },
-    });
-    expect(
-      usageCapsPatch({ enabled: true, stopWorkersAt: null, targetAtReset: null }, { weekly: { no_new_starts_at: 85, target_at_reset: 85 } }),
-    ).toEqual({
-      enabled: true,
-      weekly: { target_at_reset: null },
+      weekly: { stop_campaign_at: 90, target_at_reset: null },
     });
     expect(
       usageCapsPatch({ enabled: true, stopWorkersAt: null, targetAtReset: null }, { weekly: { stop_campaign_at: 70, target_at_reset: 70 } }),
     ).toEqual({
       enabled: true,
-      weekly: { target_at_reset: null },
+      weekly: { stop_campaign_at: 70, target_at_reset: null },
+    });
+    expect(
+      usageCapsPatch({ enabled: true, stopWorkersAt: null, targetAtReset: null }, { weekly: { no_new_starts_at: 85, target_at_reset: 85 } }),
+    ).toEqual({
+      enabled: true,
+      weekly: { no_new_starts_at: 85, target_at_reset: null },
+    });
+    // Both explicitly equal from a prior target: never delete either line, open the default 3-point gap under stop_campaign_at
+    expect(
+      usageCapsPatch({ enabled: true, stopWorkersAt: null, targetAtReset: null }, { enabled: true, weekly: { no_new_starts_at: 85, stop_campaign_at: 85, target_at_reset: 85 } }),
+    ).toEqual({
+      enabled: true,
+      weekly: { no_new_starts_at: 82, stop_campaign_at: 85, target_at_reset: null },
     });
   });
   test('preserves existing weekly stop lines that already satisfy the target invariant (#3813)', () => {
