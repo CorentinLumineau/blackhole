@@ -743,6 +743,7 @@
 | reviews/review-ci-verify-run-verify-matrix-on-ubuntu-macos-and-windows-1756.md | Review artifact for issue #1756 (LGTM) | review | current | on file change |
 | reviews/review-ci-verify-widen-the-windows-portable-subset-now-that-1755-has-merged.md | Review artifact for issue #1805 (LGTM) | review | current | on file change |
 | reviews/review-claim-ref-of-a-stopped-session-blocks-the-same-lane-for-6-hours-with-the-local-s.md | Review artifact for issue #2951 (LGTM) | review | current | on file change |
+| reviews/review-claiming-with-a-github-app-token-fails-with-403-while-releasing-works.md | Review artifact for issue #3930 (LGTM) | review | current | on file change |
 | reviews/review-decision-journal-data-source-decision-record-contract-section-projection-module.md | Review artifact for issue #2058 (LGTM) | review | current | on file change |
 | reviews/review-design-track-critic-fan-out-for-the-pattern-b-orchestrator-and-unharnessed-worke.md | Review artifact for issue #2179 (LGTM) | review | current | on file change |
 | reviews/review-discovery-10-non-review-docs-have-no-summary-frontmatter-empty-cells-in-the-gene.md | Review artifact for issue #1003 (LGTM) | review | current | on file change |
