@@ -332,15 +332,15 @@ describe('forgeGates (gates 4 to 9)', () => {
       files: ['src/a.ts'],
     });
     const res = await evalForge({
-      repoRoot: '/tmp/repo with space',
-      queuePath: '/tmp/repo with space/.blackhole/queue.json',
+      repoRoot: '/repo with space',
+      queuePath: '/repo with space/.blackhole/queue.json',
       snapshot: () => ({ status: 'ok', prs: [older, snapPr()], filesSource: 'refs' }),
       git: okGit({ 10: OTHER_HEAD, 20: HEAD }, true),
     });
     const gate = res.gates.find((g) => g.gate === 'stack');
     expect(gate).toMatchObject({ answer: 'delegate', code: 'restack' });
     expect(gate?.command).toContain("--parent-branch 'feat/issue-10;touch$x'");
-    expect(gate?.command).toContain("--repo-root '/tmp/repo with space'");
-    expect(gate?.command).toContain("--queue '/tmp/repo with space/.blackhole/queue.json'");
+    expect(gate?.command).toContain("--repo-root '/repo with space'");
+    expect(gate?.command).toContain("--queue '/repo with space/.blackhole/queue.json'");
   });
 });
