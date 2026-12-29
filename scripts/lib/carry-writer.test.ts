@@ -66,7 +66,7 @@ describe('regenerateRootDocIndex', () => {
     });
   });
 
-  test('skips regeneration with index -1 when documentation/INDEX.md is foreign', () => {
+  test('returns a note, not a skipped entry, when documentation/INDEX.md is foreign', () => {
     withTempDir('carry-writer-regen-foreign', (repoRoot) => {
       const indexPath = path.join(repoRoot, 'documentation/INDEX.md');
       fs.mkdirSync(path.dirname(indexPath), { recursive: true });
@@ -75,12 +75,11 @@ describe('regenerateRootDocIndex', () => {
       const carriedPaths: string[] = [];
       const skipped: Array<{ index: number; reason: string }> = [];
 
-      regenerateRootDocIndex(repoRoot, undefined, DEFAULT_ARCHIVE_RULE, carriedPaths, skipped);
+      const note = regenerateRootDocIndex(repoRoot, undefined, DEFAULT_ARCHIVE_RULE, carriedPaths, skipped);
 
       expect(carriedPaths).toEqual([]);
-      expect(skipped).toHaveLength(1);
-      expect(skipped[0]!.index).toBe(-1);
-      expect(skipped[0]!.reason).toContain('not a blackhole-generated index');
+      expect(skipped).toEqual([]);
+      expect(note).toContain('not a blackhole-generated index');
       expect(fs.readFileSync(indexPath, 'utf-8')).toBe(foreign);
     });
   });

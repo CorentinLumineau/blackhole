@@ -15,7 +15,7 @@ import { readJsonFile } from './lib/fs.ts';
 // can do on its own.
 function usage(): never {
   console.error(
-    'Usage: bun run --cwd <abs repo-root> scripts/carry-staged-artifacts.ts --manifest <path> --repo-root <path> [--staging-root <path>] [--config <path>] [--package-root <dir>] [--base-ref <ref>]',
+    'Usage: bun run --cwd <abs repo-root> scripts/carry-staged-artifacts.ts --manifest <path> --repo-root <path> [--staging-root <path>] [--config <path>] [--package-root <dir>] [--base-ref <ref>] [--issue-stays-open]',
   );
   process.exit(2);
 }
@@ -23,7 +23,7 @@ function usage(): never {
 // The original `for (i = 2; i += 2)` loop structurally rejected any token outside a clean
 // --key/value alternation, including an unrecognized flag — restored explicitly here since
 // parseFlags has no such structural check on its own.
-const KNOWN_KEYS = ['manifest', 'repo-root', 'staging-root', 'config', 'package-root', 'base-ref'];
+const KNOWN_KEYS = ['manifest', 'repo-root', 'staging-root', 'config', 'package-root', 'base-ref', 'issue-stays-open'];
 
 type CliArgs = {
   manifestPath: string;
@@ -32,12 +32,14 @@ type CliArgs = {
   configPath?: string;
   packageRoot?: string;
   baseRef?: string;
+  issueStaysOpen: boolean;
 };
 
 function parseArgs(argv: string[]): CliArgs {
   const flags = parseFlags(argv.slice(2));
   if (unknownFlagKeys(flags, KNOWN_KEYS).length > 0) usage();
   if (typeof flags.manifest !== 'string' || typeof flags['repo-root'] !== 'string') usage();
+  if (typeof flags['issue-stays-open'] === 'string') usage();
   return {
     manifestPath: flags.manifest as string,
     repoRoot: flags['repo-root'] as string,
@@ -45,6 +47,7 @@ function parseArgs(argv: string[]): CliArgs {
     configPath: typeof flags.config === 'string' ? flags.config : undefined,
     packageRoot: typeof flags['package-root'] === 'string' ? flags['package-root'] : undefined,
     baseRef: typeof flags['base-ref'] === 'string' ? flags['base-ref'] : undefined,
+    issueStaysOpen: flags['issue-stays-open'] === true,
   };
 }
 
@@ -54,7 +57,7 @@ function defaultBaseRef(configPath: string): string {
 }
 
 function main(): void {
-  const { manifestPath, repoRoot, stagingRoot, configPath, packageRoot, baseRef: baseRefFlag } = parseArgs(process.argv);
+  const { manifestPath, repoRoot, stagingRoot, configPath, packageRoot, baseRef: baseRefFlag, issueStaysOpen } = parseArgs(process.argv);
 
   // docs_governance kill switch (config-template.md § docs_governance.enabled): inert means
   // nothing is read or written, so the manifest is not even loaded.
@@ -92,7 +95,7 @@ function main(): void {
   try {
     const baseRef = baseRefFlag ?? defaultBaseRef(config);
     const ownershipOf = (targetPath: string) => targetOwnership(repoRoot, targetPath, baseRef);
-    outcome = carryManifest(manifest, repoRoot, { stagingRoot, docsGovernanceActive, packageRoot, baseRef, ownershipOf });
+    outcome = carryManifest(manifest, repoRoot, { stagingRoot, docsGovernanceActive, packageRoot, baseRef, ownershipOf, issueStaysOpen });
   } catch (error) {
     const message = error instanceof Error ? error.message : String(error);
     console.error(`carry-staged-artifacts: ${message}`);
@@ -105,6 +108,7 @@ function main(): void {
   for (const preserved of outcome.preservedEntries) {
     console.error(`carry-staged-artifacts: preserved entries[${preserved.index}]: ${preserved.target_path}: ${preserved.reason}`);
   }
+  for (const note of outcome.notes) console.error(`carry-staged-artifacts: note: ${note}`);
   process.stdout.write(`${JSON.stringify(outcome.carriedPaths)}\n`);
 
   // A run with skips and neither a carried nor a preserved target is indistinguishable on stdout

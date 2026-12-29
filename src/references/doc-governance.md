@@ -151,7 +151,7 @@ advisory.
 |---|---|
 | alias collapse | carry step, on every verbatim `new_file` it promotes (outside `documentation/decisions/ADR-*`) |
 | `current` to `deprecated` | the implementing diff, per the supersede-on-overwrite rule above |
-| plan closure (`current` to `archived`, `outcome: implemented`, file left in place) | carry step, in the PR that closes the plan's issue |
+| plan closure (`current` to `archived`, `outcome: implemented`, file left in place) | carry step, in the PR that closes the plan's issue; a PR that leaves it open passes `--issue-stays-open` and the plan stays `current` |
 | stale `current` plan to `archived` plus `outcome` (forge-confirmed) | `doc-lifecycle-sweep.ts --apply` |
 | `deprecated` to `archived` | curate (see Archival terminus above) |
 
@@ -315,10 +315,9 @@ is needed for that file.
 **Foreign root index (issue #1388)**: the carry step regenerates the root
 `documentation/INDEX.md` only when it is absent or a blackhole-generated index (`isRegenerableRootIndex`,
 `scripts/lib/doc-index-generate.ts`). When the consumer's file has a foreign header, link-style
-path cells, prose, or a second table, the carry step leaves it byte-identical and reports a
-skipped entry whose reason names `V-INT-01` (WARN), rather than overwriting the consumer's own
-index (§ Repo Convention Precedence). This regenerated-root foreign header case emits `V-INT-01`
-and is distinct from the detector's `schema=foreign` outcome below, which emits none.
+path cells, prose, or a second table, the carry step leaves it byte-identical and prints one
+`note:` line, rather than overwriting the consumer's own index (§ Repo Convention Precedence).
+It emits no V-code and is not a skipped entry: the consumer's index is a lasting, correct state.
 
 Owning agent: **`implementer`** — no new agent is minted for this obligation; it reuses
 `implementer`'s existing ADR-021 D2 carry-step role (the mechanism that already writes

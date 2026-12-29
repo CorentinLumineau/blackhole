@@ -841,7 +841,7 @@ describe('carryManifest — root INDEX regeneration respects a foreign header (i
   };
   const indexPath = (repoRoot: string): string => path.join(repoRoot, 'documentation', 'INDEX.md');
 
-  test('a consumer index with a non-blackhole header is left byte-identical and the skip names V-INT-01', () => {
+  test('a consumer index with a non-blackhole header is left byte-identical and reported as a note', () => {
     withTempDir('carry-foreign-index', (repoRoot) => {
       const foreign =
         '# Docs\n\n| Path | Summary | Type | Status | Review trigger |\n|---|---|---|---|---|\n| [a.md](a.md) | hand-written | doc | current | quarterly |\n';
@@ -851,7 +851,8 @@ describe('carryManifest — root INDEX regeneration respects a foreign header (i
       expect(outcome.carriedPaths).not.toContain('documentation/INDEX.md');
       expect(outcome.carriedPaths).toContain('documentation/audits/analysis-issue-1388.md');
       expect(fs.existsSync(path.join(repoRoot, 'documentation/audits/analysis-issue-1388.md'))).toBe(true);
-      expect(outcome.skippedEntries.some((s) => s.reason.includes('V-INT-01'))).toBe(true);
+      expect(outcome.skippedEntries).toEqual([]);
+      expect(outcome.notes).toEqual([expect.stringContaining('not a blackhole-generated index')]);
     });
   });
 
@@ -860,12 +861,13 @@ describe('carryManifest — root INDEX regeneration respects a foreign header (i
     ['link-style path cells', `# Documentation Index\n\n${OWN_HEADER}| [a.md](a.md) | hand-written | doc | current | quarterly |\n`],
     ['prose between the title block and the table', `# Documentation Index\n\nRead this first.\n\n${OWN_HEADER}| a.md | s | doc | current | x |\n`],
     ['a second table', `# Documentation Index\n\n${OWN_HEADER}| a.md | s | doc | current | x |\n\n| term | meaning |\n|---|---|\n| ADR | decision |\n`],
-  ])('blackhole\'s header with %s is left byte-identical and the skip names V-INT-01 (issue #1422)', (_shape, content) => {
+  ])('blackhole\'s header with %s is left byte-identical and reported as a note (issue #1422)', (_shape, content) => {
     withTempDir('carry-own-header-foreign-body', (repoRoot) => {
       const outcome = carryOneNote(repoRoot, content);
       expect(fs.readFileSync(indexPath(repoRoot), 'utf-8')).toBe(content);
       expect(outcome.carriedPaths).not.toContain('documentation/INDEX.md');
-      expect(outcome.skippedEntries.some((s) => s.reason.includes('V-INT-01'))).toBe(true);
+      expect(outcome.skippedEntries).toEqual([]);
+      expect(outcome.notes).toEqual([expect.stringContaining('not a blackhole-generated index')]);
     });
   });
 
@@ -1439,7 +1441,7 @@ describe('docs_governance kill switch (issue #1400)', () => {
 
       const outcome = carryManifest(manifest, repoRoot, { docsGovernanceActive: false });
 
-      expect(outcome).toEqual({ carriedPaths: [], skippedEntries: [], preservedEntries: [] });
+      expect(outcome).toEqual({ carriedPaths: [], skippedEntries: [], preservedEntries: [], notes: [] });
       expect(fs.existsSync(path.join(repoRoot, entry.target_path))).toBe(false);
       expect(fs.existsSync(path.join(repoRoot, 'documentation/INDEX.md'))).toBe(false);
     });
@@ -1626,13 +1628,13 @@ describe('carryManifest — status vocabulary normalization and in-PR plan closu
     target_kind: 'new_file' as const,
   };
 
-  const carryOne = (overrides: Partial<typeof entry>, status: string): string =>
+  const carryOne = (overrides: Partial<typeof entry>, status: string, issueStaysOpen?: boolean): string =>
     withTempDir('carry-status', (repoRoot) => {
       const staged = path.join(repoRoot, entry.staged_path);
       fs.mkdirSync(path.dirname(staged), { recursive: true });
       fs.writeFileSync(staged, `---\ntype: reference\nstatus: ${status}\nreview_trigger: quarterly\ncreated: 2026-01-01\nlast_updated: 2026-01-01\n---\n# Doc\n`);
       const manifest: Manifest = { issue: 1, updated_at: 'x', entries: [{ ...entry, ...overrides }] };
-      carryManifest(manifest, repoRoot, { today: '2026-08-06' });
+      carryManifest(manifest, repoRoot, { today: '2026-08-06', issueStaysOpen });
       return fs.readFileSync(path.join(repoRoot, overrides.target_path ?? entry.target_path), 'utf-8');
     });
 
@@ -1645,6 +1647,12 @@ describe('carryManifest — status vocabulary normalization and in-PR plan closu
   test('a route plan entry lands archived plus outcome implemented, in place', () => {
     const out = carryOne({ route: 'plan', target_path: 'documentation/plans/plan-x.md' }, 'current');
     expect(out).toContain('status: archived\noutcome: implemented\n');
+  });
+
+  test.each(['current', 'draft'])('a route plan entry with status %s lands current with no outcome when the issue stays open', (status) => {
+    const out = carryOne({ route: 'plan', target_path: 'documentation/plans/plan-x.md' }, status, true);
+    expect(out).toContain('status: current\n');
+    expect(out).not.toContain('outcome:');
   });
 
   test('an ADR target keeps its own status enum untouched', () => {

@@ -16,7 +16,7 @@ Campaign protocol state lives **only** under `.blackhole/*`:
 - `findings-ledger.json` — V-code findings
 - `plans/<issue>.md` — plan artifacts
 - `staged/<issue>/` — durable artifact staging area (see § Staging (ADR-021 D1) below)
-- `archive/` — rotated ledger snapshots and pre-mutation `queue.json` snapshots
+- `archive/` — pre-mutation `queue.json` and ledger snapshots
 
 The following are **not** blackhole protocol state:
 
@@ -39,7 +39,7 @@ Every queue `status` and `phase`, its transition owner and its forge claim label
 | `findings-ledger.json` | V-code findings (gitignored) |
 | `plans/<issue>.md` | Plan artifacts (gitignored) |
 | `staged/<issue>/manifest.json` | Durable artifact staging manifest (gitignored, see § Staging (ADR-021 D1)) |
-| `archive/` | Rotated ledger snapshots and pre-mutation `queue.json` snapshots (gitignored) |
+| `archive/` | Pre-mutation `queue.json` and ledger snapshots (gitignored) |
 | `doc-health.json` | Doc-tree health signal, own tree or a consumer `--repo-root`, including the advisory `lifecycle_debt` count and the resolved doc contract (`doc_contract`, `doc_contract_hash`) (travels on the state branch, see § Doc-Health Signal) |
 | `plugin-update.json` | Advisory release-tag signal comparing the running plugin with the newest `v*` tag from `git ls-remote --tags` (gitignored, see § Plugin-Update Signal) |
 | `pace-log.jsonl` | Per-spawn-round pace/resource/gh-budget verdicts, planned batch, the accepted wave's size (`effective`) and the worker count with its reason (`scale`, `schemas/scaling.json`; the next wave grows from it), newest 200 lines (gitignored, written by `scripts/pace-log.ts` and, on every `scripts/wave-plan.ts check`, automatically (`--no-pace-log` opts out), diagnostic only) |
@@ -140,7 +140,7 @@ To change only the status or phase of an entry, run `scripts/lifecycle.ts move` 
    - malformed JSON — the one case `jq empty` does catch
    - the required top-level entity key (`issues`/`findings`) is absent
    - the entity count is lower than the live file's, unless the caller passes `--allow-shrink`
-     for a legitimate reduction (an issue removed, a ledger rotated to `archive/`) — even with
+     for a legitimate reduction (an issue removed) — even with
      `--allow-shrink`, a collapse to exactly zero is always refused; a declared shrink is not a
      declared wipe
    - the entity container type differs from the live file's (`array` vs `object`) — a same-count
