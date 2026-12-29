@@ -16,7 +16,7 @@ adopted_pr: null
 # Plan - Issue #4024
 
 ## Objective
-Align `dryRunStatus`, `prepareCadenceRelease`, and the post-lock re-check in `evaluateCutGates` with the live `cutRelease` Verify freshness invariant so `--force` (and resumable prepared-commit `gateForce`) never report a cut, prepare artifacts, or cut a release when `freshness.ok` is `false`.
+Align `dryRunStatus`, `prepareCadenceRelease`, and the post-lock re-check in `evaluateCutGates` with the live `cutRelease` Verify freshness invariant so `--force` (and resumable prepared-commit `gateForce`) never report a cut (and include `freshness.reason` in dry-run text output), prepare artifacts, or enter a new cut via `evaluateCutGates` when `freshness.ok` is `false`. Exception (ADR-063 M8 retry): `--cut` / `--cut --force` with an untagged release commit already at `HEAD` (`release-commit-without-tag` / `resumeHeadOrphan`) still tags that release commit directly before `evaluateCutGates` without the Verify freshness check.
 
 ## Touch-Paths
 - `scripts/lib/release-cadence/prepare.ts`

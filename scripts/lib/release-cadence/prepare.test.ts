@@ -143,6 +143,7 @@ describe('evaluateCadence & dryRunStatus', () => {
     const textStatus = await dryRunStatus({ prepare: false, cut: false, force: true, json: false }, unverifiedText.deps);
     expect(textStatus.cut).toBe(false);
     expect(unverifiedText.logs).toContain('  Would cut release: no');
+    expect(unverifiedText.logs).toContain(`  Verify freshness not satisfied: ${textStatus.freshness.reason}`);
     expect(unverifiedText.logs.some((l) => l.includes('Proposed tag:'))).toBe(false);
 
     const verifiedText = makeDeps({ pendingCommits: () => oneCommit });
@@ -155,6 +156,7 @@ describe('evaluateCadence & dryRunStatus', () => {
       freshness: { ok: true },
     });
     expect(verifiedText.logs).toContain('  Would cut release: yes');
+    expect(verifiedText.logs.some((l) => l.includes('Verify freshness not satisfied'))).toBe(false);
   });
 });
 

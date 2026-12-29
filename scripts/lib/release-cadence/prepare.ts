@@ -96,6 +96,7 @@ function logDryRunText(status: CadenceJsonStatus, parisSunday: boolean, log: (ms
   log(`  Pending shipped PRs since ${status.latestTag ?? 'beginning'}: ${status.pending}`);
   log(`  Threshold: ${CADENCE_THRESHOLD}`);
   log(`  Would cut release: ${status.cut ? 'yes' : 'no'}`);
+  if (!status.freshness.ok) log(`  Verify freshness not satisfied: ${status.freshness.reason}`);
   if (parisSunday) log('  Europe/Paris is Sunday — automatic cut skipped (no Sunday work).');
   if (status.proposedTag) log(`  Proposed tag: ${status.proposedTag} (${status.proposedBump})`);
   if (status.pending === 0) log('  Nothing to release.');
