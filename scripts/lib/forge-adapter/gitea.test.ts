@@ -1185,22 +1185,62 @@ describe('GiteaForgeAdapter label dedup against a server that accepts duplicate 
   });
 
   test('concurrent prView and prChecks calls overlap via runGtApiJsonAsync instead of serializing', async () => {
+    const waiters: Array<() => void> = [];
+    let onEnter: (() => void) | null = null;
     let active = 0;
     let peak = 0;
     const spy = spyOn(gtCli, 'runGtApiJsonAsync').mockImplementation((async (_m: string, endpoint: string) => {
       active++;
       peak = Math.max(peak, active);
-      await Bun.sleep(20);
+      await new Promise<void>((resolve) => {
+        waiters.push(resolve);
+        onEnter?.();
+      });
       active--;
-      const n = Number(/pulls\/(\d+)$/.exec(endpoint)?.[1] ?? 1);
-      return { data: { number: n, title: `t${n}`, body: '', state: 'open', mergeable: true, labels: [], head: { ref: 'b', sha: `sha${n}` }, base: { ref: 'main' } }, headers: '' };
+      const prMatch = /pulls\/(\d+)$/.exec(endpoint);
+      if (prMatch) {
+        const n = Number(prMatch[1]);
+        return { data: { number: n, title: `t${n}`, body: '', state: 'open', mergeable: true, labels: [], head: { ref: 'b', sha: `sha${n}` }, base: { ref: 'main' } }, headers: '' };
+      }
+      return { data: { state: 'success', total_count: 0, statuses: [] }, headers: '' };
     }) as never);
+    const waitForWave = (count: number): Promise<void> =>
+      waiters.length >= count
+        ? Promise.resolve()
+        : new Promise<void>((resolve) => {
+            onEnter = () => {
+              if (waiters.length >= count) {
+                onEnter = null;
+                resolve();
+              }
+            };
+          });
+    const flushWave = () => {
+      const batch = waiters.splice(0, waiters.length);
+      for (const release of batch) release();
+    };
     try {
       const a = new GiteaForgeAdapter('host/owner/repo');
-      const prs = await Promise.all([a.prView(1), a.prView(2), a.prView(3)]);
-      expect(prs.map((p) => p.number)).toEqual([1, 2, 3]);
+      const viewsPending = Promise.all([a.prView(1), a.prView(2), a.prView(3)]);
+      await waitForWave(3);
       expect(peak).toBe(3);
+      flushWave();
+      const prs = await viewsPending;
+      expect(prs.map((p) => p.number)).toEqual([1, 2, 3]);
+
+      peak = 0;
+      const checksPending = Promise.all([a.prChecks(1), a.prChecks(2), a.prChecks(3)]);
+      await waitForWave(3);
+      expect(peak).toBe(3);
+      flushWave();
+      peak = 0;
+      await waitForWave(3);
+      expect(peak).toBe(3);
+      flushWave();
+      expect(await checksPending).toEqual([[], [], []]);
     } finally {
+      onEnter = null;
+      flushWave();
       spy.mockRestore();
     }
   });

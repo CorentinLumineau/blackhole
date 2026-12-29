@@ -493,5 +493,51 @@ describe('gt-cli', () => {
       const res = await runGtAsync(['issue', 'list']);
       expect(res).toEqual({ status: 0, stdout: 'ok\n', stderr: '', error: null });
     });
+
+    test('failed async identity and host probes are not cached, so subsequent calls retry cleanly without resetting the cache', async () => {
+      let versionAttempts = 0;
+      let authAttempts = 0;
+      spawnSpy = spyOn(childProcess, 'spawn').mockImplementation(((_tool: string, args: string[]) => {
+        if (args[0] === '--version') {
+          versionAttempts++;
+          return versionAttempts === 1
+            ? mockAsyncChild({ error: Object.assign(new Error('spawn gt ENOENT'), { code: 'ENOENT' }) })
+            : mockAsyncChild({ stdout: GITEA_VERSION, status: 0 });
+        }
+        if (args[0] === 'auth') {
+          authAttempts++;
+          return authAttempts === 1
+            ? mockAsyncChild({ stdout: '[]', status: 0 })
+            : mockAsyncChild({ stdout: JSON.stringify([{ host: 'https://a.test' }]), status: 0 });
+        }
+        return mockAsyncChild({ stdout: '{"ok":true}', status: 0 });
+      }) as never);
+
+      // 1st call fails identity check (ENOENT); cache must not retain the failure.
+      await expect(runGtApiJsonAsync('GET', 'user', undefined, { repo: 'a.test/o/r' })).rejects.toThrow('Gitea CLI (gt) not found');
+      // 2nd call passes identity check, fails host lookup (empty logins); cache must not retain the failure.
+      await expect(runGtApiJsonAsync('GET', 'user', undefined, { repo: 'a.test/o/r' })).rejects.toThrow('no gt login for a.test');
+      // 3rd call reuses the verified identity, retries auth status, and succeeds.
+      expect((await runGtApiJsonAsync<{ ok: boolean }>('GET', 'user', undefined, { repo: 'a.test/o/r' })).data).toEqual({ ok: true });
+      expect(versionAttempts).toBe(2);
+      expect(authAttempts).toBe(2);
+    });
+
+    test('async gt maxBuffer overflow (ENOBUFS) rejects descriptively and releases the concurrency slot', async () => {
+      setGtConcurrencyLimit(1);
+      let apiCalls = 0;
+      spawnSpy = spyOn(childProcess, 'spawn').mockImplementation(((_tool: string, args: string[]) => {
+        if (args[0] === '--version') return mockAsyncChild({ stdout: GITEA_VERSION, status: 0 });
+        apiCalls++;
+        return apiCalls === 1
+          ? mockAsyncChild({ stdout: '{"overflow":"exceeds-8-bytes"}', status: 0 })
+          : mockAsyncChild({ stdout: '{"ok":1}', status: 0 });
+      }) as never);
+
+      await expect(runGtApiJsonAsync('GET', 'repos/o/r/pulls', undefined, undefined, { maxBuffer: 8 })).rejects.toThrow(
+        /gt api -i -X GET repos\/o\/r\/pulls: output exceeded the 8-byte spawn buffer \(ENOBUFS\)/,
+      );
+      expect((await runGtApiJsonAsync<{ ok: number }>('GET', 'repos/o/r/pulls')).data).toEqual({ ok: 1 });
+    });
   });
 });
