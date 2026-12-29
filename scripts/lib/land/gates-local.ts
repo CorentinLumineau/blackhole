@@ -163,9 +163,11 @@ const stepWait = (all: Members): Outcome | null => {
   const landed = landedBy(all);
   for (const n of landed) {
     const issue = all.issues[String(n)]!;
-    const step = drainStep(issue);
+    // A folded issue with `pr: null` still carries its foreign and trunk-fix waits into this pull request; `drainStep` needs a number to read them.
+    const forStep = typeof issue.pr === 'number' ? issue : { ...issue, pr: 0 };
+    const step = drainStep(forStep);
     // A trunk fix that this pull request brings would make it wait for itself.
-    const heldBy = step?.kind === 'held' && step.reason === 'foreign' ? step.reason : isTrunkHeld(issue, landed) ? 'trunk-fix' : null;
+    const heldBy = step?.kind === 'held' && step.reason === 'foreign' ? step.reason : isTrunkHeld(forStep, landed) ? 'trunk-fix' : null;
     if (heldBy) return { answer: 'wait', code: heldBy, reason: `#${n} is held: ${issue.notes}` };
     // A folded issue's route and adoption are of its own pull request, not of this one.
     if (step?.kind !== 'worker' || !all.members.includes(n)) continue;

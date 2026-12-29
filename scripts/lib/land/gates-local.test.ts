@@ -123,6 +123,24 @@ describe('gate 1, hold', () => {
       expect(await folded(over, {}, extra)).toEqual(pass('hold'));
     });
 
+    test.each<[string, string, string]>([
+      ['another lane', 'another lane: cursor', 'foreign'],
+      ['another session', 'another session: abc', 'foreign'],
+      ['an open PR note', 'open PR: #50', 'foreign'],
+      ['a trunk-fix note for another issue', 'waiting-on-trunk-fix #99', 'trunk-fix'],
+    ])('a pr: null folded issue with %s waits', async (_name, notes, code) => {
+      expect(await folded({ pr: null, notes })).toMatchObject({ answer: 'wait', code, reason: expect.stringContaining('#5') });
+    });
+
+    test('a pr: null folded issue with a trunk-fix note passes when this pull request brings that fix', async () => {
+      expect(await folded({ pr: null, notes: 'waiting-on-trunk-fix #7' })).toEqual(pass('hold'));
+      expect(await folded({ pr: null, notes: 'waiting-on-trunk-fix #6' }, { '6': entry({ pr: null, folded_into: 70 }) })).toEqual(pass('hold'));
+    });
+
+    test('a pr: null folded issue with no foreign or trunk-fix note passes', async () => {
+      expect(await folded({ pr: null, notes: null })).toEqual(pass('hold'));
+    });
+
     test('a merge_after of that issue waits until it landed, unless it lands with this pull request', async () => {
       expect(await folded({ merge_after: [9] }, { '9': entry({ pr: 90 }) })).toMatchObject({ answer: 'wait', code: 'order', reason: expect.stringContaining('#9') });
       expect(await folded({ merge_after: [9] })).toMatchObject({ answer: 'wait', code: 'order' });
