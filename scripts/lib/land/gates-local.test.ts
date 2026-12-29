@@ -345,6 +345,22 @@ describe('gate 2, review', () => {
     expect(await reviewed({ ...approved, head_sha: OLD_HEAD }, { ledger: recheck(OLD_HEAD), headGap: () => null })).toEqual(pass('review'));
   });
 
+  test.each(['retracted', 'wontfix', 'accepted', 'noted'])(
+    'a row closed with legacy author-ruling status %s waits until independently rechecked',
+    async (status) => {
+      expect(await review({ ledger: ledger(finding({ status })) })).toMatchObject({
+        answer: 'wait',
+        code: 'recheck-missing',
+        reason: expect.stringContaining('F-1'),
+      });
+      expect(
+        await review({
+          ledger: ledger(finding({ status, recheck: [{ head: HEAD, reviewer_agent: 'reviewer', verdict: 'fixed' }] })),
+        }),
+      ).toEqual(pass('review'));
+    },
+  );
+
   test.each<[string, LocalGateInput['ledger']]>([
     ['does not parse', () => JSON.parse('{ not json')],
     ['has no findings list', () => ({})],
