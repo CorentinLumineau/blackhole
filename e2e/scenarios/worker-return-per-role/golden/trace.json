@@ -131,5 +131,40 @@
     ],
     "exit": 0,
     "stdout": "appended=1 skipped=0\n"
+  },
+  {
+    "step": 11,
+    "kind": "run",
+    "name": "validate-worker-json",
+    "args": [
+      "--role",
+      "implementer",
+      "--file",
+      ".blackhole/returns/implementer.json",
+      "--receipt",
+      "<repo>/.blackhole/wave-receipt.json",
+      "--issue",
+      "7"
+    ],
+    "exit": 1,
+    "stdout": "",
+    "stderr": "V-WAVE-02: issue #7 return refused: no wave receipt at <repo>/.blackhole/wave-receipt.json\n"
+  },
+  {
+    "step": 12,
+    "kind": "run",
+    "name": "validate-worker-json",
+    "args": [
+      "--role",
+      "router",
+      "--file",
+      ".blackhole/returns/router.json",
+      "--receipt",
+      "<repo>/.blackhole/wave-receipt.json",
+      "--issue",
+      "7"
+    ],
+    "exit": 0,
+    "stdout": ""
   }
 ]
