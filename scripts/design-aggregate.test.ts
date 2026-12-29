@@ -242,6 +242,18 @@ describe('aggregateDesign — refactoring impact', () => {
     expect(result.status).toBe('blocked');
     expect(result.reasons).toEqual(['dominance', 'breaking-consumer']);
   });
+
+  test('minimal BREAKING row without optional metadata still blocks with breaking-consumer', () => {
+    const result = aggregateDesign(
+      baseInput({
+        primary: basePrimaryInput({
+          refactoring_impact: [{ classification: 'BREAKING' } as unknown as RefactoringImpactRow],
+        }),
+      }),
+    );
+    expect(result.status).toBe('blocked');
+    expect(result.reasons).toEqual(['breaking-consumer']);
+  });
 });
 
 describe('aggregateDesign — ADR citation gate (issue #775, V-ADR-06 reader)', () => {
@@ -710,6 +722,39 @@ describe('aggregateDesign — malformed input is blocked with its reason', () =>
   });
 });
 
+const MALFORMED_REFACTORING_IMPACT_CASES: Array<[string, unknown[], string]> = [
+  ['null row', [null], 'primary.refactoring_impact[0]'],
+  ['primitive string row', ['x'], 'primary.refactoring_impact[0]'],
+  ['array row', [[]], 'primary.refactoring_impact[0]'],
+  ['wrong-cased classification ("breaking")', [{ classification: 'breaking' }], 'primary.refactoring_impact[0]'],
+  ['unknown classification', [{ consumer: 'a.ts:1', classification: 'UNKNOWN' }], 'primary.refactoring_impact[0]'],
+  ['missing classification', [{ consumer: 'a.ts:1' }], 'primary.refactoring_impact[0]'],
+  ['non-string classification', [{ consumer: 'a.ts:1', classification: 123 }], 'primary.refactoring_impact[0]'],
+  ['non-string consumer', [{ consumer: 123, classification: 'TRANSPARENT' }], 'primary.refactoring_impact[0]'],
+  ['non-string note', [{ consumer: 'a.ts:1', classification: 'TRANSPARENT', note: 123 }], 'primary.refactoring_impact[0]'],
+  [
+    'malformed row after valid row',
+    [{ consumer: 'a.ts:1', classification: 'TRANSPARENT' }, { classification: 'breaking' }],
+    'primary.refactoring_impact[1]',
+  ],
+];
+
+describe('aggregateDesign — malformed refactoring_impact rows (#4053)', () => {
+  test.each(MALFORMED_REFACTORING_IMPACT_CASES)(
+    'rejects %s as malformed-input instead of crashing or returning ready',
+    (_label, rows, expectedDetail) => {
+      const result = aggregateDesign(
+        baseInput({
+          primary: basePrimaryInput({
+            refactoring_impact: rows as unknown as RefactoringImpactRow[],
+          }),
+        }),
+      );
+      expectMalformedBlocked(result, expectedDetail);
+    },
+  );
+});
+
 describe('design-aggregate CLI', () => {
   const cli = (args: string[], stdin = '') =>
     Bun.spawnSync([process.execPath, 'run', path.join(import.meta.dirname, 'design-aggregate.ts'), ...args], { stdin: Buffer.from(stdin), timeout: 60_000 });
@@ -735,6 +780,28 @@ describe('design-aggregate CLI', () => {
       withTempDir('design-aggregate-cli-', (dir) => {
         const inputPath = path.join(dir, 'input.json');
         fs.writeFileSync(inputPath, JSON.stringify(baseInput(overrides as never)));
+        const res = cli(['--input-file', inputPath, '--repo-root', dir]);
+        expect(res.exitCode).toBe(0);
+        expectMalformedBlocked(JSON.parse(res.stdout.toString()), expectedDetail);
+      });
+    },
+  );
+
+  test.each(MALFORMED_REFACTORING_IMPACT_CASES)(
+    'returns exit 0 with fail-safe blocked JSON for malformed refactoring_impact row: %s',
+    (_label, rows, expectedDetail) => {
+      withTempDir('design-aggregate-cli-', (dir) => {
+        const inputPath = path.join(dir, 'input.json');
+        fs.writeFileSync(
+          inputPath,
+          JSON.stringify(
+            baseInput({
+              primary: basePrimaryInput({
+                refactoring_impact: rows as unknown as RefactoringImpactRow[],
+              }),
+            }),
+          ),
+        );
         const res = cli(['--input-file', inputPath, '--repo-root', dir]);
         expect(res.exitCode).toBe(0);
         expectMalformedBlocked(JSON.parse(res.stdout.toString()), expectedDetail);
