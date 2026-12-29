@@ -947,6 +947,7 @@
 | reviews/review-fix-initiative-design-agent-routing-labels-exclude-ready-issues-as-claimed.md | Review artifact for issue #3839 (LGTM) | review | current | on file change |
 | reviews/review-fix-initiative-design-milestones-are-cut-by-a-fixed-issue-count-not-by-real-area.md | Review artifact for issue #3840 (LGTM) | review | current | on file change |
 | reviews/review-fix-issue-text-on-the-mcp-forge-channel-an-agent-gets-the-text-of-no-issue.md | Review artifact for issue #3919 (LGTM) | review | current | on file change |
+| reviews/review-fix-land-the-hold-gate-loses-foreign-and-trunk-fix-waits-of-a-folded-issue-witho.md | Review artifact for issue #4055 (LGTM) | review | current | on file change |
 | reviews/review-fix-ledger-an-open-finding-is-marked-resolved-when-the-title-of-the-issue-it-was.md | Review artifact for issue #3269 (LGTM) | review | current | on file change |
 | reviews/review-fix-ledger-map-legacy-status-deferred-to-issue-to-deferred-2598.md | Review artifact for issue #2598 (LGTM) | review | current | on file change |
 | reviews/review-fix-ledger-normalize-legacy-statuses-verification-modes-and-issue-refs-in-the-le.md | Review artifact for issue #2261 (LGTM) | review | current | on file change |
