@@ -762,6 +762,29 @@ describe('the workflow cannot waive a gate', () => {
     expect(result.outcomes[0]).not.toHaveProperty('pr_number');
   });
 
+  test.each([0, -1])('a complete implementer with pr_number %i is parked without calling audit modules or reviewer', async (prNumber) => {
+    const done = { status: 'complete', pr_number: prNumber, new_findings: [{ title: 'kept' }] };
+    const stub = (p: string, o: Record<string, any>) => (String(o.label).startsWith('implement') ? done : answer({ exit: 0 })(p, o));
+    const { result, calls } = await run({ mode: 'dispatch', ...BASE, issues: [{ issue: 9, route: {} }] }, { agent: stub });
+    expect(result.outcomes[0]).toMatchObject({ outcome: 'park', reason: 'implementer returned complete without a pull request number', implementer: done });
+    expect(result.outcomes[0]).not.toHaveProperty('pr_number');
+    expect(calls.filter((c) => /^(audit|review)/.test(String(c.opts.label)))).toEqual([]);
+  });
+
+  test.each([0, -1])('a blocked implementer with pr_number %i omits pr_number from the outcome and skips review', async (prNumber) => {
+    const blocked = { status: 'blocked', pr_number: prNumber, blocked_step: 'verify' };
+    const stub = (p: string, o: Record<string, any>) => (String(o.label).startsWith('implement') ? blocked : answer({ exit: 0 })(p, o));
+    const { result, calls } = await run({ mode: 'dispatch', ...BASE, issues: [{ issue: 9, route: {} }] }, { agent: stub });
+    expect(result.outcomes[0]).toMatchObject({ outcome: 'park', reason: 'implementer returned blocked', implementer: blocked });
+    expect(result.outcomes[0]).not.toHaveProperty('pr_number');
+    expect(calls.filter((c) => /^(audit|review)/.test(String(c.opts.label)))).toEqual([]);
+  });
+
+  test('the implementer schema requires pr_number to be an integer >= 1', async () => {
+    const { calls } = await run({ mode: 'dispatch', ...BASE, issues: [{ issue: 9, route: {} }] }, { agent: answer({ exit: 0 }) });
+    expect(byRole(calls, 'implementer')[0].opts.schema.properties.pr_number).toEqual({ type: 'integer', minimum: 1 });
+  });
+
   test('the workflow text passes the waiver lint', () => {
     expect(lintWaiverText(SOURCE)).toEqual([]);
   });
