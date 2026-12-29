@@ -117,8 +117,8 @@ describe('evaluateGateSource', () => {
   });
 
   test('newer passing or in-progress gate re-run supersedes older failure only from the same proved producer', () => {
-    const check = (id: number, suite: number, conclusion: string | null) => ({
-      ...row('pr-fast-gate / gate', conclusion === null ? 'in_progress' : 'completed', conclusion),
+    const check = (id: number, suite: number, conclusion: string | null, name = 'pr-fast-gate / gate') => ({
+      ...row(name, conclusion === null ? 'in_progress' : 'completed', conclusion),
       id,
       check_suite: { id: suite },
     });
@@ -131,11 +131,25 @@ describe('evaluateGateSource', () => {
         suiteRun(101, 10, 'failure', 'pr-fast-gate', 5, run1Over),
         suiteRun(102, 11, newerConclusion, 'pr-fast-gate', 5, run2Over),
       ];
+      const jobs = new Map<number, RestRunJob[]>([
+        [101, [row('gate', 'completed', 'failure')]],
+        [102, [row('gate', newerConclusion === null ? 'in_progress' : 'completed', newerConclusion)]],
+      ]);
       const fromChecks = evaluateGateSource(
-        { kind: 'check-runs', snapshot: { check_runs: [check(1, 10, 'failure'), check(2, 11, newerConclusion)], check_runs_total_count: 2 }, runs },
+        {
+          kind: 'check-runs',
+          snapshot: {
+            check_runs: [
+              { ...check(1, 10, 'failure'), ...(run1Over.run_started_at ? { started_at: run1Over.run_started_at } : {}) },
+              { ...check(2, 11, newerConclusion), ...(run2Over.run_started_at ? { started_at: run2Over.run_started_at } : {}) },
+            ],
+            check_runs_total_count: 2,
+          },
+          runs,
+        },
         GATE,
       );
-      const fromRuns = evaluateGateSource({ kind: 'workflow-runs', runs }, GATE);
+      const fromRuns = evaluateGateSource({ kind: 'workflow-runs', runs, jobs }, GATE);
       return [fromChecks, fromRuns];
     };
 
@@ -150,6 +164,9 @@ describe('evaluateGateSource', () => {
     }
     const unproved = { event: 'workflow_dispatch', pull_requests: [] };
     for (const out of evalBoth('success', unproved, unproved)) {
+      expect(out).toEqual({ gate_run: { status: 'completed', conclusion: 'failure' }, reasons: ['gate-failed:failure'] });
+    }
+    for (const out of evalBoth('success', { run_started_at: '2026-12-01T10:05:00Z' }, { run_started_at: '2026-12-01T10:01:00Z' })) {
       expect(out).toEqual({ gate_run: { status: 'completed', conclusion: 'failure' }, reasons: ['gate-failed:failure'] });
     }
     const uncoveredCancelledRuns = [
@@ -170,6 +187,140 @@ describe('evaluateGateSource', () => {
         GATE,
       ),
     ).toEqual({ gate_run: { status: 'completed', conclusion: 'cancelled' }, reasons: ['gate-failed:cancelled'] });
+  });
+
+  test('workflow-runs fallback supersedes a failed gate run only when every failed job actually ran and passed (or is running)', () => {
+    const check = (id: number, suite: number, name: string, conclusion: string | null, status = conclusion === null ? 'in_progress' : 'completed') => ({
+      ...row(`pr-fast-gate / ${name}`, status, conclusion),
+      id,
+      check_suite: { id: suite },
+    });
+    const evalPair = (
+      olderJobs: RestRunJob[],
+      newerJobs: RestRunJob[],
+      {
+        olderConclusion = 'failure',
+        newerConclusion = 'success' as string | null,
+        newerStatus = newerConclusion === null ? 'in_progress' : 'completed',
+        newestFirst = false,
+      } = {},
+    ) => {
+      const r1 = suiteRun(101, 10, olderConclusion, 'pr-fast-gate');
+      const r2 = suiteRun(102, 11, newerConclusion, 'pr-fast-gate', 5, { status: newerStatus });
+      const runs = newestFirst ? [r2, r1] : [r1, r2];
+      const checkRuns = [
+        ...olderJobs.map((j, i) => check(i + 1, 10, j.name, j.conclusion, j.status)),
+        ...newerJobs.map((j, i) => check(i + 10, 11, j.name, j.conclusion, j.status)),
+      ];
+      const jobs = new Map<number, RestRunJob[]>([
+        [101, olderJobs],
+        [102, newerJobs],
+      ]);
+      const fromChecks = evaluateGateSource(
+        { kind: 'check-runs', snapshot: { check_runs: newestFirst ? [...checkRuns].reverse() : checkRuns, check_runs_total_count: checkRuns.length }, runs },
+        GATE,
+      );
+      const fromRuns = evaluateGateSource({ kind: 'workflow-runs', runs, jobs }, GATE);
+      return { fromChecks, fromRuns };
+    };
+
+    // Newer success run whose gate job was skipped MUST NOT supersede an older failed gate job.
+    for (const newestFirst of [false, true]) {
+      const skippedGate = evalPair(
+        [row('gate', 'completed', 'failure'), row('labels', 'completed', 'success')],
+        [row('gate', 'completed', 'skipped'), row('labels', 'completed', 'success')],
+        { newestFirst },
+      );
+      expect(skippedGate.fromChecks, `check-runs newestFirst=${newestFirst}`).toEqual({
+        gate_run: { status: 'completed', conclusion: 'failure' },
+        reasons: ['gate-failed:failure'],
+      });
+      expect(skippedGate.fromRuns, `workflow-runs newestFirst=${newestFirst}`).toEqual(skippedGate.fromChecks);
+    }
+
+    // Newer success run whose gate job actually passed supersedes the older failed gate job.
+    for (const newestFirst of [false, true]) {
+      const passedGate = evalPair(
+        [row('gate', 'completed', 'failure'), row('labels', 'completed', 'success')],
+        [row('gate', 'completed', 'success'), row('labels', 'completed', 'success')],
+        { newestFirst },
+      );
+      expect(passedGate.fromChecks).toEqual({ gate_run: { status: 'completed', conclusion: 'success' }, reasons: [] });
+      expect(passedGate.fromRuns).toEqual(passedGate.fromChecks);
+    }
+
+    // Neutral gate job does not supersede a failed gate job (matching withoutSupersededRuns).
+    const neutralGate = evalPair(
+      [row('gate', 'completed', 'failure'), row('labels', 'completed', 'success')],
+      [row('gate', 'completed', 'neutral'), row('labels', 'completed', 'success')],
+    );
+    expect(neutralGate.fromChecks).toEqual({ gate_run: { status: 'completed', conclusion: 'failure' }, reasons: ['gate-failed:failure'] });
+    expect(neutralGate.fromRuns).toEqual(neutralGate.fromChecks);
+
+    // Multi-job gate workflow: every failed or fail-fast-cancelled job must be covered.
+    const partialCover = evalPair(
+      [row('gate', 'completed', 'failure'), row('e2e', 'completed', 'failure')],
+      [row('gate', 'completed', 'success'), row('e2e', 'completed', 'skipped')],
+    );
+    expect(partialCover.fromChecks.reasons).toEqual(['gate-failed:failure']);
+    expect(partialCover.fromRuns).toEqual(partialCover.fromChecks);
+
+    const missingJob = evalPair(
+      [row('gate', 'completed', 'failure'), row('e2e', 'completed', 'failure')],
+      [row('gate', 'completed', 'success')],
+    );
+    expect(missingJob.fromChecks.reasons).toEqual(['gate-failed:failure']);
+    expect(missingJob.fromRuns).toEqual(missingJob.fromChecks);
+
+    const failFastUncovered = evalPair(
+      [row('gate', 'completed', 'failure'), row('e2e', 'completed', 'cancelled')],
+      [row('gate', 'completed', 'success'), row('e2e', 'completed', 'skipped')],
+    );
+    expect(failFastUncovered.fromRuns).toEqual({ gate_run: { status: 'completed', conclusion: 'failure' }, reasons: ['gate-failed:failure'] });
+
+    const failFastCovered = evalPair(
+      [row('gate', 'completed', 'failure'), row('e2e', 'completed', 'cancelled')],
+      [row('gate', 'completed', 'success'), row('e2e', 'completed', 'success')],
+    );
+    expect(failFastCovered.fromChecks).toEqual({ gate_run: { status: 'completed', conclusion: 'success' }, reasons: [] });
+    expect(failFastCovered.fromRuns).toEqual(failFastCovered.fromChecks);
+
+    // Newer run still queued (no jobs created yet) or in_progress stays gate-pending.
+    const queuedRun = evalPair(
+      [row('gate', 'completed', 'failure')],
+      [],
+      { newerConclusion: null, newerStatus: 'queued' },
+    );
+    expect(queuedRun.fromRuns).toEqual({ gate_run: { status: 'queued', conclusion: null }, reasons: ['gate-pending'] });
+
+    // Failed run with no recorded jobs (e.g. startup_failure) is superseded only when the newer run actually executed all its jobs.
+    const startupSkipped = evalPair(
+      [],
+      [row('gate', 'completed', 'skipped'), row('labels', 'completed', 'success')],
+      { olderConclusion: 'startup_failure' },
+    );
+    expect(startupSkipped.fromRuns).toEqual({
+      gate_run: { status: 'completed', conclusion: 'startup_failure' },
+      reasons: ['gate-failed:startup_failure'],
+    });
+    const startupEmptyNewer = evalPair([], [], { olderConclusion: 'startup_failure' });
+    expect(startupEmptyNewer.fromRuns).toEqual({
+      gate_run: { status: 'completed', conclusion: 'startup_failure' },
+      reasons: ['gate-failed:startup_failure'],
+    });
+    const startupPassed = evalPair(
+      [],
+      [row('gate', 'completed', 'success'), row('labels', 'completed', 'success')],
+      { olderConclusion: 'startup_failure' },
+    );
+    expect(startupPassed.fromRuns).toEqual({ gate_run: { status: 'completed', conclusion: 'success' }, reasons: [] });
+
+    // Unreadable / missing jobs on either run fail closed.
+    const runs = [suiteRun(101, 10, 'failure', 'pr-fast-gate'), suiteRun(102, 11, 'success', 'pr-fast-gate')];
+    const failClosed = { gate_run: { status: 'completed', conclusion: 'failure' }, reasons: ['gate-failed:failure'] };
+    expect(evaluateGateSource({ kind: 'workflow-runs', runs }, GATE)).toEqual(failClosed);
+    expect(evaluateGateSource({ kind: 'workflow-runs', runs, jobs: new Map([[102, [row('gate', 'completed', 'success')]]]) }, GATE)).toEqual(failClosed);
+    expect(evaluateGateSource({ kind: 'workflow-runs', runs, jobs: new Map([[101, [row('gate', 'completed', 'failure')]]]) }, GATE)).toEqual(failClosed);
   });
 });
 
@@ -267,7 +418,7 @@ describe('readGateSource', () => {
     expect(source).toEqual({ error: 'gh: HTTP 500' });
   });
 
-  test('HTTP 403 falls back to workflow runs and fetches jobs for cancelled gate runs and ignored-check failing runs', () => {
+  test('HTTP 403 falls back to workflow runs and fetches jobs for non-passing gate runs and ignored-check failing runs', () => {
     const jobIds: number[] = [];
     const runs: RestWorkflowRunRow[] = [
       suiteRun(101, 10, 'success', 'pr-fast-gate'),
@@ -295,6 +446,42 @@ describe('readGateSource', () => {
       expect(source.jobs?.has(201)).toBe(true);
       expect(source.jobs?.has(101)).toBe(true);
       expect(source.jobs?.has(102)).toBe(false);
+    }
+
+    // Also fetches jobs when a gate run failed (not only cancelled), and skips when all gate runs are passing/skipped.
+    for (const conclusion of ['failure', 'timed_out', 'startup_failure']) {
+      const ids: number[] = [];
+      const failedRuns = [
+        suiteRun(101, 10, conclusion, 'pr-fast-gate'),
+        suiteRun(102, 11, 'success', 'pr-fast-gate'),
+        suiteRun(301, 30, 'success', 'other-workflow'),
+      ];
+      const out = readGateSource(
+        REPO,
+        SHA,
+        GATE,
+        reader({
+          listCheckRunsSnapshot: () => { throw new Error('gh: HTTP 403'); },
+          listWorkflowRunsForSha: () => failedRuns,
+          listRunJobs: (_repo, id) => (ids.push(id), [row('gate')]),
+        }),
+      );
+      expect(ids, conclusion).toEqual([101, 102]);
+      expect(out.kind, conclusion).toBe('workflow-runs');
+    }
+    for (const conclusion of ['success', 'neutral', 'skipped']) {
+      const ids: number[] = [];
+      readGateSource(
+        REPO,
+        SHA,
+        GATE,
+        reader({
+          listCheckRunsSnapshot: () => { throw new Error('gh: HTTP 403'); },
+          listWorkflowRunsForSha: () => [suiteRun(101, 10, conclusion, 'pr-fast-gate')],
+          listRunJobs: (_repo, id) => (ids.push(id), [row('gate')]),
+        }),
+      );
+      expect(ids, conclusion).toEqual([]);
     }
   });
 

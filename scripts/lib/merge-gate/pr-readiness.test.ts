@@ -378,6 +378,54 @@ describe('prReadiness non-gate check failures (#2872)', () => {
     }
     const unreadable = { ...dupGate(['failure', 'success']), listWorkflowRunsForSha: () => { throw new Error('HTTP 502'); } };
     expect(check(unreadable).blocking_reasons).toEqual(['gate-failed:failure']);
+
+    // A newer successful workflow run whose gate job was skipped must not supersede an older failed gate job.
+    const skippedGateCheckRuns = check({
+      listCheckRunsSnapshot: () => ({
+        check_runs: [
+          checkRun(1, 10, 'failure', GATE_JOB),
+          checkRun(2, 10, 'success', 'pr-fast-gate / labels'),
+          checkRun(3, 11, 'skipped', GATE_JOB),
+          checkRun(4, 11, 'success', 'pr-fast-gate / labels'),
+        ],
+        check_runs_total_count: 4,
+      }),
+      listWorkflowRunsForSha: () => [suiteRun(101, 10, 'failure', 'pr-fast-gate'), suiteRun(102, 11, 'success', 'pr-fast-gate')],
+    });
+    expect(skippedGateCheckRuns.blocking_reasons).toEqual(['gate-failed:failure']);
+
+    const skippedGateFallback = check({
+      ...viaRuns(['failure', 'success']),
+      listRunJobs: (_repo, id) =>
+        id === 101
+          ? [run('gate', 'completed', 'failure'), run('labels', 'completed', 'success')]
+          : [run('gate', 'completed', 'skipped'), run('labels', 'completed', 'success')],
+    });
+    expect(skippedGateFallback.blocking_reasons).toEqual(['gate-failed:failure']);
+
+    const passedGateFallback = check({
+      ...viaRuns(['failure', 'success']),
+      listRunJobs: (_repo, id) =>
+        id === 101
+          ? [run('gate', 'completed', 'failure'), run('labels', 'completed', 'success')]
+          : [run('gate', 'completed', 'success'), run('labels', 'completed', 'success')],
+    });
+    expect([passedGateFallback.gate_run, passedGateFallback.blocking_reasons]).toEqual([{ status: 'completed', conclusion: 'success' }, []]);
+
+    // Unreadable or truncated jobs on either the older failed run or the newer run fail closed in the 403 fallback.
+    const { listRunJobs: okJobs, ...baseFallback } = viaRuns(['failure', 'success']);
+    for (const badId of [101, 102]) {
+      expect(
+        check({
+          ...baseFallback,
+          listRunJobs: (repo, id) => {
+            if (id === badId) throw new Error('HTTP 502');
+            return okJobs(repo, id);
+          },
+        }).blocking_reasons,
+        `unreadable jobs for run ${badId}`,
+      ).toEqual(['gate-failed:failure']);
+    }
   });
 
   test('#2893 a cancelled gate run that held a job the successful one did not run still blocks', () => {

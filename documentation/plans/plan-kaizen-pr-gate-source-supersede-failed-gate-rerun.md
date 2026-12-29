@@ -17,10 +17,12 @@ adopted_pr: null
 
 ## Objective
 
-Fix `scripts/lib/merge-gate/pr-gate-source.ts` so a newer passing or in-progress re-run of a gate workflow from the same proved producer supersedes an earlier failed gate run on the same head SHA, matching `ciVerdict` and `failedNonGate`:
+Fix `scripts/lib/merge-gate/pr-gate-source.ts` so a newer passing or in-progress re-run of a gate workflow from the same proved producer supersedes an earlier failed gate run on the same head SHA, while keeping uncovered `CANCELLED` checks and skipped-job gate runs fail-closed:
 - In `readGateSource`, fetch `listWorkflowRunsForSha` whenever any completed gate check did not pass (`c.status === 'COMPLETED' && !CHECK_PASSING.has(c.conclusion ?? '') && isGate(c.name)`), rather than only when `c.conclusion === 'CANCELLED'`.
-- In `normalizeGateSource` (check-runs primary path), apply `withoutSupersededRuns` after `withoutCancelledDuplicates` before calling `gateFromChecks`.
-- In `gateChecksFromRuns` (HTTP 403 workflow-runs fallback), apply `withoutSupersededRuns` to the mapped gate checks before calling `gateFromChecks`.
+- In `normalizeGateSource` (check-runs primary path), apply `withoutSupersededNonCancelled` (a thin wrapper over `withoutSupersededRuns` that preserves uncovered `CANCELLED` checks) after `withoutCancelledDuplicates` before calling `gateFromChecks`.
+- In `readFallbackJobs` (HTTP 403 workflow-runs fallback), fetch jobs for all runs of a gate workflow whenever any run of that workflow is cancelled or completed non-passing (`isCancelled(r) || isNonPassingCompleted(r)`), rather than only when cancelled.
+- In `gateChecksFromRuns` (HTTP 403 workflow-runs fallback), verify job-level supersession for non-cancelled failed runs via `withoutSupersededRuns` on mapped per-job checks (plus `hasExecutedJobs` for failed runs that recorded no non-passing job, e.g. `startup_failure`), while preserving `isCoveredCancelled` for cancelled runs and failing closed whenever jobs are unreadable, truncated, skipped, or from a different/unproved producer.
+- In `worstRun`, prefer non-skipped completed failures over `skipped` runs so mixed failure + skipped lists resolve deterministically regardless of ordering.
 
 ## Touch-Paths
 
