@@ -427,6 +427,17 @@ for citing out-of-diff code are re-tagged `V-PARETO-02` and reuse the existing
 `pareto_candidates` rerouting mechanism defined in § Pareto scoring above, rather than being
 dropped.
 
+## Foreign, non-adopted PRs (`V-AUTO-03`)
+
+`V-AUTO-03` (`reviewer.md` § Staged Artifact Carry Audit) is checked against the authoring lane's
+campaign state and skipped for a PR of another lane that the reviewing lane has not adopted (no
+live `adopted` record matching the PR in the reviewing lane's `queue.json`, e.g. an entry held
+with `another lane:` and no `adopted` object for this PR): emit no `V-AUTO-03` finding and record
+why in `verification_legs[]` (`mode: "reasoned"`, citing the foreign non-adopted status). Once
+the reviewing lane adopts the PR (`phase-catchup.md` § Adopting another lane's PR, ADR-084),
+`V-AUTO-03` applies unwaived as usual. For own-lane PRs, `V-AUTO-03` remains unwaivable — an
+absent route routes through `phase-review.md` § Own-lane PR with no recorded route.
+
 ## Revisit condition
 
 Re-introduce a dedicated aggregation agent only if blackhole adopts parallel multi-reviewer swarms (2+ independent reviewers per PR). See ADR-003.

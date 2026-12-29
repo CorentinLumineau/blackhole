@@ -34,15 +34,15 @@ describe('reviewer audit prose', () => {
   });
 
   test('V-AUTO-03 is skipped for a foreign, non-adopted PR and unwaived for own and adopted PRs', () => {
-    const section = flat('references/audit-modules/25-staged-artifact-carry-audit.md').split('### Route-Promised Artifact Audit')[1] ?? '';
+    const section = flat('references/review-core.md').split('## Foreign, non-adopted PRs')[1]?.split('## Revisit condition')[0] ?? '';
     expect(section).toContain('authoring lane');
     expect(section).toContain('not adopted');
     expect(section).toContain('live `adopted`');
     expect(section).toContain('`verification_legs[]`');
-    expect(section).toContain('Adopting another lane\'s PR');
+    expect(section).toContain("Adopting another lane's PR");
     expect(section).toContain('Own-lane PR with no recorded route');
     const phaseReviewAudit = flat('references/phase-review.md').split('**Staged Artifact Carry Audit')[1]?.split('## Gating')[0] ?? '';
-    expect(phaseReviewAudit).toContain('own and adopted PRs');
+    expect(phaseReviewAudit).toContain('own and adopted PRs (`review-core.md` § Foreign, non-adopted PRs)');
   });
 });
 
