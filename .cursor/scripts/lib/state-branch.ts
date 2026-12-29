@@ -37,7 +37,7 @@ const REF_LOCK_RE = /cannot lock ref[^\n]*File exists/;
 /** The first wait for that lock, doubled on each retry. */
 const REF_LOCK_WAIT_MS = 1000;
 
-/** Scratch and machine-local material that must not travel: rotation snapshots, hook-event
+/** Scratch and machine-local material that must not travel: state snapshots, hook-event
  * inboxes, write intermediates, and signals that describe this machine (each is re-derived on
  * the next one). Everything else under `.blackhole/` is campaign state. */
 const EXCLUDED_DIRS = new Set(['.tmp', 'hook-events', 'archive']);
@@ -414,7 +414,7 @@ const mergeLedgerRows = (
     const b = baseById.get(r.id);
     const l = localById.get(r.id);
     if (!l) {
-      // Absent locally and unchanged remotely since base: a local deletion (rotation to archive/).
+      // Absent locally and unchanged remotely since base: a local deletion.
       if (!(b && isDeepStrictEqual(r, b))) merged.push(r);
     } else if (!b && !same(l, r)) {
       merged.push(r);

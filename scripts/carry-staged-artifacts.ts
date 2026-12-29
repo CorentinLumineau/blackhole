@@ -3,7 +3,7 @@ import * as fs from 'fs';
 import * as path from 'path';
 import { carryManifest, loadManifest, resolveDocsGovernanceActive } from './lib/carry-staged-artifacts.ts';
 import { targetOwnership } from './lib/carry-target-ownership.ts';
-import { parseFlags, unknownFlagKeys } from './lib/argv-flags.ts';
+import { booleanFlag, parseFlags, unknownFlagKeys } from './lib/argv-flags.ts';
 import { readJsonFile } from './lib/fs.ts';
 
 // Issue #715 (R-10) — CLI entrypoint for the ADR-021 D2 carry-step mechanization. Invoked from
@@ -39,7 +39,6 @@ function parseArgs(argv: string[]): CliArgs {
   const flags = parseFlags(argv.slice(2));
   if (unknownFlagKeys(flags, KNOWN_KEYS).length > 0) usage();
   if (typeof flags.manifest !== 'string' || typeof flags['repo-root'] !== 'string') usage();
-  if (typeof flags['issue-stays-open'] === 'string') usage();
   return {
     manifestPath: flags.manifest as string,
     repoRoot: flags['repo-root'] as string,
@@ -47,7 +46,7 @@ function parseArgs(argv: string[]): CliArgs {
     configPath: typeof flags.config === 'string' ? flags.config : undefined,
     packageRoot: typeof flags['package-root'] === 'string' ? flags['package-root'] : undefined,
     baseRef: typeof flags['base-ref'] === 'string' ? flags['base-ref'] : undefined,
-    issueStaysOpen: flags['issue-stays-open'] === true,
+    issueStaysOpen: booleanFlag(flags, 'issue-stays-open', usage),
   };
 }
 

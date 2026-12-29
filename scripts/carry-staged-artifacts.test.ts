@@ -642,6 +642,8 @@ describe('carry-staged-artifacts CLI — existing targets (issue #1831)', () => 
 
     expect(result.code).toBe(0);
     expect(read(inherited)).toContain('staged revision');
+    expect(read(inherited)).toContain('status: archived');
+    expect(read(inherited)).toContain('outcome: implemented');
     expect(read(changed)).toContain('extended by this branch');
     expect(result.carried).toContain(inherited);
     expect(result.carried).not.toContain(changed);

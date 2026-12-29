@@ -20,8 +20,7 @@ Decision Record Append. No worker writes this file directly.
 ## Rotation
 
 When this table exceeds 500 rows, the orchestrator moves the oldest rows to
-`documentation/reference/_archive/decision-log-{first-issue}-{last-issue}.md`, mirroring the
-`findings-ledger.json` archive convention (`src/references/blackhole-state.md`). This file
+`documentation/reference/_archive/decision-log-{first-issue}-{last-issue}.md`. This file
 itself is never deleted, only trimmed.
 
 ## Known Baseline (decision_log_silent_prs)

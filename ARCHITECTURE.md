@@ -133,7 +133,7 @@ plus per-phase playbooks (`phase-handle.md`, `phase-plan.md`, `phase-implement.m
 **Purpose**: The single source of truth for in-flight campaign state — `queue.json` (issue
 phase/status/DAG), `findings-ledger.json` (V-code findings, dedup + deferral tracking),
 `config.json` (campaign configuration), `plans/<issue>.md` (plan artifacts per issue),
-`archive/` (rotated ledger snapshots).
+`archive/` (local snapshots of state files).
 
 **Technologies**: JSON (schema-validated via `scripts/validate-worker-json.ts`), plain markdown
 for plans.
