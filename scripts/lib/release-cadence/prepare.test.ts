@@ -124,6 +124,38 @@ describe('evaluateCadence & dryRunStatus', () => {
     expect(sundayStatus.proposedTag).toBeNull();
     expect(JSON.parse(sundayState.logs[0]!)).toEqual(sundayStatus);
   });
+
+  test('dryRunStatus gates --force on Verify freshness', async () => {
+    const oneCommit = makeCommits(['feat: single change (#1)']);
+    const failedVerify = () => [{ status: 'completed', conclusion: 'failure', headSha: HEAD_SHA }];
+
+    const unverifiedJson = makeDeps({ pendingCommits: () => oneCommit, listVerifyRuns: failedVerify });
+    const jsonStatus = await dryRunStatus({ prepare: false, cut: false, force: true, json: true }, unverifiedJson.deps);
+    expect(jsonStatus).toMatchObject({
+      class: 'force',
+      cut: false,
+      proposedTag: null,
+      proposedBump: null,
+      freshness: { ok: false },
+    });
+
+    const unverifiedText = makeDeps({ pendingCommits: () => oneCommit, listVerifyRuns: failedVerify });
+    const textStatus = await dryRunStatus({ prepare: false, cut: false, force: true, json: false }, unverifiedText.deps);
+    expect(textStatus.cut).toBe(false);
+    expect(unverifiedText.logs).toContain('  Would cut release: no');
+    expect(unverifiedText.logs.some((l) => l.includes('Proposed tag:'))).toBe(false);
+
+    const verifiedText = makeDeps({ pendingCommits: () => oneCommit });
+    const verifiedStatus = await dryRunStatus({ prepare: false, cut: false, force: true, json: false }, verifiedText.deps);
+    expect(verifiedStatus).toMatchObject({
+      class: 'force',
+      cut: true,
+      proposedTag: 'v1.1.0',
+      proposedBump: 'minor',
+      freshness: { ok: true },
+    });
+    expect(verifiedText.logs).toContain('  Would cut release: yes');
+  });
 });
 
 describe('isAlreadyPreparedCadenceRelease & prepareCadenceRelease', () => {
@@ -151,6 +183,15 @@ describe('isAlreadyPreparedCadenceRelease & prepareCadenceRelease', () => {
     const empty = makeDeps({ pendingCommits: () => [] });
     expect(await prepareCadenceRelease(args, empty.deps)).toBeNull();
     expect(empty.logs).toContain('Nothing to release.');
+
+    const forceUnverified = makeDeps({
+      pendingCommits: () => makeCommits(['feat: single change (#1)']),
+      listVerifyRuns: () => [{ status: 'completed', conclusion: 'failure', headSha: HEAD_SHA }],
+    });
+    expect(await prepareCadenceRelease({ ...args, force: true }, forceUnverified.deps)).toBeNull();
+    expect(forceUnverified.written.size).toBe(0);
+    expect(forceUnverified.bumped).toEqual([]);
+    expect(forceUnverified.logs.some((l) => l.startsWith('Verify freshness not satisfied:'))).toBe(true);
   });
 
   test('prepareCadenceRelease throws CadenceAbortError when baseline tag is missing or tag/notes already exist', async () => {

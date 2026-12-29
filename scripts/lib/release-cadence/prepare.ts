@@ -108,7 +108,7 @@ export async function dryRunStatus(
   const evald = evaluateCadence(deps, args.force);
   const now = deps.now ? deps.now() : new Date();
   const parisSunday = shouldSkipCadenceForParisSunday(now, args.force);
-  const wouldCut = evald.decision.cut && !parisSunday;
+  const wouldCut = evald.decision.cut && evald.freshness.ok && !parisSunday;
 
   const status: CadenceJsonStatus = {
     class: evald.decision.class,
@@ -178,6 +178,10 @@ export async function prepareCadenceRelease(
   }
   if (!opts.skipPolicyCheck && !evald.decision.cut) {
     deps.log(`No cut: ${evald.decision.class} — ${evald.decision.reason}`);
+    return null;
+  }
+  if (!opts.skipPolicyCheck && !evald.freshness.ok) {
+    deps.log(`Verify freshness not satisfied: ${evald.freshness.reason} — skipping prepare.`);
     return null;
   }
   if (!evald.anchor.latestTag) {
