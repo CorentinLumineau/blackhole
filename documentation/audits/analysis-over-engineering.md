@@ -3,10 +3,10 @@ type: analysis
 skill: x-analyze
 summary: "Over-engineering audit (2026-12-25): 26 findings, 25 survive a defence pass; re-checked 2026-12-28; hunts file most of the backlog, prose runs the merge, two usage gates overlap, and build output is committed"
 created: 2026-12-25
-last_updated: 2026-12-28
+last_updated: 2026-12-29
 target: "blackhole repository, structure and process"
 status: current
-review_trigger: "when the owner rules on the questions below"
+review_trigger: "when #2734 is decided or the removals unlocked by #4048 land"
 ---
 
 # Over-engineering audit
@@ -116,11 +116,15 @@ request comment is enough ([R-001](https://github.com/CorentinLumineau/blackhole
 
 ## Owner questions
 
-| Ruling | Question |
-|---|---|
-| Hunt setting | Answered 2026-12-28: no automatic hunts on this repository (R-009) |
-| R-001 | Reviews: [answered 2026-12-28](https://github.com/CorentinLumineau/blackhole/pull/3916#issuecomment-8154131245) and recorded in the rulings ledger. Open: must every plan stay a committed file? |
-| R-005 | Must stacking apply where PRs merge immediately? |
-| R-006 | Do you still want the published status page? |
-| ADR-053, ADR-135 | Is full V-code proof coverage still the goal, given the backlog? |
-| ADR-009, ADR-038 | May installs read a release ref instead of the default branch? |
+Resolved on 2026-12-29 from recorded decisions and standing rules ([issue #4048](https://github.com/CorentinLumineau/blackhole/issues/4048)); only `#2734` (committed plan files) stays open separately.
+
+| # | Ruling / ADR | Question | Answer (2026-12-29) | Basis | Action / Issue(s) |
+|---|---|---|---|---|---|
+| — | Hunt setting | Automatic hunts on this repository? | **No** (answered 2026-12-28) | Active owner ruling **R-009** (`kaizen.trigger: manual`) | Done |
+| — | R-001 | Reviews as committed files vs PR comment? Open: must every plan stay a committed file? | **Reviews: PR comment only** (answered 2026-12-28); **Plans: tracked in `#2734`** | **R-001** applied disposition (2026-12-28, [PR #3916](https://github.com/CorentinLumineau/blackhole/pull/3916#issuecomment-8154131245)) | Reviews: `#4042`; Plans: `#2734` |
+| 1 | R-005, ADR-051 | Must stacking apply where pull requests merge immediately? | **Yes — keep as is** | Active owner ruling **R-005** (`stacking-is-the-only-behavior`) and **ADR-051** (D10 / AC 5) require stacking in every `merge_mode` with no opt-out; `V-RULE-01` blocks any diff adding a toggle or removing the overlap gate. | Keep as is |
+| 2 | R-006, ADR-052 | Do you still want the published status page? | **No — drop hosted publication, keep static `--html`** | **R-006** binds dashboard content, layout, and visual design, already satisfied by static `--html` (`scripts/lib/campaign-status/html.ts`). **ADR-052** binds the single-source `StatusReport` state homes (kept). Hosted `ArtifactData` publication (`--db-batch`/`--data`, `data.ts`, `status-probe.ts`, `templates/status-dashboard/`, `status-artifact.json`) is off in every config checked and is not required by R-006. | [#4064](https://github.com/CorentinLumineau/blackhole/issues/4064) |
+| 3 | ADR-053, ADR-135 | Is proof for every V-code still the goal, given the backlog? | **No — keep only the e2e ratchet (`V-E2E-01`)** | **ADR-053** (2026-12-23 owner amendment) made the e2e release gate report-only while keeping `V-E2E-01` (shrink-only ratchet) blocking on PRs (burn-down in `#2596` / `#2689` / `#1244`). **ADR-135** added a duplicate ledger (`V-EVAL-01..03`, 83 pending rows of 150; `eval:lock write` edited 43 times in 30 days with zero model runs) that proves no prompt behaviour offline (`V-UNFALSIFIABLE-01`). | [#4065](https://github.com/CorentinLumineau/blackhole/issues/4065) (plus existing `#4044` for `trace-mutator.ts`) |
+| 4 | ADR-009, ADR-038, ADR-060, ADR-063, ADR-144 | May installs read a release ref instead of the default branch? | **No — keep installs on the default branch (`main`)** | **ADR-060** D4 & **ADR-063** M10 bind Claude Code marketplace `autoUpdate` to the versioned commit on `main`; **ADR-144** D2 keeps `skills.sh`, whose CLI (`npx skills add CorentinLumineau/blackhole --skill blackhole -y`) reads the default branch with no `@ref` support (`README.md`); **ADR-009** (`"./plugins/blackhole-claude"`), **ADR-038** D4 (zero-build-step fresh clone), and `scripts/cloud-agent-plugins.sh` all resolve `main`; **ADR-144** explicitly rejected release-time-only generation. | Keep as is |
+| 5 | Windows support (`verify.yml`, `#1755`) | Must a Windows checkout work without symlinks? | **Yes — keep three script copies** | `Protocol Conformance (windows-latest)` is a required CI check (`.github/workflows/verify.yml`) running `bun run build && bun run verify` without `core.symlinks=true`; `PlatformAdapter` (`scripts/lib/platform-adapter.ts:135`) declares `symlinksByDefault: false` on Windows, `supportsSymlinks()` is `false` on standard Windows checkouts, and `README.md` documents symlink-free Windows installs (Junction/copy). Tracked git symlinks check out as plain text files without Developer Mode. | Keep as is |
+| 6 | ADR-063, ADR-072, ADR-140, ADR-143, ADR-148, R-002, R-008 | May config keys that nobody sets be retired one by one (37 of 99 on 2026-12-25)? | **Yes — retire never-set tuning and note keys by group via `retired-config-keys.json`** | Follows established non-breaking migration precedent (`#1840`, `#1949`, `#2047`, `#2050`, `#2055`, `#2086`, `#2355`; `scripts/config-migrate.ts` + `D-CONFIG-03`). Preserves every active-ruling and consumer-contract key (`merge_mode` R-002, `release.*` ADR-063 M11 / ADR-072 / R-008, `scaling.{floor,cap}` ADR-140, `usage_budget` lines ADR-148, forge/scope/CI/PR-sizing contracts). Pace-gate keys (`resource_policy.pace.{baseline_path,stop_pct}`) are already covered by `#4037` (ADR-148). | [#4066](https://github.com/CorentinLumineau/blackhole/issues/4066) (`agent_wait.*`), [#4062](https://github.com/CorentinLumineau/blackhole/issues/4062) (`scaling.mb_per_worker`, `autonomy.scope`), [#4063](https://github.com/CorentinLumineau/blackhole/issues/4063) (`usage_budget.rates.*`); plus existing `#4037` (pace-gate keys) and `#4064` (hosted status-page publication) |
