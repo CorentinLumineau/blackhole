@@ -120,6 +120,23 @@ jobs:
             const { closeTrackingIssue } = require("./scripts/lib/release-cadence-issue.cjs");
             await closeTrackingIssue({ github, context, core });
 
+  # A commit pushed to main with GITHUB_TOKEN starts no `push` workflow run, leaving main's tip
+  # without Verify checks after every cut (#4061). `workflow_dispatch` is allowed under GITHUB_TOKEN,
+  # so dispatch verify.yml on main with least-privilege `actions: write` whenever a new tag was cut.
+  dispatch-verify:
+    needs: cut
+    if: needs.cut.outputs.tag != ''
+    name: dispatch-verify (main)
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      actions: write
+    steps:
+      - name: Dispatch Verify on main
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh workflow run verify.yml --repo "${{ github.repository }}" --ref main
+
   # A tag pushed with GITHUB_TOKEN does not trigger release.yml's `push: tags`,
   # so the cadence calls it directly for the tag it just pushed, or for an earlier one
   # whose publish failed.

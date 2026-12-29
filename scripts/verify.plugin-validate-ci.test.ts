@@ -188,7 +188,7 @@ describe('CI runner trust gate, evaluated per job', () => {
   const triggers = (file: string): string => /^on:\n((?: .*\n)+)/m.exec(fs.readFileSync(path.join(WORKFLOWS, file), 'utf-8'))?.[1] ?? '';
 
   test('a release tag starts the notes gate and no job of verify.yml', () => {
-    expect(triggers('verify.yml')).toBe('  push:\n    branches: [main, master]\n  pull_request:\n');
+    expect(triggers('verify.yml')).toBe('  push:\n    branches: [main, master]\n  pull_request:\n  workflow_dispatch:\n');
     expect(triggers('release-notes-gate.yml')).toBe("  push:\n    tags: ['v*']\n");
   });
 });

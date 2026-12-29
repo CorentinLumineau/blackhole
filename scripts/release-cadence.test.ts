@@ -451,6 +451,22 @@ describe('release-cadence.yml', () => {
     expect(yaml).toContain('id: fresh');
     expect(yaml).toContain('actions: read');
   });
+
+  test('dispatches verify.yml on main after a new cut so the release commit gets Verify check runs (#4061)', () => {
+    type Job = { needs?: unknown; if?: string; 'runs-on'?: string; permissions?: Record<string, string>; steps?: Array<{ run?: string; env?: Record<string, string> }> };
+    const parsed = Bun.YAML.parse(yaml) as { jobs: Record<string, Job> };
+    const dispatch = parsed.jobs['dispatch-verify'];
+    expect(dispatch).toBeDefined();
+    expect(dispatch.needs).toBe('cut');
+    expect(dispatch.if).toBe("needs.cut.outputs.tag != ''");
+    expect(dispatch['runs-on']).toBe('ubuntu-latest');
+    expect(dispatch.permissions).toEqual({ actions: 'write' });
+    expect(dispatch.steps?.some((s) => s.run?.includes('gh workflow run verify.yml') && s.run?.includes('--ref main'))).toBe(true);
+
+    const verifyYaml = fs.readFileSync(path.join(REPO, '.github', 'workflows', 'verify.yml'), 'utf-8');
+    const verifyParsed = Bun.YAML.parse(verifyYaml) as { on?: Record<string, unknown> };
+    expect(verifyParsed.on).toHaveProperty('workflow_dispatch');
+  });
 });
 
 describe('verifyFreshness (ADR-063 M2)', () => {
