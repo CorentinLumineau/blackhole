@@ -324,6 +324,147 @@ describe('repair', () => {
       }
     });
   });
+
+  test('prefers child stacked_on_pr over parentIssue.pr when resolving parent state', () => {
+    withTempDir('repair-parent-pr-precedence-', (dir) => {
+      const campaignDir = path.join(dir, 'campaign', '.blackhole');
+      const worktree = path.join(dir, 'child-worktree');
+      fs.mkdirSync(campaignDir, { recursive: true });
+      fs.mkdirSync(worktree, { recursive: true });
+      const tip = 'a'.repeat(40);
+      const queuePath = path.join(campaignDir, 'queue.json');
+      fs.writeFileSync(
+        queuePath,
+        JSON.stringify({
+          issues: {
+            '1': { status: 'in_progress', pr: 150 },
+            '2': { status: 'ready', pr: 20, stacked_on: 1, stacked_on_pr: 100, parent_tip_sha: tip },
+          },
+        }),
+      );
+
+      const queriedPrs: number[] = [];
+      const logs: string[] = [];
+      const errs: string[] = [];
+      const spies = [
+        spyOn(console, 'log').mockImplementation((m: string) => void logs.push(m)),
+        spyOn(console, 'error').mockImplementation((m: string) => void errs.push(m)),
+        spyOn(ghCli, 'runGhApi').mockReturnValue({
+          status: 0,
+          stdout: JSON.stringify({
+            number: 20,
+            title: 'child',
+            state: 'open',
+            head: { ref: 'blackhole/issue-2', sha: 'b'.repeat(40) },
+            base: { ref: 'main' },
+          }),
+          stderr: '',
+          error: null,
+        }),
+      ];
+      const git: GitRunner = (_r, args) => {
+        if (args[0] === 'rev-parse') return { ok: true, code: 0, stdout: `${tip}\n`, stderr: '' };
+        if (args[0] === 'diff') return { ok: true, code: 0, stdout: 'a.ts\n', stderr: '' };
+        return { ok: true, code: 0, stdout: '', stderr: '' };
+      };
+      try {
+        repair(
+          {
+            queue: queuePath,
+            'repo-root': worktree,
+            'repo-slug': 'o/r',
+            base: 'main',
+            'parent-issue': '1',
+            'child-issue': '2',
+            apply: true,
+          },
+          (_forge, _repo, pr) => {
+            queriedPrs.push(pr);
+            if (pr === 20) return { state: 'open', head: { ref: 'blackhole/issue-2', sha: 'b'.repeat(40) } };
+            if (pr === 100) return { state: 'closed', merged: false, merged_at: null, head: { sha: tip } };
+            if (pr === 150) return { state: 'open', merged: false, merged_at: null };
+            return null;
+          },
+          git,
+        );
+        expect(queriedPrs).toContain(100);
+        expect(queriedPrs).not.toContain(150);
+        expect(logs.join('\n')).toContain('parent landing is "abandoned"');
+        expect(errs.join('\n')).not.toContain('parent #1 is still open');
+      } finally {
+        for (const s of spies) s.mockRestore();
+      }
+    });
+  });
+
+  test('falls back to parentIssue.pr when child has no stacked_on_pr', () => {
+    withTempDir('repair-parent-pr-fallback-', (dir) => {
+      const campaignDir = path.join(dir, 'campaign', '.blackhole');
+      const worktree = path.join(dir, 'child-worktree');
+      fs.mkdirSync(campaignDir, { recursive: true });
+      fs.mkdirSync(worktree, { recursive: true });
+      const tip = 'a'.repeat(40);
+      const queuePath = path.join(campaignDir, 'queue.json');
+      fs.writeFileSync(
+        queuePath,
+        JSON.stringify({
+          issues: {
+            '1': { status: 'merged', pr: 150 },
+            '2': { status: 'ready', pr: 20, stacked_on: 1, parent_tip_sha: tip },
+          },
+        }),
+      );
+
+      const queriedPrs: number[] = [];
+      const logs: string[] = [];
+      const spies = [
+        spyOn(console, 'log').mockImplementation((m: string) => void logs.push(m)),
+        spyOn(console, 'error').mockImplementation(() => {}),
+        spyOn(ghCli, 'runGhApi').mockReturnValue({
+          status: 0,
+          stdout: JSON.stringify({
+            number: 20,
+            title: 'child',
+            state: 'open',
+            head: { ref: 'blackhole/issue-2', sha: 'b'.repeat(40) },
+            base: { ref: 'main' },
+          }),
+          stderr: '',
+          error: null,
+        }),
+      ];
+      const git: GitRunner = (_r, args) => {
+        if (args[0] === 'rev-parse') return { ok: true, code: 0, stdout: `${tip}\n`, stderr: '' };
+        if (args[0] === 'diff') return { ok: true, code: 0, stdout: 'a.ts\n', stderr: '' };
+        return { ok: true, code: 0, stdout: '', stderr: '' };
+      };
+      try {
+        const code = repair(
+          {
+            queue: queuePath,
+            'repo-root': worktree,
+            'repo-slug': 'o/r',
+            base: 'main',
+            'parent-issue': '1',
+            'child-issue': '2',
+            apply: true,
+          },
+          (_forge, _repo, pr) => {
+            queriedPrs.push(pr);
+            if (pr === 20) return { state: 'open', head: { ref: 'blackhole/issue-2', sha: 'b'.repeat(40) } };
+            if (pr === 150) return { state: 'closed', merged: true, merged_at: '2026-01-01T00:00:00Z', head: { sha: tip } };
+            return null;
+          },
+          git,
+        );
+        expect(code).toBe(0);
+        expect(queriedPrs).toContain(150);
+        expect(logs.join('\n')).toContain('parent landing is "merge-commit"');
+      } finally {
+        for (const s of spies) s.mockRestore();
+      }
+    });
+  });
 });
 
 describe('handleReplayOutcome', () => {

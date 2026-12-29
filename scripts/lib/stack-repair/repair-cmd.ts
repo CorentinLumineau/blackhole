@@ -220,7 +220,7 @@ const resolveRepairParentState = (
   repoSlug: string,
   fetchRow?: PrRowFetcher,
 ): ForgeParentState | null => {
-  const parentPr = issues[String(parentIssue)]?.pr ?? parentPrOf(issues, firstChildIssue, parentIssue);
+  const parentPr = parentPrOf(issues, firstChildIssue, parentIssue);
   const parentState = readParentState(flags, repoSlug, parentPr, fetchRow);
   if (parentState === null) {
     console.error(`cannot tell how parent #${parentIssue} landed — pass --parent-state merged|closed-unmerged`);
