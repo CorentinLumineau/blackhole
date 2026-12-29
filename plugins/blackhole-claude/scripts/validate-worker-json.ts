@@ -51,7 +51,7 @@ function printValidationErrors(errors: string[]) {
 }
 
 /** A `planner` return is either a plan or a critic's return, which has a contract of its own. */
-const returnErrors = (validate: ValidateWorkerFn, role: Role, payload: unknown): string[] =>
+export const returnErrors = (validate: ValidateWorkerFn, role: Role, payload: unknown): string[] =>
   (role === 'planner' ? criticReturnErrors(payload) : null) ?? validate(role, payload);
 
 async function runHook(validate: ValidateWorkerFn): Promise<number> {

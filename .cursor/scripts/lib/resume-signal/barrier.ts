@@ -5,6 +5,7 @@ import { checkpointItems, checkpointWorkers } from '../campaign-status/dashboard
 import {
   extractFromHookInput,
   resolveRole,
+  returnErrors,
   validateWorker,
   type HookInput,
   type Role,
@@ -91,7 +92,7 @@ export function hasWorkRemaining(queue: QueueJson, checkpointBody = ''): boolean
 export function workerArtifactsSatisfyGate(input: HookInput, role: Role): boolean {
   try {
     const workerJson = extractFromHookInput(input);
-    return validateWorker(role, workerJson).length === 0;
+    return returnErrors(validateWorker, role, workerJson).length === 0;
   } catch (error) {
     // Issue #864: this used to swallow silently. A worker summary or transcript that fails to
     // parse is a real gate failure (the stale-barrier resume never fires), not a routine
