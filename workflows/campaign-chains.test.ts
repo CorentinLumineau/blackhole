@@ -1671,6 +1671,12 @@ describe('dispatch reviewer mode and implementer return', () => {
     ['the route flag', { security_review_required: true }],
     ['the route flag, whatever its confidence', { security_review_required: true, confidence: { security: 95 } }],
     ['a security confidence under the threshold', { security_review_required: false, confidence: { security: ROUTER_CONFIDENCE_THRESHOLD - 1 } }],
+    ['a null security confidence', { security_review_required: false, confidence: { security: null } }],
+    ['a boolean false security confidence', { security_review_required: false, confidence: { security: false } }],
+    ['an empty-string security confidence', { security_review_required: false, confidence: { security: '' } }],
+    ['a numeric-string security confidence below threshold', { security_review_required: false, confidence: { security: '55' } }],
+    ['a NaN security confidence', { security_review_required: false, confidence: { security: Number.NaN } }],
+    ['a non-numeric text security confidence', { security_review_required: false, confidence: { security: 'low' } }],
   ])('%s makes the review a security-mode one that names the signature list', async (_name, route) => {
     const prompt = await reviewPromptFor(route);
     expect(prompt).toContain('Dispatch mode: `security-mode`');
@@ -1680,6 +1686,8 @@ describe('dispatch reviewer mode and implementer return', () => {
   test.each<[string, object]>([
     ['no flag and no confidence', {}],
     ['a confidence at the threshold', { security_review_required: false, confidence: { security: ROUTER_CONFIDENCE_THRESHOLD } }],
+    ['an undefined security confidence', { security_review_required: false, confidence: { security: undefined } }],
+    ['a confidence that records no security value', { security_review_required: false, confidence: { design: 90 } }],
   ])('%s is a full review', async (_name, route) => {
     const prompt = await reviewPromptFor(route);
     expect(prompt).toContain('Dispatch mode: `full`');

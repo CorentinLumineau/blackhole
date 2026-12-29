@@ -61,9 +61,12 @@ const auditModuleDirective = (requiredModules) => {
   )
 }
 
-// review-core.md § Security-mode review: a low-confidence `false` counts as `true`.
-const securityMode = (route) =>
-  route.security_review_required === true || route.confidence?.security < ROUTER_CONFIDENCE_THRESHOLD
+// review-core.md § Security-mode review: a low-confidence `false` counts as `true`. A recorded security confidence that is
+// not a number at or above the threshold keeps the review; only an absent one leaves the flag to decide.
+const securityMode = (route) => {
+  const security = route.confidence?.security
+  return route.security_review_required === true || (security !== undefined && !(typeof security === 'number' && security >= ROUTER_CONFIDENCE_THRESHOLD))
+}
 
 // model-routing.md § Route-derived tier bumps, the security row: only the explicit flag raises the model, never a low
 // confidence. A parity test pins these models to its tables.
