@@ -1049,6 +1049,7 @@
 | reviews/review-kaizen-remove-dead-adr-047-064-exports-iscampaignagenttype-hasnoagenttype-iscamp.md | Review artifact for issue #3334 (LGTM) | review | current | on file change |
 | reviews/review-kaizen-repeated-uncached-fs-readfilesync-expandincludes-and-heading-parsing-per.md | Review artifact for issue #3224 (LGTM) | review | current | on file change |
 | reviews/review-kaizen-resolve-retrospective-touch-path-hotspots-from-local-git-history-before-p.md | Review artifact for issue #3311 (LGTM) | review | current | on file change |
+| reviews/review-kaizen-resume-signal-workerartifactssatisfygate-rejects-valid-plan-design-critic.md | Review artifact for issue #4006 (LGTM) | review | current | on file change |
 | reviews/review-kaizen-runspike-passes-relative-plugindir-unresolved-to-temp-sb-workdir-and-spik.md | Review artifact for issue #3830 (LGTM) | review | current | on file change |
 | reviews/review-kaizen-schema-check-ts-crashes-with-uncaught-syntaxerror-when-fixtures-queue-exa.md | Review artifact for issue #3879 (LGTM) | review | current | on file change |
 | reviews/review-kaizen-sleep-choke-point-check-ts-and-stop-mode-check-ts-scan-src-references-non.md | Review artifact for issue #3876 (LGTM) | review | current | on file change |
