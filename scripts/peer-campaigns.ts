@@ -337,14 +337,13 @@ const readCoordination = (campaignDir: string): Coordination => {
 };
 
 /** This session's identity. Read-only: an absent token matches no record by session, only by worktree. */
-function selfIdentity(campaignDir: string, clone: Clone, entries: RegistryEntry[], deps: RegistryDeps): SelfIdentity {
+function selfIdentity(campaignDir: string, clone: Clone, entries: RegistryEntry[], deps: RegistryDeps, nowMs: number = deps.nowMs()): SelfIdentity {
   const id = sessionIdentity(campaignDir, deps);
   const session = id.session ?? '';
   const records = recordsOf(entries);
   const own = records.find((r) => r.session === session);
   const sessionAlive = sessionAliveFor(deps);
   const processInfo = processInfoFor(deps);
-  const nowMs = deps.nowMs();
   const host = deps.hostname();
   return {
     session,
@@ -484,8 +483,9 @@ export function ensureHeartbeatForCampaign(campaignDir: string, deps: RegistryDe
 }
 
 function detectIn(campaignDir: string, clone: Clone, deps: RegistryDeps): DetectResult {
-  const { entries, dirError } = readRegistry(clone.registry, deps.nowMs());
-  return detectPeers(entries, selfIdentity(campaignDir, clone, entries, deps), deps.nowMs(), { dirError });
+  const nowMs = deps.nowMs();
+  const { entries, dirError } = readRegistry(clone.registry, nowMs);
+  return detectPeers(entries, selfIdentity(campaignDir, clone, entries, deps, nowMs), nowMs, { dirError });
 }
 
 /** A heartbeat whose record would not parse back: nothing is written. */
@@ -535,10 +535,10 @@ function heartbeat(campaignDir: string, clone: Clone, turn: number, hostSession:
     writeJsonAtomic(path.join(campaignDir, SESSION_TOKEN_FILE), { session });
   }
   fs.mkdirSync(clone.registry, { recursive: true });
-  const records = recordsOf(readRegistry(clone.registry, deps.nowMs()).entries);
+  const nowMs = deps.nowMs();
+  const records = recordsOf(readRegistry(clone.registry, nowMs).entries);
   const sessionAlive = sessionAliveFor(deps);
   const processInfo = processInfoFor(deps);
-  const nowMs = deps.nowMs();
   const self: SelfIdentity = {
     session,
     worktree: clone.worktree,

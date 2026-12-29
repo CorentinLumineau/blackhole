@@ -1668,23 +1668,26 @@ describe('lapsed heartbeat with verified live host process (#4079)', () => {
     ).toBe('solo');
   });
 
-  // POSIX-only: spawns real live child processes (both without and with --session-id in argv), records heartbeat, and verifies CLI detect past lease.
+  // POSIX-only: spawns real live child processes (both plain and carrying --session-id in argv), records heartbeat, and verifies CLI detect past lease.
   test.skipIf(IS_WINDOWS)('CLI detect reports pid-verified for a real live host process past its lease and solo once it exits', async () => {
-    const plainChild = spawn(process.execPath, ['-e', 'setTimeout(() => {}, 30000)'], { stdio: 'ignore' });
-    const plainPid = plainChild.pid!;
-    try {
-      const writerDeps: RegistryDeps = { ...realDeps, hostSessionId: () => WAITING, hostPid: () => plainPid, nowMs: () => T0 };
-      expect(run(['heartbeat', '--campaign-dir', campaign(wt1), '--turn', '3'], writerDeps).code).toBe(0);
+    for (const extraArgs of [[], ['--', '--session-id', WAITING]]) {
+      reset();
+      const child = spawn(process.execPath, ['-e', 'setTimeout(() => {}, 30000)', ...extraArgs], { stdio: 'ignore' });
+      const childPid = child.pid!;
+      try {
+        const writerDeps: RegistryDeps = { ...realDeps, hostSessionId: () => WAITING, hostPid: () => childPid, nowMs: () => T0 };
+        expect(run(['heartbeat', '--campaign-dir', campaign(wt1), '--turn', '3'], writerDeps).code).toBe(0);
 
-      const observerDeps: RegistryDeps = { ...realDeps, hostSessionId: () => OBSERVER, hostPid: () => process.pid, nowMs: () => T_PAST };
-      const detected = detectForCampaign(campaign(wt2), observerDeps);
-      expect(detected?.verdict).toBe('peers');
-      expect(detected?.peers[0]).toMatchObject({ session: WAITING, turn: 3, liveness: 'pid-verified' });
-    } finally {
-      plainChild.kill('SIGKILL');
-      await new Promise((resolve) => plainChild.once('exit', resolve));
+        const observerDeps: RegistryDeps = { ...realDeps, hostSessionId: () => OBSERVER, hostPid: () => process.pid, nowMs: () => T_PAST };
+        const detected = detectForCampaign(campaign(wt2), observerDeps);
+        expect(detected?.verdict).toBe('peers');
+        expect(detected?.peers[0]).toMatchObject({ session: WAITING, turn: 3, liveness: 'pid-verified' });
+      } finally {
+        child.kill('SIGKILL');
+        await new Promise((resolve) => child.once('exit', resolve));
+      }
+      const afterExit = detectForCampaign(campaign(wt2), { ...realDeps, hostSessionId: () => OBSERVER, hostPid: () => process.pid, nowMs: () => T_PAST });
+      expect(afterExit?.verdict).toBe('solo');
     }
-    const afterExit = detectForCampaign(campaign(wt2), { ...realDeps, hostSessionId: () => OBSERVER, hostPid: () => process.pid, nowMs: () => T_PAST });
-    expect(afterExit?.verdict).toBe('solo');
   });
 });
