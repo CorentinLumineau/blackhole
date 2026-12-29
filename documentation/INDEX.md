@@ -1062,6 +1062,7 @@
 | reviews/review-kaizen-planfrontmattervalue-fails-on-crlf-line-endings-and-yaml-quoted-scalars-s.md | Review artifact for issue #3845 (LGTM) | review | current | on file change |
 | reviews/review-kaizen-probehosttools-records-non-zero-claude-version-stdout-as-claudecodeversio.md | Review artifact for issue #3817 (LGTM) | review | current | on file change |
 | reviews/review-kaizen-prune-ignored-directories-and-avoid-redundant-monorepo-re-traversal-in-sc.md | Review artifact for issue #3302 (LGTM) | review | current | on file change |
+| reviews/review-kaizen-readmergereadyfield-silently-ignores-non-object-merge-ready-config-values.md | Review artifact for issue #4023 (LGTM) | review | current | on file change |
 | reviews/review-kaizen-regeneraterootdocindex-reads-documentation-index-md-before-realpathrefusa.md | Review artifact for issue #3844 (LGTM) | review | current | on file change |
 | reviews/review-kaizen-release-cadence-publish-a-pushed-tag-that-has-no-release.md | Review artifact for issue #2760 (LGTM) | review | current | on file change |
 | reviews/review-kaizen-remove-dead-adr-047-064-exports-iscampaignagenttype-hasnoagenttype-iscamp.md | Review artifact for issue #3334 (LGTM) | review | current | on file change |
