@@ -37,7 +37,7 @@ function parseWorkflowName(yamlContent: string): string | null {
     if (!raw) return null;
     const quoted = extractQuotedScalar(raw);
     if (quoted !== undefined) return quoted;
-    return raw.replace(/\s+#.*$/, '').trim() || null;
+    return raw.replace(/(?:^|\s+)#.*$/, '').trim() || null;
   }
   return null;
 }

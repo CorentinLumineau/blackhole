@@ -55,6 +55,16 @@ describe('findAuthorClosedWithoutRecheck', () => {
     expect(find(rows)).toEqual(['F-00001', 'F-00002', 'F-00003']);
   });
 
+  test.each(['retracted', 'wontfix', 'accepted', 'noted'])(
+    'flags legacy author-ruling status %s without independent recheck and clears it once rechecked',
+    (status) => {
+      expect(find([row({ severity: 'BLOCK', status })])).toEqual(['F-00001']);
+      expect(find([row({ severity: 'WARN', status })])).toEqual(['F-00001']);
+      const recheck = [{ verdict: 'fixed' as const, reviewer_agent: 'reviewer', head: HEAD }];
+      expect(find([row({ severity: 'BLOCK', status, recheck })])).toEqual([]);
+    },
+  );
+
   test('clears a row with a closed-set, head-matching, fixed-or-confirming recheck', () => {
     const recheck = [{ verdict: 'fixed' as const, reviewer_agent: 'blackhole:reviewer', head: HEAD }];
     expect(find([row({ recheck })])).toEqual([]);
@@ -93,6 +103,10 @@ describe('findAuthorClosedWithoutRecheck', () => {
         row({ id: 'F-00003', status: 'fixed-in-pr' }),
         row({ id: 'F-00004', status: 'open' }),
         row({ id: 'F-00005', status: 'deferred' }),
+        row({ id: 'F-00006', status: 'fixed' }),
+        row({ id: 'F-00007', status: 'archived' }),
+        row({ id: 'F-00008', status: 'superseded' }),
+        row({ id: 'F-00009', status: 'deferred_to_issue' }),
       ]),
     ).toEqual([]);
   });

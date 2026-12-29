@@ -4,6 +4,7 @@ import * as path from 'path';
 import { execFileSync } from 'child_process';
 import {
   buildDocIndexRows,
+  docIndexRow,
   diffDocIndex,
   diffDocIndexRows,
   hasRootIndexTitleBlock,
@@ -568,5 +569,32 @@ describe('setIndexStatusCell', () => {
     const own = '# Documentation Index\n\n| path | summary | type | status | review_trigger |\n|---|---|---|---|---|\n| plans/a.md | s | plan | current | on release |\n';
     const r = setIndexStatusCell(own, 'plans/a.md', 'archived');
     expect(r.content).toBe(own.replace('| plan | current |', '| plan | archived |'));
+  });
+});
+
+describe('non-string frontmatter scalars (#3527)', () => {
+  const rowFor = (key: 'summary' | 'review_trigger', value: string) =>
+    docIndexRow('a.md', `---\n${key}: ${value}\n---\n# Heading\n`);
+
+  for (const [kind, raw] of [
+    ['null', 'null'],
+    ['boolean', 'true'],
+    ['boolean false', 'false'],
+    ['number', '2026'],
+    ['array', '["a"]'],
+    ['object', '{}'],
+  ] as const) {
+    test(`an unquoted ${kind} summary and review_trigger stay raw text and render`, () => {
+      const summary = rowFor('summary', raw);
+      const trigger = rowFor('review_trigger', raw);
+      expect(summary.summary).toBe(raw);
+      expect(trigger.reviewTrigger).toBe(raw);
+      expect(renderDocIndexTable([summary, trigger])).toContain(`| ${raw} |`);
+    });
+  }
+
+  test('a quoted scalar that looks like a non-string still decodes to its string', () => {
+    expect(rowFor('summary', '"null"').summary).toBe('null');
+    expect(rowFor('review_trigger', '"say \\"hi\\": now"').reviewTrigger).toBe('say "hi": now');
   });
 });

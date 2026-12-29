@@ -1,4 +1,4 @@
-import { describe, expect, test } from 'bun:test';
+import { describe, expect, spyOn, test } from 'bun:test';
 import * as fs from 'fs';
 import * as path from 'path';
 import { parseFrontmatterFields, parseMdFrontmatter } from './lib/build/content.ts';
@@ -106,6 +106,51 @@ describe('stage-document plan', () => {
   test('a missing plan and an unknown title are refused', () => {
     withRepo({}, ({ stage }) => expect(() => stage('plan', '--issue', '7')).toThrow(/nothing to stage/));
     withRepo({ '.blackhole/plans/issue-9.md': PLAN }, ({ stage }) => expect(() => stage('plan', '--issue', '9')).toThrow(/pass --title/));
+  });
+
+  test('a null entry in own or another issue manifest does not crash stage-document and still uses the valid entry', () => {
+    const validPlanEntry = {
+      route: 'plan',
+      sub_mode: null,
+      produced_by: 'planner',
+      declared_at: NOW,
+      staged_path: '.blackhole/staged/7/plan-warm-the-north-pool.md',
+      target_path: 'documentation/plans/plan-warm-the-north-pool.md',
+      target_kind: 'new_file',
+    };
+    const manifestWithNull = JSON.stringify({ issue: 7, updated_at: NOW, entries: [null, validPlanEntry] });
+    const messages: string[] = [];
+    const err = spyOn(console, 'error').mockImplementation((msg: unknown) => {
+      messages.push(String(msg));
+    });
+    try {
+      withRepo(
+        {
+          '.blackhole/plans/issue-7.md': PLAN,
+          '.blackhole/plans/issue-8.md': PLAN,
+          '.blackhole/staged/7/manifest.json': manifestWithNull,
+          '.blackhole/staged/7/plan-warm-the-north-pool.md': '---\ncreated: 2026-01-01\n---\n# Old\n',
+        },
+        ({ stage }) => {
+          // Own manifest with [null, valid]: refreshes the existing entry without throwing
+          expect(stage('plan', '--issue', '7')).toEqual({
+            staged_path: validPlanEntry.staged_path,
+            target_path: validPlanEntry.target_path,
+            entry: 'kept',
+          });
+          expect(messages.some((m) => m.includes('entries[0]') && m.includes('null'))).toBe(true);
+
+          // Another issue's manifest with [null, valid]: isStagedElsewhere detects the collision without throwing
+          messages.length = 0;
+          expect(stage('plan', '--issue', '8', '--title', TITLE).target_path).toBe(
+            'documentation/plans/plan-warm-the-north-pool-8.md',
+          );
+          expect(messages.some((m) => m.includes('entries[0]') && m.includes('null'))).toBe(true);
+        },
+      );
+    } finally {
+      err.mockRestore();
+    }
   });
 });
 

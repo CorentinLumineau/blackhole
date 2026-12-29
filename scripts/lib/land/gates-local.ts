@@ -1,6 +1,6 @@
 import { REVIEW_LABEL } from '../campaign-status/pr-signals.ts';
 import { closedIssues } from '../campaign-status/merged.ts';
-import { DONE_STATUSES, isActiveHoldNote, isSameRepoKey, openIssuesOfPr, prReviewOf } from '../campaign-status/queue.ts';
+import { DONE_STATUSES, isActiveHoldNote, isSameRepoKey, openIssuesOfPr, prReviewOf, unmetDependencies } from '../campaign-status/queue.ts';
 import type { OwnerDecision, QueueIssue, QueueJson } from '../campaign-status/types.ts';
 import { holderName, standingOf, type ClaimHolder, type ClaimRecord, type ClaimStore } from '../claim-ref.ts';
 import { questionOf } from '../concept-approval.ts';
@@ -193,7 +193,8 @@ const holdGate = async (input: LocalGateInput, isApproved: () => boolean): Promi
   const heldFolds = all.folded.filter((n) => issues[String(n)]!.merge_hold === true || held.has(issues[String(n)]!.pr as number));
   if (heldFolds.length) return { answer: 'hold', code: 'held', reason: `${issueList(heldFolds)}, folded into this pull request, waits for the owner` };
   assertOrder(issues, landedBy(all));
-  const before = all.folded.flatMap((n) => issues[String(n)]!.merge_after ?? []).filter((n) => !landedBy(all).includes(n) && (!issues[String(n)] || isUnfinished(issues[String(n)])));
+  const waitsOn = (issue: QueueIssue): number[] => [...(issue.merge_after ?? []).filter((n) => !issues[String(n)] || isUnfinished(issues[String(n)])), ...unmetDependencies(issue, issues)];
+  const before = [...new Set(all.folded.flatMap((n) => waitsOn(issues[String(n)]!)))].filter((n) => !landedBy(all).includes(n));
   if (before.length) return { answer: 'wait', code: 'order', reason: `an issue folded into this pull request merges after ${issueList(before)}` };
 
   const { items, cycles } = mergeNextOrder(issues, trunkFixIssues(issues));

@@ -247,6 +247,73 @@ describe('scripts/backlog-hygiene.ts', () => {
     expect((await runClose(dir, proposals, opts)).actions).toEqual(['rejected #2: issue #2 waits for the owner to accept it']);
   });
 
+  test('an outside fork PR does not hold an expired claim, while a trusted_authors fork PR still does', async () => {
+    const fresh = new Date(NOW - 3_600_000).toISOString();
+    fs.writeFileSync(
+      path.join(dir, 'config.json'),
+      JSON.stringify({
+        repo: 'owner/repo',
+        forge: 'github',
+        claim_labels: ['claimed'],
+        trusted_authors: ['trusted-forker'],
+      }),
+    );
+    fs.writeFileSync(
+      path.join(dir, 'queue.json'),
+      JSON.stringify({
+        issues: {
+          '3': { status: 'merged' },
+          '4': { status: 'merged' },
+        },
+      }),
+    );
+    const issues = [
+      makeIssue(1, { labels: [{ name: 'in-progress:claude' }, { name: 'kind/feature' }] }),
+      makeIssue(2, { labels: [{ name: 'in-progress:claude' }, { name: 'kind/feature' }] }),
+      makeIssue(3, { labels: [{ name: 'claimed' }, { name: 'kind/feature' }] }),
+      makeIssue(4, { labels: [{ name: 'claimed' }, { name: 'kind/feature' }] }),
+    ];
+    const prs = [
+      makePr(101, { body: 'Closes #1', headRepoIsFork: true, author: { login: 'outsider' }, authorAssociation: 'NONE', updatedAt: fresh }),
+      makePr(102, { body: 'Closes #2', headRepoIsFork: true, author: { login: 'trusted-forker' }, authorAssociation: 'NONE' }),
+      makePr(103, { body: 'Closes #3', headRepoIsFork: true, author: { login: 'outsider' }, authorAssociation: 'NONE', updatedAt: fresh }),
+      makePr(104, { body: 'Closes #4', headRepoIsFork: true, author: { login: 'trusted-forker' }, authorAssociation: 'NONE' }),
+    ];
+    const detected = await runDetect(dir, { adapter: makeFakeForge({ issues, prs }).adapter, now: NOW, peers: soloPeers });
+    expect(detected.claims.map((c) => c.issue)).toEqual([1]);
+
+    const fake = makeFakeForge({ issues, prs });
+    const result = await runHygiene(dir, { adapter: fake.adapter, now: NOW, peers: soloPeers });
+    expect(fake.writes.filter((w) => w.op === 'release').map((w) => w.args)).toEqual([[1, 'claude']]);
+    expect(fake.writes.filter((w) => w.op === 'labelRemove').map((w) => w.args)).toEqual([
+      [{ type: 'issue', number: 3 }, ['claimed']],
+    ]);
+    expect(result.actions).toContain('held state labels on #4: open-pr');
+  });
+
+  test('open fork PRs without authorAssociation are resolved via associationReader, and one whose author cannot be read keeps the claim', async () => {
+    const associations: Record<string, string> = { member: 'MEMBER', outsider: 'NONE' };
+    const issues = [
+      makeIssue(1, { labels: [{ name: 'in-progress:claude' }, { name: 'kind/feature' }] }),
+      makeIssue(2, { labels: [{ name: 'in-progress:claude' }, { name: 'kind/feature' }] }),
+      makeIssue(3, { labels: [{ name: 'in-progress:claude' }, { name: 'kind/feature' }] }),
+    ];
+    const prs = [
+      makePr(201, { body: 'Closes #1', headRepoIsFork: true, author: { login: 'member' }, authorAssociation: undefined }),
+      makePr(202, { body: 'Closes #2', headRepoIsFork: true, author: { login: 'outsider' }, authorAssociation: undefined }),
+      makePr(203, { body: 'Closes #3', headRepoIsFork: true, author: { login: 'unreadable' }, authorAssociation: undefined }),
+    ];
+    const fake = makeFakeForge({ issues, prs });
+    const adapter: ForgeAdapter = {
+      ...fake.adapter,
+      associationReader: () => async ({ login }) => associations[login] ?? Promise.reject(new Error('HTTP 500')),
+    };
+    const detected = await runDetect(dir, { adapter, now: NOW, peers: soloPeers });
+    expect(detected.claims.map((c) => c.issue)).toEqual([2]);
+    await runHygiene(dir, { adapter, now: NOW, peers: soloPeers });
+    expect(fake.writes.filter((w) => w.op === 'release').map((w) => w.args)).toEqual([[2, 'claude']]);
+  });
+
   test.each([
     ['a disabled block', { enabled: false, close_mode: 'off' }],
     ['a wrong-typed block', []],

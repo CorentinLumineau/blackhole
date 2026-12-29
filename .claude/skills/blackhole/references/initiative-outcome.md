@@ -6,7 +6,7 @@ The pull request that ships a milestone also carries its result, so the plan and
 not depend on `docs_governance.enabled`: the plan file is the owner's own plan.
 
 *   **Run** right after the pull request is open, before you report it, so the review sees the commit:
-    `bun run --cwd "$BLACKHOLE_PLUGIN_ROOT" scripts/initiative-plan.ts --initiative <id> --milestone <M> --pr <P>
+    `bun run --cwd "$BLACKHOLE_PLUGIN_ROOT" "${BLACKHOLE_PLUGIN_ROOT:-${CLAUDE_PLUGIN_ROOT:?blackhole plugin root unset, see blackhole#1269}}"/scripts/initiative-plan.ts --initiative <id> --milestone <M> --pr <P>
     --closes <every issue the PR closes, comma-separated> --worktree <abs worktree> --campaign-dir <abs repo-root>/.blackhole [--notes "<one line>"]`
 *   **Commit and push** the `file` it prints. When git shows no change in it, the result is already committed.
 *   **`state: started`** with an `open` list is normal while other pull requests of the milestone are still to

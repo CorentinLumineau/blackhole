@@ -27,9 +27,11 @@ import {
 // subset of YAML's double-quoted scalar syntax, so reusing it here is not a second escaping
 // implementation — it is the language's own JSON codec, not a repo utility (V-INT-02 governs
 // reimplementing this repo's own helpers, not calling a built-in).
+// Only a JSON string is decoded: an unquoted `null`, `true`, `2026` or `{}` is plain YAML text here.
 const decodeYamlScalar = (raw: string): string => {
   try {
-    return JSON.parse(raw);
+    const parsed: unknown = JSON.parse(raw);
+    return typeof parsed === 'string' ? parsed : raw;
   } catch {
     return raw;
   }

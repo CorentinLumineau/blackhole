@@ -5,7 +5,7 @@ import { AGENT_NAMES } from '../build/facts.ts';
 import { readJsonFile } from '../fs.ts';
 import { gitSpawnGuard } from '../git-network.ts';
 import { detectMultiHarnessDrift, type HarnessName } from '../plugin-drift.ts';
-import { listInvokedScripts } from '../script-invocations.ts';
+import { listInvokedScripts, listRootedScripts } from '../script-invocations.ts';
 import type { DoctorCheck } from './types.ts';
 
 export const EXPECTED_BC_AGENTS = AGENT_NAMES.map((name) => `${name}.md`);
@@ -195,7 +195,7 @@ export function checkPluginRootScripts(repoRoot: string, env: NodeJS.ProcessEnv 
     return { id, severity: 'WARN', ok: true, status: 'skip', detail: 'skipped (no project-local blackhole skill)' };
   }
   const dirs = [PROJECT_SKILL_DIR, PROJECT_AGENTS_DIR].map((rel) => path.join(repoRoot, rel)).filter((dir) => fs.existsSync(dir));
-  const invoked = [...new Set(dirs.flatMap((dir) => listInvokedScripts(dir)))].sort();
+  const invoked = [...new Set(dirs.flatMap((dir) => [...listInvokedScripts(dir), ...listRootedScripts(dir)]))].sort();
   const missing = invoked.filter((rel) => !fs.existsSync(path.join(pluginRoot, rel)));
   if (missing.length === 0) return { id, severity: 'WARN', ok: true, detail: `${invoked.length} invoked scripts present` };
   return {

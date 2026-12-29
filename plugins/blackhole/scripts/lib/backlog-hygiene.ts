@@ -1,7 +1,7 @@
 import type { CampaignScope } from '../forge-scope.ts';
 import { issueMatchesScope } from '../forge-scope.ts';
 import { acceptanceItems } from './acceptance-criteria.ts';
-import { isTextHeld, withAssociations } from './author-trust.ts';
+import { isOutsidePr, isTextHeld, withAssociations } from './author-trust.ts';
 import { DONE_STATUSES } from './campaign-status/queue.ts';
 import type { QueueJson } from './campaign-status/types.ts';
 import { linkedIssues, prLinksIssue } from './claim-release.ts';
@@ -35,6 +35,7 @@ export type FindStaleClaimsInput = {
   now: number;
   peerClaims?: Record<string, string>;
   peersUnreadable?: boolean;
+  trusted?: ReadonlySet<string>;
 };
 
 export type FindStaleClaimsResult = {
@@ -138,11 +139,14 @@ export function readAppLabelMap(config: { issue_labels?: unknown }): Record<stri
   return out;
 }
 
+/** Whether an open pull request can keep a claim: not an outside one (`isOutsidePr`). One whose author could not be read still does: a failed read is no reason to take a claim off. */
+const mayHoldClaim = (pr: ForgePr, trusted?: ReadonlySet<string>): boolean => pr.associationUnread === true || !isOutsidePr(pr, trusted);
+
 /** Finds own-lane `in-progress:*` claims eligible for stale release; fails closed if peers are unreadable. */
 export function findStaleOwnClaims(input: FindStaleClaimsInput): FindStaleClaimsResult {
   const own = ownLanes(input.lane);
   const leaseHours = input.leaseHours ?? DEFAULT_CLAIM_LEASE_HOURS;
-  const openPrs = input.prs.filter((p) => p.state === 'OPEN');
+  const openPrs = input.prs.filter((p) => p.state === 'OPEN' && mayHoldClaim(p, input.trusted));
   const wouldRelease: StaleClaimCandidate[] = [];
   const held: Array<{ issue: number; lane: string; reason: string }> = [];
 
@@ -166,7 +170,7 @@ export function findStaleOwnClaims(input: FindStaleClaimsInput): FindStaleClaims
         held.push({ issue: issue.number, lane, reason: 'open-pr' });
         continue;
       }
-      const activityAt = latestClosingPrActivity(openPrs, issue.number);
+      const activityAt = latestClosingPrActivity(openPrs, issue.number, input.trusted);
       if (!isClaimStale({ updatedAt: issue.updatedAt, activityAt, now: input.now, leaseHours })) {
         held.push({ issue: issue.number, lane, reason: 'live' });
         continue;
@@ -230,6 +234,13 @@ export async function withNewAuthors(adapter: Pick<ForgeAdapter, 'associationRea
   const unqueued = issues.filter((i) => i.state === 'OPEN' && !queue?.issues?.[String(i.number)]);
   const read = new Map((await withAssociations(unqueued, adapter.associationReader?.(), trusted, () => {})).map((i) => [i.number, i] as const));
   return issues.map((i) => read.get(i.number) ?? i);
+}
+
+/** The open fork pull requests with the association `isOutsidePr` needs, where the forge rows omit it. One that cannot be read stays unknown (`mayHoldClaim`). */
+export async function withForkPrAuthors(adapter: Pick<ForgeAdapter, 'associationReader'>, prs: ForgePr[], trusted: ReadonlySet<string> = new Set()): Promise<ForgePr[]> {
+  const forks = prs.filter((p) => p.state === 'OPEN' && p.headRepoIsFork === true);
+  const read = new Map((await withAssociations(forks, adapter.associationReader?.(), trusted, () => {})).map((p) => [p.number, p] as const));
+  return prs.map((p) => read.get(p.number) ?? p);
 }
 
 function protectedIssueReason(issue: ForgeIssue, { queue, peerClaims, trusted }: Pick<GateContext, 'queue' | 'peerClaims' | 'trusted'>): string | null {
@@ -715,6 +726,7 @@ export type PlanStateLabelsInput = {
   now: number;
   peerClaims?: Record<string, string>;
   peersUnreadable?: boolean;
+  trusted?: ReadonlySet<string>;
   /** Row counts at which a list read is taken as truncated; the forge gives no truncation signal. */
   issueLimit?: number;
   prLimit?: number;
@@ -751,14 +763,15 @@ const STATUS_RANK: Readonly<Record<string, number>> = { 'in-flight': 0, blocked:
  * like `findStaleOwnClaims`.
  */
 export function planStateLabels(input: PlanStateLabelsInput): StateLabelPlan {
-  const openPrs = input.prs.filter((p) => p.state === 'OPEN');
+  const allOpenPrs = input.prs.filter((p) => p.state === 'OPEN');
   const openCount = input.issues.filter((i) => i.state === 'OPEN').length;
   if (openCount >= (input.issueLimit ?? ISSUE_LIMIT)) {
     return { changes: [], held: [], abortedReason: 'open issue list incomplete' };
   }
-  if (input.prLimit !== undefined && openPrs.length >= input.prLimit) {
+  if (input.prLimit !== undefined && allOpenPrs.length >= input.prLimit) {
     return { changes: [], held: [], abortedReason: 'open pr list incomplete' };
   }
+  const openPrs = allOpenPrs.filter((p) => mayHoldClaim(p, input.trusted));
 
   const leaseHours = input.leaseHours ?? DEFAULT_CLAIM_LEASE_HOURS;
   const own = new Set<string>(ownLanes(input.lane));
@@ -802,7 +815,7 @@ export function planStateLabels(input: PlanStateLabelsInput): StateLabelPlan {
         else if (
           !isClaimStale({
             updatedAt: issue.updatedAt,
-            activityAt: latestClosingPrActivity(openPrs, issue.number),
+            activityAt: latestClosingPrActivity(openPrs, issue.number, input.trusted),
             now: input.now,
             leaseHours,
           })

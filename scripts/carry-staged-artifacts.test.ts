@@ -247,6 +247,46 @@ describe('carry-staged-artifacts CLI — --staging-root (issue #760)', () => {
     expect(code).toBe(1);
     expect(JSON.parse(stdout)).toEqual([]);
   });
+
+  test('a manifest with [null, valid] reports entries[0] on stderr and carries the valid entry; [null] alone exits 1', async () => {
+    const stagedRel = '.blackhole/staged/1/plan-x.md';
+    fs.mkdirSync(path.join(dir, path.dirname(stagedRel)), { recursive: true });
+    fs.writeFileSync(path.join(dir, stagedRel), '# Plan\n');
+
+    const validEntry = {
+      route: 'plan',
+      sub_mode: null,
+      produced_by: 'planner',
+      declared_at: '2026-08-06T17:58:00.000Z',
+      staged_path: stagedRel,
+      target_path: 'documentation/plans/plan-x.md',
+      target_kind: 'new_file',
+    };
+    const manifestPath = path.join(dir, 'manifest.json');
+    fs.writeFileSync(manifestPath, JSON.stringify({ issue: 1, updated_at: '2026-08-06T18:00:00.000Z', entries: [null, validEntry] }));
+
+    const proc = run(['--manifest', manifestPath, '--repo-root', dir]);
+    const [code, stdout, stderr] = await Promise.all([
+      proc.exited,
+      new Response(proc.stdout).text(),
+      new Response(proc.stderr).text(),
+    ]);
+    expect(code).toBe(0);
+    expect(JSON.parse(stdout)).toEqual(['documentation/plans/plan-x.md', 'documentation/INDEX.md']);
+    expect(stderr).toContain('entries[0]');
+    expect(stderr.match(/entries\[0\]/g)).toHaveLength(1);
+
+    fs.writeFileSync(manifestPath, JSON.stringify({ issue: 1, updated_at: '2026-08-06T18:00:00.000Z', entries: [null] }));
+    const onlyNull = run(['--manifest', manifestPath, '--repo-root', dir]);
+    const [onlyNullCode, onlyNullOut, onlyNullErr] = await Promise.all([
+      onlyNull.exited,
+      new Response(onlyNull.stdout).text(),
+      new Response(onlyNull.stderr).text(),
+    ]);
+    expect(onlyNullCode).toBe(1);
+    expect(JSON.parse(onlyNullOut)).toEqual([]);
+    expect(onlyNullErr).toContain('entries[0]');
+  });
 });
 
 describe('carry-staged-artifacts CLI — path containment (issue #752)', () => {

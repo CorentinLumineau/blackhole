@@ -60,6 +60,7 @@ export interface ForgePr {
   /** Who opened it, and their association with the repo: as on `ForgeIssue`. */
   author?: ForgeAuthor;
   authorAssociation?: string;
+  associationUnread?: boolean;
   draft?: boolean;
   createdAt?: string | null;
   /** Last update time; absent when the channel does not report it. */

@@ -20,7 +20,8 @@ import {
 } from './manifests.ts';
 import { compileGeminiTree, copySensitiveFilePatterns, copyTemplatesDir, copyCursorCloudConfig, writeGeminiManifest, copyWorkflows } from './trees.ts';
 import { stripBlackholeGuardHooks } from './claude-native-settings.ts';
-import { finalizeClaudePluginBundle } from './claude-plugin-runtime.ts';
+import { finalizeClaudePluginBundle, rewriteRootPinnedInvocations } from './claude-plugin-runtime.ts';
+import { rewriteDir } from './plugin-runtime.ts';
 import { finalizeAntigravityPluginBundle, finalizeAntigravityWorkspaceSkill } from './antigravity-plugin-runtime.ts';
 import { finalizeCursorBundle } from './cursor-plugin-runtime.ts';
 
@@ -124,6 +125,9 @@ export const compileClaudeNativeTarget = () => {
     CLAUDE_NATIVE_VCODES,
     'claude'
   );
+  for (const sub of ['agents', 'rules', path.join('skills', 'blackhole')]) {
+    rewriteDir(path.join(root, CLAUDE_NATIVE_ROOT, sub), rewriteRootPinnedInvocations);
+  }
   // ADR-065: no guard hooks ship, only the staging gate's pattern data; drop the registrations
   // earlier builds merged into settings.json.
   copySensitiveFilePatterns(path.join(root, CLAUDE_NATIVE_ROOT));

@@ -190,7 +190,7 @@ const IMPL_SCHEMA = {
   type: 'object',
   properties: {
     status: { type: 'string', enum: STATUS_ENUM },
-    pr_number: { type: 'integer' },
+    pr_number: { type: 'integer', minimum: 1 },
     branch: { type: 'string' },
     tests_passed: { type: 'boolean' },
     touch_paths_honored: { type: 'boolean' },
@@ -319,8 +319,7 @@ const argsProblem = (input) => {
 }
 
 const issuesProblem = (entries) => {
-  const bad = entries.find((it) => !it || !Number.isInteger(it.issue) || it.issue < 1)
-  if (bad !== undefined) return 'every issue needs a positive integer issue number'
+  if (entries.findIndex((it) => !it || !Number.isInteger(it.issue) || it.issue < 1) !== -1) return 'every issue needs a positive integer issue number'
   if (!entries.every((it) => it.brief === undefined || nonEmpty(it.brief))) return 'brief must be a non-empty string'
   if (!entries.every((it) => it.design_approved === undefined || typeof it.design_approved === 'boolean')) return 'design_approved must be a boolean'
   return null
@@ -550,7 +549,11 @@ const aggregateProblem = (verdict) => {
 
 // `status` is what the orchestrator acts on: ready only once the promote staged the design. `aggregate_status` is the script's raw verdict.
 const blockedVerdict = (verdict) => ({
-  status: 'blocked', aggregate_status: verdict.status, winner: verdict.winner ?? null, reasons: verdict.reasons, scorer_results: verdict.scorer_results ?? [],
+  status: 'blocked',
+  aggregate_status: verdict.status,
+  winner: verdict.winner ?? null,
+  reasons: Array.isArray(verdict.reasons) ? verdict.reasons : [],
+  scorer_results: Array.isArray(verdict.scorer_results) ? verdict.scorer_results : [],
 })
 
 const afterPromote = (design_verdict, promoted) => {
@@ -709,9 +712,12 @@ const auditModuleDirective = (requiredModules) => {
   )
 }
 
-// review-core.md § Security-mode review: a low-confidence `false` counts as `true`.
-const securityMode = (route) =>
-  route.security_review_required === true || route.confidence?.security < ROUTER_CONFIDENCE_THRESHOLD
+// review-core.md § Security-mode review: a low-confidence `false` counts as `true`. A recorded security confidence that is
+// not a number at or above the threshold keeps the review; only an absent one leaves the flag to decide.
+const securityMode = (route) => {
+  const security = route.confidence?.security
+  return route.security_review_required === true || (security !== undefined && !(typeof security === 'number' && security >= ROUTER_CONFIDENCE_THRESHOLD))
+}
 
 // model-routing.md § Route-derived tier bumps, the security row: only the explicit flag raises the model, never a low
 // confidence. A parity test pins these models to its tables.
@@ -742,9 +748,11 @@ const reviewPrompt = (it, done, requiredModules) =>
   implementerReturn(done) +
   briefOf(it)
 
+const isValidPrNumber = (n) => Number.isInteger(n) && n >= 1
+
 /** The fields that keep an implementer's return, and the pull request it opened, in any outcome. */
 const implementerFields = (done) => ({
-  ...(Number.isInteger(done.pr_number) ? { pr_number: done.pr_number } : {}),
+  ...(isValidPrNumber(done.pr_number) ? { pr_number: done.pr_number } : {}),
   implementer: done,
 })
 
@@ -790,7 +798,7 @@ const dispatchOne = async (it) => {
     implementPrompt(it, route),
     { agentType: role('implementer'), model: dispatchModel(route), label: `implement #${it.issue}`, phase: 'Dispatch', schema: IMPL_SCHEMA },
   ))
-  if (!done || done.status !== 'complete' || !Number.isInteger(done.pr_number)) {
+  if (!done || done.status !== 'complete' || !isValidPrNumber(done.pr_number)) {
     return unfinished(it, route, done)
   }
   try {
@@ -812,8 +820,13 @@ const host = await agent(
   `Run \`${bun('resource-gate.ts')} --requested ${issues.length} --config ${campaignDir}/config.json\` and return its verdict and reasons.`,
   { agentType: 'general-purpose', model: 'haiku', label: 'resource gate', phase: 'Resource', schema: VERDICT_SCHEMA },
 )
-if (host === null || host.verdict === 'defer') {
-  const reasons = host === null ? ['resource gate returned nothing'] : host.reasons || []
+const missing = !host || typeof host !== 'object' || Array.isArray(host)
+if (missing || host.verdict === 'defer') {
+  const reasons = missing
+    ? ['resource gate returned nothing']
+    : Array.isArray(host.reasons)
+      ? host.reasons
+      : []
   log(`memory floor: waiting, nothing spawned (${reasons.join('; ')})`)
   return { mode, outcomes: [], waiting: { reason: reasons.join('; ') } }
 }

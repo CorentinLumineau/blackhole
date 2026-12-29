@@ -106,6 +106,18 @@ describe('gate 1, hold', () => {
       expect(await folded({ merge_after: [6, 7] }, { '6': entry({ pr: 60, folded_into: 70 }) })).toEqual(pass('hold'));
     });
 
+    test('a depends_on of that issue waits until it landed, unless it lands with this pull request', async () => {
+      expect(await folded({ depends_on: [9] }, { '9': entry({ pr: 90 }) })).toMatchObject({ answer: 'wait', code: 'order', reason: expect.stringContaining('#9') });
+      expect(await folded({ depends_on: [9] })).toMatchObject({ answer: 'wait', code: 'order' });
+      expect(await folded({ depends_on: [9], landed_deps: [9] })).toEqual(pass('hold'));
+      expect(await folded({ depends_on: [9] }, { '9': entry({ pr: 90, status: 'merged' }) })).toEqual(pass('hold'));
+      expect(await folded({ depends_on: [6, 7] }, { '6': entry({ pr: 60, folded_into: 70 }) })).toEqual(pass('hold'));
+    });
+
+    test('an issue named by both lists is named once', async () => {
+      expect(await folded({ merge_after: [9], depends_on: [9] })).toMatchObject({ reason: 'an issue folded into this pull request merges after #9' });
+    });
+
     test('a finished one, and one folded into another pull request, hold nothing', async () => {
       expect(await folded({ merge_hold: true, status: 'merged' })).toEqual(pass('hold'));
       expect(await folded({ merge_hold: true, folded_into: 80 })).toEqual(pass('hold'));
@@ -332,6 +344,22 @@ describe('gate 2, review', () => {
     expect(await review({ ledger: recheck(HEAD) })).toEqual(pass('review'));
     expect(await reviewed({ ...approved, head_sha: OLD_HEAD }, { ledger: recheck(OLD_HEAD), headGap: () => null })).toEqual(pass('review'));
   });
+
+  test.each(['retracted', 'wontfix', 'accepted', 'noted'])(
+    'a row closed with legacy author-ruling status %s waits until independently rechecked',
+    async (status) => {
+      expect(await review({ ledger: ledger(finding({ status })) })).toMatchObject({
+        answer: 'wait',
+        code: 'recheck-missing',
+        reason: expect.stringContaining('F-1'),
+      });
+      expect(
+        await review({
+          ledger: ledger(finding({ status, recheck: [{ head: HEAD, reviewer_agent: 'reviewer', verdict: 'fixed' }] })),
+        }),
+      ).toEqual(pass('review'));
+    },
+  );
 
   test.each<[string, LocalGateInput['ledger']]>([
     ['does not parse', () => JSON.parse('{ not json')],

@@ -9,6 +9,8 @@ import { resolveDocContract, type ArchiveRule } from './doc-contract.ts';
 import { ROOT_DOC_INDEX_PATH, rootIndexRowFor } from './doc-index-generate.ts';
 import {
   parseManifestFile,
+  refusedManifestEntries,
+  sourceEntryIndex,
   validateEntries,
   type Manifest,
   type ManifestEntry,
@@ -89,7 +91,8 @@ export type CarryEntryDecision =
  * Manifest shape guard (`implementer.md` § Carry Staged Artifacts, `blackhole-state.md` § Staging).
  * Declared directly here so living-doc citations to `carry-staged-artifacts.ts` `loadManifest` resolve.
  */
-export const loadManifest = (manifestPath: string): Manifest | null => parseManifestFile(manifestPath);
+export const loadManifest = (manifestPath: string, report?: (message: string) => void): Manifest | null =>
+  parseManifestFile(manifestPath, report);
 
 /**
  * `new_file` copy-mode decision. The rewrite cases are investigator `analyze`/`investigate`/
@@ -241,13 +244,17 @@ export const carryManifest = (
   };
 
   const entries = manifest.entries ?? [];
-  const { valid, skipped } = validateEntries(entries);
+  const { valid, skipped: validatedSkipped } = validateEntries(entries);
+  const skipped: SkippedEntry[] = [
+    ...refusedManifestEntries(manifest),
+    ...validatedSkipped.map((s) => ({ ...s, index: sourceEntryIndex(manifest, s.index) })),
+  ];
   const preservedEntries: PreservedEntry[] = [];
   const planned: PlannedCarryEntry[] = [];
   const pendingContent = new Map<string, string>();
 
   for (const entry of valid) {
-    const index = entries.indexOf(entry);
+    const index = sourceEntryIndex(manifest, entries.indexOf(entry));
     const decision = planCarryEntry(index, entry, ctx, pendingContent);
     if (decision.kind === 'skip') {
       skipped.push({ index, reason: decision.reason });
@@ -261,6 +268,7 @@ export const carryManifest = (
 
   const { carriedPaths, skippedEntries: writeSkipped } = executeCarryPlan(planned, pendingContent, ctx);
   skipped.push(...writeSkipped);
+  skipped.sort((a, b) => a.index - b.index);
 
   return { carriedPaths, skippedEntries: skipped, preservedEntries };
 };

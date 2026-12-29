@@ -461,13 +461,15 @@ export async function runForgeSync(
   const accepted = await readAcceptances(adapter, acceptancesToRead(first.queue, issues, scope, trusted, BLOCKED_RECHECK_COMMENT_CAP));
   const openPrs = await readOpenPrs(adapter, first.queue, now, lane);
   // When the all-PR window hit its limit, an older open agent PR can sit outside it; read the open list so `open_agent_prs`
-  // matches `claim.ts` (`COUNT_LIMIT`). Reuse `openPrs` when a drain already read it; fall back to `prs` on failure.
+  // matches `claim.ts` (`COUNT_LIMIT`). Reuse `openPrs` when a drain already read it.
   let openPrsForCap: ForgePr[] | undefined = openPrs ?? undefined;
+  let openPrsUnread = false;
   if (openPrsForCap === undefined && prs.length >= MERGED_PR_LIMIT) {
     try {
       openPrsForCap = await adapter.prList({ state: 'open', limit: COUNT_LIMIT });
     } catch (error) {
-      console.error(`forge-sync: open pull requests beyond the ${MERGED_PR_LIMIT}-PR window not read, so open_agent_prs uses the window alone: ${oneLine(error instanceof Error ? error.message : String(error))}`);
+      openPrsUnread = true;
+      console.error(`forge-sync: open pull requests beyond the ${MERGED_PR_LIMIT}-PR window not read, so open_agent_prs keeps the older ones of the last sync: ${oneLine(error instanceof Error ? error.message : String(error))}`);
     }
   }
   const signs = opts.signs ?? { activityAt: worktreeActivity(path.dirname(path.resolve(campaignDir)), defaultGit), ownerGone: ownerGoneForCampaign(campaignDir) };
@@ -477,7 +479,7 @@ export async function runForgeSync(
   let landedDeps: ReadonlySet<number> | undefined;
   const sync = (queue: QueueJson | null, verdictReads?: SyncInput['verdictReads']): ForgeSyncResult => {
     const loops = campaignLoops(campaignDir, queue ?? {});
-    const read = syncQueue({ queue, loops, issues, prs, ...(openPrsForCap ? { openPrs: openPrsForCap } : {}), scope, config, now, lane, claimLeaseHours: laneConfig.leaseHours, landings, closeIfUnlisted: gone, localBranches, blockedRecheck, claims, verdictReads, promotedReviews, landedDeps, prsNumberedApart: prsNumberedApart(adapter), accepted, noAcceptance: !adapter.textTimes, ...peers });
+    const read = syncQueue({ queue, loops, issues, prs, ...(openPrsForCap ? { openPrs: openPrsForCap } : {}), openPrsUnread, scope, config, now, lane, claimLeaseHours: laneConfig.leaseHours, landings, closeIfUnlisted: gone, localBranches, blockedRecheck, claims, verdictReads, promotedReviews, landedDeps, prsNumberedApart: prsNumberedApart(adapter), accepted, noAcceptance: !adapter.textTimes, ...peers });
     const { issues: repaired, orphans, unproven } = repairOrphans(read.queue.issues, { now, prUpdatedAt: (pr) => updatedAt.get(pr), heldElsewhere: (n) => me.shared === true && (claims === null || claims?.held[n] !== undefined), ...signs });
     const synced: ForgeSyncResult & SyncResult = { ...read, queue: { ...read.queue, issues: repaired }, ...(orphans.length ? { orphans } : {}), ...(unproven.length ? { unproven } : {}) };
     if (!synced.queue.initiatives) return synced;

@@ -75,7 +75,8 @@ function main(): void {
 
   let manifest: ReturnType<typeof loadManifest>;
   try {
-    manifest = loadManifest(manifestPath);
+    // Non-object entries dropped at load time flow into `outcome.skippedEntries` and are reported below.
+    manifest = loadManifest(manifestPath, () => {});
   } catch (error) {
     const message = error instanceof Error ? error.message : String(error);
     console.error(`carry-staged-artifacts: ${message}`);

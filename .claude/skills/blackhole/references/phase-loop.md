@@ -195,7 +195,7 @@ Then run `bun run scripts/native-stack.ts guard --action merge --pr <n> --repo-s
    is not `true`. Exit `1` **blocks merge and issue closure**: do not call `gh pr merge` or close
    the issue; route back to the worker to carry each missing `target_path` named in stderr via
    `scripts/carry-staged-artifacts.ts`. An issue closed without a PR has nothing to carry them: run
-   `bun run --cwd "$BLACKHOLE_PLUGIN_ROOT" scripts/stage-manifest.ts waive --manifest <abs .blackhole>/staged/N/manifest.json --issue N --reason 'closed without a pull request'`.
+   `bun run --cwd "$BLACKHOLE_PLUGIN_ROOT" "${BLACKHOLE_PLUGIN_ROOT:-${CLAUDE_PLUGIN_ROOT:?blackhole plugin root unset, see blackhole#1269}}"/scripts/stage-manifest.ts waive --manifest <abs .blackhole>/staged/N/manifest.json --issue N --reason 'closed without a pull request'`.
    `carried_out_of_date` does not block: the plan was staged again after the carry, and stderr says how to carry it again. When `--package-root` is omitted, verified monorepo workspace package roots (`apps/*`,
    `services/*`, `packages/*`) are inferred per entry.
 2.7. **CI on the head to merge**: skip the second wait if `headRefOid` still is the SHA step 2 saw green, else repeat it until stable across a green run.
@@ -329,7 +329,7 @@ For issue N, PR P:
 - `fixed-in-pr` → `resolved`, `resolved_at` set
 - `open` BLOCK on merged files → file new issue or `resolved` if obsolete
 - `deferred` → keep until deferred issue merges
-- **Parked findings** (any issue, once per turn that merged something): forge sync settles what its rule can and parks the rest as `manual-triage`. Take the next five with `bun run --cwd "$BLACKHOLE_PLUGIN_ROOT" scripts/triage-deferred-findings.ts --manual-batch 5 --ledger <abs repo-root>/.blackhole/findings-ledger.json` (`BLOCK` first, then oldest), read each row's `file` at `origin/<target_branch>`, and give every row an end state. A `file` that is missing there may only have moved: search for the code the `summary` describes. When `file` is no path (`pr:1360`, a CI head, a plan), start from the `summary` and the row's `issue_ref` and `pr_ref`:
+- **Parked findings** (any issue, once per turn that merged something): forge sync settles what its rule can and parks the rest as `manual-triage`. Take the next five with `bun run --cwd "$BLACKHOLE_PLUGIN_ROOT" "${BLACKHOLE_PLUGIN_ROOT:-${CLAUDE_PLUGIN_ROOT:?blackhole plugin root unset, see blackhole#1269}}"/scripts/triage-deferred-findings.ts --manual-batch 5 --ledger <abs repo-root>/.blackhole/findings-ledger.json` (`BLOCK` first, then oldest), read each row's `file` at `origin/<target_branch>`, and give every row an end state. A `file` that is missing there may only have moved: search for the code the `summary` describes. When `file` is no path (`pr:1360`, a CI head, a plan), start from the `summary` and the row's `issue_ref` and `pr_ref`:
   - defect gone, or the search finds the code nowhere → `resolved`, `resolved_at` set
   - never a defect, or wanted → `wrong` or `intentional` with a `reason`
   - still there, and either a `BLOCK` row (always filed) or one that clears the filing gate (`V-PARETO-03`, or the bug-severity floor) → file an issue (`hunt/filing.md` § Withheld findings applies to a security row), or keep its `deferred_to_issue` when that issue is open again; then `deferred` with that `deferred_to_issue`; remove `reconciled_at` and `reconciliation_rule`
@@ -375,9 +375,9 @@ file or schedule discoveries until incident mode exits.
      - The next auto-sync step reconciles the new issue into `queue.json` as a new campaign backlog item.
   3. If $\text{Priority} < 30$:
      - Leave the findings ledger row `status: open` (low-value, below the floor). Do not file a GitHub issue to keep the backlog clean and noise-free.
-- **Recurring lesson** (independent of the score above): when a finding repeats a lesson already in the ledger, tag both rows with one kebab-case name, then promote: `bun run --cwd "$BLACKHOLE_PLUGIN_ROOT" scripts/triage-deferred-findings.ts --tag-pattern <slug> --ids <id>,<id> --ledger <abs repo-root>/.blackhole/findings-ledger.json`, then `bun run --cwd "$BLACKHOLE_PLUGIN_ROOT" scripts/triage-deferred-findings.ts --promote --ledger <abs repo-root>/.blackhole/findings-ledger.json`. Promotion files one `[Kaizen] promote: <pattern>` issue for two distinct findings with the same V-code and pattern, and nothing for a pattern that already has one; when it prints a milestone to set, set it.
-- **Expired exceptions** (ADR-141): once per turn run `bun run --cwd "$BLACKHOLE_PLUGIN_ROOT" scripts/lib/exceptions.ts --file-expired --campaign-dir <abs repo-root>/.blackhole`. It files one issue for each list of exceptions whose end date has passed, and does nothing in a repository without a register. Never write an `approved-by` yourself: a person approves.
-- **Agent wait** (ADR-143): once per turn, after the forge sync, run `bun run --cwd "$BLACKHOLE_PLUGIN_ROOT" scripts/lib/agent-wait-regression.ts --campaign-dir <abs repo-root>/.blackhole`. It files one P1 issue when the median CI wait rose past the limit of `agent_wait` (`config-template.md`), and says so when there is too little to compare. When it prints a milestone to set, set it; repeat a line it prints on stderr in the turn's status line.
+- **Recurring lesson** (independent of the score above): when a finding repeats a lesson already in the ledger, tag both rows with one kebab-case name, then promote: `bun run --cwd "$BLACKHOLE_PLUGIN_ROOT" "${BLACKHOLE_PLUGIN_ROOT:-${CLAUDE_PLUGIN_ROOT:?blackhole plugin root unset, see blackhole#1269}}"/scripts/triage-deferred-findings.ts --tag-pattern <slug> --ids <id>,<id> --ledger <abs repo-root>/.blackhole/findings-ledger.json`, then `bun run --cwd "$BLACKHOLE_PLUGIN_ROOT" "${BLACKHOLE_PLUGIN_ROOT:-${CLAUDE_PLUGIN_ROOT:?blackhole plugin root unset, see blackhole#1269}}"/scripts/triage-deferred-findings.ts --promote --ledger <abs repo-root>/.blackhole/findings-ledger.json`. Promotion files one `[Kaizen] promote: <pattern>` issue for two distinct findings with the same V-code and pattern, and nothing for a pattern that already has one; when it prints a milestone to set, set it.
+- **Expired exceptions** (ADR-141): once per turn run `bun run --cwd "$BLACKHOLE_PLUGIN_ROOT" "${BLACKHOLE_PLUGIN_ROOT:-${CLAUDE_PLUGIN_ROOT:?blackhole plugin root unset, see blackhole#1269}}"/scripts/lib/exceptions.ts --file-expired --campaign-dir <abs repo-root>/.blackhole`. It files one issue for each list of exceptions whose end date has passed, and does nothing in a repository without a register. Never write an `approved-by` yourself: a person approves.
+- **Agent wait** (ADR-143): once per turn, after the forge sync, run `bun run --cwd "$BLACKHOLE_PLUGIN_ROOT" "${BLACKHOLE_PLUGIN_ROOT:-${CLAUDE_PLUGIN_ROOT:?blackhole plugin root unset, see blackhole#1269}}"/scripts/lib/agent-wait-regression.ts --campaign-dir <abs repo-root>/.blackhole`. It files one P1 issue when the median CI wait rose past the limit of `agent_wait` (`config-template.md`), and says so when there is too little to compare. When it prints a milestone to set, set it; repeat a line it prints on stderr in the turn's status line.
 - **Docs-lifecycle archival sweep** (gated only on `docs_governance.enabled` resolving `true` and an existing `documentation/` directory — kaizen plays no part): run `bun run scripts/doc-curate.ts --repo-root <abs repo root> --check`. Repeat a stderr line it prints in the turn's status line: a path it could not read keeps documents out of the archive. When it exits 1 (`N = archivable.length`):
   - If an open issue's title starts with `docs-lifecycle: archive`, update its body in place with the current `archivable` paths instead of opening a second issue.
   - Otherwise, write one findings-ledger row and file one batched issue titled `docs-lifecycle: archive N deprecated docs past the deprecation window` through the filing commands above using `pareto_line=$(bun scripts/pareto-file.ts line --gain 5 --effort 4) || exit 1` and `pareto_label=$(bun scripts/pareto-file.ts label --gain 5 --effort 4) || exit 1` (Priority 35).
@@ -485,7 +485,7 @@ with no hunter spawned and `hunt_state` untouched, and report the error it print
 
 ### 5-step wave protocol
 
-1. **Spawn.** Run `bun run --cwd "$BLACKHOLE_PLUGIN_ROOT" scripts/hunt-wave.ts --campaign-dir <abs repo-root>/.blackhole --kind <kind>`:
+1. **Spawn.** Run `bun run --cwd "$BLACKHOLE_PLUGIN_ROOT" "${BLACKHOLE_PLUGIN_ROOT:-${CLAUDE_PLUGIN_ROOT:?blackhole plugin root unset, see blackhole#1269}}"/scripts/hunt-wave.ts --campaign-dir <abs repo-root>/.blackhole --kind <kind>`:
    it prints the number of this wave (`wave`), above every earlier wave and note of the kind, and the `waves_at_reset` for
    step 5. On a non-zero exit skip this turn's hunt wave like the broken-journal no-op. Spawn `hunter` with that number,
    the round-robin-selected `kind` and its territory directive
@@ -496,7 +496,7 @@ with no hunter spawned and `hunt_state` untouched, and report the error it print
    row or an already-open `[Kaizen]` issue for the same `file:line` is dropped before gating,
    never re-filed. An issue that waits for acceptance is no match (`trusted-authors.md`). Then set apart what was chosen on purpose (ADR-142): save the `CONFIRMED` findings that are left as
    `{"findings": [...]}` and run
-   `bun run --cwd "$BLACKHOLE_PLUGIN_ROOT" scripts/lib/deviations.ts --repo-root <abs repo-root> --findings <abs file>`.
+   `bun run --cwd "$BLACKHOLE_PLUGIN_ROOT" "${BLACKHOLE_PLUGIN_ROOT:-${CLAUDE_PLUGIN_ROOT:?blackhole plugin root unset, see blackhole#1269}}"/scripts/lib/deviations.ts --repo-root <abs repo-root> --findings <abs file>`.
    Each finding it prints is covered by the deviation journal: write its ledger row with `status: intentional` and the
    printed `reason`, and never file it. The journal was readable before step 1, so on a non-zero exit correct the findings
    file and run it again.
@@ -539,7 +539,7 @@ with no hunter spawned and `hunt_state` untouched, and report the error it print
    above-floor findings stay `status: open` in the ledger — never dropped, never
    silently moved to a terminal status — to be filed in a future wave once the cap resets.
 5. **Keep the report, then watermark.** When the wave filed at least one issue and `docs_governance.enabled`
-   resolves `true`, run `bun run --cwd "$BLACKHOLE_PLUGIN_ROOT" scripts/stage-document.ts hunt-report --issue <first filed issue> --kind <kind> --wave <n> --campaign-dir <abs repo-root>/.blackhole`:
+   resolves `true`, run `bun run --cwd "$BLACKHOLE_PLUGIN_ROOT" "${BLACKHOLE_PLUGIN_ROOT:-${CLAUDE_PLUGIN_ROOT:?blackhole plugin root unset, see blackhole#1269}}"/scripts/stage-document.ts hunt-report --issue <first filed issue> --kind <kind> --wave <n> --campaign-dir <abs repo-root>/.blackhole`:
    that issue's pull request carries the report into `documentation/audits/`. A wave that filed nothing keeps its
    findings in the ledger only. Then update `hunt_state.kinds.<kind>` atomically in the same write: merge this
    wave's `territory.bands_scanned` into `bands_done`, set `waves` to `wave` and `waves_at_reset` as step 1 printed them, set

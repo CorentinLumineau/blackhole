@@ -1,8 +1,8 @@
-import { describe, expect, test } from 'bun:test';
+import { describe, expect, spyOn, test } from 'bun:test';
 import * as fs from 'fs';
 import * as path from 'path';
 import { withTempDir } from './test-fixtures.ts';
-import { parseManifestFile, validateEntries } from './carry-manifest.ts';
+import { parseManifestFile, refusedManifestEntries, sourceEntryIndex, validateEntries } from './carry-manifest.ts';
 import * as carryStagedArtifacts from './carry-staged-artifacts.ts';
 
 describe('carry-manifest re-export & delegation parity from carry-staged-artifacts', () => {
@@ -49,6 +49,54 @@ describe('parseManifestFile (direct import)', () => {
       const noEntries = path.join(dir, 'no-entries.json');
       fs.writeFileSync(noEntries, JSON.stringify({ issue: 1, updated_at: 'x' }));
       expect(() => parseManifestFile(noEntries)).toThrow(/got an object with no entries array/);
+    });
+  });
+
+  test('drops non-plain-object entries naming each refused index while keeping valid entries', () => {
+    withTempDir('carry-manifest-non-object-entries', (dir) => {
+      const validEntry = {
+        route: 'plan',
+        sub_mode: null,
+        produced_by: 'planner',
+        declared_at: '2026-12-25T00:00:00.000Z',
+        staged_path: '.blackhole/staged/1/plan.md',
+        target_path: 'documentation/plans/plan.md',
+        target_kind: 'new_file',
+      };
+      const manifestPath = path.join(dir, 'manifest.json');
+      fs.writeFileSync(
+        manifestPath,
+        JSON.stringify({
+          issue: 1,
+          updated_at: '2026-12-25T00:00:00.000Z',
+          entries: [null, 'bad', 42, true, [], validEntry],
+        }),
+      );
+      const messages: string[] = [];
+      const err = spyOn(console, 'error').mockImplementation((msg: unknown) => {
+        messages.push(String(msg));
+      });
+      try {
+        const loaded = carryStagedArtifacts.loadManifest(manifestPath)!;
+        expect(loaded).toEqual({ issue: 1, updated_at: '2026-12-25T00:00:00.000Z', entries: [validEntry] });
+        expect(messages).toEqual([
+          `${manifestPath}: refused entries[0]: expected a plain object, got null`,
+          `${manifestPath}: refused entries[1]: expected a plain object, got string`,
+          `${manifestPath}: refused entries[2]: expected a plain object, got number`,
+          `${manifestPath}: refused entries[3]: expected a plain object, got boolean`,
+          `${manifestPath}: refused entries[4]: expected a plain object, got an array`,
+        ]);
+        expect(refusedManifestEntries(loaded)).toEqual([
+          { index: 0, reason: 'expected a plain object, got null' },
+          { index: 1, reason: 'expected a plain object, got string' },
+          { index: 2, reason: 'expected a plain object, got number' },
+          { index: 3, reason: 'expected a plain object, got boolean' },
+          { index: 4, reason: 'expected a plain object, got an array' },
+        ]);
+        expect(sourceEntryIndex(loaded, 0)).toBe(5);
+      } finally {
+        err.mockRestore();
+      }
     });
   });
 });

@@ -69,15 +69,21 @@ export const copyRuntimeScripts = (
   }
 };
 
-/** Rewrites script invocations (and bundled template paths when `templateRootPrefix` is set) in every `.md`, `.mdc`, and `.yaml` file under `dir`. */
-export const rewriteDirScriptInvocations = (dir: string, shellExpr: string, templateRootPrefix?: string): void => {
+/** Applies `rewrite` to every `.md`, `.mdc`, and `.yaml` file under `dir`. */
+export const rewriteDir = (dir: string, rewrite: (content: string) => string): void => {
   for (const file of rewritableFiles(dir)) {
     const before = fs.readFileSync(file, 'utf-8');
-    const rewritten = rewriteScriptInvocationsWithExpr(before, shellExpr);
-    const after = templateRootPrefix ? rewriteBundledTemplatePaths(rewritten, templateRootPrefix) : rewritten;
+    const after = rewrite(before);
     if (after !== before) fs.writeFileSync(file, after, 'utf-8');
   }
 };
+
+/** Rewrites script invocations (and bundled template paths when `templateRootPrefix` is set) in every `.md`, `.mdc`, and `.yaml` file under `dir`. */
+export const rewriteDirScriptInvocations = (dir: string, shellExpr: string, templateRootPrefix?: string): void =>
+  rewriteDir(dir, (content) => {
+    const rewritten = rewriteScriptInvocationsWithExpr(content, shellExpr);
+    return templateRootPrefix ? rewriteBundledTemplatePaths(rewritten, templateRootPrefix) : rewritten;
+  });
 
 /** Inserts a plugin-root resolution note after the opening runbook line in `skillPath` (idempotent). */
 export const injectSkillRootNote = (skillPath: string, note: string): void => {

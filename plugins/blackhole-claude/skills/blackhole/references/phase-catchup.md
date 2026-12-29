@@ -85,7 +85,9 @@ stored, so an interactive `/blackhole catchup` the owner types still asks. The r
 keep-awake while a worker is in flight or a wake is armed, and re-arms its own wake-ups
 (`keep-awake.md`). Copy the task per account and set `catchup.lane` in that account's config.
 A task written before the sleep-mode retirement still says "turn sleep mode on": replace it with
-the prompt above (the old first sentence now fails with a line naming `--unattended`).
+the prompt above (the old first sentence now fails with a line naming `--unattended`). A task that runs Blackhole on its own repository with a checkout's scripts sets `BLACKHOLE_PLUGIN_ROOT` to
+the absolute path of that checkout in the environment that starts Claude Code, for every start and resume. The checkout is one
+no worker writes to, never a review worktree or a branch of an outside author.
 
 ## Adopting another lane's PR
 

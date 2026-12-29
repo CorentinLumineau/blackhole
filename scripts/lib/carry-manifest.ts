@@ -40,14 +40,53 @@ const REQUIRED_FIELDS = [
   'target_kind',
 ] as const;
 
+const describeEntryShape = (value: unknown): string =>
+  value === null ? 'null' : Array.isArray(value) ? 'an array' : typeof value;
+
+type ManifestMeta = {
+  refused: SkippedEntry[];
+  rawEntries: unknown[];
+  /** Original JSON array index of each kept entry in `manifest.entries`. */
+  sourceIndices: number[];
+};
+
+const manifestMeta = new WeakMap<Manifest, ManifestMeta>();
+
+/** Non-plain-object entries dropped by `parseManifestFile` when loading `manifest`, with their original indices. */
+export const refusedManifestEntries = (manifest: Manifest): SkippedEntry[] => [
+  ...(manifestMeta.get(manifest)?.refused ?? []),
+];
+
+/** Original JSON array index of `manifest.entries[pos]`, or `pos` when the manifest was built in memory. */
+export const sourceEntryIndex = (manifest: Manifest, pos: number): number =>
+  manifestMeta.get(manifest)?.sourceIndices[pos] ?? pos;
+
+/**
+ * `entries` as a writer must persist them: every value refused when `manifest` was loaded goes back
+ * at its original index. Without this a write deletes the refused declaration, and the pre-merge
+ * staged gate, which blocks on it, turns green for a document that was never carried.
+ */
+export const withRefusedEntries = (manifest: Manifest, entries: ManifestEntry[]): unknown[] => {
+  const meta = manifestMeta.get(manifest);
+  const persisted: unknown[] = [...entries];
+  meta?.refused.forEach(({ index }) => persisted.splice(index, 0, meta.rawEntries[index]));
+  return persisted;
+};
+
 /**
  * Manifest shape guard (`implementer.md` § Carry Staged Artifacts, Defensive shape guard). An
  * absent manifest is a distinct, non-error no-op ("nothing was staged for this issue") —
  * `readJsonFile` covers the zero-byte/unparseable case once existence is confirmed, closing the
  * `jq empty` pitfall documented at `blackhole-state.md` § Write protocol (never conflate the two
  * — a failed staging write must not be silently read as "nothing staged").
+ *
+ * Entries that are not plain objects (`null`, primitives, arrays) are dropped here once with a
+ * message naming the refused index so every reader can iterate `manifest.entries` safely.
  */
-export const parseManifestFile = (manifestPath: string): Manifest | null => {
+export const parseManifestFile = (
+  manifestPath: string,
+  report: (message: string) => void = (message) => console.error(message),
+): Manifest | null => {
   if (!fs.existsSync(manifestPath)) return null;
   let parsed: unknown;
   try {
@@ -63,7 +102,23 @@ export const parseManifestFile = (manifestPath: string): Manifest | null => {
         `(blackhole-state.md § Staging), got ${shape === 'object' ? 'an object with no entries array' : shape}`,
     );
   }
-  return parsed as Manifest;
+  const rawEntries = (parsed as { entries: unknown[] }).entries;
+  const entries: ManifestEntry[] = [];
+  const refused: SkippedEntry[] = [];
+  const sourceIndices: number[] = [];
+  rawEntries.forEach((raw, index) => {
+    if (isObject(raw)) {
+      entries.push(raw as ManifestEntry);
+      sourceIndices.push(index);
+    } else {
+      const reason = `expected a plain object, got ${describeEntryShape(raw)}`;
+      refused.push({ index, reason });
+      report(`${manifestPath}: refused entries[${index}]: ${reason}`);
+    }
+  });
+  const manifest: Manifest = { ...(parsed as Manifest), entries };
+  if (refused.length > 0) manifestMeta.set(manifest, { refused, rawEntries, sourceIndices });
+  return manifest;
 };
 
 /**

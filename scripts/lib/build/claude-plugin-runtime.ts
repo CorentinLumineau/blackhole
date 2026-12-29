@@ -3,7 +3,7 @@ import * as path from 'path';
 import { walkFilesAbs } from '../fs.ts';
 import { root, srcDir, CLAUDE_DISTRIBUTION_AGENT_DIR, CLAUDE_PLUGIN_ROOT_TOKEN } from './paths.ts';
 import { copyWorkflows } from './trees.ts';
-import { INVOCATION_RE, SHELL_INVOCATION_RE } from '../script-invocations.ts';
+import { CWD_FLAG, INVOCATION_RE, SHELL_INVOCATION_RE } from '../script-invocations.ts';
 import {
   finalizePluginRuntimeBundle,
   listRuntimeScriptEntrypoints,
@@ -43,19 +43,18 @@ export const PLUGIN_ROOT_SHELL_EXPR = `"\${BLACKHOLE_PLUGIN_ROOT:-\${CLAUDE_PLUG
  * POSIX: the bash-only quoting directive of printf aborts after the prefix, leaving an empty export
  * that `exit 0` hides. The value is single-quoted with the `'\''` escape so spaces, quotes, `$` and
  * backticks stay inert when bash sources the env file, and the leading newline terminates any
- * newline-less prefix an older version left behind. Silent when the user already pinned the
- * variable; also prepends `${BUN_INSTALL:-~/.bun}/bin` to PATH when bun lives there but is not on PATH (unattended shells); warns on stderr when it cannot export; says on stdout, which Claude Code adds to the session context, that bun is missing; always exits 0 so it never blocks a session. */
+ * newline-less prefix an older version left behind. A root the user pinned before the start is written
+ * too: every Bash call sources the env file first, so an export left by an earlier start of the same
+ * session would win over the pin. Silent when it exports; also prepends `${BUN_INSTALL:-~/.bun}/bin` to PATH when bun lives there but is not on PATH (unattended shells); warns on stderr when it cannot export; says on stdout, which Claude Code adds to the session context, that bun is missing; always exits 0 so it never blocks a session. */
 export const SESSION_START_EXPORT_COMMAND =
   'command -v bun >/dev/null 2>&1 || [ -x "${BUN_INSTALL:-$HOME/.bun}/bin/bun" ] || echo "blackhole: bun not found, so no blackhole script can run; install it from https://bun.sh"; ' +
   'if [ -n "$CLAUDE_ENV_FILE" ] && [ -x "${BUN_INSTALL:-$HOME/.bun}/bin/bun" ] && ! command -v bun >/dev/null 2>&1; then ' +
   'printf "\\nexport PATH=\\"\\${BUN_INSTALL:-\\$HOME/.bun}/bin:\\$PATH\\"\\n" >> "$CLAUDE_ENV_FILE"; fi; ' +
-  'if [ -z "$BLACKHOLE_PLUGIN_ROOT" ]; then ' +
-  'r=; if [ -n "$CLAUDE_ENV_FILE" ] && [ -n "$CLAUDE_PLUGIN_ROOT" ]; then ' +
-  'r=$(printf %s "$CLAUDE_PLUGIN_ROOT" | sed "s/\'/\'\\\\\\\\\'\'/g"); fi; ' +
-  'if [ -n "$r" ]; then printf "\\nexport BLACKHOLE_PLUGIN_ROOT=\'%s\'\\n" "$r" >> "$CLAUDE_ENV_FILE"; ' +
-  'else echo "blackhole: cannot export BLACKHOLE_PLUGIN_ROOT (CLAUDE_ENV_FILE or CLAUDE_PLUGIN_ROOT unset); scripts will not resolve" >&2; fi; ' +
-  'fi; ' +
   'pr="${BLACKHOLE_PLUGIN_ROOT:-$CLAUDE_PLUGIN_ROOT}"; ' +
+  'r=; if [ -n "$CLAUDE_ENV_FILE" ] && [ -n "$pr" ]; then ' +
+  'r=$(printf %s "$pr" | sed "s/\'/\'\\\\\\\\\'\'/g"); fi; ' +
+  'if [ -n "$r" ]; then printf "\\nexport BLACKHOLE_PLUGIN_ROOT=\'%s\'\\n" "$r" >> "$CLAUDE_ENV_FILE"; ' +
+  'elif [ -z "$BLACKHOLE_PLUGIN_ROOT" ]; then echo "blackhole: cannot export BLACKHOLE_PLUGIN_ROOT (CLAUDE_ENV_FILE or CLAUDE_PLUGIN_ROOT unset); scripts will not resolve" >&2; fi; ' +
   'if [ -n "$pr" ] && [ -f "$pr/scripts/peer-campaigns.ts" ]; then ' +
   'b=$(command -v bun 2>/dev/null || printf %s "${BUN_INSTALL:-$HOME/.bun}/bin/bun"); ' +
   'c=$(git rev-parse --git-common-dir 2>/dev/null || true); ' +
@@ -74,6 +73,14 @@ export const PLUGIN_ROOT_NOTE =
 /** Points every `bun [run [--cwd <dir>]] scripts/…` and `bash scripts/….sh` invocation at the plugin root. */
 export const rewriteScriptInvocations = (content: string): string =>
   rewriteScriptInvocationsWithExpr(content, PLUGIN_ROOT_SHELL_EXPR);
+
+const ROOT_PINNED_RE = new RegExp(String.raw`(\bbun\s+run\s+${CWD_FLAG}"\$BLACKHOLE_PLUGIN_ROOT"\s+)(scripts\/[\w./-]+\.ts)`, 'g');
+
+/** Writes the plugin root into the script path of the calls that run in it, in the checkout's own `.claude` playbooks: Bun
+ * names the path as written, so a root that lacks the script shows up in the error. A bare `bun run scripts/…` call keeps
+ * running the working directory's script. `--cwd` stays, because without it Bun runs a `bunfig.toml` preload of the working directory. */
+export const rewriteRootPinnedInvocations = (content: string): string =>
+  content.replace(ROOT_PINNED_RE, (_m, call: string, script: string) => `${call}${PLUGIN_ROOT_SHELL_EXPR}/${script}`);
 
 /** Compiled markdown lines that still run a repo-relative `scripts/…` path after the rewrite,
  * which a plugin-only install cannot resolve. */
