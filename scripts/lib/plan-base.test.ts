@@ -62,12 +62,15 @@ describe('parsePlanBaseCommit', () => {
   test('extracts unquoted and quoted plan_base_commit SHAs from frontmatter', () => {
     expect(parsePlanBaseCommit('---\nissue: #1\nplan_base_commit: abc1234\n---\n# Plan\n')).toBe('abc1234');
     expect(parsePlanBaseCommit('---\nplan_base_commit: "deadbeef0123"\n---\n')).toBe('deadbeef0123');
+    expect(parsePlanBaseCommit('---\nplan_base_commit: abc1234 # origin/main\n---\n')).toBe('abc1234');
   });
 
-  test('returns null for absent, empty, null, or template placeholder values', () => {
+  test('returns null for absent, empty, null, lone YAML comment, or template placeholder values', () => {
     expect(parsePlanBaseCommit('# No frontmatter\n')).toBeNull();
     expect(parsePlanBaseCommit('---\nissue: #1\n---\n')).toBeNull();
     expect(parsePlanBaseCommit('---\nplan_base_commit: null\n---\n')).toBeNull();
+    expect(parsePlanBaseCommit('---\nplan_base_commit: # stamped by planner\n---\n')).toBeNull();
+    expect(parsePlanBaseCommit('---\nplan_base_commit: #TODO\n---\n')).toBeNull();
     expect(parsePlanBaseCommit('---\nplan_base_commit: <SHA of origin/<target_branch>>\n---\n')).toBeNull();
   });
 });
@@ -228,6 +231,23 @@ describe('checkCampaignPlanBase', () => {
         `---\nissue: #42\nplan_base_commit: ${checkpointSha}\ntrack: design\n---\n# Design\n`,
       );
       expect(checkCampaignPlanBase(campaignDir, 42).ok).toBe(false);
+    });
+  });
+
+  test('skips as absent when plan_base_commit is a lone YAML comment', () => {
+    withOriginAndCheckpointBranch(({ repo }) => {
+      const campaignDir = path.join(repo, '.blackhole');
+      fs.mkdirSync(path.join(campaignDir, 'plans'), { recursive: true });
+      fs.writeFileSync(path.join(campaignDir, 'config.json'), JSON.stringify({ target_branch: 'main' }));
+      fs.writeFileSync(
+        path.join(campaignDir, 'plans', 'issue-99.md'),
+        '---\nissue: #99\nplan_base_commit: # pending\n---\n# Plan\n',
+      );
+      expect(checkCampaignPlanBase(campaignDir, 99)).toEqual({
+        ok: true,
+        skipped: true,
+        reason: 'plan_base_commit absent',
+      });
     });
   });
 });
