@@ -19,7 +19,7 @@ export type ColumnScore = Record<string, number>;
  *  comparable across all three scorers). */
 export type ColumnWeights = Record<string, number>;
 
-export const REFACTORING_IMPACT_CLASSIFICATIONS = [
+const REFACTORING_IMPACT_CLASSIFICATIONS = [
   'BREAKING',
   'DEPRECATION',
   'TRANSPARENT',
