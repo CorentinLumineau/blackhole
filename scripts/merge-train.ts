@@ -109,6 +109,14 @@ const reconcile = (entry: TrainPr, repo: string, deps: StepDeps, nowIso: string)
   if (landing === null) return entry;
   if (landing.state === 'merged') return markMerged(entry, landing.mergedAt ?? nowIso);
   if (landing.state === 'closed-unmerged') return { ...entry, status: 'dropped', merging_head: null, last_reason: 'closed without merge' };
+  if (landing.state === 'folded-into') {
+    return {
+      ...entry,
+      status: 'dropped',
+      merging_head: null,
+      last_reason: landing.foldedIntoPr ? `folded into #${landing.foldedIntoPr}` : 'folded into another PR',
+    };
+  }
   return entry.status === 'merging' ? applyUnconfirmedAttempt(entry, nowIso) : entry;
 };
 
