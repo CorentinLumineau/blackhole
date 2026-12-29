@@ -145,8 +145,8 @@ type Closer = '"' | '\\"' | ')' | '`';
 /** What stands before the value of a JSON or YAML string, and what follows it. */
 const DATA_KEY = /(?:"\s*:\s*|[[,]\s*|^\s*(?:- )?[\w-]+:\s+)$/;
 const DATA_END = /^\s*(?:[,}\]:]|#|$)/;
-/** What stands between two strings of a list or an object written without spaces. */
-const NEXT_STRING = /^[}\]]*[,:][[{]*\\?['"]/;
+/** What stands right after a quoted text that is an item of a list, or part of a sentence. After any other mark the shell word goes on. */
+const QUOTED_TEXT_ENDS = /^(?:[\]},\u0080-\uffff]|:[[{]*\\?['"]|\\n|\.\w+\(|[^a-zA-Z0-9\s'"$`\\]+(?:[\s;|&<>()]|$))/;
 const MAX_DEPTH = 50;
 /** Bounds the time on a line of marks that never close. No call is read from a line that needs more. */
 const MAX_STEPS = 2_000_000;
@@ -318,6 +318,21 @@ const readCommands = (layer: Layer, line: Line, depth = 0): Command[] => {
     add({ text: '_', at: [at[i]!] });
     return end + 1;
   };
+  /**
+   * Whether a `$(` between the two places never closes: the command in it goes on in the next line, and the quote around it too.
+   * Asked only where the quote that seems to end the text stands as one that opens a text in that command.
+   */
+  const staysOpen = (from: number, to: number): boolean => {
+    for (let i = from; i < to; i += 1) {
+      if (text[i] === '\\') i += 1;
+      else if (text.startsWith('$(', i)) {
+        const end = find(')', i + 2);
+        if (end < 0) return true;
+        i = end;
+      }
+    }
+    return false;
+  };
   const doubleQuoted = (from: number, to: number): void => {
     for (let i = from; i < to; ) {
       const after = substitution(i);
@@ -345,7 +360,8 @@ const readCommands = (layer: Layer, line: Line, depth = 0): Command[] => {
       }
     } else if (ch === '"' && !(closing && quotes.isCharacter(i, closing))) {
       const data = dataStringEnd(text, i);
-      const end = data < 0 ? find('"', i + 1) : data;
+      const close = data < 0 ? find('"', i + 1) : data;
+      const end = data < 0 && /[\s=]/.test(text[close - 1] ?? '') && staysOpen(i + 1, close) ? -1 : close;
       if (data >= 0) {
         endWord();
         descend(unescaped(slice(layer, i + 1, end), '"\\'));
@@ -371,7 +387,7 @@ const readCommands = (layer: Layer, line: Line, depth = 0): Command[] => {
       if (quote) first = false;
       continue;
     }
-    if (/[\s;|&<>()]/.test(ch) || (i === quoteEnd && NEXT_STRING.test(text.slice(i, i + 8)))) endWord();
+    if (/[\s;|&<>()]/.test(ch) || (i === quoteEnd && QUOTED_TEXT_ENDS.test(text.slice(i, i + 12)))) endWord();
     else add(slice(layer, ch === '\\' ? i + 1 : i, i + (ch === '\\' ? 2 : 1)));
     i += ch === '\\' ? 2 : 1;
   }
@@ -392,6 +408,17 @@ const lineCommands = (text: string, fenced: boolean): Command[] => {
     const commands = readCommands({ text: text.slice(from, end), at: Array.from({ length: end - from }, (_, i) => from + i) }, line);
     return line.steps < MAX_STEPS ? commands : [];
   });
+};
+
+/** The calls of a command itself. One that starts in a nested text belongs to that text, and hides none that starts inside its match. */
+const ownCalls = ({ text, own }: Command): RegExpExecArray[] => {
+  const calls: RegExpExecArray[] = [];
+  CALL.lastIndex = 0;
+  for (let match = CALL.exec(text); match; match = CALL.exec(text)) {
+    if (own[match.index] === ' ') CALL.lastIndex = match.index + 1;
+    else calls.push(match);
+  }
+  return calls;
 };
 
 // Calls quoted in a markdown file. `complete` is false when the call may continue past what the
@@ -417,7 +444,7 @@ export const extractScriptCalls = (md: string): ScriptCall[] => {
     }
     const found: { at: number; call: ScriptCall }[] = [];
     for (const command of lineCommands(text, fenced)) {
-      const matches = [...command.text.matchAll(CALL)].filter((match) => command.own[match.index] !== ' ');
+      const matches = ownCalls(command);
       for (const [n, match] of matches.entries()) {
         const at = command.at[match.index]!;
         const from = match.index + match[0].length;
@@ -432,7 +459,7 @@ export const extractScriptCalls = (md: string): ScriptCall[] => {
             script: match[1]!,
             subcommand: /^[a-z][a-z0-9-]*$/.test(word) ? word : /^<[^>]*>/.test(cut.trim()) ? '*' : null,
             flags: [...new Set(cleaned.match(FLAG) ?? [])],
-            complete: (fenced || text.includes('`', at)) && !/\.\.\./.test(cut),
+            complete: (fenced || text.includes('`', command.at[from - 1])) && !/\.\.\./.test(cut),
             line: first + 1 + starts.findLastIndex((s) => s <= at),
           },
         });

@@ -174,6 +174,7 @@ describe('several calls on one line', () => {
     tool: parseScriptUsage('// Usage: bun run scripts/tool.ts --must <n>'),
   };
   const fence = (...lines: string[]) => ['```', ...lines, '```'].join('\n');
+  const flagsOf = (...lines: string[]) => extractScriptCalls(fence(...lines)).map((c) => [c.script, c.flags]);
 
   test('each occurrence is one call with its own script, subcommand and flags', () => {
     const md = 'Run `bun run scripts/a.ts go --one`, then `bun run scripts/b.ts stop --two` or `bun run --cwd <root> scripts/c.ts --three`.';
@@ -194,7 +195,6 @@ describe('several calls on one line', () => {
     ['a wholly quoted path', 'bun run "$ROOT/scripts/b.ts"'],
     ['a quoted --cwd value', 'bun run --cwd "$ROOT" scripts/b.ts'],
   ])('a following call with %s ends the arguments of the call before it', (_case, next) => {
-    const flagsOf = (...lines: string[]) => extractScriptCalls(fence(...lines)).map((c) => [c.script, c.flags]);
     const expected = [['a', ['--one']], ['b', ['--two']]];
     expect(flagsOf(`bun run scripts/a.ts --one || ${next} --two`)).toEqual(expected);
     expect(flagsOf('bun run scripts/a.ts --one \\', `  || ${next} --two`)).toEqual(expected);
@@ -328,6 +328,42 @@ describe('several calls on one line', () => {
     ['escaped objects of an array', String.raw`[{\"a\":\"bun run scripts/tool.ts --must 1\"},{\"a\":\"--bogus\"}]`],
   ])('a list of %s without spaces keeps its strings apart', (_case, line) => {
     for (const md of [fence(line), `See \`${line}\` now`]) expect(scanScriptCalls(md, usageWithId)).toEqual({ drifts: [], checked: 1, partial: 0, skipped: 0 });
+  });
+
+  test.each([
+    ['an array element', (text: string) => `"${text}",`],
+    ['the last item of a list', (text: string) => `entry: ["bash", "-c", '${text}']`],
+    ['a value of an object', (text: string) => `{'cmd': '${text}'}`],
+    ['a function argument', (text: string) => `execSync('${text}', { cwd })`],
+    ['an attribute', (text: string) => `<step run="${text}"/>`],
+    ['a sentence', (text: string) => `Run "${text}", then push.`],
+    ['the end of a sentence', (text: string) => `Run "${text}".`],
+    ['bold text', (text: string) => `**"${text}"** first`],
+    ['a text before a dash', (text: string) => `Run '${text}'—then push`],
+  ])('the mark after a quoted call in %s is no part of the call', (_case, quote) => {
+    const line = quote('bun run scripts/tool.ts go');
+    for (const md of [fence(line), `See \`${line}\` now`, line]) expect(extractScriptCalls(md).map((c) => [c.script, c.subcommand, c.flags])).toEqual([['tool', 'go', []]]);
+  });
+
+  test('a glob or a list value in a quoted command does not end the command', () => {
+    for (const value of ['"*.ts"', '"@f"', '"{a}"']) expect(flagsOf(`bash -c "bun run scripts/a.ts --one ${value} --two"`)).toEqual([['a', ['--one', '--two']]]);
+  });
+
+  test.each([
+    ['a quoted substitution', '"$(cat f)"'],
+    ['a quoted sum', '"$((i+1))"'],
+    ['a quoted text', '"a b"'],
+  ])('%s does not end a quoted substitution that closes on a later line', (_case, value) => {
+    expect(flagsOf(`x="$(bun run scripts/a.ts --one ${value} --two |`, '  jq -r .x)"')).toEqual([['a', ['--one', '--two']]]);
+    expect(flagsOf(`x="$(bun run scripts/a.ts --one ${value} \\`, '  --two', ')"')).toEqual([['a', ['--one', '--two']]]);
+  });
+
+  test('a quoted text that ends in bun run hides no later call', () => {
+    expect(flagsOf('echo "bun run "; bun run "$D/scripts/a.ts"')).toEqual([['a', []]]);
+  });
+
+  test('the backticks of a --cwd value do not make a call outside a code span complete', () => {
+    expect(extractScriptCalls('Run bun run --cwd `<root>` scripts/tool.ts').map((c) => [c.script, c.complete])).toEqual([['tool', false]]);
   });
 
   test('a backticked --cwd value does not end a call outside a code block', () => {
