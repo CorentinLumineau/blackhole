@@ -275,12 +275,14 @@ export const parseMergeRiskSnapshot = (raw: unknown): { files: ChangedFile[]; pa
   const snap = raw as { files?: unknown; patches?: unknown; headRef?: unknown; headIsFork?: unknown };
   if (!Array.isArray(snap.files)) throw new Error('merge-risk snapshot.files must be an array');
   const files = snap.files.map(parseSnapshotFile);
+  if (snap.headRef !== undefined && typeof snap.headRef !== 'string') throw new Error('merge-risk snapshot.headRef must be a string');
   if (snap.headRef === '') throw new Error('merge-risk snapshot.headRef must not be empty');
+  if (snap.headIsFork !== undefined && typeof snap.headIsFork !== 'boolean') throw new Error('merge-risk snapshot.headIsFork must be a boolean');
   if (snap.patches !== undefined && !Array.isArray(snap.patches)) throw new Error('merge-risk snapshot.patches must be an array');
   return {
     files,
     patches: Array.isArray(snap.patches) ? snap.patches.map(parseSnapshotPatch) : undefined,
-    headRef: typeof snap.headRef === 'string' ? snap.headRef : undefined,
-    headIsFork: typeof snap.headIsFork === 'boolean' ? snap.headIsFork : undefined,
+    headRef: snap.headRef,
+    headIsFork: snap.headIsFork,
   };
 };

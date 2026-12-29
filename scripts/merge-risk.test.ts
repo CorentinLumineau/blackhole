@@ -250,7 +250,7 @@ describe('parseMergeRiskSnapshot', () => {
       patches: [{ path: 'a', patch: '+x' }],
       headRef: 'claude/x',
     });
-    expect(parseMergeRiskSnapshot({ files: [], headRef: 1 })).toEqual({ files: [], patches: undefined, headRef: undefined });
+    expect(parseMergeRiskSnapshot({ files: [] })).toEqual({ files: [], patches: undefined, headRef: undefined, headIsFork: undefined });
   });
 
   test.each([
@@ -260,6 +260,8 @@ describe('parseMergeRiskSnapshot', () => {
     [{ files: [{ path: 'a' }] }, 'files[0] needs string path and status'],
     [{ files: [{ path: 'a', status: 'renamed' }] }, 'files[0] is a rename and needs its previousPath'],
     [{ files: [], headRef: '' }, 'merge-risk snapshot.headRef must not be empty'],
+    [{ files: [], headRef: 1 }, 'merge-risk snapshot.headRef must be a string'],
+    [{ files: [], headIsFork: 'true' }, 'merge-risk snapshot.headIsFork must be a boolean'],
     [{ files: [], patches: ['x'] }, 'patches[0] must be an object'],
     [{ files: [], patches: [{ path: 'a', patch: 2 }] }, 'patches[0] needs string path and patch'],
   ])('rejects %j', (raw, message) => {

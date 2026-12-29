@@ -488,6 +488,39 @@ describe('parseMergeRiskSnapshot', () => {
     const { files } = parseMergeRiskSnapshot({ files: [{ path: 'db/users.sql', status: 'removed' }] });
     expect(classifyMergeRisk({ files }).reasons.map((r) => r.category)).toEqual(['deletes-data']);
   });
+
+  test('allows omitted headRef and headIsFork and preserves valid values', () => {
+    expect(parseMergeRiskSnapshot({ files: [{ path: 'src/a.ts', status: 'M' }] })).toEqual({
+      files: [{ path: 'src/a.ts', status: 'M' }],
+      patches: undefined,
+      headRef: undefined,
+      headIsFork: undefined,
+    });
+    expect(
+      parseMergeRiskSnapshot({
+        files: [{ path: 'src/a.ts', status: 'M' }],
+        headRef: 'blackhole/issue-1',
+        headIsFork: false,
+      }),
+    ).toMatchObject({ headRef: 'blackhole/issue-1', headIsFork: false });
+  });
+
+  test.each([
+    [null, 'merge-risk snapshot.headRef must be a string'],
+    [123, 'merge-risk snapshot.headRef must be a string'],
+    [true, 'merge-risk snapshot.headRef must be a string'],
+    [{}, 'merge-risk snapshot.headRef must be a string'],
+    [[], 'merge-risk snapshot.headRef must be a string'],
+    ['', 'merge-risk snapshot.headRef must not be empty'],
+  ])('rejects malformed headRef %j', (headRef, message) => {
+    expect(() => parseMergeRiskSnapshot({ files: [{ path: 'src/a.ts', status: 'M' }], headRef })).toThrow(message);
+  });
+
+  test.each([['true'], [1], [null], [{}], [[]]])('rejects non-boolean headIsFork %j', (headIsFork) => {
+    expect(() => parseMergeRiskSnapshot({ files: [{ path: 'src/a.ts', status: 'M' }], headIsFork })).toThrow(
+      'merge-risk snapshot.headIsFork must be a boolean',
+    );
+  });
 });
 
 describe('isTestPath', () => {
@@ -585,6 +618,20 @@ describe('merge-risk CLI', () => {
     const bad = path.join(tmp, 'bad.json');
     fs.writeFileSync(bad, '{');
     expect(run(['--files', bad]).status).toBe(2);
+  });
+
+  test.each([
+    ['headIsFork-string', { files: [{ path: 'src/a.ts', status: 'M' }], headIsFork: 'true' }, 'snapshot.headIsFork must be a boolean'],
+    ['headRef-null', { files: [{ path: 'src/a.ts', status: 'M' }], headRef: null, headIsFork: false }, 'snapshot.headRef must be a string'],
+    ['headRef-number', { files: [{ path: 'src/a.ts', status: 'M' }], headRef: 123, headIsFork: false }, 'snapshot.headRef must be a string'],
+    ['headIsFork-null', { files: [{ path: 'src/a.ts', status: 'M' }], headIsFork: null }, 'snapshot.headIsFork must be a boolean'],
+  ])('malformed snapshot (%s) fails closed with exit 2', (name, payload, message) => {
+    const snap = path.join(tmp, `malformed-${name}.json`);
+    fs.writeFileSync(snap, JSON.stringify(payload));
+    const result = run(['--files', snap]);
+    expect(result.status).toBe(2);
+    expect(result.stdout).toBe('');
+    expect(result.stderr).toContain(message);
   });
 
   test('empty, whitespace-only, or malformed diffs fail closed with exit 2', () => {
