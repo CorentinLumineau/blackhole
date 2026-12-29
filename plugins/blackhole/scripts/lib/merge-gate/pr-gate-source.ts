@@ -2,7 +2,15 @@ import type { OwnerGateConfig } from '../campaign-status/owner-gate.ts';
 import * as rest from '../forge-adapter/github-rest.ts';
 import type { RestCheckRun, RestRunJob, RestWorkflowRunRow } from '../forge-adapter/github-rest.ts';
 import type { ForgeCheck } from '../forge-adapter/types.ts';
-import { checksFromSnapshot, ciVerdict, gateCheck, isIgnoredCheck, withoutCancelledDuplicates, withoutSupersededRuns } from './ci-verdict.ts';
+import {
+  PASSING as CHECK_PASSING,
+  checksFromSnapshot,
+  ciVerdict,
+  gateCheck,
+  isIgnoredCheck,
+  withoutCancelledDuplicates,
+  withoutSupersededRuns,
+} from './ci-verdict.ts';
 import { attempt, isFailed, type Failed } from './pr-approval-freshness.ts';
 
 // Gate-source reading (check-runs primary path and HTTP 403 workflow-runs + jobs fallback)
@@ -61,9 +69,10 @@ const checksFromRuns = (runs: RestWorkflowRunRow[]): ForgeCheck[] => {
 const isCancelled = (run: RestWorkflowRunRow): boolean => run.conclusion === 'cancelled';
 
 /**
- * The gate's runs as checks, without a cancelled one that a successful run of its producer covers. A
- * run's own success says nothing about its jobs, so they are compared: the successful run must have
- * run every job of the cancelled one, if it had any yet, and skipped none. Jobs that were not read cover nothing.
+ * The gate's runs as checks, without superseded older failures or a cancelled one that a successful
+ * run of its producer covers. A run's own success says nothing about its jobs, so cancelled runs are
+ * compared by jobs: the successful run must have run every job of the cancelled one, if it had any
+ * yet, and skipped none. Jobs that were not read cover nothing.
  */
 const gateChecksFromRuns = (runs: readonly RestWorkflowRunRow[], workflow: string, jobs?: Map<number, RestRunJob[]>): ForgeCheck[] => {
   const own = runs.filter((r) => r.name === workflow);
@@ -77,7 +86,7 @@ const gateChecksFromRuns = (runs: readonly RestWorkflowRunRow[], workflow: strin
       (r) => r.producer === wanted.producer && !!r.jobs?.length && r.jobs.every((j) => PASSING.has(j.conclusion ?? '')) && names.every((n) => r.jobs?.some((j) => j.name === n)),
     );
   };
-  return checksFromRuns(own.filter((r) => !(isCancelled(r) && isCovered(r))));
+  return withoutSupersededRuns(checksFromRuns(own.filter((r) => !(isCancelled(r) && isCovered(r)))));
 };
 
 /** True when a run's jobs hold failures and `ignored_checks` covers every one of them. */
@@ -137,7 +146,7 @@ const normalizeGateSource = (gateSource: Exclude<GateSource, Failed>, workflows:
   if (gateSource.kind === 'check-runs') {
     const { check_runs, check_runs_total_count } = gateSource.snapshot;
     const checks = checksFromSnapshot(gateSource.snapshot, gateSource.runs && { workflow_runs: gateSource.runs });
-    const live = withoutCancelledDuplicates(checks, gateSource.runs ?? [], () => true);
+    const live = withoutSupersededRuns(withoutCancelledDuplicates(checks, gateSource.runs ?? [], () => true));
     const agg = aggregateGateRuns(workflows.map((w) => gateFromChecks(live, gateCheck([w]))));
     // A page short of its total may hold the gate run: absence is not proven.
     return { checks, agg, isGate: gateCheck(workflows), truncated: check_runs_total_count > check_runs.length, runs: gateSource.runs, jobs: undefined };
@@ -218,7 +227,7 @@ export const readGateSource = (repo: string, sha: string, gate: ReadinessGate, r
   // Read only when something failed. Without the producers no run replaces another, so a failure stays.
   const checks = checksFromSnapshot(checkRuns);
   const isGate = gateCheck(gateWorkflowsOf(gate));
-  const cancelledGate = checks.some((c) => c.conclusion === 'CANCELLED' && isGate(c.name));
-  const runs = cancelledGate || failedNonGate(checks, isGate, gate.ignored_checks ?? []).length > 0 ? attempt(() => reader.listWorkflowRunsForSha(repo, sha)) : undefined;
+  const nonPassingGate = checks.some((c) => c.status === 'COMPLETED' && !CHECK_PASSING.has(c.conclusion ?? '') && isGate(c.name));
+  const runs = nonPassingGate || failedNonGate(checks, isGate, gate.ignored_checks ?? []).length > 0 ? attempt(() => reader.listWorkflowRunsForSha(repo, sha)) : undefined;
   return { kind: 'check-runs', snapshot: checkRuns, runs: runs === undefined || isFailed(runs) ? undefined : runs };
 };

@@ -13,16 +13,24 @@ const SHA = 'sha7';
 const GATE: ReadinessGate = { pending_label: 'owner-pending', approved_label: 'owner-approved', gate_workflow: 'pr-fast-gate' };
 
 const row = (name: string, status = 'completed', conclusion: string | null = 'success') => ({ name, status, conclusion });
-const suiteRun = (id: number, suite: number, conclusion: string, name = 'tests', workflow = 5): RestWorkflowRunRow => ({
+const suiteRun = (
+  id: number,
+  suite: number,
+  conclusion: string | null,
+  name = 'tests',
+  workflow = 5,
+  over: Partial<RestWorkflowRunRow> = {},
+): RestWorkflowRunRow => ({
   id,
   name,
-  status: 'completed',
+  status: conclusion === null ? 'in_progress' : 'completed',
   conclusion,
   check_suite_id: suite,
   workflow_id: workflow,
   event: 'pull_request',
   head_branch: 'b',
   pull_requests: [{ number: 7, base: { ref: 'main' } }],
+  ...over,
 });
 
 const reader = (over: Partial<GateSourceReader> = {}): GateSourceReader => ({
@@ -107,6 +115,44 @@ describe('evaluateGateSource', () => {
     );
     expect(out).toEqual({ gate_run: { status: 'completed', conclusion: 'success' }, reasons: [] });
   });
+
+  test('newer passing or in-progress gate re-run supersedes older failure only from the same proved producer', () => {
+    const check = (id: number, suite: number, conclusion: string | null) => ({
+      ...row('pr-fast-gate / gate', conclusion === null ? 'in_progress' : 'completed', conclusion),
+      id,
+      check_suite: { id: suite },
+    });
+    const evalBoth = (
+      newerConclusion: string | null,
+      run1Over: Partial<RestWorkflowRunRow> = {},
+      run2Over: Partial<RestWorkflowRunRow> = {},
+    ) => {
+      const runs = [
+        suiteRun(101, 10, 'failure', 'pr-fast-gate', 5, run1Over),
+        suiteRun(102, 11, newerConclusion, 'pr-fast-gate', 5, run2Over),
+      ];
+      const fromChecks = evaluateGateSource(
+        { kind: 'check-runs', snapshot: { check_runs: [check(1, 10, 'failure'), check(2, 11, newerConclusion)], check_runs_total_count: 2 }, runs },
+        GATE,
+      );
+      const fromRuns = evaluateGateSource({ kind: 'workflow-runs', runs }, GATE);
+      return [fromChecks, fromRuns];
+    };
+
+    for (const out of evalBoth('success')) {
+      expect(out).toEqual({ gate_run: { status: 'completed', conclusion: 'success' }, reasons: [] });
+    }
+    for (const out of evalBoth(null)) {
+      expect(out).toEqual({ gate_run: { status: 'in_progress', conclusion: null }, reasons: ['gate-pending'] });
+    }
+    for (const out of evalBoth('success', {}, { workflow_id: 6 })) {
+      expect(out).toEqual({ gate_run: { status: 'completed', conclusion: 'failure' }, reasons: ['gate-failed:failure'] });
+    }
+    const unproved = { event: 'workflow_dispatch', pull_requests: [] };
+    for (const out of evalBoth('success', unproved, unproved)) {
+      expect(out).toEqual({ gate_run: { status: 'completed', conclusion: 'failure' }, reasons: ['gate-failed:failure'] });
+    }
+  });
 });
 
 describe('readGateSource', () => {
@@ -153,6 +199,39 @@ describe('readGateSource', () => {
       }),
     );
     expect(degraded).toMatchObject({ kind: 'check-runs', runs: undefined });
+  });
+
+  test('primary check-runs fetches workflow runs for any non-passing completed gate conclusion and skips for neutral/skipped', () => {
+    for (const conclusion of ['failure', 'timed_out', 'startup_failure', 'action_required']) {
+      const runs = [suiteRun(101, 10, conclusion, 'pr-fast-gate'), suiteRun(102, 11, 'success', 'pr-fast-gate')];
+      const source = readGateSource(
+        REPO,
+        SHA,
+        GATE,
+        reader({
+          listCheckRunsSnapshot: () => ({
+            check_runs: [row('pr-fast-gate / gate', 'completed', conclusion), row('pr-fast-gate / gate', 'completed', 'success')],
+            check_runs_total_count: 2,
+          }),
+          listWorkflowRunsForSha: () => runs,
+        }),
+      );
+      expect(source, conclusion).toMatchObject({ kind: 'check-runs', runs });
+    }
+    for (const conclusion of ['neutral', 'skipped']) {
+      let calls = 0;
+      const source = readGateSource(
+        REPO,
+        SHA,
+        GATE,
+        reader({
+          listCheckRunsSnapshot: () => ({ check_runs: [row('pr-fast-gate / gate', 'completed', conclusion)], check_runs_total_count: 1 }),
+          listWorkflowRunsForSha: () => (calls++, []),
+        }),
+      );
+      expect(calls, conclusion).toBe(0);
+      expect(source, conclusion).toMatchObject({ kind: 'check-runs', runs: undefined });
+    }
   });
 
   test('non-403 check-runs error returns failure without calling fallback', () => {
