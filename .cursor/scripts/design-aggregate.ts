@@ -355,13 +355,25 @@ export function resolveAdrAmendmentTruth(
     cache.set(adr, value);
     return value;
   };
-  const resolveCitations = (citations?: AdrCitation[]): AdrCitation[] | undefined =>
-    citations?.map((c) => ({ ...c, has_amendment: resolve(c.adr) }));
+  const resolveCitations = (citations: unknown): AdrCitation[] | undefined => {
+    if (!Array.isArray(citations)) return citations as AdrCitation[] | undefined;
+    return citations.map((c) =>
+      isPlainObject(c) && typeof c.adr === 'string'
+        ? ({ ...c, has_amendment: resolve(c.adr) } as AdrCitation)
+        : (c as AdrCitation),
+    );
+  };
 
   return {
     ...input,
-    primary: { ...input.primary, adr_citations: resolveCitations(input.primary.adr_citations) },
-    critics: input.critics.map((c) => ({ ...c, adr_citations: resolveCitations(c.adr_citations) })),
+    primary: isPlainObject(input.primary)
+      ? { ...input.primary, adr_citations: resolveCitations(input.primary.adr_citations) }
+      : input.primary,
+    critics: Array.isArray(input.critics)
+      ? input.critics.map((c) =>
+          isPlainObject(c) ? { ...c, adr_citations: resolveCitations(c.adr_citations) } : c,
+        )
+      : input.critics,
   };
 }
 
