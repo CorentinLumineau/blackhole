@@ -24,7 +24,7 @@ Fix `resolveRepairParentState` in `scripts/lib/stack-repair/repair-cmd.ts` to re
 - `scripts/lib/stack-repair/repair-cmd.ts`
 - `scripts/lib/stack-repair/repair-cmd.test.ts`
 - `documentation/INDEX.md`
-- `documentation/plans/plan-kaizen-stack-repair-resolverepairparentstate-inverts-stacked-on-pr-vs-parentissue-p.md`
+- `documentation/plans/plan-kaizen-stack-repair-resolverepairparentstate-inverts-stacked-on-pr-vs-parentissu.md`
 - Generated dist copies rebuilt via `bun run build` (`.cursor/scripts/`, `plugins/blackhole/scripts/`, `plugins/blackhole-claude/scripts/`)
 
 ## Documentation Impact
