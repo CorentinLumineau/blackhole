@@ -18,6 +18,18 @@
       }
     },
     "user_queue_order": { "type": "array", "items": { "$ref": "#/$defs/issueNumber" }, "description": "Issues the owner pinned ahead of the Pareto order." },
+    "open_agent_prs": {
+      "type": "array",
+      "description": "Open agent pull requests on the forge as the last forge sync read them (same predicate as claim.ts), sorted by number. wave-plan.ts counts these (minus held drafts) toward wave_scheduling.max_open_agent_prs.",
+      "items": {
+        "type": "object",
+        "required": ["number"],
+        "properties": {
+          "number": { "$ref": "#/$defs/issueNumber" },
+          "draft": { "type": "boolean", "description": "Absent means not read, never a draft." }
+        }
+      }
+    },
     "initiatives": {
       "type": "object",
       "description": "Milestone-sized bundles of issues, keyed by initiative id.",

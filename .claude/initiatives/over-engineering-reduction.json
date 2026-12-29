@@ -1,0 +1,27 @@
+{
+  "version": "2.0",
+  "name": "over-engineering-reduction",
+  "status": "in_progress",
+  "currentMilestone": "M1",
+  "currentPhase": "implement",
+  "lastUpdated": "2026-12-28T11:00:00Z",
+  "progress": {
+    "M1": "in_progress"
+  },
+  "milestones": {},
+  "execConfig": {
+    "branchModel": "pr-per-milestone",
+    "sharedBranch": "initiative/over-engineering-reduction",
+    "mergeOrder": [
+      "M1",
+      "M2",
+      "M3",
+      "M4",
+      "M5",
+      "M6"
+    ],
+    "pinnedAt": "2026-12-28T09:40:00Z"
+  },
+  "checkpoints": [],
+  "nextAction": "M1 plan approved by the owner on 2026-12-28. Build pull request A, then ask before B."
+}

@@ -2,11 +2,10 @@
 import * as fs from 'fs';
 import * as path from 'path';
 import { spawnSync } from 'child_process';
-import { readJsonFile } from './lib/fs.ts';
 import { parseFlags, unknownFlagKeys } from './lib/argv-flags.ts';
 import { resolveDocsGovernanceActive } from './lib/carry-staged-artifacts.ts';
 import { resolveTargetBranch } from './lib/plan-base.ts';
-import { evaluatePreMergeStagedGate, sweepStaged } from './lib/staged-promotion-sweep.ts';
+import { evaluatePreMergeStagedGate, loadStagedInput, sweepStaged } from './lib/staged-promotion-sweep.ts';
 
 // Read-only, advisory post-merge sweep and pre-merge gate of `.blackhole/staged/*` (V-AUTO-02). It
 // never writes queue.json or the ledger (single-writer invariant); the orchestrator applies rows.
@@ -135,41 +134,15 @@ function main(): void {
   }
 
   const issueFilter = typeof flags.issue === 'string' ? flags.issue : undefined;
-  const stagedRoot = path.join(campaignDir, 'staged');
-  const dirs = fs.existsSync(stagedRoot) ? fs.readdirSync(stagedRoot).filter((d) => /^\d+$/.test(d) && (issueFilter === undefined || d === issueFilter)) : [];
-  const manifests = dirs.map((d) => {
-    const file = path.join(stagedRoot, d, 'manifest.json');
-    let manifest: unknown = null;
-    try {
-      manifest = readJsonFile(file, 'staged manifest');
-    } catch {
-      /* absent or unparseable: classified as manifest_unreadable */
-    }
-    return { issue: Number(d), manifest };
-  });
-
-  let queue: Record<string, { status?: string }> = {};
-  const queuePath = path.join(campaignDir, 'queue.json');
-  if (fs.existsSync(queuePath)) {
-    try {
-      queue = ((readJsonFile(queuePath, 'queue.json') as { issues?: typeof queue }).issues ?? {});
-    } catch (error) {
-      console.error(`staged-promotion-sweep: cannot read ${queuePath}: ${error instanceof Error ? error.message : String(error)}`);
-      process.exit(1);
-    }
+  let staged: ReturnType<typeof loadStagedInput>;
+  try {
+    staged = loadStagedInput(campaignDir, issueFilter);
+  } catch (error) {
+    console.error(`staged-promotion-sweep: ${error instanceof Error ? error.message : String(error)}`);
+    process.exit(1);
   }
 
-  const { targetExists, readTarget } = createGitTargetReader(repoRoot, ref);
-  const stagedPathExists = (staged: string): boolean => fs.existsSync(path.resolve(path.dirname(campaignDir), staged));
-  const readStaged = (staged: string): string | null => {
-    try {
-      return fs.readFileSync(path.resolve(path.dirname(campaignDir), staged), 'utf-8');
-    } catch {
-      return null;
-    }
-  };
-
-  const rows = sweepStaged({ manifests, queue, targetExists, stagedPathExists, readTarget, readStaged, packageRoot, repoRoot });
+  const rows = sweepStaged({ ...staged, ...createGitTargetReader(repoRoot, ref), packageRoot, repoRoot });
   process.stdout.write(`${JSON.stringify(rows)}\n`);
   if (checkMode) {
     const gate = evaluatePreMergeStagedGate(rows);

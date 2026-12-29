@@ -5,6 +5,7 @@ import * as os from 'os';
 import * as path from 'path';
 import { probeIssue, runClaim, UsageError, type GitRunner } from './claim.ts';
 import { textDigest } from './lib/author-trust.ts';
+import { hasClaimMarker } from './lib/claim-marker.ts';
 import { claimHolder } from './lib/claim-ref.ts';
 import { claimRecord, memoryStore } from './lib/claim-ref-fake.ts';
 import type { ForgeAdapter, ForgePr } from './lib/forge-adapter/types.ts';
@@ -626,4 +627,256 @@ describe('probeIssue', () => {
     const f = fakeAdapter({ verdict: 'HELD', held_by: heldBy });
     expect(await runClaim(args('--claim', '12'), { adapter: f.adapter, git: noGit })).toEqual({ verdict: 'HELD', held_by: heldBy, issue: 12, lane: null });
   });
+});
+
+describe('per-session claim markers', () => {
+  const T0 = 1_766_000_000_000;
+  const at = (ms = T0) => ['--now', String(ms)];
+  const marker = (session: string, ageS = 60, o: { lane?: string; id?: number; association?: string | null; login?: string } = {}) => ({
+    id: o.id ?? 1,
+    body: `<!-- claim: lane=${o.lane ?? 'acct-a'} session=${session} actor=a host=pc -->\nClaimed.`,
+    createdAt: new Date(T0 - ageS * 1000).toISOString(),
+    authorAssociation: o.association === undefined ? 'OWNER' : o.association,
+    ...(o.login ? { authorLogin: o.login } : {}),
+  });
+  const withComments = (comments: Record<number, ReturnType<typeof marker>[]>, verdict: Record<string, unknown> = { verdict: 'CLAIMED' }) => {
+    const f = fakeAdapter(verdict);
+    f.adapter.issueComments = async (n: number, wants = () => true) => (comments[n] ?? []).filter((c) => wants(c.body));
+    return f;
+  };
+  const run = (
+    f: { adapter: ForgeAdapter },
+    argv: string[],
+    opts: { env?: Record<string, string | undefined>; store?: ReturnType<typeof memoryStore>['store'] } = {},
+  ) =>
+    runClaim(args(...argv, ...at()), {
+      adapter: f.adapter,
+      git: noGit,
+      env: opts.env ?? { CLAUDE_CODE_SESSION_ID: 'me-1' },
+      ...(opts.store ? { store: opts.store } : {}),
+    });
+
+  test('--claim returns HELD when another session holds a live marker and touches neither label nor claim ref', async () => {
+    writeConfig({ catchup: { lane: 'acct-a' } });
+    const { store, refs } = memoryStore();
+    const f = withComments({ 12: [marker('other')] });
+    expect(await run(f, ['--claim', '12'], { store })).toEqual({ verdict: 'HELD', held_by: 'acct-a@other', issue: 12, lane: 'acct-a' });
+    expect(f.calls).toEqual([]);
+    expect([...refs.keys()]).toEqual([]);
+  });
+
+  test('--claim with no lane returns HELD when another session holds a live marker for the default lane', async () => {
+    writeConfig();
+    const { store, refs } = memoryStore();
+    const f = withComments({ 12: [marker('other', 60, { lane: 'claude' })] }, { verdict: 'CLEAR' });
+    expect(await run(f, ['--claim', '12'], { store })).toEqual({ verdict: 'HELD', held_by: 'claude@other', issue: 12, lane: null });
+    expect(f.calls).toEqual([]);
+    expect([...refs.keys()]).toEqual([]);
+  });
+
+  test('--claim on a group refuses the whole group when any member carries another session\'s live marker, leaving labels and claim refs untouched', async () => {
+    writeConfig({ catchup: { lane: 'acct-a' } });
+    const { store, refs } = memoryStore();
+    refs.set(11, { oid: 'x', record: claimRecord(claimHolder(dir, 'acct-a'), T0) });
+    const f = withComments({ 12: [marker('other')] });
+    expect(await run(f, ['--claim', '12,11,13'], { store })).toEqual({
+      verdict: 'HELD',
+      held_by: 'acct-a@other',
+      issue: 12,
+      issues: [11, 12, 13],
+      lane: 'acct-a',
+    });
+    expect(f.calls).toEqual([]);
+    expect([...refs.keys()]).toEqual([11]);
+    expect(refs.get(11)?.record.state).toBe('held');
+  });
+
+  test.each([
+    ['its own live marker', [marker('me-1')]],
+    ['its own older marker beside a younger rival', [marker('me-1', 120), marker('other', 60, { id: 2 })]],
+    ['an expired marker', [marker('other', 3 * 3600 + 1801)]],
+    ['another lane\'s marker', [marker('other', 60, { lane: 'cursor' })]],
+    ['a marker from an outside account', [marker('other', 60, { association: 'NONE' })]],
+    ['a comment without a marker', [{ ...marker('other'), body: 'claim: session=other' }]],
+    ['no marker at all', []],
+  ])('--claim claims normally when an issue carries %s', async (_name, comments) => {
+    writeConfig({ catchup: { lane: 'acct-a' } });
+    const f = withComments({ 12: comments });
+    expect(await run(f, ['--claim', '12'])).toMatchObject({ verdict: 'CLAIMED', issue: 12, lane: 'acct-a' });
+    expect(f.calls).toHaveLength(1);
+  });
+
+  test('the oldest live marker wins, and a same-second tie goes to the lower comment id', async () => {
+    writeConfig({ catchup: { lane: 'acct-a' } });
+    const sameTime = marker('x').createdAt;
+    const fOlder = withComments({ 12: [marker('other', 120), marker('me-1', 60, { id: 2 })] });
+    expect(await run(fOlder, ['--claim', '12'])).toMatchObject({ verdict: 'HELD', held_by: 'acct-a@other', issue: 12 });
+    const fTie = withComments({
+      12: [
+        { ...marker('me-1', 0, { id: 9 }), createdAt: sameTime },
+        { ...marker('other', 0, { id: 3 }), createdAt: sameTime },
+      ],
+    });
+    expect(await run(fTie, ['--claim', '12'])).toMatchObject({ verdict: 'HELD', held_by: 'acct-a@other', issue: 12 });
+  });
+
+  test.each([
+    ['--session flag over env', ['--session', 'mcp:flag'], { CLAUDE_CODE_SESSION_ID: 'x' }, 'mcp:flag'],
+    ['T3CODE_THREAD_ID before CLAUDE_CODE_SESSION_ID', [], { T3CODE_THREAD_ID: 'mcp:t3', CLAUDE_CODE_SESSION_ID: 'x' }, 'mcp:t3'],
+  ])('the session comes from %s', async (_name, extra, env, session) => {
+    writeConfig({ catchup: { lane: 'acct-a' } });
+    const f = withComments({ 12: [marker(session)] });
+    expect(await run(f, ['--claim', '12', ...extra], { env })).toMatchObject({ verdict: 'CLAIMED', issue: 12 });
+  });
+
+  test('without a session id every live marker is another session\'s on both --claim and --release', async () => {
+    writeConfig({ catchup: { lane: 'acct-a' } });
+    const fClaim = withComments({ 12: [marker('other')] });
+    expect(await run(fClaim, ['--claim', '12'], { env: {} })).toMatchObject({ verdict: 'HELD', held_by: 'acct-a@other', issue: 12 });
+    expect(fClaim.calls).toEqual([]);
+
+    const fRelease = withComments({ 12: [marker('other')] });
+    expect(await run(fRelease, ['--release', '12'], { env: {} })).toEqual({ verdict: 'HELD', held_by: 'acct-a@other', issue: 12, lane: 'acct-a' });
+    expect(fRelease.calls).toEqual([]);
+  });
+
+  test('--release leaves label and claim ref intact when another session holds a live marker, and releases when this session holds it', async () => {
+    writeConfig({ catchup: { lane: 'acct-a' } });
+    const { store, refs } = memoryStore();
+    const me = claimHolder(dir, 'acct-a');
+    refs.set(12, { oid: 'x', record: claimRecord(me, T0) });
+
+    const fOther = withComments({ 12: [marker('other')] });
+    expect(await run(fOther, ['--release', '12'], { store })).toEqual({ verdict: 'HELD', held_by: 'acct-a@other', issue: 12, lane: 'acct-a' });
+    expect(fOther.calls).toEqual([]);
+    expect(refs.get(12)?.record.state).toBe('held');
+
+    const fOwn = withComments({ 12: [marker('me-1')] });
+    expect(await run(fOwn, ['--release', '12'], { store })).toEqual({ verdict: 'RELEASED', issue: 12, lane: 'acct-a' });
+    expect(fOwn.calls).toEqual([['release', 12, 'acct-a']]);
+    expect(refs.get(12)?.record.state).toBe('free');
+  });
+
+  test('--release without a lane leaves the claim ref intact when another session holds a live marker', async () => {
+    writeConfig();
+    const { store, refs } = memoryStore();
+    const me = claimHolder(dir, 'claude');
+    refs.set(12, { oid: 'x', record: claimRecord(me, T0) });
+
+    const fOther = withComments({ 12: [marker('other', 60, { lane: 'claude' })] });
+    expect(await run(fOther, ['--release', '12'], { store })).toEqual({ verdict: 'HELD', held_by: 'claude@other', issue: 12, lane: null });
+    expect(refs.get(12)?.record.state).toBe('held');
+
+    const fOwn = withComments({ 12: [marker('me-1', 60, { lane: 'claude' })] });
+    expect(await run(fOwn, ['--release', '12'], { store })).toEqual({ verdict: 'SKIP', reason: 'no lane configured' });
+    expect(refs.get(12)?.record.state).toBe('free');
+  });
+
+  test('only marker comments are looked up with unknownAccess=true, so marker-free threads and unreadable author access behave like initiative-claim', async () => {
+    writeConfig({ catchup: { lane: 'acct-a' } });
+    const fFree = fakeAdapter();
+    fFree.adapter.issueComments = async (_n, wants = () => true, unknownAccess = false) => {
+      expect(wants).toBe(hasClaimMarker);
+      expect(unknownAccess).toBe(true);
+      if (wants('LGTM, thanks')) throw new Error('needs admin access');
+      return [];
+    };
+    expect(await run(fFree, ['--claim', '12'])).toMatchObject({ verdict: 'CLAIMED', issue: 12 });
+    expect(await run(fFree, ['--release', '12'])).toMatchObject({ verdict: 'RELEASED', issue: 12 });
+
+    const fUnknown = fakeAdapter();
+    fUnknown.adapter.issueComments = async (_n, wants = () => true, unknownAccess = false) => {
+      if (!unknownAccess) throw new Error('needs admin access');
+      return [marker('other', 60, { association: null, login: 'outsider' })].filter((c) => wants(c.body));
+    };
+    expect(await run(fUnknown, ['--claim', '12'])).toMatchObject({ verdict: 'HELD', held_by: 'acct-a@other', issue: 12 });
+    expect(await run(fUnknown, ['--release', '12'])).toMatchObject({ verdict: 'HELD', held_by: 'acct-a@other', issue: 12 });
+  });
+
+  const bot = () => marker('other', 60, { association: 'NONE', login: 'Host-App[bot]' });
+
+  test('trusted_marker_authors honours listed bots case-insensitively on claim and release, and ignores unlisted bots', async () => {
+    writeConfig({ catchup: { lane: 'acct-a' }, trusted_marker_authors: ['Host-App[BOT]'] });
+    expect(await run(withComments({ 12: [bot()] }), ['--claim', '12'])).toMatchObject({ verdict: 'HELD', held_by: 'acct-a@other' });
+    expect(await run(withComments({ 12: [bot()] }), ['--release', '12'])).toMatchObject({ verdict: 'HELD', held_by: 'acct-a@other' });
+
+    writeConfig({ catchup: { lane: 'acct-a' }, trusted_marker_authors: ['another[bot]'] });
+    expect(await run(withComments({ 12: [bot()] }), ['--claim', '12'])).toMatchObject({ verdict: 'CLAIMED', issue: 12 });
+  });
+
+  test.each([
+    ['--claim', 'the default lease', 'CLAIMED', undefined],
+    ['--claim', 'claim_marker_lease_hours 6', 'HELD', 6],
+    ['--release', 'the default lease', 'RELEASED', undefined],
+    ['--release', 'claim_marker_lease_hours 6', 'HELD', 6],
+  ])('%s with a 4 h old marker of another session under %s answers %s', async (verb, _lease, verdict, claim_marker_lease_hours) => {
+    writeConfig({ catchup: { lane: 'acct-a' }, ...(claim_marker_lease_hours ? { claim_marker_lease_hours } : {}) });
+    const { store } = memoryStore();
+    const f = withComments({ 12: [marker('other', 4 * 3600)] });
+    expect(await run(f, [verb, '12'], { store })).toMatchObject({ verdict, issue: 12 });
+    if (verdict === 'HELD') expect(f.calls).toEqual([]);
+  });
+
+  test.each([['zero', 0], ['a string', '6'], ['null', null]])('a claim_marker_lease_hours that is %s throws before touching labels or claim refs', async (_name, claim_marker_lease_hours) => {
+    writeConfig({ catchup: { lane: 'acct-a' }, claim_marker_lease_hours });
+    const { store, refs } = memoryStore();
+    const f = withComments({});
+    await expect(run(f, ['--claim', '12'], { store })).rejects.toThrow('claim_marker_lease_hours');
+    await expect(run(f, ['--release', '12'], { store })).rejects.toThrow('claim_marker_lease_hours');
+    expect(f.calls).toEqual([]);
+    expect([...refs.keys()]).toEqual([]);
+  });
+
+  test.each([['a bare string', 'host-app[bot]'], ['an empty login', ['']], ['a number', [7]]])(
+    'a malformed trusted_marker_authors (%s) throws before touching labels or claim refs',
+    async (_name, trusted_marker_authors) => {
+      writeConfig({ catchup: { lane: 'acct-a' }, trusted_marker_authors });
+      const { store, refs } = memoryStore();
+      const me = claimHolder(dir, 'acct-a');
+      refs.set(12, { oid: 'x', record: claimRecord(me, T0) });
+      const f = withComments({});
+      await expect(run(f, ['--claim', '12'], { store })).rejects.toThrow('trusted_marker_authors');
+      await expect(run(f, ['--release', '12'], { store })).rejects.toThrow('trusted_marker_authors');
+      expect(f.calls).toEqual([]);
+      expect(refs.get(12)?.record.state).toBe('held');
+    },
+  );
+
+  test('an issue awaiting owner acceptance stays awaiting-acceptance even when carrying another session\'s marker', async () => {
+    writeConfig({ catchup: { lane: 'acct-a' } });
+    writeQueue({ '12': { status: 'blocked', awaiting_acceptance: true } });
+    const { store, refs } = memoryStore();
+    const f = withComments({ 12: [marker('other')] });
+    expect(await run(f, ['--claim', '12'], { store })).toEqual({
+      verdict: 'HELD',
+      held_by: 'awaiting-acceptance',
+      issue: 12,
+      lane: 'acct-a',
+    });
+    expect(f.calls).toEqual([]);
+    expect([...refs.keys()]).toEqual([]);
+  });
+
+  test('unreadable comments reject and touch neither labels nor claim refs', async () => {
+    writeConfig({ catchup: { lane: 'acct-a' } });
+    const { store, refs } = memoryStore();
+    const me = claimHolder(dir, 'acct-a');
+    refs.set(12, { oid: 'x', record: claimRecord(me, T0) });
+    const f = fakeAdapter();
+    f.adapter.issueComments = async () => {
+      throw new Error('comments failed');
+    };
+    await expect(run(f, ['--claim', '12'], { store })).rejects.toThrow('comments failed');
+    await expect(run(f, ['--release', '12'], { store })).rejects.toThrow('comments failed');
+    expect(f.calls).toEqual([]);
+    expect(refs.get(12)?.record.state).toBe('held');
+  });
+
+  test.each([[['--claim', '12', '--session']], [['--claim', '12', '--session', '']], [['--claim', '12', '--session', 'two words']]])(
+    'bad --session %j is a UsageError',
+    async (argv) => {
+      writeConfig({ catchup: { lane: 'acct-a' } });
+      await expect(run(fakeAdapter(), argv)).rejects.toBeInstanceOf(UsageError);
+    },
+  );
 });

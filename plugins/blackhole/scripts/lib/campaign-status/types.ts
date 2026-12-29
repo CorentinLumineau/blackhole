@@ -95,6 +95,8 @@ export type QueueIssue = {
   /** Merge order, read by `mergeEligible` (`merge-gate.md` § 1): never while `merge_hold`, nor before each `merge_after` issue is done. */
   merge_hold?: boolean | null;
   merge_after?: number[] | null;
+  /** The pull request this issue's own one was folded into, which lands it (`queue-dag.md`). */
+  folded_into?: number | null;
   /** Forge milestone title, synced every turn; a workstream source (`status_page.streams.from: milestone`). */
   milestone?: string | null;
   /** Parent epic issue; a workstream source (`status_page.streams.from: epic`). */
@@ -165,11 +167,16 @@ export type Initiative = {
   milestones: InitiativeMilestone[];
 };
 
+/** One open agent pull request on the forge as the last forge sync read it (`open_agent_prs`); same predicate as `claim.ts`. */
+export type OpenAgentPr = { number: number; draft?: boolean };
+
 export type QueueJson = {
   refreshed_at?: string;
   campaign_started_at?: string;
   /** Owner pins: the run takes these first (`planWave`). */
   user_queue_order?: number[];
+  /** Sorted by number; absent before the first sync that writes it. */
+  open_agent_prs?: OpenAgentPr[];
   issues?: Record<string, QueueIssue>;
   /** Optional: milestone-sized bundles of issues, keyed by initiative id (`queue-dag.md` § Root-level fields). */
   initiatives?: Record<string, Initiative>;

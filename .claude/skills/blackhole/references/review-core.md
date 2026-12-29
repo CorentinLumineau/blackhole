@@ -116,7 +116,7 @@ Rules 1, 3, 4, 5 and 6 are enforced by `aggregateReview` in `scripts/review-aggr
 A push clears a verdict by itself (forge sync). When the answer is not a commit, record it, or `drainStep` plans the same step again:
 
 ```bash
-bun run --cwd "$BLACKHOLE_PLUGIN_ROOT" scripts/settle-review.ts --campaign-dir <abs .blackhole> --pr <P> --answer <answer>
+bun run --cwd "$BLACKHOLE_PLUGIN_ROOT" "${BLACKHOLE_PLUGIN_ROOT:-${CLAUDE_PLUGIN_ROOT:?blackhole plugin root unset, see blackhole#1269}}"/scripts/settle-review.ts --campaign-dir <abs .blackhole> --pr <P> --answer <answer>
 ```
 
 | Answer | When | Next step | `review_iteration` |

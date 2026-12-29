@@ -2,6 +2,7 @@ import * as fs from 'fs';
 import * as path from 'path';
 import { flagValues, parseFlags, unknownFlagKeys } from './lib/argv-flags.ts';
 import { ownerHoldLabelsOf } from './lib/campaign-status/blocked-classes.ts';
+import { DONE_STATUSES } from './lib/campaign-status/queue.ts';
 import type { QueueIssue, QueueJson } from './lib/campaign-status/types.ts';
 import { readDecisions, writeJsonAtomic } from './lib/campaign-status/record.ts';
 import { answeredPrHolds, withAnsweredHolds } from './lib/owner-hold.ts';
@@ -230,6 +231,12 @@ async function loadInput(argv: string[], flags: ReturnType<typeof parseFlags>, n
     const issues = held.issues ?? {};
     // The strict read of the decisions already passed in `heldQueue`.
     const isHeld = answeredPrHolds(issues, readDecisions(dir));
+    const mergedPrs = new Set(Object.values(issues).flatMap((i) => (i.status === 'merged' && typeof i.pr === 'number' ? [i.pr] : [])));
+    const openAgentPrs = Array.isArray(queue.open_agent_prs)
+      ? queue.open_agent_prs
+          .filter((p) => typeof p?.number === 'number' && !mergedPrs.has(p.number) && !(p.draft === true && isHeld(p.number)))
+          .map((p) => p.number)
+      : undefined;
     return {
       repo,
       issues,
@@ -239,7 +246,10 @@ async function loadInput(argv: string[], flags: ReturnType<typeof parseFlags>, n
       hotFiles: config.wave_scheduling?.hot_files_max_one_per_wave ?? [],
       ownerGateLabel: ownerHoldLabelsOf(config),
       openPrCap: openPrCapOf(config),
-      heldPrs: Object.values(issues).flatMap(({ pr, pr_facts }) => (typeof pr === 'number' && pr_facts?.draft === true && isHeld(pr) ? [pr] : [])),
+      ...(openAgentPrs !== undefined ? { openAgentPrs } : {}),
+      heldPrs: Object.values(issues).flatMap((i) =>
+        !DONE_STATUSES.includes(i.status ?? '') && typeof i.pr === 'number' && i.pr_facts?.draft === true && isHeld(i.pr) ? [i.pr] : [],
+      ),
       ...(config.default_touch_paths ? { defaultTouchPaths: config.default_touch_paths } : {}),
       soloPaths: sizingOf(config).solo_paths,
       ...(served.has(repo) ? { lastServed: served.get(repo) } : {}),

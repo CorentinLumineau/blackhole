@@ -9,6 +9,7 @@ import { closedIssues } from './lib/campaign-status/merged.ts';
 import { readDecisions } from './lib/campaign-status/record.ts';
 import type { QueueIssue, QueueJson } from './lib/campaign-status/types.ts';
 import { acquireClaims, checkClaim, claimHolder, gitClaimStore, holderName, releaseClaims, standingOf, type ClaimStore } from './lib/claim-ref.ts';
+import { hasClaimMarker, otherMarkerHolder, readMarkerAuthors, readMarkerLeaseMs, SESSION_ID, sessionFromEnv } from './lib/claim-marker.ts';
 import { guardAfterClaim } from './lib/claim-sync.ts';
 import { errorLine } from './lib/error-line.ts';
 import { adapterForCampaign } from './lib/forge-adapter/for-campaign.ts';
@@ -22,11 +23,14 @@ import { liveMarker } from './lib/record-adoption.ts';
 import { resolveCampaignDir, UsageError } from './lib/claim-cli.ts';
 
 // Usage: bun run scripts/claim.ts (--claim <N>[,<N>...] | --release <N> | --check <N>) [--campaign-dir <dir>] [--lane <name>]
-//        [--user <login>] [--lease-hours <h>] [--now <epoch ms>]
+//        [--user <login>] [--session <id>] [--lease-hours <h>] [--now <epoch ms>]
 // Claims or releases one issue for this campaign and prints one JSON line `{verdict, issue, lane, user?, held_by?}`.
 // `--claim` with several issues claims a group as one: every issue or none. The line then also has `issues`, and `issue` is
 // the lead, or the one that stopped the claim.
 // The claim ref decides who holds it (`lib/claim-ref.ts`), with or without a lane; `held_by` is then `<lane>@<holder>`.
+// Claim and release also honour a host repository's per-session claim markers (`lib/claim-marker.ts`) as `--session`, else
+// the harness session id from the env: when another session holds the oldest live marker for this lane, `--claim` answers
+// `HELD` (`<lane>@<session>`) without writing a ref or label, and `--release` answers `HELD` and leaves both in place.
 // The lane's label and assignee (ADR-054 C4) follow. `warning` says the forge took no ref and only the labels protect
 // the issue, or which refs and labels a refused claim could not give back.
 // `--check`, run before a push and before a merge, answers `OWN` (and renews), `LOST`, `NONE` (no claim)
@@ -41,7 +45,7 @@ import { resolveCampaignDir, UsageError } from './lib/claim-cli.ts';
 // or `probed: false` when the config has no `repo` to read. Exit 0 on every verdict, 2 on bad
 // usage, 1 on a forge failure (message on stderr): the orchestrator never dispatches an issue it
 // could not claim.
-const USAGE = 'usage: claim.ts (--claim <N>[,<N>...] | --release <N> | --check <N>) [--campaign-dir <dir>] [--lane <name>] [--user <login>] [--lease-hours <h>] [--now <epoch ms>]';
+const USAGE = 'usage: claim.ts (--claim <N>[,<N>...] | --release <N> | --check <N>) [--campaign-dir <dir>] [--lane <name>] [--user <login>] [--session <id>] [--lease-hours <h>] [--now <epoch ms>]';
 
 export { UsageError };
 
@@ -56,7 +60,7 @@ const issueNumber = (value: string | true | undefined, flag: string): number | n
 const issueList = (value: string | true | undefined): number[] | null =>
   value === undefined ? null : [...new Set((typeof value === 'string' ? value.split(',') : [value]).map((part) => issueNumber(part, 'claim') as number))].sort((a, b) => a - b);
 
-type Config = { repo?: string; forge?: string; trusted_authors?: unknown; catchup?: unknown; wave_scheduling?: unknown };
+type Config = { repo?: string; forge?: string; trusted_authors?: unknown; trusted_marker_authors?: unknown; claim_marker_lease_hours?: unknown; catchup?: unknown; wave_scheduling?: unknown };
 
 /** Runs `git <args>` in `cwd`; stdout, or null when git fails or is absent. */
 export type GitRunner = (cwd: string, args: string[]) => string | null;
@@ -139,9 +143,12 @@ function readHolds(campaignDir: string, issues: Record<string, QueueIssue>): (pr
  * Runs one claim, release or check and returns the line to print. `adapter`, `git` and `store` replace the configured forge, the
  * git calls and the claim refs, for a test; with an `adapter` and no `store` there are no claim refs.
  */
-export async function runClaim(argv: string[], opts: { adapter?: ForgeAdapter; git?: GitRunner; store?: ClaimStore } = {}): Promise<Record<string, unknown>> {
+export async function runClaim(
+  argv: string[],
+  opts: { adapter?: ForgeAdapter; git?: GitRunner; store?: ClaimStore; env?: Record<string, string | undefined> } = {},
+): Promise<Record<string, unknown>> {
   const flags = parseFlags(argv);
-  const unknown = unknownFlagKeys(flags, ['claim', 'release', 'check', 'campaign-dir', 'lane', 'user', 'lease-hours', 'now']);
+  const unknown = unknownFlagKeys(flags, ['claim', 'release', 'check', 'campaign-dir', 'lane', 'user', 'session', 'lease-hours', 'now']);
   if (unknown.length) throw new UsageError(`unknown flag(s): ${unknown.map((k) => `--${k}`).join(', ')}`);
   const claim = issueList(flags.claim);
   const release = issueNumber(flags.release, 'release');
@@ -151,13 +158,14 @@ export async function runClaim(argv: string[], opts: { adapter?: ForgeAdapter; g
   const [issues] = asked;
   const [issue] = issues;
   const named = issues.length > 1 ? { issues } : {};
-  for (const key of ['lane', 'user', 'lease-hours', 'now'] as const) if (flags[key] === true) throw new UsageError(`--${key} needs a value`);
+  for (const key of ['lane', 'user', 'session', 'lease-hours', 'now'] as const) if (flags[key] === true) throw new UsageError(`--${key} needs a value`);
 
   const campaignDir = resolveCampaignDir(flags['campaign-dir']);
   const configPath = path.join(campaignDir, 'config.json');
   const config = fs.existsSync(configPath) ? (readJsonFile(configPath, configPath) as Config) : {};
   const fromConfig = readLaneConfig(config);
   if (typeof flags.lane === 'string' && !LANE_NAME.test(flags.lane)) throw new UsageError('--lane must match [a-z0-9][a-z0-9._-]*');
+  if (typeof flags.session === 'string' && !SESSION_ID.test(flags.session)) throw new UsageError(`--session must match ${SESSION_ID.source}`);
   const lane = typeof flags.lane === 'string' ? flags.lane : fromConfig.lane;
   const leaseHours = typeof flags['lease-hours'] === 'string' ? Number(flags['lease-hours']) : fromConfig.leaseHours;
   if (!(leaseHours > 0)) throw new UsageError('--lease-hours must be a number > 0');
@@ -166,26 +174,55 @@ export async function runClaim(argv: string[], opts: { adapter?: ForgeAdapter; g
 
   const claimedAt = now ?? Date.now();
   const queued = queuedIssues(campaignDir);
-  const me = claimHolder(campaignDir, resolveInitiativeLane(lane));
+  const markerLane = resolveInitiativeLane(lane);
+  const me = claimHolder(campaignDir, markerLane);
   const store = opts.store ?? (opts.adapter ? null : gitClaimStore(path.dirname(campaignDir)));
   if (check !== null) {
     if (!store) return { verdict: 'UNAVAILABLE', issue };
     const found = checkClaim(store, issue, me, claimedAt);
     return found.verdict === 'LOST' ? { verdict: 'LOST', held_by: holderName(found.by), issue } : { ...found, issue };
   }
-  if (release !== null && store) releaseClaims(store, [issue], me, claimedAt);
-  const unaccepted = release === null ? issues.find((n) => awaitsAcceptance(queued[String(n)])) : undefined;
+  const session = typeof flags.session === 'string' ? flags.session : sessionFromEnv(opts.env ?? process.env);
+  const markerAuthors = readMarkerAuthors(config);
+  const markerLeaseMs = readMarkerLeaseMs(config);
+  const markerHolder = async (adapter: ForgeAdapter, n: number): Promise<string | null> =>
+    adapter.issueComments === undefined ? null : otherMarkerHolder(await adapter.issueComments(n, hasClaimMarker, true), markerLane, session, claimedAt, markerAuthors, markerLeaseMs);
+
+  if (release !== null) {
+    if (lane === null) {
+      if (!store) return { verdict: 'SKIP', reason: 'no lane configured' };
+      if (config.repo || opts.adapter) {
+        const adapter = opts.adapter ?? adapterForCampaign(campaignDir, { repo: config.repo as string, forge: config.forge });
+        const holder = await markerHolder(adapter, issue);
+        if (holder !== null) return { verdict: 'HELD', held_by: `${markerLane}@${holder}`, issue, lane };
+      }
+      releaseClaims(store, [issue], me, claimedAt);
+      return { verdict: 'SKIP', reason: 'no lane configured' };
+    }
+    if (!config.repo && !opts.adapter) throw new Error(`${configPath} has no "repo": the forge cannot be read.`);
+    const adapter = opts.adapter ?? adapterForCampaign(campaignDir, { repo: config.repo as string, forge: config.forge });
+    const holder = await markerHolder(adapter, issue);
+    if (holder !== null) return { verdict: 'HELD', held_by: `${markerLane}@${holder}`, issue, lane };
+    const result = await adapter.release(issue, lane);
+    if (store) releaseClaims(store, [issue], me, claimedAt);
+    return { ...result, issue, lane };
+  }
+
+  const unaccepted = issues.find((n) => awaitsAcceptance(queued[String(n)]));
   const waits = (n: number) => ({ verdict: 'HELD', held_by: ACCEPTANCE_WAIT, issue: n, ...named, lane });
   if (unaccepted !== undefined) return waits(unaccepted);
 
-  if (lane === null && (release !== null || !config.repo)) return { verdict: 'SKIP', reason: 'no lane configured', ...(release === null ? { probed: false } : {}) };
-  const cap = release === null ? readMaxOpenAgentPrs(config) : null;
+  if (lane === null && !config.repo) return { verdict: 'SKIP', reason: 'no lane configured', probed: false };
+  const cap = readMaxOpenAgentPrs(config);
   if (!config.repo && !opts.adapter) throw new Error(`${configPath} has no "repo": the forge cannot be read.`);
   const adapter = opts.adapter ?? adapterForCampaign(campaignDir, { repo: config.repo as string, forge: config.forge });
-  if (release !== null) return { ...(await adapter.release(issue, lane as string)), issue, lane };
   const trusted = readTrustedAuthors(config);
   const unread = (n: number) => (what: string, error: unknown) => console.error(`claim: ${what} was not read, so #${n} waits for the owner: ${errorLine(error)}`);
   for (const n of issues) if (await waitsOnForge(adapter, n, queued[String(n)], trusted, unread(n))) return waits(n);
+  for (const n of issues) {
+    const holder = await markerHolder(adapter, n);
+    if (holder !== null) return { verdict: 'HELD', held_by: `${markerLane}@${holder}`, issue: n, ...named, lane };
+  }
 
   const git = opts.git ?? runGit;
   const guardContext = readGuardContext(campaignDir, git);

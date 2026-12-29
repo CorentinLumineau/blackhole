@@ -426,7 +426,7 @@ line on stderr, never a failed sync. A file older than 2 days or without `lifecy
 status view prints its age, and a step that reads it refreshes it first.
 
 By hand, and for every other `campaign.repos[]` root:
-`bun run --cwd "$BLACKHOLE_PLUGIN_ROOT" scripts/doc-health-signal.ts --repo-root <abs consumer root>`;
+`bun run --cwd "$BLACKHOLE_PLUGIN_ROOT" "${BLACKHOLE_PLUGIN_ROOT:-${CLAUDE_PLUGIN_ROOT:?blackhole plugin root unset, see blackhole#1269}}"/scripts/doc-health-signal.ts --repo-root <abs consumer root>`;
 it reads the consumer tree and writes only that repo's `.blackhole/doc-health.json`. The consumer pass is advisory and
 read-only; the blocking `V-DOCHEALTH-01/02/04` stay Scope-1, and `reviewer.md` §
 Doc-Governance Judgment Audit still judges a consumer tree at review time.

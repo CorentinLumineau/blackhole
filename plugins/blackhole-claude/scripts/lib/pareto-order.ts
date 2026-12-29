@@ -155,7 +155,7 @@ export const isPrHeld = (issue: QueueIssue): boolean =>
   drainStep(issue)?.kind === 'held' && (isOwnerHeld(issue, issue.notes ?? '') || DELIVERED.test(issue.notes ?? '') || isRethink(issue));
 
 /** Held for a trunk fix that another PR brings; one that names an issue of this PR (`siblings`) would make the PR wait for itself. */
-const isTrunkHeld = (issue: QueueIssue, siblings: readonly number[]): boolean => {
+export const isTrunkHeld = (issue: QueueIssue, siblings: readonly number[]): boolean => {
   const step = drainStep(issue);
   return step?.kind === 'held' && step.reason === 'trunk-fix' && !siblings.some((m) => m === trunkFixOf(issue));
 };
@@ -308,6 +308,8 @@ export type WaveInput = {
     soloPaths?: readonly string[];
     /** Open agent pull requests this repo may have (`readMaxOpenAgentPrs`); a new unit past it is held `open-pr-cap`. */
     openPrCap?: number;
+    /** Open agent pull request numbers read on the forge at the last sync (`open_agent_prs`), without held drafts; when present, replaces counting open PRs from synced queue entries so other lanes' PRs count too. */
+    openAgentPrs?: readonly number[];
     /** Draft pull requests an answered owner decision holds (`answeredPrHolds`); they take no room under `openPrCap`. */
     heldPrs?: readonly number[];
     /** When a unit of this repo was last dispatched, epoch ms; absent means never. */
@@ -516,9 +518,16 @@ export function planWave(input: WaveInput): WavePlan {
   };
   const noPr = (i: QueueIssue): boolean => typeof i.pr !== 'number';
   /** The pull requests a repo has open and the owner does not hold, plus one per unit at work that has none yet. */
-  const pullRequestsOf = ({ issues, heldPrs = [] }: WaveInput['campaigns'][number]): number => {
+  const pullRequestsOf = ({ issues, heldPrs = [], openAgentPrs }: WaveInput['campaigns'][number]): number => {
     const left = Object.entries(issues).filter(([, i]) => !isDone(i));
-    const open = new Set(left.filter(([, i]) => !noPr(i) && !heldPrs.includes(i.pr as number) && (i.pr_facts?.state ?? 'open') === 'open').map(([, i]) => i.pr));
+    const open = new Set(
+      openAgentPrs !== undefined
+        ? [
+            ...openAgentPrs,
+            ...left.filter(([, i]) => !noPr(i) && i.pr_facts === undefined && !heldPrs.includes(i.pr as number)).map(([, i]) => i.pr as number),
+          ]
+        : left.filter(([, i]) => !noPr(i) && !heldPrs.includes(i.pr as number) && (i.pr_facts?.state ?? 'open') === 'open').map(([, i]) => i.pr as number),
+    );
     return open.size + new Set(left.filter(([, i]) => noPr(i) && holdsStamp(i)).map(([key, i]) => i.group_id ?? key)).size;
   };
   const urgent = (issues: Issues, u: WaveUnit): boolean => (u.members ?? [u.issue]).some((n) => issues[String(n)]?.labels?.includes(OPEN_PR_CAP_EXEMPT_LABEL));

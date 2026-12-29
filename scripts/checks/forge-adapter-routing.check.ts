@@ -1,5 +1,6 @@
 import * as fs from 'fs';
 import * as path from 'path';
+import { isSourceFile } from '../lib/check-common.ts';
 import { walkFilesAbs } from '../lib/fs.ts';
 import { findDynamicWrappers, tokensHaveBareForgeCliSpawn } from '../lib/forge-adapter-routing-tokens.ts';
 import { tokenizeTsSource } from '../lib/ts-tokens.ts';
@@ -46,7 +47,7 @@ export const findMissingAllowlists = (allowlist: Record<string, string> = CLI_AL
 
 const checkBareForgeCliSpawns = (): CheckResult => {
   const scriptFiles = walkFilesAbs(SCRIPTS_DIR).filter(
-    (f) => f.endsWith('.ts') && !f.endsWith('.test.ts') && !f.includes(`${path.sep}checks${path.sep}`),
+    (f) => isSourceFile(f) && !f.includes(`${path.sep}checks${path.sep}`),
   );
   const violations = [...findMissingAllowlists(), ...findBareForgeCliSpawns(scriptFiles)];
   if (violations.length > 0) {

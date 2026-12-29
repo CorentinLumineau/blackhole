@@ -2,6 +2,26 @@ import { describe, expect, test } from 'bun:test';
 import { formatMergeNextItem, mergeNextOrder, trunkFixIssues } from './merge-next.ts';
 
 describe('mergeNextOrder', () => {
+  test.each<[string, object, string]>([
+    ['depends_on names it and landed_deps lists it', { depends_on: [3], landed_deps: [3] }, 'none'],
+    ['depends_on names it and landed_deps does not', { depends_on: [3] }, 'waits on #3 (depends on, not in queue)'],
+    ['landed_deps lists only another dependency', { depends_on: [3, 4], landed_deps: [4] }, 'waits on #3 (depends on, not in queue)'],
+    ['merge_after names it', { merge_after: [3], landed_deps: [3] }, 'waits on #3 (merges after, not in queue)'],
+    ['depends_on and merge_after both name it', { depends_on: [3], landed_deps: [3], merge_after: [3] }, 'waits on #3 (merges after, not in queue)'],
+  ])('an issue outside the queue, %s', (_name, entry, blocker) => {
+    expect(mergeNextOrder({ '7': { status: 'in-flight', pr: 70, ...entry } }, []).items).toEqual([{ issue: 7, pr: 70, kind: 'parent', blocker }]);
+  });
+
+  test('landed_deps counts for its own issue only when one PR closes several', () => {
+    const issues = { '7': { status: 'in-flight', pr: 70, depends_on: [3], landed_deps: [3] }, '8': { status: 'in-flight', pr: 70, depends_on: [3] } };
+    expect(mergeNextOrder(issues, []).items.map((i) => i.blocker)).toEqual(['waits on #3 (depends on, not in queue)']);
+  });
+
+  test('a queued dependency with an open PR stays an edge, whatever landed_deps says', () => {
+    const issues = { '3': { status: 'in-flight', pr: 30 }, '7': { status: 'in-flight', pr: 70, depends_on: [3], landed_deps: [3] } };
+    expect(mergeNextOrder(issues, []).items.map((i) => [i.issue, i.blocker])).toEqual([[3, 'none'], [7, 'waits on #3 (depends on)']]);
+  });
+
   test('mixed forest: CI-fix PRs first, then parents, then children, each with a named blocker', () => {
     const issues = {
       '1': { status: 'in-flight', pr: 101 },

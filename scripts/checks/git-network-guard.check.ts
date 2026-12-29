@@ -1,7 +1,7 @@
 import * as fs from 'fs';
 import * as path from 'path';
 import { root, type CheckResult } from './check-utils.ts';
-import { lineNumberAt } from '../lib/check-common.ts';
+import { isSourceFile, lineNumberAt } from '../lib/check-common.ts';
 import { walkFilesAbs } from '../lib/fs.ts';
 import { gitSubcommand, isGitNetworkCommand } from '../lib/git-network.ts';
 import { findMatchingClose, tokenizeTsSpans, type TsToken, type TsTokenSpan } from '../lib/ts-tokens.ts';
@@ -189,7 +189,7 @@ export const findUnguardedRemoteGitSpawns = (content: string, label: string): st
 
 const checkGitNetworkGuard = (): CheckResult => {
   const violations = walkFilesAbs(scriptsDir)
-    .filter((f) => f.endsWith('.ts') && !f.endsWith('.test.ts'))
+    .filter((f) => isSourceFile(f))
     .map((f) => path.relative(root, f).split(path.sep).join('/'))
     .filter((rel) => !NO_REMOTE_MODULE_RE.test(rel))
     .flatMap((rel) => findUnguardedRemoteGitSpawns(fs.readFileSync(path.join(root, rel), 'utf-8'), rel));

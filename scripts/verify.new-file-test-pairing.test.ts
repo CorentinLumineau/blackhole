@@ -101,7 +101,7 @@ describe('findUnpairedNewSourceFiles — no decidable convention never flags', (
     expect(findUnpairedNewSourceFiles(addedFiles, touchedFiles, SIBLING_BASE_TREE)).toEqual([]);
   });
 
-  test('non-.ts and .d.ts files in a conventioned directory are never flagged', () => {
+  test('non-source and declaration files in a conventioned directory are never flagged', () => {
     const baseTree = [
       'scripts/checks/aaa.check.ts',
       'scripts/verify.aaa.test.ts',
@@ -123,6 +123,45 @@ describe('findUnpairedNewSourceFiles — no decidable convention never flags', (
     expect(findUnpairedNewSourceFiles(mixed, mixed, baseTree)).toEqual([
       'scripts/checks/unpaired.check.ts',
     ]);
+  });
+});
+
+describe('findUnpairedNewSourceFiles — JavaScript and TypeScript module extensions', () => {
+  test.each(['cjs', 'mjs', 'js', 'jsx', 'tsx', 'mts', 'cts'])('a new .%s file without a test is flagged', (ext) => {
+    const added = [`dirX/bar.${ext}`];
+    expect(findUnpairedNewSourceFiles(added, added, SIBLING_BASE_TREE)).toEqual(added);
+  });
+
+  test.each(['tsx', 'js'])('a co-located x.test.%s pairs x of the same extension', (ext) => {
+    const touched = [`dirX/x.${ext}`, `dirX/x.test.${ext}`];
+    expect(findUnpairedNewSourceFiles(touched, touched, SIBLING_BASE_TREE)).toEqual([]);
+  });
+
+  test('a co-located <stem>.test.ts pairs a non-.ts source', () => {
+    const added = ['dirX/bar.cjs', 'dirX/bar.test.ts'];
+    expect(findUnpairedNewSourceFiles(['dirX/bar.cjs'], added, SIBLING_BASE_TREE)).toEqual([]);
+  });
+});
+
+describe('deriveTestPairingConvention — only .ts sources establish a convention', () => {
+  test('a same-stem non-.ts twin does not turn one test into a convention', () => {
+    const baseTree = ['dirX/cfg.ts', 'dirX/cfg.cjs', 'dirX/cfg.test.ts'];
+    expect(deriveTestPairingConvention('dirX', baseTree)).toBeNull();
+    expect(findUnpairedNewSourceFiles(['dirX/new.ts'], ['dirX/new.ts'], baseTree)).toEqual([]);
+  });
+
+  test('.js files sharing stems with tests of another directory derive nothing', () => {
+    const baseTree = [
+      'flows/chains/context.js',
+      'flows/chains/plan.js',
+      'lib/other/context.ts',
+      'lib/other/context.test.ts',
+      'lib/other/plan.ts',
+      'lib/other/plan.test.ts',
+    ];
+    expect(deriveTestPairingConvention('flows/chains', baseTree)).toBeNull();
+    const added = ['flows/chains/newfrag.js'];
+    expect(findUnpairedNewSourceFiles(added, added, baseTree)).toEqual([]);
   });
 });
 

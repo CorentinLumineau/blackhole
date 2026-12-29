@@ -2446,3 +2446,76 @@ describe('syncQueue — needs-chef PR label hold', () => {
     expect(r.queue.issues['11'].notes).toBe('worker on it');
   });
 });
+
+describe('syncQueue — open_agent_prs (#3403)', () => {
+  test('records all open agent PRs (including other lanes, custom lanes, and untracked agent PRs) and excludes human, fork, bot, and closed PRs', () => {
+    const r = sync({
+      lane: 'acct-a',
+      issues: [issue(1, { labels: [{ name: 'in-progress:acct-a' }] }), issue(2, { labels: [{ name: 'in-progress:codex' }] })],
+      prs: [
+        pr(101, { headRefName: 'acct-a/issue-1', body: 'Closes #1', draft: false }),
+        pr(102, { headRefName: 'codex/issue-2', body: 'Closes #2', draft: true }),
+        pr(103, { headRefName: 'claude/issue-99', body: 'Closes #99' }), // untracked + draft unread
+        pr(104, { headRefName: 'feat/human-work', body: 'Closes #3', draft: false }),
+        pr(105, { headRefName: 'antigravity/issue-4', headRepoIsFork: true, draft: false }),
+        pr(106, { headRefName: 'dependabot/npm/ts-6', draft: false }),
+        pr(107, { headRefName: 'renovate/bun-1.x', draft: false }),
+        pr(108, { headRefName: 'blackhole/issue-8', state: 'MERGED', mergedAt: NOW, draft: false }),
+        pr(109, { headRefName: 'blackhole/issue-9', state: 'CLOSED', draft: false }),
+      ],
+    });
+    expect(r.queue.issues['1'].pr).toBe(101);
+    expect(r.queue.issues['2']).toMatchObject({ pr: null, notes: 'another lane: in-progress:codex' });
+    expect(r.queue.open_agent_prs).toEqual([
+      { number: 101, draft: false },
+      { number: 102, draft: true },
+      { number: 103 },
+    ]);
+    // Once those PRs close/merge, the next sync clears open_agent_prs to [].
+    const next = sync({ queue: r.queue, lane: 'acct-a', issues: [issue(1), issue(2)], prs: [] });
+    expect(next.queue.open_agent_prs).toEqual([]);
+  });
+
+  test('prefers openPrs over the merged-PR window when provided separately', () => {
+    const r = sync({
+      issues: [issue(1)],
+      prs: [pr(200, { headRefName: 'blackhole/issue-1', body: 'Closes #1', draft: false })],
+      openPrs: [
+        pr(50, { headRefName: 'claude/issue-50', draft: false }),
+        pr(200, { headRefName: 'blackhole/issue-1', body: 'Closes #1', draft: false }),
+      ],
+    });
+    expect(r.queue.open_agent_prs).toEqual([
+      { number: 50, draft: false },
+      { number: 200, draft: false },
+    ]);
+  });
+
+  test('an open list that was not read keeps the earlier entries the window does not show, and drops the ones it shows as landed', () => {
+    const earlier: QueueJson = { issues: {}, open_agent_prs: [{ number: 50, draft: true }, { number: 60 }, { number: 200, draft: true }] };
+    const prs = [
+      pr(60, { headRefName: 'codex/issue-6', state: 'MERGED', mergedAt: NOW }),
+      pr(200, { headRefName: 'blackhole/issue-1', body: 'Closes #1', draft: false }),
+      pr(210, { headRefName: 'claude/issue-2', draft: false }),
+    ];
+    const r = sync({ queue: earlier, issues: [issue(1)], prs, openPrsUnread: true });
+    expect(r.queue.open_agent_prs).toEqual([
+      { number: 50, draft: true },
+      { number: 200, draft: false },
+      { number: 210, draft: false },
+    ]);
+  });
+
+  test('an open list that was not read drops an earlier entry whose own read says it landed', () => {
+    const landing = { mergedAt: null, mergeCommitSha: null };
+    const landings = { 50: { ...landing, state: 'closed-unmerged' as const }, 51: { ...landing, state: 'merged' as const }, 52: { ...landing, state: 'open' as const }, 53: null };
+    const earlier: QueueJson = { issues: {}, open_agent_prs: [50, 51, 52, 53, 54].map((number) => ({ number, draft: false })) };
+    const r = sync({ queue: earlier, issues: [issue(1)], prs: [], landings, openPrsUnread: true });
+    expect(r.queue.open_agent_prs?.map((p) => p.number)).toEqual([52, 53, 54]);
+  });
+
+  test('an open list that was not read and has no earlier one is left out, never written cut off', () => {
+    const r = sync({ issues: [issue(1)], prs: [pr(200, { headRefName: 'blackhole/issue-1', body: 'Closes #1', draft: false })], openPrsUnread: true });
+    expect(r.queue).not.toHaveProperty('open_agent_prs');
+  });
+});

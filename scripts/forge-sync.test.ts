@@ -3,7 +3,9 @@ import { spawnSync } from 'child_process';
 import * as fs from 'fs';
 import * as os from 'os';
 import * as path from 'path';
+import { runClaim } from './claim.ts';
 import { collectStatusReport } from './lib/campaign-status/collect.ts';
+import { MERGED_PR_LIMIT } from './lib/campaign-status/forge.ts';
 import { readShownIds } from './lib/campaign-status/pending-decisions.ts';
 import { findLedgerSchemaDrift } from './checks/ledger-schema.check.ts';
 import { runForgeSync, summaryLine } from './forge-sync.ts';
@@ -1769,5 +1771,125 @@ describe('two holders on one shared queue, with real claim refs', () => {
     write('a', { '7': running(newer) });
     expect((await sync('a')).lost).toEqual([]);
     expect(entries('a')['7']).toMatchObject({ status: 'in-flight', dispatch: newer });
+  });
+});
+
+describe('forge-sync + wave-plan + claim open-PR cap parity (#3403)', () => {
+  const wavePlanScript = path.join(import.meta.dir, 'wave-plan.ts');
+  const plan = (...extra: string[]) => {
+    const r = spawnSync(process.execPath, [wavePlanScript, 'plan', '--campaign-dir', campaign(), ...extra], { encoding: 'utf8' });
+    expect(r.status).toBe(0);
+    return JSON.parse(r.stdout) as {
+      units: Array<{ id: string; issue: number; kind: string; step: string }>;
+      held: Array<{ id: string; issue: number; reason: string; detail?: string[] }>;
+      rest?: string;
+    };
+  };
+  const paretoBody = 'Pareto: gain=8 effort=2 priority=72';
+
+  test('with 8 open agent PRs (3 own + 5 on other lanes with pr: null), wave-plan holds new issues open-pr-cap matching claim.ts (8/6), keeps P0/existing PRs exempt, and excludes held drafts', async () => {
+    fs.writeFileSync(
+      path.join(campaign(), 'config.json'),
+      JSON.stringify({ repo: 'acme/widgets', forge: 'gitea', merge_mode: 'leave-open', catchup: { lane: 'antigravity' } }),
+    );
+    const ownIssues = [1, 2, 3];
+    const otherIssues = [11, 12, 13, 14, 15];
+    const newIssues = [21, 22, 23];
+    const openPrs: ForgePr[] = [
+      ...ownIssues.map((n) => prRow(100 + n, { headRefName: `antigravity/issue-${n}`, body: `Closes #${n}`, draft: false })),
+      ...otherIssues.map((n) => prRow(200 + n, { headRefName: `codex/issue-${n}`, body: `Closes #${n}`, draft: n === 15 })),
+      // Human PR must not count in either wave-plan or claim.ts
+      prRow(900, { headRefName: 'feat/human-work', body: '', draft: false }),
+    ];
+    const forgeIssues: ForgeIssue[] = [
+      ...ownIssues.map((n) => issue(n, { body: paretoBody, labels: [{ name: 'in-progress:antigravity' }] })),
+      ...otherIssues.map((n) => issue(n, { body: paretoBody, labels: [{ name: 'in-progress:codex' }] })),
+      ...newIssues.map((n) => issue(n, { body: paretoBody })),
+    ];
+    const views = Object.fromEntries(openPrs.map((p) => [p.number, p]));
+    const adapter = fakeForge({ issues: forgeIssues, prs: { all: openPrs, open: openPrs }, views });
+
+    // Seed own entries with route + LGTM + awaiting-ci so they are not drain candidates in the first check,
+    // letting us verify `rest` when every remaining new issue is held `open-pr-cap`.
+    fs.writeFileSync(
+      path.join(campaign(), 'queue.json'),
+      JSON.stringify({
+        issues: Object.fromEntries(
+          ownIssues.map((n) => [
+            String(n),
+            { title: `Issue ${n}`, phase: 'review', status: 'ready', pr: 100 + n, route: { task_type: 'bugfix' }, notes: 'delivered-at-LGTM' },
+          ]),
+        ),
+      }),
+    );
+
+    await runForgeSync(campaign(), { adapter, now: NOW });
+    const q = read('queue.json') as QueueJson;
+    for (const n of otherIssues) {
+      expect(q.issues?.[String(n)]).toMatchObject({ pr: null, notes: 'another lane: in-progress:codex' });
+    }
+    expect(q.open_agent_prs).toHaveLength(8);
+
+    const claimAdapter = {
+      prList: async () => openPrs,
+      issueList: async () => [],
+      claim: async () => ({ verdict: 'CLAIMED' }),
+      viewerLogin: async () => 'me',
+    } as unknown as ForgeAdapter;
+    const claimVerdict = await runClaim(['--claim', '21', '--campaign-dir', campaign()], { adapter: claimAdapter, git: () => '' });
+    expect(claimVerdict).toMatchObject({ verdict: 'CAP-REACHED', open_agent_prs: 8, cap: 6 });
+
+    const planned = plan('--catchup');
+    expect(planned.units).toEqual([]);
+    expect(planned.rest).toBe('wait-foreign');
+    expect(planned.held.filter((h) => h.reason === 'open-pr-cap')).toEqual(
+      newIssues.map((n) => ({ id: `acme/widgets#${n}`, issue: n, reason: 'open-pr-cap', detail: ['8 of 6 pull requests open or on the way'] })),
+    );
+
+    // Holding another lane's draft PR #215 by owner decision drops the count to 7 in both wave-plan and claim.ts.
+    fs.writeFileSync(
+      path.join(campaign(), 'owner-decisions.json'),
+      JSON.stringify({ decisions: [{ date: '2026-11-17', text: 'hold draft', refs: [215], answer: 'hold until ready' }] }),
+    );
+    const claimWithHold = await runClaim(['--claim', '21', '--campaign-dir', campaign()], { adapter: claimAdapter, git: () => '' });
+    expect(claimWithHold).toMatchObject({ verdict: 'CAP-REACHED', open_agent_prs: 7, cap: 6 });
+    const plannedWithHold = plan('--catchup');
+    expect(plannedWithHold.held.filter((h) => h.reason === 'open-pr-cap')).toEqual(
+      newIssues.map((n) => ({ id: `acme/widgets#${n}`, issue: n, reason: 'open-pr-cap', detail: ['7 of 6 pull requests open or on the way'] })),
+    );
+
+    // priority:P0 and work on an existing own PR stay exempt even when over cap.
+    const queueWithExempt = read('queue.json') as QueueJson;
+    queueWithExempt.issues!['1'] = { ...queueWithExempt.issues!['1'], notes: null }; // needs review (drain)
+    queueWithExempt.issues!['24'] = { title: 'Urgent', phase: 'handle', status: 'ready', pr: null, labels: ['priority:P0'], pareto: { gain: 10, effort: 1, priority: 100 } };
+    fs.writeFileSync(path.join(campaign(), 'queue.json'), JSON.stringify(queueWithExempt));
+    const plannedExempt = plan('--catchup');
+    expect(plannedExempt.units.map((u) => [u.issue, u.kind])).toEqual([
+      [1, 'drain'],
+      [24, 'new'],
+    ]);
+    expect(plannedExempt.held.filter((h) => h.reason === 'open-pr-cap').map((h) => h.issue)).toEqual(newIssues);
+  });
+
+  test('when the all-PR window hits MERGED_PR_LIMIT, forge-sync reads prList:open so older open agent PRs still enter open_agent_prs', async () => {
+    const mergedWindow = Array.from({ length: MERGED_PR_LIMIT }, (_, i) =>
+      prRow(1000 + i, { headRefName: `blackhole/issue-${1000 + i}`, state: 'MERGED', mergedAt: NOW }),
+    );
+    const olderOpen = prRow(50, { headRefName: 'codex/issue-50', state: 'OPEN', draft: false });
+    const adapter = fakeForge({ issues: [issue(1)], prs: { all: mergedWindow, open: [olderOpen] } });
+    await runForgeSync(campaign(), { adapter, now: NOW });
+    expect(adapter.calls.some((c) => c.startsWith('prList:open:'))).toBe(true);
+    expect((read('queue.json') as QueueJson).open_agent_prs).toEqual([{ number: 50, draft: false }]);
+
+    // The next sync cannot read the open list: the older pull request still counts, and the sync goes on.
+    const down = Object.assign(Object.create(adapter), {
+      async prList(filter: { state?: 'open' | 'closed' | 'all'; limit?: number }) {
+        if (filter.state === 'open') throw new Error('HTTP 502');
+        return adapter.prList(filter);
+      },
+    }) as ForgeAdapter;
+    const later = new Date(Date.parse(NOW) + 60_000).toISOString();
+    await runForgeSync(campaign(), { adapter: down, now: later });
+    expect(read('queue.json')).toMatchObject({ refreshed_at: later, open_agent_prs: [{ number: 50, draft: false }] });
   });
 });

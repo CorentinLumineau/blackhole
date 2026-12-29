@@ -14,6 +14,7 @@ import {
   findPipeTableViolations,
   findTableBlock,
   isAdrIndexHeader,
+  isSourceFile,
   lineNumberAt,
   parseIndexTableRows,
   readIndexColumns,
@@ -23,6 +24,33 @@ import {
 } from './check-common.ts';
 import { withTempDir } from './test-fixtures.ts';
 import { root } from '../checks/check-utils.ts';
+
+const WIDE = ['.ts', '.cjs', '.mjs', '.js', '.jsx', '.tsx', '.mts', '.cts'];
+
+describe('isSourceFile', () => {
+  test.each<[string, readonly string[] | undefined, boolean]>([
+    ['a.ts', undefined, true],
+    ['scripts/lib/a.check.ts', undefined, true],
+    ['a.test.ts', undefined, false],
+    ['a.d.ts', undefined, false],
+    ['a.cjs', undefined, false],
+    ['a.md', undefined, false],
+    ['a.cjs', WIDE, true],
+    ['a.mjs', WIDE, true],
+    ['a.js', WIDE, true],
+    ['a.jsx', WIDE, true],
+    ['a.tsx', WIDE, true],
+    ['a.mts', WIDE, true],
+    ['a.cts', WIDE, true],
+    ['a.test.js', WIDE, false],
+    ['a.test.tsx', WIDE, false],
+    ['a.d.mts', WIDE, false],
+    ['a.d.cts', WIDE, false],
+    ['a.json', WIDE, false],
+  ])('%s with extensions %p is %p', (file, extensions, expected) => {
+    expect(isSourceFile(file, extensions)).toBe(expected);
+  });
+});
 
 describe('findMissingGateMarkers', () => {
   test('returns the subset of required markers absent from content', () => {

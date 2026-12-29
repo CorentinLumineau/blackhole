@@ -73,5 +73,11 @@
     }
   },
   "campaign_started_at": "<ts>",
-  "user_queue_order": []
+  "user_queue_order": [],
+  "open_agent_prs": [
+    {
+      "number": 22,
+      "draft": false
+    }
+  ]
 }

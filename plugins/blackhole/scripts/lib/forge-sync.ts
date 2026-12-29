@@ -18,7 +18,8 @@ import { ciLimitOf, DONE_STATUSES, isActiveHoldNote, isSameRepoKey, NEEDS_CHEF_L
 import { hasNeedsChefLabel } from './merge-gate/merge-risk.ts';
 import { ANOTHER_SESSION, isPeerHold } from './peer-campaigns.ts';
 import { PARK_REASON } from './campaign-status/pending-decisions.ts';
-import type { PrFacts, QueueIssue, QueueJson, VerdictRead } from './campaign-status/types.ts';
+import type { OpenAgentPr, PrFacts, QueueIssue, QueueJson, VerdictRead } from './campaign-status/types.ts';
+import { isAgentPr } from './open-pr-cap.ts';
 import { acceptanceItems } from './acceptance-criteria.ts';
 import { loopIssueTitle } from './improvement-loop/next.ts';
 import type { Loop } from './improvement-loop/read-loops.ts';
@@ -39,6 +40,10 @@ export type SyncInput = {
   issues: ForgeIssue[];
   /** Open and merged PRs. */
   prs: ForgePr[];
+  /** Every open pull request on the forge when read separately (e.g. `prs` hit `MERGED_PR_LIMIT` or a drain read them); absent reads the open rows of `prs`. */
+  openPrs?: ForgePr[];
+  /** The separate read of the open pull requests failed and `prs` is cut off: `open_agent_prs` keeps the earlier entries that neither `prs` nor `landings` shows as closed. */
+  openPrsUnread?: boolean;
   scope: CampaignScope;
   config: { default_touch_paths?: string[]; touch_paths_by_label?: Record<string, string[]>; size_label_prefix?: string; trusted_authors?: unknown };
   /** `AcceptanceRules.accepted`: the issues of `acceptancesToRead` the owner accepted. Absent: none. */
@@ -853,8 +858,15 @@ export function syncQueue(input: SyncInput): SyncResult {
     return row?.state === 'MERGED' && row.mergedAt ? [{ issue: Number(key), at: row.mergedAt }] : [];
   });
   const initiatives = input.queue?.initiatives && recordPrOutcomes(input.queue.initiatives, initiativeMembers(issues, input.queue.initiatives, input.loops), { merged: merges, closed: closures });
+  const shownOpen = (input.openPrs ?? input.prs).filter((p) => p.state === 'OPEN' && isAgentPr(p, { lane }));
+  const openAgentPrMap = new Map<number, OpenAgentPr>(shownOpen.map((p) => [p.number, { number: p.number, ...(p.draft === undefined ? {} : { draft: p.draft }) }]));
+  const earlier = input.openPrsUnread ? input.queue?.open_agent_prs : [];
+  const mayBeOpen = (n: number): boolean => !prRows.has(n) && (input.landings?.[n]?.state ?? 'open') === 'open';
+  for (const p of earlier ?? []) if (mayBeOpen(p.number)) openAgentPrMap.set(p.number, p);
+  // A cut-off list with no earlier one to fill it is not written: `planWave` then counts the queue entries, as before the first sync.
+  const openAgentPrs = earlier && [...openAgentPrMap.values()].sort((a, b) => a.number - b.number);
   return {
-    queue: { ...(input.queue ?? {}), ...(initiatives ? { initiatives } : {}), refreshed_at: input.now, campaign_started_at: input.queue?.campaign_started_at ?? input.now, user_queue_order: order, issues },
+    queue: { ...(input.queue ?? {}), ...(initiatives ? { initiatives } : {}), refreshed_at: input.now, campaign_started_at: input.queue?.campaign_started_at ?? input.now, user_queue_order: order, ...(openAgentPrs ? { open_agent_prs: openAgentPrs } : {}), issues },
     added,
     closed: closed.sort((a, b) => a - b),
     linked: linked.sort((a, b) => a - b),

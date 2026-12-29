@@ -38,7 +38,7 @@ export const liveEntriesOf = (pr: ForgePr, issues: Issues): QueueIssue[] => {
 };
 
 /** A link that leaves its issue open: a pull request with only this one on its own issue delivers a part, or what comes after, not the issue again. */
-const NON_CLOSING_LINK = /\b(?:part\s+of|follows)\s*:?\s+#(\d+)/gi;
+export const NON_CLOSING_LINK = /\b(?:part\s+of|follows)\s*:?\s+#(\d+)/gi;
 
 /**
  * The merged pull request that finished every issue an open agent pull request works on; null while one of them is still to do.
