@@ -226,9 +226,8 @@ const REVIEW_SCHEMA = {
   required: ['status', 'findings'],
 }
 
-const isLowConfidence = (value) => typeof value === 'number' && value < ROUTER_CONFIDENCE_THRESHOLD
 // Repeats needsDesign (scripts/lib/route-flags.ts): a low-confidence `false` counts as `true`. The spec runs both on one table.
-const lowDesignConfidence = (route) => isLowConfidence(route.confidence?.design)
+const lowDesignConfidence = (route) => typeof route.confidence?.design === 'number' && route.confidence.design < ROUTER_CONFIDENCE_THRESHOLD
 const flagged = (route, names) => names.some((name) => route[name] === true || (name === 'needs_design' && lowDesignConfidence(route)))
 
 // A worker sometimes returns the whole return object as a JSON string in `status`; it reads as a
