@@ -33,9 +33,11 @@ import { loadStagedInput } from './lib/staged-promotion-sweep.ts';
 import { createGitTargetReader } from './staged-promotion-sweep.ts';
 
 // Read-only dry run of all 13 gates of ADR-147 § 3 (`land.ts --pr <N>`).
-// Merges nothing and writes no campaign state (`queue.json`, ledger, labels, comments).
+// Merges nothing and writes no campaign state (`queue.json`, ledger, labels, comments); the
+// fallback file-list reader may refresh `<campaign-dir>/pr-files-cache.json` as allowed by M1.
 // Exit codes: 0 merge, 1 any other answer (wait/hold/delegate/refuse), 2 bad flags or config.
 
+/** CLI usage string printed on flag/config errors (exit 2). */
 export const USAGE =
   'Usage: bun run scripts/land.ts --pr <N> [--campaign-dir <dir>] [--repo-root <dir>] [--stacked-into <branch>]\n' +
   '  runs every gate of ADR-147 § 3 on one PR and prints one JSON answer; merges nothing and writes no campaign state\n' +
@@ -52,6 +54,7 @@ type LandConfig = LocalGateConfig & {
   release?: unknown;
 };
 
+/** Inputs to `runLand`: PR number, campaign and repository paths, and optional `--stacked-into` parent branch. */
 export type LandOptions = {
   pr: number;
   campaignDir: string;
@@ -59,6 +62,7 @@ export type LandOptions = {
   stackedInto?: string | null;
 };
 
+/** Injectable I/O and forge dependencies for `runLand` (real defaults in `defaultDeps`, stubbed in tests). */
 export type LandDeps = {
   now: () => number;
   adapter: ForgeAdapter;
@@ -108,7 +112,7 @@ const readDiff = (repoRoot: string, targetBranch: string, head: string): { nameS
   return { nameStatus: ns.stdout, patches: patches.stdout };
 };
 
-const parseConfig = (campaignDir: string): { config: LandConfig; repo: string; forge: ForgeType; targetBranch: string; mode: StackMergeMode } => {
+const parseConfig = (campaignDir: string): { config: LandConfig; repo: string; configuredForge?: ForgeType; targetBranch: string; mode: StackMergeMode } => {
   const configPath = path.join(campaignDir, 'config.json');
   if (!fs.existsSync(configPath)) throw new Error(`missing config: ${configPath}`);
   const config = readJsonFile(configPath, configPath) as LandConfig;
@@ -116,17 +120,19 @@ const parseConfig = (campaignDir: string): { config: LandConfig; repo: string; f
   if (typeof config.merge_mode !== 'string' || !(MERGE_MODES as readonly string[]).includes(config.merge_mode)) {
     throw new Error(`config.merge_mode must be one of ${MERGE_MODES.join(', ')}`);
   }
-  const forge: ForgeType = config.forge === 'gitea' || config.forge === 'gitlab' ? config.forge : 'github';
+  const configuredForge: ForgeType | undefined =
+    config.forge === 'github' || config.forge === 'gitea' || config.forge === 'gitlab' ? config.forge : undefined;
   const targetBranch = typeof config.target_branch === 'string' && config.target_branch.trim() !== '' ? config.target_branch.trim() : 'main';
-  return { config, repo: config.repo, forge, targetBranch, mode: config.merge_mode as StackMergeMode };
+  return { config, repo: config.repo, configuredForge, targetBranch, mode: config.merge_mode as StackMergeMode };
 };
 
 const defaultDeps = (opts: LandOptions, parsed: ReturnType<typeof parseConfig>): LandDeps => {
-  const { config, repo, forge } = parsed;
+  const { config, repo, configuredForge } = parsed;
   const { lane } = readLaneConfig(config);
-  const adapter = adapterForCampaign(opts.campaignDir, { repo, forge }, {
+  const adapter = adapterForCampaign(opts.campaignDir, { repo, ...(configuredForge ? { forge: configuredForge } : {}) }, {
     createAdapter: (cfg) => createForgeAdapter({ ...cfg, checkout: opts.repoRoot }),
   });
+  const forge: ForgeType = adapter.forge;
   const stackApi = readRecordedStackApi(opts.campaignDir);
   const git = (args: string[]) => runGit(opts.repoRoot, args);
   let fetched = false;
@@ -169,7 +175,8 @@ export async function runLand(opts: LandOptions, depsOverride?: Partial<LandDeps
   const repoRoot = path.resolve(opts.repoRoot);
   const parsed = parseConfig(campaignDir);
   const deps: LandDeps = { ...defaultDeps({ ...opts, campaignDir, repoRoot }, parsed), ...depsOverride };
-  const { config, repo, forge, targetBranch, mode } = parsed;
+  const { config, repo, targetBranch, mode } = parsed;
+  const forge: ForgeType = deps.adapter.forge;
   const { lane } = readLaneConfig(config);
 
   const queuePath = path.join(campaignDir, 'queue.json');
@@ -276,6 +283,7 @@ export async function runLand(opts: LandOptions, depsOverride?: Partial<LandDeps
   });
 }
 
+/** Injectable I/O hooks for `main` (stdout, stderr, and `runLand` invocation). */
 export type MainIo = {
   runLand: (opts: LandOptions) => Promise<LandAnswer>;
   write: (line: string) => void;
@@ -288,6 +296,7 @@ const realIo: MainIo = {
   error: (line) => console.error(line),
 };
 
+/** CLI entry point for `scripts/land.ts`; returns 0 on `merge`, 1 on any other answer, 2 on usage/config errors. */
 export const main = async (argv: string[], io: MainIo = realIo): Promise<number> => {
   const flags = parseFlags(argv);
   if (unknownFlagKeys(flags, ['pr', 'campaign-dir', 'repo-root', 'stacked-into']).length > 0) {

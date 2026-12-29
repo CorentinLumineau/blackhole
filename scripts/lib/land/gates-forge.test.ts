@@ -285,6 +285,21 @@ describe('forgeGates (gates 4 to 9)', () => {
     const pending = await evalForge({ readChecks: () => [{ name: 'verify', status: 'IN_PROGRESS', conclusion: null }] });
     expect(pending.gates.find((g) => g.gate === 'ci')).toMatchObject({ answer: 'wait', code: 'ci-pending' });
 
+    // Required check listed in merge_ready.required_checks did not run -> wait (ci-pending).
+    const missingRequired = await evalForge({
+      config: { merge_ready: { required_checks: ['verify', 'pr-lint'] } },
+      readChecks: () => [{ name: 'verify', status: 'COMPLETED', conclusion: 'SUCCESS' }],
+    });
+    expect(missingRequired.gates.find((g) => g.gate === 'ci')).toMatchObject({ answer: 'wait', code: 'ci-pending' });
+
+    // Readiness head_sha disagrees with pinned head even when recheckPrHead returns pinned head -> wait (head-moved).
+    const readinessMoved = await evalForge({
+      config: gateConfig,
+      readiness: () => ({ ...staleApproval, head_sha: OTHER_HEAD, blocking_reasons: [] }),
+      recheckPrHead: () => HEAD,
+    });
+    expect(readinessMoved.gates.find((g) => g.gate === 'ci')).toMatchObject({ answer: 'wait', code: 'head-moved' });
+
     // Throwing readChecks or readiness -> wait (unreadable).
     const checksThrow = await evalForge({ readChecks: () => { throw new Error('network down'); } });
     expect(checksThrow.gates.find((g) => g.gate === 'ci')).toMatchObject({ answer: 'wait', code: 'unreadable' });
@@ -307,5 +322,25 @@ describe('forgeGates (gates 4 to 9)', () => {
 
     const noReader = await evalForge({ mode: 'gated-batch', forge: 'gitea', targetHealthReader: null });
     expect(noReader).toMatchObject({ answer: 'wait', gate: 'target' });
+  });
+
+  test('gate 4 (stack): quotes branch names and paths containing shell metacharacters in restack command', async () => {
+    const older = snapPr({
+      number: 10,
+      headRefName: 'feat/issue-10;touch$x',
+      headSha: OTHER_HEAD,
+      files: ['src/a.ts'],
+    });
+    const res = await evalForge({
+      repoRoot: '/tmp/repo with space',
+      queuePath: '/tmp/repo with space/.blackhole/queue.json',
+      snapshot: () => ({ status: 'ok', prs: [older, snapPr()], filesSource: 'refs' }),
+      git: okGit({ 10: OTHER_HEAD, 20: HEAD }, true),
+    });
+    const gate = res.gates.find((g) => g.gate === 'stack');
+    expect(gate).toMatchObject({ answer: 'delegate', code: 'restack' });
+    expect(gate?.command).toContain("--parent-branch 'feat/issue-10;touch$x'");
+    expect(gate?.command).toContain("--repo-root '/tmp/repo with space'");
+    expect(gate?.command).toContain("--queue '/tmp/repo with space/.blackhole/queue.json'");
   });
 });

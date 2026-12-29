@@ -299,11 +299,34 @@ describe('land command (T5)', () => {
 
     expect(await main(['--pr', '0'], io('merge'))).toBe(2);
     expect(await main(['--pr', '12', '--unknown', '1'], io('merge'))).toBe(2);
+    expect(await main(['--pr', '12', '--stacked-into'], io('merge'))).toBe(2);
+    expect(await main(['--pr', '12', '--stacked-into', ''], io('merge'))).toBe(2);
+    expect(await main(['--pr', '12', '--campaign-dir'], io('merge'))).toBe(2);
+    expect(await main(['--pr', '12', '--campaign-dir', ''], io('merge'))).toBe(2);
+    expect(await main(['--pr', '12', '--repo-root'], io('merge'))).toBe(2);
+    expect(await main(['--pr', '12', '--repo-root', ''], io('merge'))).toBe(2);
     expect(await main(['--pr', '12', '--campaign-dir', path.join(dir, 'missing')], {
       runLand: (o) => runLand(o),
       write: (l) => { out.push(l); },
       error: (l) => { err.push(l); },
     })).toBe(2);
-    expect(err.length).toBeGreaterThanOrEqual(3);
+    expect(err.length).toBeGreaterThanOrEqual(9);
+  });
+
+  test('recheckPrHead detects a head push during checks via second prView call', async () => {
+    seedCampaign('immediate');
+    const pr = basePr();
+    let views = 0;
+    const base = readOnlyAdapter({ pr, open: [pr] });
+    const movingAdapter: ForgeAdapter = {
+      ...base,
+      prView: async (n) => {
+        views += 1;
+        return views === 1 ? base.prView(n) : { ...(await base.prView(n)), headRefOid: OTHER_HEAD };
+      },
+    };
+    const res = await runLand({ pr: 12, campaignDir, repoRoot: dir }, baseDeps(movingAdapter));
+    expect(res).toMatchObject({ answer: 'wait', gate: 'ci' });
+    expect(res.gates.find((g) => g.gate === 'ci')).toMatchObject({ answer: 'wait', code: 'head-moved' });
   });
 });

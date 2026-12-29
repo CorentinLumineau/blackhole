@@ -26,8 +26,10 @@ import type { Gate, Outcome } from './evaluate.ts';
 
 // The gates of ADR-147 § 3 that read the forge and git: 4 to 9 (stack, mergeable, children, base, ci, target).
 
+/** Campaign configuration fields read by forge gates 4 to 9. */
 export type ForgeGateConfig = Record<string, unknown>;
 
+/** Inputs required to evaluate forge gates 4 to 9 (`stack`, `mergeable`, `children`, `base`, `ci`, `target`). */
 export type ForgeGateInput = {
   pr: ForgePr;
   head: string;
@@ -62,6 +64,9 @@ export type ForgeGateInput = {
 
 const PASS: Outcome = { answer: 'pass' };
 
+/** POSIX single-quote escaping for shell command arguments emitted by gate 4. */
+const shellQuote = (value: string): string => (/^[A-Za-z0-9_./:@%+=,-]+$/.test(value) ? value : `'${value.replaceAll("'", "'\\''")}'`);
+
 const stackGate = async (input: ForgeGateInput): Promise<Outcome> => {
   const snapshot = await input.snapshot();
   if (snapshot.status !== 'ok') return { answer: 'wait', code: 'unreadable', reason: snapshot.reason };
@@ -83,7 +88,7 @@ const stackGate = async (input: ForgeGateInput): Promise<Outcome> => {
       const members = openIssuesOfPr(input.queue().issues ?? {}, input.pr.number);
       const command =
         members[0] !== undefined
-          ? `bun run scripts/stack-repair.ts restack --apply --child-issue ${members[0]} --parent-branch ${res.parentBranch} --parent-pr ${res.parent} --repo-slug ${input.repo} --repo-root ${input.repoRoot} --forge ${input.forge} --queue ${input.queuePath}`
+          ? `bun run scripts/stack-repair.ts restack --apply --child-issue ${members[0]} --parent-branch ${shellQuote(res.parentBranch)} --parent-pr ${res.parent} --repo-slug ${shellQuote(input.repo)} --repo-root ${shellQuote(input.repoRoot)} --forge ${input.forge} --queue ${shellQuote(input.queuePath)}`
           : undefined;
       return {
         answer: 'delegate',
