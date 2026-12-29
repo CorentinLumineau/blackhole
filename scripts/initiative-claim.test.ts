@@ -281,6 +281,25 @@ describe('runInitiativeClaim', () => {
     await expect(runInitiativeClaim(['--campaign-dir', dir, ...argv], { adapter: fakeAdapter().adapter })).rejects.toBeInstanceOf(UsageError);
   });
 
+  test('--release given a value throws UsageError without claiming or mutating queue.json (#4074)', async () => {
+    write();
+    const before = fs.readFileSync(queuePath(), 'utf8');
+    for (const val of ['true', 'false', 'yes']) {
+      const f = fakeAdapter();
+      await expect(
+        runInitiativeClaim(args('--release', val), { adapter: f.adapter, remoteBranches: noHeads }),
+      ).rejects.toBeInstanceOf(UsageError);
+      expect(f.calls).toEqual([]);
+      expect(fs.readFileSync(queuePath(), 'utf8')).toBe(before);
+    }
+    const fBrief = fakeAdapter();
+    await expect(
+      runInitiativeClaim(['--campaign-dir', dir, '--brief', 'true', '--initiative', 'x'], { adapter: fBrief.adapter, remoteBranches: noHeads }),
+    ).rejects.toBeInstanceOf(UsageError);
+    expect(fBrief.calls).toEqual([]);
+    expect(fs.readFileSync(queuePath(), 'utf8')).toBe(before);
+  });
+
   test('an ineligible milestone and an ls-remote failure leave the queue untouched', async () => {
     write({}, { status: 'merged' });
     const before = fs.readFileSync(queuePath(), 'utf8');
