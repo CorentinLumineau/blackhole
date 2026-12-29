@@ -4,7 +4,7 @@ Scan heuristics, calibration table, and scoring rule for the `retrospective` hun
 (`kaizen.kinds`, `config-template.md`). Ported from mercure's manual `x-architect`
 retrospective mode into an automated, campaign-native hunt kind (ADR-010 D7 / P5). Unlike
 every other kind, this kind's territory is **the campaign itself** —
-`findings-ledger.json` (current rows plus rotated snapshots under `.blackhole/archive/`,
+`findings-ledger.json` (its rows, plus any `.blackhole/archive/findings-<timestamp>.json` an older campaign left,
 `src/references/blackhole-state.md:18`), merged-PR history, and `queue.json` — **never the
 codebase**. It surfaces systemic redesign candidates (recurring V-code clusters, touch-path
 hotspots, review-iteration outliers) instead of relying on manual mercure-style
@@ -33,9 +33,9 @@ territory mechanic applies generically, not a kind-specific banding scheme).
 A `retrospective` wave cross-correlates campaign metadata into systemic candidates — never a
 single isolated finding or a single merged PR in isolation:
 
-1. **Recurring V-code clusters.** Scan `findings-ledger.json` (current `findings[]` rows plus
-   any rotated `.blackhole/archive/findings-<timestamp>.json` snapshots, per the archival
-   protocol in `findings-ledger.md` § Archival) for **3 or more** rows sharing
+1. **Recurring V-code clusters.** Scan `findings-ledger.json` (every `findings[]` row, plus any
+   `.blackhole/archive/findings-<timestamp>.json` an older campaign left, never `findings-ledger-<timestamp>.json`, a copy of
+   the live ledger; count each finding `id` once) for **3 or more** rows sharing
    the same `vcode` **and** a common file/module path prefix. A qualifying cluster is
    summarized as a candidate, e.g. "V-DRY-02 ×5 in `scripts/checks/*` → extract shared helper
    epic."

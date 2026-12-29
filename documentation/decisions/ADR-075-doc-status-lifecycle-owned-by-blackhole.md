@@ -4,7 +4,7 @@ summary: "Blackhole owns the deterministic doc status transitions in every campa
 status: accepted
 review_trigger: "on adding a status value, on #1402 shipping the shared doc contract, or on a campaign tree whose archived-in-place plans break an inbound link or INDEX test"
 created: 2026-11-30
-last_updated: 2026-11-30
+last_updated: 2026-12-29
 related:
   - documentation/audits/analysis-issue-1404.md
   - documentation/decisions/ADR-066-gitea-backend-on-gt-as-rest-transport.md
@@ -41,6 +41,10 @@ Accepted - 2026-11-29, owner decision on issue #1404 (/blackhole decide round): 
 
 - New plans turn terminal in the PR that closes their issue, with no forge lookup and no later writer.
 - A plan archived at carry stays in the INDEX, so the regenerated root index and `V-DOCHEALTH-04` agree; readers filter on `status`.
-- A plan whose PR does not actually close its issue (split work, `Refs` only) is archived early; the doc owner reverts the one line, and the sweep slice flags an archived plan whose issue is open.
+- A plan whose PR does not actually close its issue (split work, `Refs` only) stays `current` when the carry is told so (see § Post-acceptance amendments); a carry that forgets it archives the plan early, and the sweep slice flags an archived plan whose issue is open.
 - The alias table is blackhole-owned now and is shaped to move into #1402's contract later.
 - The archival terminus text in `doc-governance.md` changes: `archived` is a status, and relocation plus index-row drop apply only when a doc is moved under `_archive/`.
+
+## Post-acceptance amendments
+
+- 2026-12-29 (issue #4007): decision 3 holds only for a PR that closes the plan's issue. When the issue stays open, the carry takes `--issue-stays-open` and the plan stays `current` with no `outcome`; the carry of the PR that closes the issue archives it.

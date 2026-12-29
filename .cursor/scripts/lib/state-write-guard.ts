@@ -35,9 +35,9 @@ export type StateWriteGuardParams = {
   livePath: string | null;
   /** Top-level key whose entries are counted — `issues` for queue.json, `findings` for the ledger. */
   entityKey: string;
-  /** Explicit escape hatch for a legitimate shrink (an issue removed, a ledger rotated to
-   *  archive/). Widens the non-regression check to allow a smaller-but-non-zero count; it never
-   *  waives the zero-entity refusal below — a declared shrink is not a declared wipe. */
+  /** Explicit escape hatch for a legitimate shrink (an issue removed). Widens the non-regression
+   *  check to allow a smaller-but-non-zero count; it never waives the zero-entity refusal below —
+   *  a declared shrink is not a declared wipe. */
   allowShrink?: boolean;
   /** Set for a merge of two copies of the state, which can cross several declared edges at once and carries stamps
    *  that older receipts authorized: neither the transition table nor the wave receipt is judged. */

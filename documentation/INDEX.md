@@ -890,6 +890,7 @@
 | reviews/review-fix-campaign-record-preserve-unknown-row-fields-in-decision-writers-1747.md | Review artifact for issue #1747 (LGTM) | review | current | on file change |
 | reviews/review-fix-campaign-status-redact-security-sensitive-deferred-discoveries-in-the-text-d.md | Review artifact for issue #2274 (LGTM) | review | current | on file change |
 | reviews/review-fix-carry-carry-step-rewrites-already-committed-plan-investigate-docs-at-promote.md | Review artifact for issue #1831 (LGTM) | review | current | on file change |
+| reviews/review-fix-carry-keep-an-open-issue-s-plan-current-and-stop-warning-on-a-consumer-s-own-ind.md | Review artifact for issue #4007 (LGTM) | review | current | on file change |
 | reviews/review-fix-carry-preserve-docs-this-pr-added-or-changed-update-inherited-docs-re-render.md | Review artifact for issue #1831 (LGTM) | review | current | on file change |
 | reviews/review-fix-catchup-a-run-declares-itself-drained-without-re-checking-blocked-queue-entr.md | Review artifact for issue #2113 (LGTM) | review | current | on file change |
 | reviews/review-fix-catchup-mark-an-owner-pinned-floor-explicitly-not-by-0-05-pt-tolerance.md | Review artifact for issue #2011 (LGTM) | review | current | on file change |
