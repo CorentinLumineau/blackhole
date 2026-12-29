@@ -793,6 +793,7 @@
 | reviews/review-docs-merge-gate-pass-repo-root-to-both-merge-stacks-ts-merge-calls.md | Review artifact for issue #3977 (LGTM) | review | current | on file change |
 | reviews/review-docs-merge-gate-show-that-every-merge-passes-the-one-gate-and-what-it-covers-wit.md | Review artifact for issue #3210 (LGTM) | review | current | on file change |
 | reviews/review-docs-merge-gate-target-health-bullet-understates-the-fail-closed-missing-config.md | Review artifact for issue #2140 (LGTM) | review | current | on file change |
+| reviews/review-docs-phase-loop-the-kaizen-trigger-rule-for-manual-cannot-be-read.md | Review artifact for issue #4046 (LGTM) | review | current | on file change |
 | reviews/review-docs-phase-review-name-record-route-ts-attempt-in-the-no-route-recovery-steps.md | Review artifact for issue #2630 (LGTM) | review | current | on file change |
 | reviews/review-docs-philosophy-philosophy-md-plugin-philosophy-sheet-epic-1518-step-0.md | Review artifact for issue #1857 (LGTM) | review | current | on file change |
 | reviews/review-docs-philosophy-record-owner-approval-of-philosophy-md-1518.md | Review artifact for issue #1518 (LGTM) | review | current | on file change |
