@@ -141,6 +141,30 @@ describe('wave-plan plan', () => {
     expect(r.err).toContain(path.join(dir, 'queue.json'));
   });
 
+  test('an unreadable gate verdict file or corrupt config.json exits 1 cleanly', () => {
+    const dir = campaign(heavy);
+    const missing = path.join(dir, 'missing-pace.json');
+    const rMissing = run('plan', '--campaign-dir', dir, '--pace', missing, '--usage', GATES[3], '--resource', GATES[5]);
+    expect(rMissing.code).toBe(1);
+    expect(rMissing.out).toBe('');
+    expect(rMissing.err).toContain('wave-plan: cannot read --pace');
+    expect(rMissing.err).toContain(missing);
+
+    const badGate = path.join(dir, 'bad-pace.json');
+    fs.writeFileSync(badGate, '{not json');
+    const rBadGate = run('plan', '--campaign-dir', dir, '--pace', badGate, '--usage', GATES[3], '--resource', GATES[5]);
+    expect(rBadGate.code).toBe(1);
+    expect(rBadGate.out).toBe('');
+    expect(rBadGate.err).toContain('wave-plan: cannot read --pace');
+
+    const badConfigDir = campaign(light);
+    fs.writeFileSync(path.join(badConfigDir, 'config.json'), '{not json');
+    const rBadConfig = run('plan', '--campaign-dir', badConfigDir);
+    expect(rBadConfig.code).toBe(1);
+    expect(rBadConfig.out).toBe('');
+    expect(rBadConfig.err).toContain('wave-plan: cannot read the config');
+  });
+
   test('config wave_scheduling.hot_files_max_one_per_wave holds the second unit touching a hot file', () => {
     const queue = { issues: {
       '1': { status: 'ready', pareto: p(9, 1), touch_paths: ['*.ts'] },
@@ -260,6 +284,21 @@ describe('wave-plan check-batch', () => {
     expect(run('check-batch', '1', '--light-only', '--campaign-dir', campaign(queue)).code).toBe(0);
     expect(run('check-batch', 'x', '--campaign-dir', campaign(queue)).code).toBe(2);
   });
+  test('a corrupt queue.json or config.json exits 1 cleanly', () => {
+    const badQueue = campaign(queue);
+    fs.writeFileSync(path.join(badQueue, 'queue.json'), '{not json');
+    const rq = run('check-batch', '1', '--campaign-dir', badQueue);
+    expect(rq.code).toBe(1);
+    expect(rq.out).toBe('');
+    expect(rq.err).toContain('wave-plan: cannot read the queue');
+
+    const badConfig = campaign(queue);
+    fs.writeFileSync(path.join(badConfig, 'config.json'), '{not json');
+    const rc = run('check-batch', '1', '--campaign-dir', badConfig);
+    expect(rc.code).toBe(1);
+    expect(rc.out).toBe('');
+    expect(rc.err).toContain('wave-plan: cannot read the config');
+  });
 });
 
 describe('wave-plan check', () => {
@@ -306,6 +345,72 @@ describe('wave-plan check', () => {
     const r = run('check', '--campaign-dir', campaign(drain), ...proposal([fixRound]));
     expect(r.code).toBe(3);
     expect(r.err).toContain('--pace');
+  });
+
+  test('a missing or malformed gate verdict file exits 3 (input unreadable, not proposal violation)', () => {
+    const dir = campaign(drain);
+    const missing = path.join(dir, 'nonexistent.json');
+    for (const [flag, idx] of [['pace', 1], ['usage', 3], ['resource', 5]] as const) {
+      const gates = [...GATES];
+      gates[idx] = missing;
+      const r = run('check', '--campaign-dir', dir, ...gates, ...proposal([fixRound]));
+      expect(r.code).toBe(3);
+      expect(r.out).toBe('');
+      expect(r.err).toContain(`wave-plan: cannot read --${flag}`);
+      expect(r.err).toContain(missing);
+    }
+    const rGh = run('check', '--campaign-dir', dir, ...GATES, '--gh-budget', missing, ...proposal([fixRound]));
+    expect(rGh.code).toBe(3);
+    expect(rGh.out).toBe('');
+    expect(rGh.err).toContain('wave-plan: cannot read --gh-budget');
+
+    const bad = path.join(dir, 'corrupt-pace.json');
+    fs.writeFileSync(bad, '{not json');
+    const rBad = run('check', '--campaign-dir', dir, '--pace', bad, '--usage', GATES[3], '--resource', GATES[5], ...proposal([fixRound]));
+    expect(rBad.code).toBe(3);
+    expect(rBad.out).toBe('');
+    expect(rBad.err).toContain('wave-plan: cannot read --pace');
+    expect(rBad.err).toContain(bad);
+  });
+
+  test('a corrupt config.json exits 3 (input unreadable, not proposal violation)', () => {
+    const dir = campaign(drain);
+    fs.writeFileSync(path.join(dir, 'config.json'), '{not json');
+    const r = run('check', '--campaign-dir', dir, ...GATES, ...proposal([fixRound]));
+    expect(r.code).toBe(3);
+    expect(r.out).toBe('');
+    expect(r.err).toContain('wave-plan: cannot read the config');
+    expect(r.err).toContain('config.json');
+
+    const dirNull = campaign(drain);
+    fs.writeFileSync(path.join(dirNull, 'config.json'), 'null');
+    const rNull = run('check', '--campaign-dir', dirNull, ...GATES, ...proposal([fixRound]));
+    expect(rNull.code).toBe(3);
+    expect(rNull.out).toBe('');
+    expect(rNull.err).toContain('wave-plan: cannot read the config');
+  });
+
+  test('a missing or malformed --proposal file exits 2 cleanly, while a valid --proposal file exits 0', () => {
+    const dir = campaign(drain);
+    const missing = path.join(dir, 'no-proposal.json');
+    const rMissing = run('check', '--campaign-dir', dir, ...GATES, '--proposal', missing);
+    expect(rMissing.code).toBe(2);
+    expect(rMissing.out).toBe('');
+    expect(rMissing.err).toContain('wave-plan: cannot read --proposal');
+    expect(rMissing.err).toContain(missing);
+
+    const corrupt = path.join(dir, 'bad-proposal.json');
+    fs.writeFileSync(corrupt, '{not json');
+    const rCorrupt = run('check', '--campaign-dir', dir, ...GATES, '--proposal', corrupt);
+    expect(rCorrupt.code).toBe(2);
+    expect(rCorrupt.out).toBe('');
+    expect(rCorrupt.err).toContain('wave-plan: cannot read --proposal');
+    expect(rCorrupt.err).toContain(corrupt);
+
+    const valid = path.join(dir, 'proposal.json');
+    fs.writeFileSync(valid, JSON.stringify({ units: [fixRound] }));
+    const rValid = run('check', '--campaign-dir', dir, ...GATES, '--proposal', valid);
+    expect(rValid.code).toBe(0);
   });
 });
 
