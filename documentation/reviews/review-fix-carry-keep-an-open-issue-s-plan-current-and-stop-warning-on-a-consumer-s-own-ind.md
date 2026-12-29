@@ -8,7 +8,7 @@ last_updated: 2026-12-29
 issue: 4007
 ---
 
-# Review: `claude/issue-4007-carry-open-plan` (0f5cbfd50)
+# Review: `claude/issue-4007-carry-open-plan` (0f5cbfd50, then shortened to fit the size limit)
 
 **Verdict: LGTM** — 0 BLOCK, 0 WARN at merge-readiness.
 

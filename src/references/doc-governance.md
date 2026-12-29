@@ -155,6 +155,9 @@ advisory.
 | stale `current` plan to `archived` plus `outcome` (forge-confirmed) | `doc-lifecycle-sweep.ts --apply` |
 | `deprecated` to `archived` | curate (see Archival terminus above) |
 
+A plan carried with the wrong `--issue-stays-open` setting: delete the target on the branch and carry again, because a
+plan the PR already changed is preserved. The carry writes the staged copy, so apply again any edit the PR had made to it.
+
 ## ADR Status Enum
 
 `documentation/decisions/ADR-*.md` files use a dedicated status enum instead of the generic

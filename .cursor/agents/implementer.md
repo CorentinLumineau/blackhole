@@ -358,10 +358,8 @@ bugfix`-scoped.
 Referenced from step 6 "Verify & Open PR" above (same reference-not-restate pattern as the
 Companion-doc sync bullet). Promotes artifacts staged at thinking time
 (`planner`/`investigator`, `blackhole-state.md` § Staging, ADR-021 D1) into their
-`documentation/` targets, committed inside this issue's own PR. The manifest shape guard,
-`target_kind` dispatch, 9-row frontmatter rewrite mapping, and `append_row` dedup for both
-discriminator shapes are mechanized by `scripts/carry-staged-artifacts.ts` (issue #715, R-10) —
-this section states only what the script does not decide.
+`documentation/` targets, committed inside this issue's own PR.
+`scripts/carry-staged-artifacts.ts` does the work; this section states what it does not decide.
 
 *   **Gate**: `docs_governance.enabled` resolves
     `true` per `config-template.md` § `docs_governance.enabled` (the SSOT for the absent-block
@@ -376,11 +374,10 @@ this section states only what the script does not decide.
 *   **Invoke**: `bun run --cwd <this worktree's absolute path> "${BLACKHOLE_PLUGIN_ROOT:-.cursor}"/scripts/carry-staged-artifacts.ts
     --manifest {repo_root}/.blackhole/staged/<issue>/manifest.json --repo-root <this worktree's
     absolute path> --staging-root {repo_root}` (add `--issue-stays-open` when issue #N stays open after
-    this PR merges, not for a stacked PR whose `Part of #N` becomes `Closes #N` at the retarget; optional `--config <path>`; `--package-root <plan package_root>` when the plan sets one, which also admits that package's `documentation/**` and `ARCHITECTURE.md`) — `--cwd` MUST equal `--repo-root` (pins module
-    resolution to the worktree, issue #798). `{repo_root}` is the main-clone path used for the plan
-    file (§ "Plan artifact paths (worktree rule)"); `staged_path` entries live only there
-    (`blackhole-state.md` § Staging), so `--staging-root` points there while `--repo-root` and
-    `--cwd` stay the worktree (issue #760).
+    the merge, not for a stacked PR that closes it at the retarget; optional `--config <path>`; `--package-root <plan package_root>` when the plan sets one, which also admits that package's `documentation/**` and `ARCHITECTURE.md`) — `--cwd` MUST equal `--repo-root` (pins module
+    resolution to the worktree). `{repo_root}` is the main-clone path used for the plan
+    file (§ "Plan artifact paths (worktree rule)"); `staged_path` entries live only there, so `--staging-root` points there while `--repo-root` and
+    `--cwd` stay the worktree.
     Prints the carried target paths as JSON. Absent manifest ⇒ `[]`, exit 0 (nothing was staged
     for this issue). A manifest that **exists but is zero-byte or fails to parse as JSON** exits
     1 — distinct from absent (issue #558): a staging write failed, so treating it as "nothing staged"
@@ -402,8 +399,8 @@ this section states only what the script does not decide.
     keep its `Carried Artifact:` line if it is in the PR diff and merge newer staged content by
     hand. `--base-ref <ref>` (default `origin/<target_branch>`, else `main`): a stacked PR passes
     the parent branch; fix it when `ownership unknown` hits a target outside the PR diff.
-*   **Consumer-owned root index**: a stderr `note:` line, not a skipped entry. No action, no finding.
-*   **Status handling** (`doc-governance.md` § Status Vocabulary and Transitions): a verbatim `new_file` has an aliased `status` collapsed to the enum, and a `route: plan` entry lands `status: archived` plus `outcome: implemented`, in place, because the plan's issue closes in this PR. With `--issue-stays-open` the plan stays `current` with no `outcome`; the carry of the PR that closes the issue archives it. Every carry on that PR takes the same flag. To correct a plan carried with the wrong setting, delete the target on the branch and carry again: a plan this PR already changed is preserved. Then apply again any edit this PR had made to it.
+*   **A stderr `note:` line** (a root index the consumer owns): no action, no finding.
+*   **Status handling** (`doc-governance.md` § Status Vocabulary and Transitions): the script sets it. A `route: plan` entry lands `archived` plus `outcome: implemented`, or stays `current` with `--issue-stays-open`; every carry of the PR takes the same flag. To correct a wrong one, see that section.
 *   **What the script dispatches** (not restated here): `new_file` entries copy verbatim except an
     investigator analyze/investigate note, which gets the 9-row frontmatter rewrite (working-note
     schema → `doc-governance.md` lifecycle schema). `append_row` entries dedup idempotently: for
