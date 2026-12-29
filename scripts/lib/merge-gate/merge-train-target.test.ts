@@ -104,4 +104,73 @@ describe('merge-train-target', () => {
     expect(evaluateTargetHealth({ ...query, ignoredPaths: ['memory/**'] }, reader).verdict).toBe('green');
     expect(evaluateTargetHealth(query, reader)).toMatchObject({ verdict: 'pending', missing_config: 'merge_ready.target_required_checks' });
   });
+
+  test('walks back over an ignored-path tip whose required check concluded SKIPPED, and fails closed on non-ignored paths', () => {
+    const skipped = { name: 'verify main', status: 'completed', conclusion: 'skipped' };
+    const mkReader = (tipRows: Parameters<typeof snap>[0], parentRows: Parameters<typeof snap>[0], files: string[]) => {
+      let summaryCalls = 0;
+      const reader: TargetHealthReader = {
+        viewBranchHeadSha: () => sha(1),
+        listWorkflowRunsForSha: () => [],
+        listCheckRunsSnapshot: (_repo, commitSha) => snap(commitSha === sha(1) ? tipRows : parentRows),
+        viewCommitSummary: () => {
+          summaryCalls++;
+          return { sha: sha(1), files, parentShas: [sha(2)], filesTruncated: false };
+        },
+      };
+      return { reader, calls: () => summaryCalls };
+    };
+    const query = { repo: 'o/n', branch: 'main', required: ['verify main'], ignored: [], ignoredPaths: ['memory/**'] };
+    const parentPass = [{ name: 'verify main', status: 'completed', conclusion: 'success' }];
+    const parentFail = [{ name: 'verify main', status: 'completed', conclusion: 'failure' }];
+
+    expect(evaluateTargetHealth(query, mkReader([skipped], parentPass, ['memory/AGENTS.md']).reader).verdict).toBe('green');
+    expect(evaluateTargetHealth({ ...query, targetOnly: true }, mkReader([skipped], parentPass, ['memory/AGENTS.md']).reader).verdict).toBe('green');
+    expect(evaluateTargetHealth(query, mkReader([skipped], parentFail, ['memory/AGENTS.md']).reader)).toMatchObject({
+      verdict: 'red',
+      failing: ['verify main'],
+    });
+
+    expect(evaluateTargetHealth(query, mkReader([skipped], parentPass, ['src/app.ts']).reader)).toMatchObject({
+      verdict: 'pending',
+      pending: ['verify main'],
+      missing_config: 'merge_ready.required_checks',
+    });
+    expect(evaluateTargetHealth({ ...query, targetOnly: true }, mkReader([skipped], parentPass, ['src/app.ts']).reader)).toMatchObject({
+      verdict: 'pending',
+      pending: ['verify main'],
+      missing_config: 'merge_ready.target_required_checks',
+    });
+
+    const skippedAndFail = mkReader([skipped, { name: 'verify main', status: 'completed', conclusion: 'failure' }], parentPass, ['memory/AGENTS.md']);
+    expect(evaluateTargetHealth(query, skippedAndFail.reader)).toMatchObject({ verdict: 'red', failing: ['verify main'] });
+    expect(skippedAndFail.calls()).toBe(0);
+
+    const skippedAndPass = mkReader([skipped, { name: 'verify main', status: 'completed', conclusion: 'success' }], parentFail, ['memory/AGENTS.md']);
+    expect(evaluateTargetHealth(query, skippedAndPass.reader).verdict).toBe('green');
+    expect(skippedAndPass.calls()).toBe(0);
+
+    const skippedAndRunning = mkReader([skipped, { name: 'verify main', status: 'in_progress', conclusion: null }], parentPass, ['memory/AGENTS.md']);
+    const runningVerdict = evaluateTargetHealth(query, skippedAndRunning.reader);
+    expect(runningVerdict).toMatchObject({ verdict: 'pending', pending: ['verify main'] });
+    expect(runningVerdict.missing_config).toBeUndefined();
+    expect(skippedAndRunning.calls()).toBe(0);
+
+    const partialQuery = { ...query, required: ['verify main', 'e2e main'] };
+    const partial = mkReader(
+      [
+        { name: 'verify main', status: 'completed', conclusion: 'success' },
+        { name: 'e2e main', status: 'completed', conclusion: 'skipped' },
+      ],
+      parentFail,
+      ['memory/AGENTS.md'],
+    );
+    expect(evaluateTargetHealth({ ...partialQuery, targetOnly: true }, partial.reader)).toMatchObject({
+      verdict: 'pending',
+      pending: ['e2e main'],
+      missing_config: 'merge_ready.target_required_checks',
+    });
+    expect(evaluateTargetHealth(partialQuery, partial.reader).verdict).toBe('green');
+    expect(partial.calls()).toBe(0);
+  });
 });

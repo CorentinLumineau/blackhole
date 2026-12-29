@@ -53,7 +53,7 @@ const judgeTargetSha = (
 ): { verdict: CiVerdict; hasRequired: boolean } => {
   const { repo, required, targetOnly = false, ignored, gateWorkflows = [], clearsOnLaterSkip } = query;
   const checks = readHeadChecks(repo, sha, reader, { requiredChecks: required, gateWorkflows, ignoredChecks: ignored, clearsOnLaterSkip });
-  const onTip = required.filter((name) => checks.some((c) => c.name === name));
+  const onTip = required.filter((name) => checks.some((c) => c.name === name && !(c.status === 'COMPLETED' && c.conclusion === 'SKIPPED')));
   if (required.length === 0 || onTip.length === required.length || (onTip.length > 0 && !targetOnly)) {
     return { verdict: ciVerdict(checks, { requiredChecks: onTip, ignoredChecks: [...ignored] }), hasRequired: true };
   }
@@ -65,9 +65,10 @@ const judgeTargetSha = (
 };
 
 /**
- * Evaluates target-branch check health. When `required` is non-empty and absent on the tip, walks
- * back through recent commits that touched only `ignoredPaths` (bounded at `MAX_TARGET_WALKBACK_COMMITS`).
- * Fails closed on red checks, unreadable responses, truncated commit file lists, or non-ignored commits.
+ * Evaluates target-branch check health. When `required` is non-empty and absent or skipped on the
+ * tip, walks back through recent commits that touched only `ignoredPaths` (bounded at
+ * `MAX_TARGET_WALKBACK_COMMITS`). Fails closed on red checks, unreadable responses, truncated
+ * commit file lists, or non-ignored commits.
  */
 export const evaluateTargetHealth = (query: TargetHealthQuery, reader: TargetHealthReader): CiVerdict => {
   const ignoredPaths = query.ignoredPaths ?? [];

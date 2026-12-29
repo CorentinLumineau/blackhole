@@ -506,6 +506,7 @@
 | plans/plan-kaizen-lifecycle-check-ts-hand-writes-an-eighth-source-file-not-a-test-filter.md | [Kaizen] lifecycle.check.ts hand-writes an eighth 'source file, not a test' filter | plan | archived | on issue-close #3969 |
 | plans/plan-kaizen-loop-silent-catches.md | [Kaizen] loop silent-catches | plan | archived | on issue-close #2810 |
 | plans/plan-kaizen-merge-risk-snapshot-reject-malformed-head-fields.md | Reject non-string headRef and non-boolean headIsFork in parseMergeRiskSnapshot instead of silently coercing to undefined and failing open to automerge | plan | archived | on issue-close #4021 |
+| plans/plan-kaizen-merge-train-target-skipped-required-check-walkback.md | Allow ignored-path walkback in evaluateTargetHealth when a required check completes as SKIPPED on the tip | plan | archived | on issue-close #4022 |
 | plans/plan-kaizen-modularize-786-line-workflows-campaign-chains-js-validate-cc-18-designone.md | [Kaizen] Modularize 786-line workflows/campaign-chains.js (validate CC=18, designOne CC=19) into build-assembled source parts | plan | archived | on issue-close #3421 |
 | plans/plan-kaizen-move-the-remaining-hand-written-argv-shape-loops-to-validateflagshape.md | [Kaizen] Move the remaining hand-written argv shape loops to validateFlagShape | plan | archived | on issue-close #3911 |
 | plans/plan-kaizen-n-1-git-update-ref-subprocesses-per-open-pr-in-originpullheads-plus-uncac.md | The fake forge reads the heads and writes the refs of all open pull requests with a fixed number of git processes | plan | archived | on issue-close #3277 |
