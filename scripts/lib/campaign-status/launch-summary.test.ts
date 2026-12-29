@@ -541,6 +541,7 @@ describe('Peers row with peer detection', () => {
     turn: 12,
     heartbeat_at: NOW_ISO,
     heartbeat_age_minutes: 5,
+    liveness: 'lease',
     claims: [1240],
     names_me: false,
     coordinated: false,

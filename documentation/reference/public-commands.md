@@ -70,8 +70,8 @@ private.
 - Inputs: `--campaign-dir <dir>`, `--issue <n>` or `--issues <a,b,c>`.
 - Output, `schema_version` 1: `verdict` (`solo`, `peers`, `unknown`), `reach` (`clone`, `clone+forge`),
   `unreadable`, `unreadable_files`, `peers[]` (`session`, `worktree`, `host`, `host_session`, `role`,
-  `manager_session`, `turn`, `heartbeat_at`, `claims`, `campaign_dir`, `heartbeat_age_minutes`, `names_me`,
-  `coordinated`). With `--issue` or `--issues`: `forge_peers[]` (`issue`, `held_by`), `forge_checked`,
+  `manager_session`, `turn`, `heartbeat_at`, `claims`, `campaign_dir`, `heartbeat_age_minutes`, `liveness`
+  (`lease` or `pid-verified`), `names_me`, `coordinated`). With `--issue` or `--issues`: `forge_peers[]` (`issue`, `held_by`), `forge_checked`,
   `forge_failed`.
 - Exit: `0` with a verdict, `1` when the git common dir or `config.json` cannot be read, `2` on bad input.
 

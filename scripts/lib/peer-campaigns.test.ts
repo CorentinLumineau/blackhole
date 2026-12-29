@@ -2,13 +2,17 @@ import { describe, expect, test } from 'bun:test';
 import {
   ANOTHER_SESSION,
   claimsOf,
+  commandOfArgs,
   detectPeers,
+  isHostProcessVerified,
   isSessionId,
   joinTarget,
   livePeers,
+  liveProcessesFromPs,
   liveResumedSessionsFromPs,
   ownerGoneAt,
   parseRecord,
+  pidVerifiedSessions,
   supersededSessions,
   goneSessions,
   withForgeLeg,
@@ -17,6 +21,7 @@ import {
   peerClaims,
   sessionClaims,
   type DetectedPeer,
+  type LiveProcessInfo,
   type PeerRecord,
   type RegistryEntry,
   type SelfIdentity,
@@ -480,12 +485,83 @@ describe('detectPeers', () => {
     const old: RegistryEntry = { file: 'old.json', text: null, mtimeMs: NOW - 90 * 60_000 };
     expect(detectPeers([dir, old], self, NOW)).toMatchObject({ unreadable: 1, unreadable_files: ['dir.json'] });
   });
+
+  test('detectPeers marks within-lease peers as lease and pid-verified lapsed peers as pid-verified (#4079)', () => {
+    const freshRec = record({ session: 'a0000000-0000-4000-8000-000000000001', heartbeat_at: minutesAgo(5) });
+    const lapsedRec = record({ session: 'b0000000-0000-4000-8000-000000000002', heartbeat_at: minutesAgo(90), host_pid: 9001 });
+    const res = detectPeers([entry(freshRec), entry(lapsedRec, 90)], { ...self, pid_verified: [lapsedRec.session] }, NOW);
+    expect(res.verdict).toBe('peers');
+    expect(res.peers.map((p) => [p.session, p.liveness])).toEqual([
+      [freshRec.session, 'lease'],
+      [lapsedRec.session, 'pid-verified'],
+    ]);
+  });
+});
+
+describe('pid-verified liveness helpers (#4079)', () => {
+  test('parseRecord accepts optional host_pid_started_at and host_pid_cmd and rejects malformed values', () => {
+    const valid = parseRecord(JSON.stringify(record({ host_pid: 42, host_pid_started_at: minutesAgo(10), host_pid_cmd: 'claude' })));
+    expect(valid).toMatchObject({ host_pid: 42, host_pid_started_at: minutesAgo(10), host_pid_cmd: 'claude' });
+    expect(parseRecord(JSON.stringify({ ...record(), host_pid_started_at: 'not-a-date' }))).toBeNull();
+    expect(parseRecord(JSON.stringify({ ...record(), host_pid_cmd: 'bad cmd with space' }))).toBeNull();
+    expect(parseRecord(JSON.stringify({ ...record(), host_pid_cmd: 'bad"quote' }))).toBeNull();
+  });
+
+  test('commandOfArgs unwraps env and normalises claude invocations', () => {
+    expect(commandOfArgs('/usr/local/bin/claude --model sonnet')).toBe('claude');
+    expect(commandOfArgs('env FOO=1 node /opt/bin/claude --resume abc')).toBe('claude');
+    expect(commandOfArgs('env -- /usr/bin/bun run script.ts')).toBe('bun');
+    expect(commandOfArgs('   ')).toBeNull();
+  });
+
+  test('liveProcessesFromPs parses lstart, zombie state and args, and excludes excludePid', () => {
+    const sample = [
+      '  101 Ss   Tue Dec 29 10:35:00 2026     /usr/local/bin/claude',
+      '  202 Z+   Tue Dec 29 10:36:00 2026     (claude)',
+      '  303 S    Tue Dec 29 10:37:00 2026     /bin/sleep 999',
+    ].join('\n');
+    const map = liveProcessesFromPs(sample, 303);
+    expect(map.has(303)).toBe(false);
+    expect(map.get(101)).toEqual({
+      pid: 101,
+      startedAtMs: Date.parse('Tue Dec 29 10:35:00 2026'),
+      args: '/usr/local/bin/claude',
+      zombie: false,
+    });
+    expect(map.get(202)?.zombie).toBe(true);
+  });
+
+  test('isHostProcessVerified rejects zombies and reused pids and accepts matching identity or session argv', () => {
+    const r = record({ host_pid: 500, heartbeat_at: minutesAgo(90), host_pid_started_at: minutesAgo(95), host_pid_cmd: 'claude' });
+    const exact: LiveProcessInfo = { pid: 500, startedAtMs: Date.parse(minutesAgo(95)) + 1_000, args: '/usr/local/bin/claude', zombie: false };
+    expect(isHostProcessVerified(r, exact)).toBe(true);
+    expect(isHostProcessVerified(r, { ...exact, zombie: true })).toBe(false);
+    expect(isHostProcessVerified(r, { ...exact, args: '/bin/sleep 99' })).toBe(false);
+    expect(isHostProcessVerified(r, { ...exact, startedAtMs: Date.parse(minutesAgo(10)) })).toBe(false);
+    // Explicit session id in argv verifies even without matching start time (e.g. resumed session).
+    expect(isHostProcessVerified(r, { pid: 500, startedAtMs: Date.parse(minutesAgo(1)), args: `claude --resume ${r.session}`, zombie: false })).toBe(true);
+  });
+
+  test('pidVerifiedSessions excludes records with no host_pid, other hosts, within-lease records, and unverified pids', () => {
+    const ok = record({ session: 'a0000000-0000-4000-8000-000000000001', host_pid: 10, heartbeat_at: minutesAgo(90), host_pid_started_at: minutesAgo(95), host_pid_cmd: 'claude' });
+    const noPid = record({ session: 'b0000000-0000-4000-8000-000000000002', host_pid: null, heartbeat_at: minutesAgo(90) });
+    const otherHost = record({ session: 'c0000000-0000-4000-8000-000000000003', host: 'other-box', host_pid: 10, heartbeat_at: minutesAgo(90), host_pid_started_at: minutesAgo(95), host_pid_cmd: 'claude' });
+    const reused = record({ session: 'd0000000-0000-4000-8000-000000000004', host_pid: 20, heartbeat_at: minutesAgo(90), host_pid_started_at: minutesAgo(95), host_pid_cmd: 'claude' });
+    const withinLease = record({ session: 'e0000000-0000-4000-8000-000000000005', host_pid: 10, heartbeat_at: minutesAgo(5), host_pid_started_at: minutesAgo(95), host_pid_cmd: 'claude' });
+    const procs: Record<number, LiveProcessInfo> = {
+      10: { pid: 10, startedAtMs: Date.parse(minutesAgo(95)), args: 'claude', zombie: false },
+      20: { pid: 20, startedAtMs: Date.parse(minutesAgo(2)), args: '/bin/sleep 999', zombie: false },
+    };
+    const verified = pidVerifiedSessions([ok, noPid, otherHost, reused, withinLease], 'box', self.session, NOW, (p) => p in procs, (p) => procs[p] ?? null);
+    expect(verified).toEqual([ok.session]);
+  });
 });
 
 describe('joinTarget', () => {
   const peer = (over: Partial<DetectedPeer>): DetectedPeer => ({
     ...record(),
     heartbeat_age_minutes: 0,
+    liveness: 'lease',
     names_me: false,
     coordinated: false,
     ...over,
