@@ -1052,6 +1052,7 @@
 | reviews/review-kaizen-schema-check-ts-crashes-with-uncaught-syntaxerror-when-fixtures-queue-exa.md | Review artifact for issue #3879 (LGTM) | review | current | on file change |
 | reviews/review-kaizen-sleep-choke-point-check-ts-and-stop-mode-check-ts-scan-src-references-non.md | Review artifact for issue #3876 (LGTM) | review | current | on file change |
 | reviews/review-kaizen-split-tag-only-release-notes-gate-out-of-420-line-verify-yml-and-extract.md | Review artifact for issue #3342 (LGTM) | review | current | on file change |
+| reviews/review-kaizen-stack-repair-resolverepairparentstate-inverts-stacked-on-pr-vs-parentissu.md | Review artifact for issue #4005 (LGTM) | review | current | on file change |
 | reviews/review-kaizen-stack-repair-writequeue-bypasses-installstatefile-skipping-stale-state-gu.md | Review artifact for issue #4003 (LGTM) | review | current | on file change |
 | reviews/review-kaizen-the-forge-adapter-exports-command-runners-nobody-imports-from-it.md | Review artifact for issue #3173 (LGTM) | review | current | on file change |
 | reviews/review-kaizen-the-playbook-invocation-and-cwd-pin-guards-miss-bun-s-cwd-dir-form.md | Review artifact for issue #3903 (LGTM) | review | current | on file change |
