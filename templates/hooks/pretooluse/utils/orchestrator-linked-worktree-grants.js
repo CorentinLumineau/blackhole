@@ -41,11 +41,15 @@ const orchestratorMayWriteConfigJson = (agentType, candidatePath, stateRoot) => 
   return !isProtectedStateSegments(segments);
 };
 
+const PATHSPEC_MAGIC_OR_GLOB = /[*?[\]:\\\0]/;
+
 /** Normalize a git pathspec token from `git restore -- <spec>` for allow-list checks. */
 const normalizePathSpec = (spec) => {
   if (typeof spec !== 'string' || !spec) return null;
-  const norm = spec.replace(/\\/g, '/').replace(/^\.\//, '');
-  if (norm.includes('..')) return null;
+  if (PATHSPEC_MAGIC_OR_GLOB.test(spec)) return null;
+  if (spec.split('/').includes('..')) return null;
+  const norm = path.posix.normalize(spec);
+  if (norm.split('/').includes('..')) return null;
   return norm;
 };
 
@@ -58,12 +62,13 @@ const orchestratorMayGitRestoreBlackhole = (agentType, pathSpecs) => {
   if (!Array.isArray(pathSpecs) || pathSpecs.length === 0) return false;
   return pathSpecs.every((spec) => {
     const norm = normalizePathSpec(spec);
-    if (!norm) return false;
-    if (!norm.startsWith('.blackhole/')) return false;
-    const under = norm.slice('.blackhole/'.length);
-    if (!under) return false;
-    const segments = under.split('/').filter(Boolean);
-    if (segments.some((s) => s === '..')) return false;
+    if (!norm || !norm.startsWith('.blackhole/')) return false;
+    const segments = norm
+      .slice('.blackhole/'.length)
+      .split('/')
+      .filter((segment) => segment && segment !== '.');
+    if (segments.length === 0) return false;
+    if (segments.length === 1 && segments[0].toLowerCase() === 'archive') return false;
     return !isProtectedStateSegments(segments);
   });
 };
