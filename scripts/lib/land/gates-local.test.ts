@@ -89,14 +89,38 @@ describe('gate 1, hold', () => {
   });
 
   describe('with an issue folded into the pull request', () => {
-    const folded = (over: Partial<QueueIssue>, others: Record<string, QueueIssue> = {}): Promise<GateResult> =>
-      hold({ issues: { '5': entry({ pr: 50, folded_into: 70, ...over }), '7': entry(), ...others } });
+    const folded = (over: Partial<QueueIssue>, others: Record<string, QueueIssue> = {}, extra: Over = {}): Promise<GateResult> =>
+      hold({ ...extra, issues: { '5': entry({ pr: 50, folded_into: 70, ...over }), '7': entry(), ...others } });
+    const holdDecision: OwnerDecision = { id: 'PD-9', date: '2026-12-28', refs: [5], answer: 'Hold', text: 'hold #5' };
+    const releaseDecision: OwnerDecision = { id: 'PD-10', date: '2026-12-29', refs: [5], answer: 'Proceed', text: 'release #5' };
+    const pausedQueue = (status: 'paused' | 'active'): LocalGateInput['queue'] => () => ({
+      issues: { '5': entry({ pr: null, folded_into: 70, initiative: 'ini', milestone_id: 'M1' }), '7': entry() },
+      initiatives: { ini: { topic: 'T', status, milestones: [{ id: 'M1', issues: [5], status: 'in-flight' }] } },
+    });
 
-    test.each<[string, Partial<QueueIssue>]>([
+    test.each<[string, Partial<QueueIssue>, Over?]>([
       ['a merge_hold', { merge_hold: true }],
       ['a question to the owner', { notes: 'awaiting-user: PD-9' }],
-    ])('%s of that issue holds', async (_name, over) => {
-      expect(await folded(over)).toMatchObject({ answer: 'hold', code: 'held', reason: expect.stringContaining('#5') });
+      ['a question to the owner with pr: null', { pr: null, notes: 'awaiting-user: PD-9' }],
+      ['a needs-chef note with pr: null', { pr: null, notes: 'needs-chef: security' }],
+      ['a standing owner Hold decision with pr: null', { pr: null, notes: null }, { decisions: () => [holdDecision] }],
+      ['a standing owner Hold decision with a foreign note and pr: null', { pr: null, notes: 'another lane: cursor' }, { decisions: () => [holdDecision] }],
+      ['a blocked owner escalation with pr: null', { pr: null, status: 'blocked', notes: 'blocked-escalated:Permanent:x' }],
+      ['a blocked awaiting_acceptance hold with pr: null', { pr: null, status: 'blocked', awaiting_acceptance: true }],
+      ['a blocked merge-order cycle with pr: null', { pr: null, status: 'blocked', notes: 'merge-order cycle with #8' }],
+      ['a paused initiative with pr: null', {}, { queue: pausedQueue('paused') }],
+    ])('%s of that issue holds', async (_name, over, extra) => {
+      expect(await folded(over, {}, extra)).toMatchObject({ answer: 'hold', code: 'held', reason: expect.stringContaining('#5') });
+    });
+
+    test.each<[string, Partial<QueueIssue>, Over?]>([
+      ['no owner hold', { pr: null }],
+      ['a released owner Hold decision', { pr: null, notes: null }, { decisions: () => [holdDecision, releaseDecision] }],
+      ['a non-owner blocked state', { pr: null, status: 'blocked', notes: 'merge-conflict-semantic' }],
+      ['a stale cycle note after unblock', { pr: null, status: 'in-flight', notes: 'merge-order cycle with #8' }],
+      ['an active initiative', {}, { queue: pausedQueue('active') }],
+    ])('a pr: null folded issue with %s passes', async (_name, over, extra) => {
+      expect(await folded(over, {}, extra)).toEqual(pass('hold'));
     });
 
     test('a merge_after of that issue waits until it landed, unless it lands with this pull request', async () => {
