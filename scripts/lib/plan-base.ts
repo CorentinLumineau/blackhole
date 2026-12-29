@@ -28,7 +28,7 @@ export const parsePlanBaseCommit = (planContent: string): string | null => {
   if (!frontmatter) return null;
   const raw = parseFrontmatterFields(frontmatter).plan_base_commit;
   if (!raw) return null;
-  const cleaned = unquote(raw.replace(/\s+#.*$/, '').trim()).trim();
+  const cleaned = unquote(raw.replace(/(?:^|\s)#.*$/, '').trim()).trim();
   if (!cleaned || cleaned === 'null' || cleaned === '~' || (cleaned.startsWith('<') && cleaned.endsWith('>'))) {
     return null;
   }
