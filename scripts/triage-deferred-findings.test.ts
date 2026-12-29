@@ -689,11 +689,15 @@ describe('pattern modes (--tag-pattern, --promote)', () => {
 
   test('a refused invocation exits non-zero and writes nothing', async () => {
     const before = ledger();
+    const relativeLedger = path.relative(process.cwd(), ledgerPath);
+    expect(path.isAbsolute(relativeLedger)).toBe(false);
+    expect(fs.existsSync(relativeLedger)).toBe(true);
+    const relativeLedgerArgs = ['--tag-pattern', 'copied-parser', '--ids', 'F-00001', '--ledger', relativeLedger];
     const refused = [
       ['--tag-pattern', 'copied-parser', '--ids', 'F-00001,F-00099', '--ledger', ledgerPath],
       ['--tag-pattern', 'Bad_Slug', '--ids', 'F-00001', '--ledger', ledgerPath],
       ['--tag-pattern', 'copied-parser', '--ids', 'F-00001'],
-      ['--tag-pattern', 'copied-parser', '--ids', 'F-00001', '--ledger', '.blackhole/findings-ledger.json'],
+      relativeLedgerArgs,
       ['--tag-pattern', 'copied-parser', '--ledger', ledgerPath],
       ['--ids', 'F-00001', '--ledger', ledgerPath],
       ['--promote', '--tag-pattern', 'copied-parser', '--ids', 'F-00001', '--ledger', ledgerPath],
@@ -710,6 +714,9 @@ describe('pattern modes (--tag-pattern, --promote)', () => {
         const code = await runPatternMode(args);
         const stderr = error.mock.calls.flat().join('\n');
         expect({ args, code, silent: stderr === '' }).toEqual({ args, code: 1, silent: false });
+        if (args === relativeLedgerArgs) {
+          expect(stderr).toContain('--ledger <absolute path> is required');
+        }
       }
     } finally {
       error.mockRestore();
