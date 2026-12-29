@@ -387,6 +387,7 @@
 | plans/plan-fix-implementer-check-that-staged-documents-were-carried-before-handing-back.md | fix(implementer): check that staged documents were carried before handing back | plan | archived | on issue-close #2855 |
 | plans/plan-fix-implementer-prs-open-without-regenerated-plugin-mirrors-failing-v-build-01.md | Make implementers rebuild and commit generated mirrors before push, and plans declare generated trees (issue #2054) | plan | archived | on issue-close #2054 |
 | plans/plan-fix-initiative-design-agent-routing-labels-exclude-ready-issues-as-claimed.md | fix(initiative-design): agent:* routing labels exclude ready issues as claimed | plan | archived | on issue-close #3839 |
+| plans/plan-fix-initiative-design-extend-cycle-over-careful-cases.md | Fix two over-careful cycle-detection cases in initiative-design --extend | plan | archived | on issue-close #3951 |
 | plans/plan-fix-initiative-design-milestones-are-cut-by-a-fixed-issue-count-not-by-real-area.md | The initiative design groups issues by surface and no longer cuts a milestone by its number of issues | plan | archived | on issue-close #3840 |
 | plans/plan-fix-issue-text-on-the-mcp-forge-channel-an-agent-gets-the-text-of-no-issue.md | fix(issue-text): on the mcp forge channel an agent gets the text of no issue | plan | archived | on issue-close #3919 |
 | plans/plan-fix-ledger-an-open-finding-is-marked-resolved-when-the-title-of-the-issue-it-was.md | The title of the issue a finding was found in does not resolve the finding | plan | archived | on issue-close #3269 |
