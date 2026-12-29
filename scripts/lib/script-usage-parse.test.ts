@@ -291,6 +291,13 @@ describe('several calls on one line', () => {
     ['a shell quote in a here-document that looks like JSON', String.raw`{"version": "$(bun run scripts/tool.ts --id "$n" --must 1 @)"}`],
     ['a volume option', String.raw`docker run -v "$PWD":"$(bun run scripts/tool.ts --must "$n" @)" img`],
     ['bash -c in bash -c in a JSON string', `{"command": ${JSON.stringify(`bash -c ${single(`bash -c ${single("bun run scripts/tool.ts --id 'x y' --must 1 @")}`)}`)}}`],
+    ['an escaped quote in an ANSI-C string', String.raw`bun run scripts/tool.ts --id $'it\'s' --must '1' @ && echo 'ok'`],
+    ['an ANSI-C string in a substitution', String.raw`x=$(bun run scripts/tool.ts --id $'it\') s' --must '1' @)`],
+    ['the end of a single-quoted text of an earlier line', "}' f.json; bun run scripts/tool.ts --id 'x' --must 1 @"],
+    ['the end of a double-quoted text of an earlier line', 'it\'s done" && bun run scripts/tool.ts --id "x" --must 1 @'],
+    ['a closing quote at the start of the line', "'; bun run scripts/tool.ts --id 'x' --must 1 @"],
+    ['an apostrophe in a comment', "# don't: bun run scripts/tool.ts --id 'x' --must 1 @"],
+    ['placeholders with an apostrophe', "bun run scripts/tool.ts --id <the owner's file> --must <the run's number> @"],
     ['an emoji', 'echo "🚀 $(date)" && bun run scripts/tool.ts --id "🚀" --must 1 @'],
   ])('%s hides no flag, in a code block or inline', (_case, line) => {
     for (const wrap of [fence, (text: string) => `See \`${text}\` now`]) {
@@ -307,6 +314,19 @@ describe('several calls on one line', () => {
   ])('a backticked command %s in a code block keeps its own quotes', (_case, line) => {
     expect(scanScriptCalls(fence(line.replace(' @', '')), usageWithId).drifts).toEqual([]);
     expect(scanScriptCalls(fence(line.replace('@', '--bogus')), usageWithId).drifts).toEqual(['md:2 scripts/tool.ts: unknown flag --bogus']);
+  });
+
+  test.each([
+    ['single-quoted strings', "['bun run scripts/tool.ts --must 1','echo --bogus']"],
+    ['escaped strings of an object', String.raw`{\"a\":\"bun run scripts/tool.ts --must 1\",\"b\":\"--bogus\"}`],
+    ['escaped objects of an array', String.raw`[{\"a\":\"bun run scripts/tool.ts --must 1\"},{\"a\":\"--bogus\"}]`],
+  ])('a list of %s without spaces keeps its strings apart', (_case, line) => {
+    for (const md of [fence(line), `See \`${line}\` now`]) expect(scanScriptCalls(md, usageWithId)).toEqual({ drifts: [], checked: 1, partial: 0, skipped: 0 });
+  });
+
+  test('a backticked --cwd value does not end a call outside a code block', () => {
+    const calls = extractScriptCalls('| bun run --cwd `<root>` scripts/a.ts --one | `bun run --cwd <root>` and `bun run scripts/b.ts --two` |');
+    expect(calls.map((c) => [c.script, c.flags])).toEqual([['a', ['--one']], ['b', ['--two']]]);
   });
 
   test('a quote inside a word belongs to that word', () => {

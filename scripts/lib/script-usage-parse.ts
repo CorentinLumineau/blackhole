@@ -1,7 +1,7 @@
 // Pure parser for a script's usage text and for the `bun run scripts/<name>.ts ...` calls the
 // playbooks quote (V-SCRIPTCALL-01). Content-first: no filesystem, so fixture strings drive the tests.
 // Deliberately conservative: a shape this parser cannot read is skipped, never reported.
-import { CWD_CLAUSE } from './script-invocations.ts';
+import { CWD_CLAUSE, CWD_FLAG } from './script-invocations.ts';
 
 export type UsageForm = { subcommands: string[]; flags: string[]; requiredFlags: string[] };
 export type ScriptCall = { script: string; subcommand: string | null; flags: string[]; complete: boolean; line: number };
@@ -143,6 +143,8 @@ type Closer = '"' | '\\"' | ')' | '`';
 /** What stands before the value of a JSON or YAML string, and what follows it. */
 const DATA_KEY = /(?:"\s*:\s*|[[,]\s*|^\s*(?:- )?[\w-]+:\s+)$/;
 const DATA_END = /^\s*(?:[,}\]:]|#|$)/;
+/** What stands between two strings of a list or an object written without spaces. */
+const NEXT_STRING = /^[}\]]*[,:][[{]*\\?['"]/;
 const MAX_DEPTH = 50;
 /** Bounds the time on a line of marks that never close. The marks left after it are read as plain characters. */
 const MAX_STEPS = 1_000_000;
@@ -157,6 +159,20 @@ const unescaped = (layer: Layer, escaped: string): Layer => {
     kept.push(i);
   }
   return { text: kept.map((i) => layer.text[i]).join(''), at: kept.map((i) => layer.at[i]!) };
+};
+
+/** An apostrophe, as in `don't` or `<the owner's file>`. */
+const APOSTROPHE = /^\w'(?:s|t|re|ve|ll|d|m)\b/;
+/** A quote with its two neighbours where it ends a text: it stands after a word or at the start (`^`), and nothing is glued to it. */
+const CLOSING_QUOTE = /^[\^\w}\])/;.!?]['"][\s;|&<>)]?$/;
+
+/** The end of the single-quoted text that opens at `open`, or -1 when the mark there is a character. In `$'...'` a backslash escapes. */
+const singleQuoteEnd = (text: string, open: number): number => {
+  if (APOSTROPHE.test(text.slice(Math.max(0, open - 1), open + 4))) return -1;
+  let end = text.indexOf("'", open + 1);
+  if (text[open - 1] !== '$') return end;
+  for (end = open + 1; end < text.length && text[end] !== "'"; ) end += text[end] === '\\' ? 2 : 1;
+  return end < text.length ? end : -1;
 };
 
 /**
@@ -188,7 +204,7 @@ const closerFinder = (text: string, ticks: boolean): ((closer: Closer, from: num
       else if (ch === '`' && ticks) i = skip('`', i + 1);
       else if (closer === ')' && ch === '(') i = skip(')', i + 1);
       else if (closer === ')' && ch === '"') i = skip('"', i + 1);
-      else if (closer === ')' && ch === "'") i = Math.max(i, text.indexOf("'", i + 1));
+      else if (closer === ')' && ch === "'") i = Math.max(i, singleQuoteEnd(text, i));
     }
     known.set(key, found);
     return found;
@@ -218,6 +234,10 @@ const readCommands = (layer: Layer, ticks: boolean, depth = 0): Command[] => {
   const nested: Command[] = [];
   let word: Layer = { text: '', at: [] };
   let quoted = false;
+  let quoteEnd = -1;
+  const indent = text.search(/\S/);
+  /** No quoted text has come yet on the line, so its next quote can end one that opened on an earlier line. */
+  let first = depth === 0;
 
   const descend = (inner: Layer): void => {
     if (depth < MAX_DEPTH && inner.text.includes('scripts/')) nested.push(...readCommands(inner, ticks, depth + 1));
@@ -257,14 +277,18 @@ const readCommands = (layer: Layer, ticks: boolean, depth = 0): Command[] => {
   for (let i = 0; i < text.length; ) {
     const ch = text[i]!;
     let after = substitution(i);
-    if (after === i && ch === "'") {
-      const end = text.indexOf("'", i + 1);
+    const quote = ch === "'" || ch === '"';
+    const closes = quote && first && CLOSING_QUOTE.test((i === indent ? '^' : text[i - 1]) + text.slice(i, i + 2));
+    if (closes) first = false;
+    else if (ch === "'") {
+      const end = singleQuoteEnd(text, i);
       if (end > 0) {
-        add(slice(layer, i + 1, end));
+        const part = slice(layer, i + 1, end);
+        add(text[i - 1] === '$' ? unescaped(part, '\'"\\') : part);
         after = end + 1;
         quoted = true;
       }
-    } else if (after === i && ch === '"') {
+    } else if (ch === '"') {
       const data = dataStringEnd(text, i);
       const end = data < 0 ? find('"', i + 1) : data;
       if (data >= 0) {
@@ -287,9 +311,11 @@ const readCommands = (layer: Layer, ticks: boolean, depth = 0): Command[] => {
     if (after > i) {
       own.fill(' ', i, after);
       i = after;
+      quoteEnd = quoted ? after : -1;
+      if (quote) first = false;
       continue;
     }
-    if (/[\s;|&<>()]/.test(ch)) endWord();
+    if (/[\s;|&<>()]/.test(ch) || (i === quoteEnd && NEXT_STRING.test(text.slice(i, i + 8)))) endWord();
     else add(slice(layer, ch === '\\' ? i + 1 : i, i + (ch === '\\' ? 2 : 1)));
     i += ch === '\\' ? 2 : 1;
   }
@@ -297,14 +323,16 @@ const readCommands = (layer: Layer, ticks: boolean, depth = 0): Command[] => {
   return [{ ...layer, own: own.join('') }, ...nested];
 };
 
+/** A backtick, except the two around the value of a call's `--cwd`. */
+const SPAN_END = new RegExp(`${CWD_FLAG}(?:\`[^\`]*\`|"[^"]*") (?=\\S*scripts/)|\``, 'g');
+
 /** The commands of a markdown line. Outside a code block a backtick ends an inline span, and no command goes past it. */
 const lineCommands = (text: string, fenced: boolean): Command[] => {
   if (!text.includes('scripts/')) return [];
-  let start = 0;
-  return (fenced ? [text] : text.split('`')).flatMap((part) => {
-    const from = start;
-    start += part.length + 1;
-    return readCommands({ text: part, at: Array.from({ length: part.length }, (_, i) => from + i) }, fenced);
+  const ends = fenced ? [] : [...text.matchAll(SPAN_END)].filter((mark) => mark[0] === '`').map((mark) => mark.index);
+  return [...ends, text.length].flatMap((end, n) => {
+    const from = n ? ends[n - 1]! + 1 : 0;
+    return readCommands({ text: text.slice(from, end), at: Array.from({ length: end - from }, (_, i) => from + i) }, fenced);
   });
 };
 
