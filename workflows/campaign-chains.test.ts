@@ -1680,6 +1680,12 @@ describe('dispatch reviewer mode and implementer return', () => {
   test.each<[string, object]>([
     ['no flag and no confidence', {}],
     ['a confidence at the threshold', { security_review_required: false, confidence: { security: ROUTER_CONFIDENCE_THRESHOLD } }],
+    ['a null security confidence', { security_review_required: false, confidence: { security: null } }],
+    ['a boolean false security confidence', { security_review_required: false, confidence: { security: false } }],
+    ['an empty-string security confidence', { security_review_required: false, confidence: { security: '' } }],
+    ['a numeric-string security confidence below threshold', { security_review_required: false, confidence: { security: '55' } }],
+    ['an undefined security confidence', { security_review_required: false, confidence: { security: undefined } }],
+    ['a NaN security confidence', { security_review_required: false, confidence: { security: Number.NaN } }],
   ])('%s is a full review', async (_name, route) => {
     const prompt = await reviewPromptFor(route);
     expect(prompt).toContain('Dispatch mode: `full`');

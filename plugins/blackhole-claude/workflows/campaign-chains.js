@@ -226,8 +226,9 @@ const REVIEW_SCHEMA = {
   required: ['status', 'findings'],
 }
 
+const isLowConfidence = (value) => typeof value === 'number' && value < ROUTER_CONFIDENCE_THRESHOLD
 // Repeats needsDesign (scripts/lib/route-flags.ts): a low-confidence `false` counts as `true`. The spec runs both on one table.
-const lowDesignConfidence = (route) => typeof route.confidence?.design === 'number' && route.confidence.design < ROUTER_CONFIDENCE_THRESHOLD
+const lowDesignConfidence = (route) => isLowConfidence(route.confidence?.design)
 const flagged = (route, names) => names.some((name) => route[name] === true || (name === 'needs_design' && lowDesignConfidence(route)))
 
 // A worker sometimes returns the whole return object as a JSON string in `status`; it reads as a
@@ -710,7 +711,7 @@ const auditModuleDirective = (requiredModules) => {
 
 // review-core.md § Security-mode review: a low-confidence `false` counts as `true`.
 const securityMode = (route) =>
-  route.security_review_required === true || route.confidence?.security < ROUTER_CONFIDENCE_THRESHOLD
+  route.security_review_required === true || isLowConfidence(route.confidence?.security)
 
 // model-routing.md § Route-derived tier bumps, the security row: only the explicit flag raises the model, never a low
 // confidence. A parity test pins these models to its tables.
