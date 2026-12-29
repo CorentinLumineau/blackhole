@@ -209,9 +209,14 @@ describe.skipIf(IS_WINDOWS)('install-hook.sh', () => {
     });
   });
 
-  const installHookIn = (repo: string): string => {
-    fs.mkdirSync(path.join(repo, 'scripts'), { recursive: true });
+  const PATHS_MODULE = path.join(import.meta.dir, 'lib', 'build', 'paths.ts');
+
+  const installHookIn = (repo: string, git: (...args: string[]) => string): string => {
+    fs.mkdirSync(path.join(repo, 'scripts', 'lib', 'build'), { recursive: true });
     fs.copyFileSync(INSTALL, path.join(repo, 'scripts', 'install-hook.sh'));
+    fs.copyFileSync(PATHS_MODULE, path.join(repo, 'scripts', 'lib', 'build', 'paths.ts'));
+    git('add', 'scripts/install-hook.sh', 'scripts/lib/build/paths.ts');
+    git('commit', '--no-verify', '-q', '-m', 'add hook installer and build paths');
     const r = spawnSync('bash', [path.join(repo, 'scripts', 'install-hook.sh')], {
       cwd: repo,
       encoding: 'utf-8',
@@ -221,27 +226,59 @@ describe.skipIf(IS_WINDOWS)('install-hook.sh', () => {
     return path.join(repo, '.git', 'hooks', 'pre-commit');
   };
 
-  const runHookWithStubBun = (repo: string, hook: string, bunBody: string, cwd: string = repo) => {
+  const writeStubBun = (repo: string, bunBody: string): string => {
     const binDir = path.join(repo, '..', 'stub-bin');
     fs.mkdirSync(binDir, { recursive: true });
     const stubBun = path.join(binDir, 'bun');
-    fs.writeFileSync(stubBun, `#!/usr/bin/env bash\nset -euo pipefail\n${bunBody}\n`, { mode: 0o755 });
+    const realBun = process.execPath.replace(/'/g, "'\\''");
+    fs.writeFileSync(
+      stubBun,
+      [
+        '#!/usr/bin/env bash',
+        'set -euo pipefail',
+        'if [ "$#" -ge 2 ] && [ "$1" = "run" ] && [ "$2" = "build" ]; then',
+        bunBody,
+        '  exit 0',
+        'fi',
+        `exec '${realBun}' "$@"`,
+        '',
+      ].join('\n'),
+      { mode: 0o755 },
+    );
+    return binDir;
+  };
+
+  const runHookWithStubBun = (
+    repo: string,
+    hook: string,
+    bunBody: string,
+    options: { cwd?: string; globalConfig?: string } = {},
+  ) => {
+    const binDir = writeStubBun(repo, bunBody);
     return spawnSync(hook, [], {
-      cwd,
+      cwd: options.cwd ?? repo,
       encoding: 'utf-8',
       env: {
         ...cleanGitEnv(),
         PATH: `${binDir}:${process.env.PATH ?? '/usr/bin:/bin'}`,
-        GIT_CONFIG_GLOBAL: '/dev/null',
+        GIT_CONFIG_GLOBAL: options.globalConfig ?? '/dev/null',
         GIT_CONFIG_NOSYSTEM: '1',
       },
     });
   };
 
+  const registerStandaloneSkill = (repo: string, git: (...args: string[]) => string, name: string): void => {
+    const dir = path.join(repo, 'src', 'skills', name);
+    fs.mkdirSync(dir, { recursive: true });
+    fs.writeFileSync(path.join(dir, 'SKILL.md'), `---\nname: ${name}\n---\n# ${name}\n`);
+    git('add', `src/skills/${name}/SKILL.md`);
+    git('commit', '--no-verify', '-q', '-m', `add standalone skill ${name}`);
+  };
+
   test('installed hook stages build outputs when other build paths are absent and leaves hand-maintained .claude files unstaged', () => {
     withRepo(({ repo, git }) => {
-      const hook = installHookIn(repo);
-      fs.mkdirSync(path.join(repo, 'src', 'skills', 'custom'), { recursive: true });
+      const hook = installHookIn(repo, git);
+      registerStandaloneSkill(repo, git, 'custom');
       fs.mkdirSync(path.join(repo, '.claude', 'skills', 'prj-local'), { recursive: true });
       fs.writeFileSync(path.join(repo, '.claude', 'CLAUDE.md'), 'hand-maintained\n');
       fs.writeFileSync(path.join(repo, '.claude', 'skills', 'prj-local', 'SKILL.md'), 'maintainer skill\n');
@@ -280,7 +317,7 @@ describe.skipIf(IS_WINDOWS)('install-hook.sh', () => {
 
   test('installed hook exits 0 when no build paths exist and stages deleted tracked build outputs', () => {
     withRepo(({ repo, git }) => {
-      const hook = installHookIn(repo);
+      const hook = installHookIn(repo, git);
 
       // (a) No build paths exist on disk or in index — exits 0 cleanly (also guards bash 3.2 empty-array expansion).
       const emptyRes = runHookWithStubBun(repo, hook, ':');
@@ -302,8 +339,8 @@ describe.skipIf(IS_WINDOWS)('install-hook.sh', () => {
   });
 
   test('installed hook propagates real build and git add failures instead of swallowing them', () => {
-    withRepo(({ repo }) => {
-      const hook = installHookIn(repo);
+    withRepo(({ repo, git }) => {
+      const hook = installHookIn(repo, git);
 
       // (a) Failing build exits non-zero.
       const buildFail = runHookWithStubBun(repo, hook, 'echo "boom" >&2; exit 42');
@@ -325,14 +362,14 @@ describe.skipIf(IS_WINDOWS)('install-hook.sh', () => {
 
   test('installed hook stages every path in GENERATED_BUILD_PATHS plus templates/status-dashboard/index.html', () => {
     withRepo(({ repo, git }) => {
-      const hook = installHookIn(repo);
+      const hook = installHookIn(repo, git);
       const expectedPaths = [...GENERATED_BUILD_PATHS, 'templates/status-dashboard/index.html'];
 
       // Register any standalone skills represented under `.claude/skills/<name>/` in `src/skills/<name>/`.
       for (const entry of GENERATED_BUILD_PATHS) {
         const m = /^\.claude\/skills\/([^/]+)\/$/.exec(entry);
         if (m && m[1] !== 'blackhole' && m[1] !== 'shadcn') {
-          fs.mkdirSync(path.join(repo, 'src', 'skills', m[1]), { recursive: true });
+          registerStandaloneSkill(repo, git, m[1]);
         }
       }
 
@@ -345,6 +382,170 @@ describe.skipIf(IS_WINDOWS)('install-hook.sh', () => {
       expect(r.status).toBe(0);
       const staged = git('diff', '--cached', '--name-only').split('\n').filter(Boolean).sort();
       expect(staged).toEqual([...sampleFiles].sort());
+    });
+  });
+
+  test('installed hook refuses when build inputs have unstaged or untracked changes, while allowing staged inputs and unrelated unstaged edits', () => {
+    withRepo(({ repo, git }) => {
+      const hook = installHookIn(repo, git);
+      fs.mkdirSync(path.join(repo, 'src'), { recursive: true });
+      fs.writeFileSync(path.join(repo, 'src', 'SKILL.md'), 'v1\n');
+      fs.writeFileSync(path.join(repo, 'SKILL.md'), 'v1\n');
+      fs.writeFileSync(path.join(repo, 'notes.txt'), 'n1\n');
+      git('add', 'src/SKILL.md', 'SKILL.md', 'notes.txt');
+      git('commit', '--no-verify', '-q', '-m', 'seed src and output');
+
+      // (a) Unstaged edit to tracked src/SKILL.md must be refused without running build or staging SKILL.md.
+      fs.writeFileSync(path.join(repo, 'src', 'SKILL.md'), 'v2-unstaged\n');
+      const unstagedRes = runHookWithStubBun(repo, hook, 'cp src/SKILL.md SKILL.md');
+      expect(unstagedRes.status).toBe(1);
+      expect(unstagedRes.stderr).toContain('unstaged');
+      expect(unstagedRes.stderr).toContain('src/SKILL.md');
+      expect(fs.readFileSync(path.join(repo, 'SKILL.md'), 'utf-8')).toBe('v1\n');
+      expect(git('diff', '--cached', '--name-only')).toBe('');
+
+      // (b) Staging src/SKILL.md while leaving an unrelated file (notes.txt) unstaged succeeds.
+      git('add', 'src/SKILL.md');
+      fs.writeFileSync(path.join(repo, 'notes.txt'), 'n2-unstaged\n');
+      const stagedRes = runHookWithStubBun(repo, hook, 'cp src/SKILL.md SKILL.md');
+      expect(stagedRes.status).toBe(0);
+      expect(git('diff', '--cached', '--name-only').split('\n').filter(Boolean).sort()).toEqual([
+        'SKILL.md',
+        'src/SKILL.md',
+      ]);
+
+      // (c) Untracked file under src/ is also refused.
+      fs.writeFileSync(path.join(repo, 'src', 'draft.md'), 'untracked\n');
+      const untrackedRes = runHookWithStubBun(repo, hook, 'echo "should-not-run" > SKILL.md');
+      expect(untrackedRes.status).toBe(1);
+      expect(untrackedRes.stderr).toContain('src/draft.md');
+      fs.rmSync(path.join(repo, 'src', 'draft.md'));
+
+      // (d) Unstaged edit to generated templates/status-dashboard/index.html is allowed,
+      // while an unstaged edit to its authoring source under templates/status-dashboard/src/ is refused.
+      fs.mkdirSync(path.join(repo, 'templates', 'status-dashboard', 'src'), { recursive: true });
+      fs.writeFileSync(path.join(repo, 'templates', 'status-dashboard', 'src', 'meta.html'), '<meta>\n');
+      fs.writeFileSync(path.join(repo, 'templates', 'status-dashboard', 'index.html'), '<html>v1</html>\n');
+      git('add', 'templates/status-dashboard/src/meta.html', 'templates/status-dashboard/index.html');
+      git('commit', '--no-verify', '-q', '-m', 'seed dashboard template');
+
+      fs.writeFileSync(path.join(repo, 'templates', 'status-dashboard', 'index.html'), '<html>v2-dirty</html>\n');
+      const dirtyOutputRes = runHookWithStubBun(
+        repo,
+        hook,
+        'echo "<html>v2-rebuilt</html>" > templates/status-dashboard/index.html',
+      );
+      expect(dirtyOutputRes.status).toBe(0);
+
+      fs.writeFileSync(path.join(repo, 'templates', 'status-dashboard', 'src', 'meta.html'), '<meta v2>\n');
+      const dirtyInputRes = runHookWithStubBun(repo, hook, ':');
+      expect(dirtyInputRes.status).toBe(1);
+      expect(dirtyInputRes.stderr).toContain('templates/status-dashboard/src/meta.html');
+    });
+  });
+
+  test('installed hook refuses partial commits using a temporary index (git commit -- <file>) without desyncing the real index', () => {
+    withRepo(({ repo, globalConfig, git }) => {
+      installHookIn(repo, git);
+      fs.writeFileSync(path.join(repo, 'SKILL.md'), 'v1\n');
+      fs.writeFileSync(path.join(repo, 'notes.txt'), 'n1\n');
+      git('add', 'SKILL.md', 'notes.txt');
+      git('commit', '--no-verify', '-q', '-m', 'seed files');
+
+      const binDir = writeStubBun(repo, 'echo "v2-rebuilt" > SKILL.md');
+      const commitEnv: NodeJS.ProcessEnv = {
+        ...cleanGitEnv(),
+        PATH: `${binDir}:${process.env.PATH ?? '/usr/bin:/bin'}`,
+        GIT_CONFIG_GLOBAL: globalConfig,
+        GIT_CONFIG_NOSYSTEM: '1',
+      };
+
+      const headBefore = git('rev-parse', 'HEAD');
+      fs.writeFileSync(path.join(repo, 'notes.txt'), 'n2\n');
+      const partial = spawnSync('git', ['commit', '-m', 'partial notes', '--', 'notes.txt'], {
+        cwd: repo,
+        encoding: 'utf-8',
+        env: commitEnv,
+      });
+
+      expect(partial.status).toBe(1);
+      expect(partial.stderr).toContain('temporary index');
+      expect(git('rev-parse', 'HEAD')).toBe(headBefore);
+      // Real index must not end up with `MM SKILL.md` or stale staged build output.
+      expect(git('status', '--porcelain')).toBe('M notes.txt');
+      expect(fs.readFileSync(path.join(repo, 'SKILL.md'), 'utf-8')).toBe('v1\n');
+
+      // By contrast, `git commit -a` uses `<git-dir>/index.lock` (promoted to real index on commit) and succeeds cleanly.
+      const commitAll = spawnSync('git', ['commit', '-a', '-m', 'commit all'], {
+        cwd: repo,
+        encoding: 'utf-8',
+        env: commitEnv,
+      });
+      expect(commitAll.status).toBe(0);
+      expect(git('status', '--porcelain')).toBe('');
+      expect(fs.readFileSync(path.join(repo, 'SKILL.md'), 'utf-8')).toBe('v2-rebuilt\n');
+    });
+  });
+
+  test('installed hook stages tracked .claude outputs and non-ignored new outputs even when core.excludesFile ignores .claude/', () => {
+    withRepo(({ repo, globalConfig, git }) => {
+      const hook = installHookIn(repo, git);
+      const excludesFile = path.join(repo, '..', 'global.ignore');
+      fs.writeFileSync(excludesFile, '.claude/\n');
+      fs.appendFileSync(globalConfig, `[core]\n\texcludesFile = ${excludesFile}\n`);
+
+      fs.mkdirSync(path.join(repo, '.claude', 'skills', 'blackhole'), { recursive: true });
+      fs.writeFileSync(path.join(repo, '.claude', 'skills', 'blackhole', 'SKILL.md'), 'v1\n');
+      fs.writeFileSync(path.join(repo, '.claude', 'skills', 'blackhole', 'obsolete.md'), 'old\n');
+      git('add', '-f', '.claude/skills/blackhole/SKILL.md', '.claude/skills/blackhole/obsolete.md');
+      git('commit', '--no-verify', '-q', '-m', 'track claude skill files');
+
+      const r = runHookWithStubBun(
+        repo,
+        hook,
+        [
+          'echo "v2" > .claude/skills/blackhole/SKILL.md',
+          'rm -f .claude/skills/blackhole/obsolete.md',
+          'echo "ignored-new" > .claude/skills/blackhole/new-ignored.md',
+          'mkdir -p agents',
+          'echo "# agent" > agents/fresh.md',
+        ].join('\n'),
+        { globalConfig },
+      );
+
+      expect(r.status).toBe(0);
+      const stagedStatus = git('diff', '--cached', '--name-status').split('\n').filter(Boolean).sort();
+      expect(stagedStatus).toEqual([
+        'A\tagents/fresh.md',
+        'D\t.claude/skills/blackhole/obsolete.md',
+        'M\t.claude/skills/blackhole/SKILL.md',
+      ]);
+    });
+  });
+
+  test('installed hook reads GENERATED_BUILD_PATHS dynamically from scripts/lib/build/paths.ts instead of duplicating the list', () => {
+    withRepo(({ repo, git }) => {
+      const hook = installHookIn(repo, git);
+      fs.writeFileSync(
+        path.join(repo, 'scripts', 'lib', 'build', 'paths.ts'),
+        "export const GENERATED_BUILD_PATHS = ['custom-generated/'] as const;\n",
+      );
+      git('add', 'scripts/lib/build/paths.ts');
+      git('commit', '--no-verify', '-q', '-m', 'override generated paths');
+
+      const r = runHookWithStubBun(
+        repo,
+        hook,
+        [
+          'mkdir -p custom-generated agents',
+          'echo "dynamic" > custom-generated/artifact.txt',
+          'echo "unlisted" > agents/not-in-paths.md',
+        ].join('\n'),
+      );
+
+      expect(r.status).toBe(0);
+      const staged = git('diff', '--cached', '--name-only').split('\n').filter(Boolean).sort();
+      expect(staged).toEqual(['custom-generated/artifact.txt']);
     });
   });
 });
