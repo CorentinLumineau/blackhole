@@ -300,6 +300,12 @@ describe('triage-deferred-findings CLI (subprocess, temp-dir fixtures)', () => {
     [['-dry-run', '--offline'], '-dry-run'],
     [['manual-batch', '5', '--offline'], 'manual-batch, 5'],
     [['--offline', '-dry-run'], '--offline'],
+    // `bun run <script> -- ...` consumes a leading `--` as its own option terminator;
+    // passing a second `--` forwards a literal leading `--` into `process.argv`.
+    [['--', '--'], '--'],
+    [['--', '--', '--dry-run'], '--, --dry-run'],
+    [['--', '--', '--offline'], '--, --offline'],
+    [['--foo', '--', '--dry-run'], '--foo, --, --dry-run'],
   ])('%j is refused before anything is written', async (args, named) => {
     const ledgerPath = path.join(dir, 'findings-ledger.json');
     const queuePath = path.join(dir, 'queue.json');
@@ -308,6 +314,26 @@ describe('triage-deferred-findings CLI (subprocess, temp-dir fixtures)', () => {
     const before = fs.readFileSync(ledgerPath, 'utf-8');
 
     const proc = run([...args, '--ledger', ledgerPath, '--queue', queuePath]);
+    const [code, stderr] = await Promise.all([proc.exited, new Response(proc.stderr).text()]);
+
+    expect(code).toBe(2);
+    expect(stderr.split('\n')[0]).toContain(named);
+    expect(fs.readFileSync(ledgerPath, 'utf-8')).toBe(before);
+  });
+
+  test.each([
+    [['--'], '--'],
+    [['--', '--dry-run'], '--, --dry-run'],
+    [['--', '--offline'], '--, --offline'],
+    [['--foo', '--', '--dry-run'], '--foo, --, --dry-run'],
+  ])('trailing %j after --ledger/--queue is refused before anything is written', async (trailing, named) => {
+    const ledgerPath = path.join(dir, 'findings-ledger.json');
+    const queuePath = path.join(dir, 'queue.json');
+    fs.writeFileSync(ledgerPath, JSON.stringify({ next_id: 2, findings: [finding({ id: 'F-00001', deferred_to_issue: 545 })] }));
+    fs.writeFileSync(queuePath, JSON.stringify({ issues: { '545': { status: 'merged', title: 'V-CONTENTGATE-01 fix' } } }));
+    const before = fs.readFileSync(ledgerPath, 'utf-8');
+
+    const proc = run(['--ledger', ledgerPath, '--queue', queuePath, ...trailing]);
     const [code, stderr] = await Promise.all([proc.exited, new Response(proc.stderr).text()]);
 
     expect(code).toBe(2);
@@ -708,7 +734,7 @@ describe('pattern modes (--tag-pattern, --promote)', () => {
           return { number: 7, title, body, labels: labels ?? [], state: 'OPEN', milestone: null };
         },
       }));
-    for (const slip of [['--dryrun'], ['dry-run'], ['-dry-run'], ['-n']]) {
+    for (const slip of [['--dryrun'], ['dry-run'], ['-dry-run'], ['-n'], ['--'], ['--', '--dry-run']]) {
       expect({ slip, code: await promote(...slip, '--ledger', ledgerPath) }).toEqual({ slip, code: 1 });
       expect({ slip, code: await promote('--ledger', ledgerPath, ...slip) }).toEqual({ slip, code: 1 });
     }
