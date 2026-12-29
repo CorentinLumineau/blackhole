@@ -9,6 +9,7 @@ import type { QueueJson } from './lib/campaign-status/types.ts';
 import { acquireClaims, claimHolder, gitClaimStore, releaseClaims, type ClaimStore } from './lib/claim-ref.ts';
 import { claimAdapter, loadClaimConfig, resolveCampaignDir, runClaimCli, UsageError } from './lib/claim-cli.ts';
 import { errorLine } from './lib/error-line.ts';
+import { claimUser } from './lib/forge-adapter/claim.ts';
 import type { ForgeAdapter } from './lib/forge-adapter/types.ts';
 import { readJsonFile } from './lib/fs.ts';
 import { gitFailureText, gitSpawnGuard } from './lib/git-network.ts';
@@ -105,7 +106,7 @@ export async function runInitiativeClaim(argv: string[], deps: Deps = {}): Promi
     const hold = source ? claimHold(source, milestone) : `${ini.plan_file} is gone`;
     if (hold) throw new Error(hold);
   }
-  const user = typeof flags.user === 'string' ? flags.user : await adapter.viewerLogin();
+  const user = typeof flags.user === 'string' ? flags.user : await claimUser(adapter);
   const args = { issues: queue.issues ?? {}, initiatives: queue.initiatives ?? {}, initiative, milestone };
   const trusted = readTrustedAuthors(config);
   const unread = (n: number) => (what: string, error: unknown) => console.error(`initiative-claim: ${what} was not read, so #${n} waits for the owner: ${errorLine(error)}`);

@@ -43,6 +43,19 @@ describe('claimIssue', () => {
     expect(await claimIssue(f.ops, 1, 'acct-a', 'me', lease)).toEqual({ verdict: 'CLAIMED' });
     expect(f.calls).toEqual(['assign me']);
   });
+  test('empty user skips assignment, returns ALREADY-OWN when labelled, and skips unassign on race rollback', async () => {
+    const freshClaim = fake([snap([])]);
+    expect(await claimIssue(freshClaim.ops, 1, 'acct-a', '', lease)).toEqual({ verdict: 'CLAIMED' });
+    expect(freshClaim.calls).toEqual(['ensure in-progress:acct-a', 'add in-progress:acct-a']);
+
+    const owned = fake([snap(['in-progress:acct-a'])]);
+    expect(await claimIssue(owned.ops, 1, 'acct-a', '', lease)).toEqual({ verdict: 'ALREADY-OWN' });
+    expect(owned.calls).toEqual([]);
+
+    const lost = fake([snap([]), snap(['in-progress:acct-a', 'in-progress:acct-z'])]);
+    expect(await claimIssue(lost.ops, 1, 'acct-z', '', lease)).toEqual({ verdict: 'HELD', held_by: 'acct-a' });
+    expect(lost.calls).toEqual(['ensure in-progress:acct-z', 'add in-progress:acct-z', 'remove in-progress:acct-z']);
+  });
   test('a hold label is HELD with no write, unless the issue is closed or no hold label is given', async () => {
     const holding = { ...lease, guard: { holdLabels: ['wait'] } };
     const held = fake([snap(['wait'])]);
