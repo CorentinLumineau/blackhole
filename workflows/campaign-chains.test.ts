@@ -167,6 +167,8 @@ describe('argument contract', () => {
     ['agentPrefix must be a string', decide({ agentPrefix: null })],
     ['agentPrefix must be a string', decide({ agentPrefix: 7, issues: [null] })],
     ['every issue needs a positive integer issue number', decide({ issues: [{ issue: 5 }, null] })],
+    ['every issue needs a positive integer issue number', decide({ issues: [undefined] })],
+    ['every issue needs a positive integer issue number', decide({ issues: [{ issue: 1 }, undefined] })],
     ['every issue needs a positive integer issue number', decide({ issues: [{ issue: 5, brief: '' }, { issue: 0 }] })],
     ['brief must be a non-empty string', decide({ issues: [{ issue: 5, brief: '' }] })],
     ['brief must be a non-empty string', decide({ issues: [{ issue: 5, design_approved: 'yes' }, { issue: 6, brief: 7 }] })],
@@ -180,6 +182,14 @@ describe('argument contract', () => {
     ['issue #6 is named twice: pass a milestone member through its lead only', decide({ issues: [led(5, 'M1', [5, 6]), { issue: 6 }] })],
   ])('each refused argument names the first rule it breaks: %s, %j', async (error, args) => {
     expect((await run(args)).result).toEqual({ error });
+  });
+
+  test('refuses sparse issues arrays containing empty slots and spawns nothing', async () => {
+    const sparse: unknown[] = [];
+    sparse[1] = { issue: 1 };
+    const { result, calls } = await run(decide({ issues: sparse }));
+    expect(result).toEqual({ error: 'every issue needs a positive integer issue number' });
+    expect(calls).toHaveLength(0);
   });
 });
 
