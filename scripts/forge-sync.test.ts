@@ -284,7 +284,7 @@ describe('forge-sync from a fresh checkout (only config.json)', () => {
         JSON.stringify({
           issues: {
             '1': { title: 'Issue 1', status: 'ready', phase: 'handle', pr: null, depends_on: [99] },
-            'other/repo#42': { title: 'Cross-repo dep', status: 'ready', phase: 'handle', pr: null, landed_deps: [99] },
+            'other/repo#42': { title: 'Cross-repo dep', status: 'ready', phase: 'handle', pr: null, depends_on: [99], landed_deps: [99] },
           },
         }),
       );
