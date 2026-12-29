@@ -154,7 +154,7 @@ const IMPL_SCHEMA = {
   type: 'object',
   properties: {
     status: { type: 'string', enum: STATUS_ENUM },
-    pr_number: { type: 'integer' },
+    pr_number: { type: 'integer', minimum: 1 },
     branch: { type: 'string' },
     tests_passed: { type: 'boolean' },
     touch_paths_honored: { type: 'boolean' },

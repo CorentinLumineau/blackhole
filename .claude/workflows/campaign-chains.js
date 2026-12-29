@@ -190,7 +190,7 @@ const IMPL_SCHEMA = {
   type: 'object',
   properties: {
     status: { type: 'string', enum: STATUS_ENUM },
-    pr_number: { type: 'integer' },
+    pr_number: { type: 'integer', minimum: 1 },
     branch: { type: 'string' },
     tests_passed: { type: 'boolean' },
     touch_paths_honored: { type: 'boolean' },
@@ -742,9 +742,11 @@ const reviewPrompt = (it, done, requiredModules) =>
   implementerReturn(done) +
   briefOf(it)
 
+const isValidPrNumber = (n) => Number.isInteger(n) && n >= 1
+
 /** The fields that keep an implementer's return, and the pull request it opened, in any outcome. */
 const implementerFields = (done) => ({
-  ...(Number.isInteger(done.pr_number) ? { pr_number: done.pr_number } : {}),
+  ...(isValidPrNumber(done.pr_number) ? { pr_number: done.pr_number } : {}),
   implementer: done,
 })
 
@@ -790,7 +792,7 @@ const dispatchOne = async (it) => {
     implementPrompt(it, route),
     { agentType: role('implementer'), model: dispatchModel(route), label: `implement #${it.issue}`, phase: 'Dispatch', schema: IMPL_SCHEMA },
   ))
-  if (!done || done.status !== 'complete' || !Number.isInteger(done.pr_number)) {
+  if (!done || done.status !== 'complete' || !isValidPrNumber(done.pr_number)) {
     return unfinished(it, route, done)
   }
   try {
