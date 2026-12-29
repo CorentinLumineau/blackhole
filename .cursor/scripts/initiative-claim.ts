@@ -1,7 +1,7 @@
 #!/usr/bin/env bun
 import { spawnSync } from 'child_process';
 import * as path from 'path';
-import { parseFlags, unknownFlagKeys } from './lib/argv-flags.ts';
+import { booleanFlag, parseFlags, unknownFlagKeys } from './lib/argv-flags.ts';
 import { readTrustedAuthors, waitsOnForge } from './lib/author-trust.ts';
 import { ownerGateLabelOf, ownerHoldLabelsOf } from './lib/campaign-status/blocked-classes.ts';
 import { readDecisions } from './lib/campaign-status/record.ts';
@@ -57,8 +57,13 @@ export async function runInitiativeClaim(argv: string[], deps: Deps = {}): Promi
   if (typeof flags.lane === 'string' && !LANE_NAME.test(flags.lane)) throw new UsageError('--lane must match [a-z0-9][a-z0-9._-]*');
   if (typeof flags.session === 'string' && !SESSION_ID.test(flags.session)) throw new UsageError(`--session must match ${SESSION_ID.source}`);
   const { initiative, milestone } = flags;
-  if (flags.brief !== undefined) {
-    if (flags.brief !== true || typeof initiative !== 'string' || flags.release !== undefined || milestone !== undefined) throw new UsageError('--brief takes --initiative <id> and no milestone');
+  const usageError = (message: string): never => {
+    throw new UsageError(message);
+  };
+  const isBrief = booleanFlag(flags, 'brief', usageError);
+  const isRelease = booleanFlag(flags, 'release', usageError);
+  if (isBrief) {
+    if (typeof initiative !== 'string' || isRelease || milestone !== undefined) throw new UsageError('--brief takes --initiative <id> and no milestone');
     const file = path.join(resolveCampaignDir(flags['campaign-dir']), 'queue.json');
     const known = (readJsonFile(file, file) as QueueJson).initiatives?.[initiative];
     if (!known) throw new UsageError(`unknown initiative: ${initiative}`);
@@ -88,7 +93,7 @@ export async function runInitiativeClaim(argv: string[], deps: Deps = {}): Promi
     const written = installStateFile({ livePath: queuePath, archiveDir: path.join(campaignDir, 'archive'), content: `${JSON.stringify({ ...queue, refreshed_at: at, ...sections }, null, 2)}\n`, entityKey: 'issues' });
     return written.ok ? null : written.reason;
   };
-  if (flags.release === true) {
+  if (isRelease) {
     const { released, kept, ...sections } = releaseMilestone(queue.issues ?? {}, queue.initiatives ?? {}, initiative, milestone);
     // Every marker is read before the first label goes, so a failed read releases nothing.
     const labelKept: number[] = [];
