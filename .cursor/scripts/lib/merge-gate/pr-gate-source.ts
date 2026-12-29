@@ -68,6 +68,12 @@ const checksFromRuns = (runs: RestWorkflowRunRow[]): ForgeCheck[] => {
 
 const isCancelled = (run: RestWorkflowRunRow): boolean => run.conclusion === 'cancelled';
 
+/** Drops superseded non-cancelled failures; uncovered CANCELLED checks stay so cancelled-duplicate / job coverage remain authoritative. */
+const withoutSupersededNonCancelled = (checks: ForgeCheck[]): ForgeCheck[] => {
+  const kept = new Set(withoutSupersededRuns(checks));
+  return checks.filter((c) => c.conclusion === 'CANCELLED' || kept.has(c));
+};
+
 /**
  * The gate's runs as checks, without superseded older failures or a cancelled one that a successful
  * run of its producer covers. A run's own success says nothing about its jobs, so cancelled runs are
@@ -86,7 +92,7 @@ const gateChecksFromRuns = (runs: readonly RestWorkflowRunRow[], workflow: strin
       (r) => r.producer === wanted.producer && !!r.jobs?.length && r.jobs.every((j) => PASSING.has(j.conclusion ?? '')) && names.every((n) => r.jobs?.some((j) => j.name === n)),
     );
   };
-  return withoutSupersededRuns(checksFromRuns(own.filter((r) => !(isCancelled(r) && isCovered(r)))));
+  return withoutSupersededNonCancelled(checksFromRuns(own.filter((r) => !(isCancelled(r) && isCovered(r)))));
 };
 
 /** True when a run's jobs hold failures and `ignored_checks` covers every one of them. */
@@ -146,7 +152,7 @@ const normalizeGateSource = (gateSource: Exclude<GateSource, Failed>, workflows:
   if (gateSource.kind === 'check-runs') {
     const { check_runs, check_runs_total_count } = gateSource.snapshot;
     const checks = checksFromSnapshot(gateSource.snapshot, gateSource.runs && { workflow_runs: gateSource.runs });
-    const live = withoutSupersededRuns(withoutCancelledDuplicates(checks, gateSource.runs ?? [], () => true));
+    const live = withoutSupersededNonCancelled(withoutCancelledDuplicates(checks, gateSource.runs ?? [], () => true));
     const agg = aggregateGateRuns(workflows.map((w) => gateFromChecks(live, gateCheck([w]))));
     // A page short of its total may hold the gate run: absence is not proven.
     return { checks, agg, isGate: gateCheck(workflows), truncated: check_runs_total_count > check_runs.length, runs: gateSource.runs, jobs: undefined };

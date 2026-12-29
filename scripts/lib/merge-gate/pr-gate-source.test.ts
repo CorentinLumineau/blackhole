@@ -152,6 +152,24 @@ describe('evaluateGateSource', () => {
     for (const out of evalBoth('success', unproved, unproved)) {
       expect(out).toEqual({ gate_run: { status: 'completed', conclusion: 'failure' }, reasons: ['gate-failed:failure'] });
     }
+    const uncoveredCancelledRuns = [
+      suiteRun(101, 10, 'cancelled', 'pr-fast-gate'),
+      suiteRun(102, 11, 'success', 'pr-fast-gate'),
+    ];
+    expect(evaluateGateSource({ kind: 'workflow-runs', runs: uncoveredCancelledRuns, jobs: new Map() }, GATE)).toEqual({
+      gate_run: { status: 'completed', conclusion: 'cancelled' },
+      reasons: ['gate-failed:cancelled'],
+    });
+    expect(
+      evaluateGateSource(
+        {
+          kind: 'check-runs',
+          snapshot: { check_runs: [check(1, 10, 'cancelled'), check(2, 11, 'success')], check_runs_total_count: 2 },
+          runs: [suiteRun(101, 10, 'cancelled', 'pr-fast-gate'), suiteRun(102, 11, 'cancelled', 'pr-fast-gate')],
+        },
+        GATE,
+      ),
+    ).toEqual({ gate_run: { status: 'completed', conclusion: 'cancelled' }, reasons: ['gate-failed:cancelled'] });
   });
 });
 
