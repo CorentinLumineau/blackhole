@@ -16,9 +16,13 @@ adopted_pr: null
 # Plan: allow ignored-path walkback on SKIPPED required checks (#4022)
 
 ## Objective
-Fix `judgeTargetSha` in `scripts/lib/merge-gate/merge-train-target.ts` so a required check that concluded `SKIPPED` (`status === 'COMPLETED' && conclusion === 'SKIPPED'`) does not count as having executed on the tip (`onTip`). Repositories that use job-level `if:` path filtering instead of workflow-level `paths-ignore` emit a `SKIPPED` check run on ignored-path commits; previously `judgeTargetSha` returned `hasRequired: true`, blocking `evaluateTargetHealth` from walking back to the parent commit while `ciVerdict` returned `pending`.
+Fix `judgeTargetSha` in `scripts/lib/merge-gate/merge-train-target.ts` by separating `presentOnTip` (required check names present on the tip, distinguishing target-branch checks from PR-only checks absent from target commits) from `executedOnTip` (required check names with at least one non-`SKIPPED` check run, `!(status === 'COMPLETED' && conclusion === 'SKIPPED')`). Repositories that use job-level `if:` path filtering instead of workflow-level `paths-ignore` emit a `SKIPPED` check run on ignored-path commits; previously `judgeTargetSha` returned `hasRequired: true`, blocking `evaluateTargetHealth` from walking back to the parent commit while `ciVerdict` returned `pending`.
 
-Non-ignored commits whose required check concluded `SKIPPED` still fail closed (`pending` with `missing_config`) when `allPathsIgnored` returns `false`. Commits that have both a `SKIPPED` run and a non-skipped run (`SUCCESS`, `FAILURE`, or `IN_PROGRESS`) for the same required check name continue to set `hasRequired: true` and evaluate directly on the tip without walkback.
+Using `executedOnTip` to gate walkback and `targetOnly` completeness while passing `presentOnTip` to `ciVerdict` ensures:
+- Ignored-path commits where every present required check concluded `SKIPPED` (`executedOnTip.length === 0`) walk back to the last non-ignored parent commit.
+- Non-ignored commits whose only required check concluded `SKIPPED` still fail closed (`pending` with `missing_config`, which also holds under `red_only` because a completed `SKIPPED` check will never turn green by waiting).
+- When one required check ran on the tip and another required check is present on the tip as `SKIPPED` (under shared `required_checks` with `targetOnly: false`), `presentOnTip` retains the skipped name so `ciVerdict` still fails closed (`pending`) on both ignored and non-ignored commits instead of dropping the skipped check.
+- Commits that have both a `SKIPPED` run and a non-skipped run (`SUCCESS`, `FAILURE`, or `IN_PROGRESS`) for the same required check name continue to set `hasRequired: true` and evaluate directly on the tip without walkback.
 
 ## Touch-Paths
 - `scripts/lib/merge-gate/merge-train-target.ts`

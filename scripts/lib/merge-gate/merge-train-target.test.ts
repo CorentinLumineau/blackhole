@@ -131,10 +131,15 @@ describe('merge-train-target', () => {
       failing: ['verify main'],
     });
 
-    expect(evaluateTargetHealth(query, mkReader([skipped], parentPass, ['src/app.ts']).reader)).toMatchObject({
+    const nonIgnoredSkipped = evaluateTargetHealth(query, mkReader([skipped], parentPass, ['src/app.ts']).reader);
+    expect(nonIgnoredSkipped).toMatchObject({
       verdict: 'pending',
       pending: ['verify main'],
       missing_config: 'merge_ready.required_checks',
+    });
+    expect(targetHealthBlock('main', nonIgnoredSkipped, 'red_only')).toEqual({
+      state: 'pending',
+      reason: 'main checks pending: verify main (missing_config merge_ready.required_checks: no required check ran on the tip)',
     });
     expect(evaluateTargetHealth({ ...query, targetOnly: true }, mkReader([skipped], parentPass, ['src/app.ts']).reader)).toMatchObject({
       verdict: 'pending',
@@ -157,20 +162,45 @@ describe('merge-train-target', () => {
     expect(skippedAndRunning.calls()).toBe(0);
 
     const partialQuery = { ...query, required: ['verify main', 'e2e main'] };
-    const partial = mkReader(
-      [
-        { name: 'verify main', status: 'completed', conclusion: 'success' },
-        { name: 'e2e main', status: 'completed', conclusion: 'skipped' },
-      ],
-      parentFail,
-      ['memory/AGENTS.md'],
-    );
-    expect(evaluateTargetHealth({ ...partialQuery, targetOnly: true }, partial.reader)).toMatchObject({
+    const partialTip = [
+      { name: 'verify main', status: 'completed', conclusion: 'success' },
+      { name: 'e2e main', status: 'completed', conclusion: 'skipped' },
+    ];
+    const parentBothPass = [
+      { name: 'verify main', status: 'completed', conclusion: 'success' },
+      { name: 'e2e main', status: 'completed', conclusion: 'success' },
+    ];
+    const parentE2eFail = [
+      { name: 'verify main', status: 'completed', conclusion: 'success' },
+      { name: 'e2e main', status: 'completed', conclusion: 'failure' },
+    ];
+
+    const partialIgnored = mkReader(partialTip, parentE2eFail, ['memory/AGENTS.md']);
+    expect(evaluateTargetHealth({ ...partialQuery, targetOnly: true }, partialIgnored.reader)).toMatchObject({
       verdict: 'pending',
       pending: ['e2e main'],
       missing_config: 'merge_ready.target_required_checks',
     });
-    expect(evaluateTargetHealth(partialQuery, partial.reader).verdict).toBe('green');
-    expect(partial.calls()).toBe(0);
+    const partialSharedIgnored = evaluateTargetHealth(partialQuery, partialIgnored.reader);
+    expect(partialSharedIgnored).toMatchObject({ verdict: 'pending', pending: ['e2e main'] });
+    expect(partialSharedIgnored.missing_config).toBeUndefined();
+    expect(partialIgnored.calls()).toBe(0);
+
+    const partialNonIgnored = mkReader(partialTip, parentBothPass, ['src/app.ts']);
+    const partialSharedNonIgnored = evaluateTargetHealth(partialQuery, partialNonIgnored.reader);
+    expect(partialSharedNonIgnored).toMatchObject({ verdict: 'pending', pending: ['e2e main'] });
+    expect(partialSharedNonIgnored.missing_config).toBeUndefined();
+    expect(partialNonIgnored.calls()).toBe(0);
+
+    const bothSkipped = [
+      { name: 'verify main', status: 'completed', conclusion: 'skipped' },
+      { name: 'e2e main', status: 'completed', conclusion: 'skipped' },
+    ];
+    expect(evaluateTargetHealth(partialQuery, mkReader(bothSkipped, parentBothPass, ['memory/AGENTS.md']).reader).verdict).toBe('green');
+    expect(evaluateTargetHealth({ ...partialQuery, targetOnly: true }, mkReader(bothSkipped, parentBothPass, ['memory/AGENTS.md']).reader).verdict).toBe('green');
+    expect(evaluateTargetHealth(partialQuery, mkReader(bothSkipped, parentE2eFail, ['memory/AGENTS.md']).reader)).toMatchObject({
+      verdict: 'red',
+      failing: ['e2e main'],
+    });
   });
 });
