@@ -65,6 +65,28 @@ describe('workersAllowed verdicts and boundaries', () => {
     const r = workersAllowed(usage(87, 93), NOW, paced, 4);
     expect(r).toMatchObject({ verdict: 'PACE-WAIT', workers: 0, wake_at: NOW + 3 * 24 * HOUR });
   });
+
+  test('with enabled: false and weekly target_at_reset set, weekly pacing stays off (NO-NEW-STARTS / NO-SPAWN, never PACE-WAIT)', () => {
+    const offWithTarget = resolveUsageBudget({ usage_budget: { enabled: false, weekly: { target_at_reset: 60 } } });
+    expect(workersAllowed(usage(10, 93), NOW, offWithTarget, 4)).toMatchObject({
+      verdict: 'NO-NEW-STARTS',
+      workers: 0,
+      wake_at: NOW + 3 * 24 * HOUR,
+      weekly_fit: null,
+    });
+    expect(workersAllowed(usage(87, 93), NOW, offWithTarget, 4)).toMatchObject({
+      verdict: 'NO-SPAWN',
+      workers: 0,
+      wake_at: NOW + 4 * HOUR,
+      weekly_fit: null,
+    });
+    expect(workersAllowed(usage(10, 50), NOW, offWithTarget, 4)).toMatchObject({
+      verdict: 'GO',
+      workers: 4,
+      wake_at: null,
+      weekly_fit: null,
+    });
+  });
 });
 
 describe('GO worker count', () => {
@@ -380,6 +402,24 @@ describe('resolveUsageBudget weekly target keys', () => {
       stop_campaign_at: 95,
       target_at_reset: 100,
     });
+  });
+  test('equal weekly lines stay valid whenever target_at_reset is set, even with enabled: false or omitted (ADR-148)', () => {
+    for (const base of [{ enabled: false }, {}]) {
+      expect(resolveUsageBudget({ usage_budget: { ...base, weekly: { target_at_reset: 80, no_new_starts_at: 80, stop_campaign_at: 80 } } }).weekly).toEqual({
+        no_new_starts_at: 80,
+        stop_campaign_at: 80,
+        target_at_reset: 80,
+      });
+      // Missing-line rule derives stop_campaign_at: 100 from no_new_starts_at: 100; equal lines stay valid with a target.
+      expect(resolveUsageBudget({ usage_budget: { ...base, weekly: { target_at_reset: 100, no_new_starts_at: 100 } } }).weekly).toEqual({
+        no_new_starts_at: 100,
+        stop_campaign_at: 100,
+        target_at_reset: 100,
+      });
+      expect(() =>
+        resolveUsageBudget({ usage_budget: { ...base, weekly: { target_at_reset: 80, no_new_starts_at: 90, stop_campaign_at: 80 } } }),
+      ).toThrow('usage_budget.weekly.no_new_starts_at must be at most');
+    }
   });
   test('explicit weekly lines win over the target', () => {
     const w = resolveUsageBudget({ usage_budget: { enabled: true, weekly: { target_at_reset: 90, no_new_starts_at: 95, stop_campaign_at: 100 } } }).weekly;

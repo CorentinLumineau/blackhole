@@ -178,6 +178,23 @@ describe('usage-budget CLI', () => {
     });
   });
 
+  test('equal weekly lines with a target stay valid when enabled is false or omitted, with and without --floor (ADR-148)', () => {
+    withTempDir('usage-budget-cli', (dir) => {
+      const weekly99 = usageJson(10, 99);
+      const weekly100 = usageJson(10, 100);
+      for (const base of [{ enabled: false }, {}]) {
+        const eq80 = { usage_budget: { ...base, weekly: { target_at_reset: 80, no_new_starts_at: 80, stop_campaign_at: 80 } } };
+        expect(run(dir, ['--usage', weekly99], eq80)).toMatchObject({ code: 0, out: { verdict: 'STOP-CAMPAIGN', workers: 0 } });
+        expect(run(dir, ['--floor', '50', '--usage', weekly99], eq80)).toMatchObject({ code: 0, out: { verdict: 'STOP-CAMPAIGN', workers: 0 } });
+
+        const eq100 = { usage_budget: { ...base, weekly: { target_at_reset: 100, no_new_starts_at: 100 } } };
+        expect(run(dir, ['--usage', weekly99], eq100)).toMatchObject({ code: 0, out: { verdict: 'GO', workers: 3 } });
+        expect(run(dir, ['--usage', weekly100], eq100)).toMatchObject({ code: 0, out: { verdict: 'STOP-CAMPAIGN', workers: 0 } });
+        expect(run(dir, ['--floor', '50', '--usage', weekly99], eq100)).toMatchObject({ code: 0, out: { verdict: 'STOP-CAMPAIGN', workers: 0 } });
+      }
+    });
+  });
+
   test('echoes the 5-hour and weekly % it judged, for pace-log --usage', () => {
     withTempDir('usage-budget-cli', (dir) => {
       expect(run(dir, ['--usage', usageJson(42, 61)]).out).toMatchObject({ five_hour_pct: 42, weekly_pct: 61 });
@@ -323,6 +340,17 @@ describe('usage-budget CLI with a scaling block', () => {
       const bad = run(dir, ['--usage', usageJson(10, 20)], { scaling: { floor: 0 } });
       expect(bad.code).toBe(2);
       expect(bad.err).toContain('scaling.floor');
+    });
+  });
+
+  test('with scaling enabled and unreadable usage (limits === null), fit stays parallel_max instead of scaling.cap', () => {
+    withTempDir('usage-budget-cli', (dir) => {
+      const missing = run(dir, ['--host', 'claude', '--cache', path.join(dir, 'absent.json')], scaled);
+      expect(missing.code).toBe(0);
+      expect(missing.out).toMatchObject({ verdict: 'unavailable', workers: 3, fit: 3 });
+      const cursor = run(dir, ['--host', 'cursor'], scaled);
+      expect(cursor.code).toBe(0);
+      expect(cursor.out).toMatchObject({ verdict: 'unavailable', workers: 3, fit: 3 });
     });
   });
 });

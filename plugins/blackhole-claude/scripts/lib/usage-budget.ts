@@ -174,14 +174,16 @@ export const resolveUsageBudget = (config: Record<string, unknown>): UsageBudget
   if (resolved.five_hour.no_spawn_at >= resolved.five_hour.stop_workers_at) {
     throw new Error(`${P}.five_hour.no_spawn_at must be less than ${P}.five_hour.stop_workers_at`);
   }
-  if (!useTargetLines) {
+  if (target === null) {
     if (resolved.weekly.no_new_starts_at >= resolved.weekly.stop_campaign_at) {
       throw new Error(`${P}.weekly.no_new_starts_at must be less than ${P}.weekly.stop_campaign_at`);
     }
   } else {
-    // A weekly line below the target would stop the campaign before it lands; both may equal it.
-    for (const key of ['stop_campaign_at', 'no_new_starts_at'] as const) {
-      if (resolved.weekly[key] < target) throw new Error(`${P}.weekly.${key} must be >= ${P}.weekly.target_at_reset`);
+    if (useTargetLines) {
+      // A weekly line below the target would stop the campaign before it lands; both may equal it.
+      for (const key of ['stop_campaign_at', 'no_new_starts_at'] as const) {
+        if (resolved.weekly[key] < target) throw new Error(`${P}.weekly.${key} must be >= ${P}.weekly.target_at_reset`);
+      }
     }
     if (resolved.weekly.no_new_starts_at > resolved.weekly.stop_campaign_at) {
       throw new Error(`${P}.weekly.no_new_starts_at must be at most ${P}.weekly.stop_campaign_at`);
@@ -218,12 +220,14 @@ const weeklyLeg = (week: { used_percentage: number; resets_at: number }, now: nu
 };
 
 /** The verdict for the current usage. First match wins: weekly stop, 5-hour stop, weekly
- * no-new-starts (PACE-WAIT until the reset when a target is set), 5-hour no-spawn, else GO with a
- * worker count sized to the tokens left — the smaller of the 5-hour fit and the weekly fit, and
- * PACE-WAIT when the weekly fit is below one. Without a five_hour window (a weekly-only plan) the
- * weekly rules alone gate: the weekly fit sizes the round when a target is set, else the ceiling
- * does. With neither window usage is unavailable. `now` is epoch seconds;
- * `parallelMax` is the count returned when usage cannot be read and a ceiling on every count. */
+ * PACE-WAIT (when sizing is enabled with a target and the weekly first line is crossed), 5-hour
+ * no-spawn, weekly no-new-starts, else GO — returning `parallelMax` when sizing is off, or a
+ * worker count sized to the tokens left when `budget.enabled` is true (the smaller of the 5-hour
+ * fit and the weekly fit, and PACE-WAIT when the weekly fit is below one). Without a five_hour
+ * window (a weekly-only plan) the weekly rules alone gate: the weekly fit sizes the round when
+ * sizing is enabled with a target, else the ceiling does. With neither window usage is
+ * unavailable. `now` is epoch seconds; `parallelMax` is the count returned when usage cannot be
+ * read and a ceiling on every count. */
 export const workersAllowed = (
   usage: RateLimits | null,
   now: number,

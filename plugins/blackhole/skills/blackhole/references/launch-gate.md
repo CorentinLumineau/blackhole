@@ -286,7 +286,7 @@ bun run "${BLACKHOLE_PLUGIN_ROOT:-.}"/scripts/campaign-status.ts --summary --una
 | `--merge-mode` | `merge_mode` |
 | `--scope-milestone`, `--scope-labels` | `scope_milestone`, `scope_labels` (in any order) |
 | `--parallel-max` | the most workers the run may reach: `parallel_max`, or `scaling.cap` (above it only with the usage budget on), or a lower incident cap |
-| `--stop-workers-at` | `usage_budget.five_hour.stop_workers_at`, with the budget on and its `five_hour` window in use |
+| `--stop-workers-at` | `usage_budget.five_hour.stop_workers_at`, while the `five_hour` window is in use (stop lines stay on with `enabled: false`) |
 | `--usage-budget` | `usage_budget.enabled` |
 | `--kaizen` | `kaizen.enabled` |
 | `--staging` | `docs_governance.enabled` |

@@ -83,6 +83,12 @@ describe('the Budget row', () => {
     expect(row.consequence).toBe('The campaign waits until a worker fits the pace that lands on the weekly target at the reset.');
   });
 
+  test('with sizing off, the Budget row omits the weekly target since weekly pacing is inactive', () => {
+    const config = { parallel_max: 3, usage_budget: { enabled: false, weekly: { target_at_reset: 80 } } };
+    const row = budgetRow(panel(config, usage(10, 20)), config);
+    expect(row.value).not.toContain('target 80% at weekly reset');
+  });
+
   test('a flat weekly reading says there is no weekly trend yet', () => {
     const row = budgetRow(panel(on(), usage(10, 0)), on());
     expect(row.value).toContain('no weekly trend yet');

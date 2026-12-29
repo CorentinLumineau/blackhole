@@ -1,4 +1,4 @@
-import { DEFAULT_USAGE_BUDGET, FIVE_HOUR_DEFAULT_GAP, isPct, resolveLinePair, WEEKLY_DEFAULT_GAP } from '../usage-budget.ts';
+import { FIVE_HOUR_DEFAULT_GAP, isPct, WEEKLY_DEFAULT_GAP } from '../usage-budget.ts';
 import { resolveBudgetSettings } from './budget.ts';
 
 /** The inputs of the Adjust flow's usage questions; `stopWorkersAt` null leaves the 5-hour lines as they are. */
@@ -19,27 +19,20 @@ function reconcileWeekly(currentWeekly: unknown, targetAtReset: number | null, e
   const stopAtOk = stopAt === undefined || isPct(stopAt);
   const bothExplicitInverted = typeof noNew === 'number' && typeof stopAt === 'number' && noNew > stopAt;
   if (!noNewOk || !stopAtOk || bothExplicitInverted) return weekly;
-  if (enabled && targetAtReset !== null) {
-    if (typeof noNew === 'number' && noNew < targetAtReset) weekly.no_new_starts_at = targetAtReset;
-    if (typeof stopAt === 'number' && stopAt < targetAtReset) weekly.stop_campaign_at = targetAtReset;
-    if (typeof weekly.no_new_starts_at === 'number' && stopAt === undefined && weekly.no_new_starts_at > targetAtReset) {
-      weekly.stop_campaign_at = weekly.no_new_starts_at;
+  if (targetAtReset !== null) {
+    if (enabled) {
+      if (typeof noNew === 'number' && noNew < targetAtReset) weekly.no_new_starts_at = targetAtReset;
+      if (typeof stopAt === 'number' && stopAt < targetAtReset) weekly.stop_campaign_at = targetAtReset;
+      if (typeof weekly.no_new_starts_at === 'number' && stopAt === undefined && weekly.no_new_starts_at > targetAtReset) {
+        weekly.stop_campaign_at = weekly.no_new_starts_at;
+      }
     }
-  } else {
+  } else if (typeof noNew === 'number' && typeof stopAt === 'number' && noNew === stopAt) {
     // Missing-line rule (ADR-148 § 1): a single explicit line (such as stop_campaign_at: 90 alone)
-    // is always valid with its derived partner and is never deleted. When both lines were equal from
-    // a prior target, keep stop_campaign_at and open the default weekly gap below it.
-    const { first, second } = resolveLinePair(
-      typeof noNew === 'number' ? noNew : undefined,
-      typeof stopAt === 'number' ? stopAt : undefined,
-      DEFAULT_USAGE_BUDGET.weekly.no_new_starts_at,
-      DEFAULT_USAGE_BUDGET.weekly.stop_campaign_at,
-      WEEKLY_DEFAULT_GAP,
-    );
-    if (first >= second && typeof noNew === 'number' && typeof stopAt === 'number' && noNew === stopAt) {
-      const lowered = stopAt - WEEKLY_DEFAULT_GAP;
-      if (lowered > 0) weekly.no_new_starts_at = lowered;
-    }
+    // is always valid with its derived partner and is never deleted. When clearing a target leaves
+    // two explicitly equal lines, keep stop_campaign_at and open the default weekly gap below it.
+    const lowered = stopAt - WEEKLY_DEFAULT_GAP;
+    if (lowered > 0) weekly.no_new_starts_at = lowered;
   }
   return weekly;
 }

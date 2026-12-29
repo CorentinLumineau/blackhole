@@ -33,6 +33,14 @@ Issue #4036 (Milestone 2 of `over-engineering-reduction`). Keeps `scripts/pace-g
 - `src/agents/coordinator.md`, `src/references/orchestrator-runtime.md`, `src/references/phase-stop.md`, `src/references/config-template.md`, `src/references/launch-gate.md`, `src/references/coordinator-dashboard.md`
 - Generated build outputs from `bun run build` and `documentation/INDEX.md`
 
+## Scope Amendments
+
+- `src/references/status-page.md`, `src/references/multitask-mode.md`, `src/references/project-thread-mode.md`: synced remaining doc descriptions of the usage gate (always-on stop lines on the status panel, stale-reading 1-worker cap and 92%/95% weekly defaults in multitask mode, and `NO-SPAWN`/`NO-NEW-STARTS` wake routines in project-thread mode).
+- `scripts/lib/campaign-status/launch-flags.ts`, `scripts/lib/campaign-status/launch-flags.test.ts`: updated `fiveHourStop` so `--stop-workers-at` matches the active five-hour stop line when `usage_budget.enabled` is false.
+- `scripts/public-commands.test.ts`: added an `unavailable` sample to `pinned('usage-budget', ...)` so `hours_to_reset: null | number` stays exercised under schema v1 now that `--usage` without `enabled: true` evaluates stop lines.
+- `fixtures/campaign-status/full/launch-summary.expected.md`: refreshed the committed launch summary fixture for the 92/95% weekly defaults.
+- `fixtures/evals/fixtures.lock.json`: refreshed eval prompt hashes after updating agent/reference prompt sources.
+
 ## Step 1 — Tolerant `pace-log.jsonl` readers
 
 1. Make `PaceRecord.pace` optional in `scripts/lib/pace-log.ts`.

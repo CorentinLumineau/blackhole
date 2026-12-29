@@ -121,7 +121,7 @@ export function budgetRow(b: BudgetPanel, config: Record<string, unknown>, floor
     workerPart,
     ...(catchup ? [] : [scalingNote(config) ?? '']),
     weekly ? `stops weekly ${weeklyLines}` : `stops 5h ${no_spawn_at}/${stop_workers_at}%, weekly ${weeklyLines}`,
-    ...(target_at_reset === null ? [] : [`target ${target_at_reset}% at weekly reset`]),
+    ...(settings.enabled && target_at_reset !== null ? [`target ${target_at_reset}% at weekly reset`] : []),
     ...(b.probed ? [forecastText(b, stop_campaign_at)] : []),
   ].filter(Boolean);
   const consequence = budgetConsequence({ b, settings, invalid, workers, parallelMax, catchup, catchupCap, pinned });

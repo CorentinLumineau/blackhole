@@ -382,4 +382,31 @@ describe('tolerant pace-log readers (rows without pace, ADR-148 step 1)', () => 
     expect(lines[0].pace).toBeUndefined();
     expect(lines[1].pace.verdict).toBe('THROTTLE');
   });
+
+  test('isRecord rejects rows without pace that lack valid usage, or rows without a string at', () => {
+    const p = logPath();
+    const validIso = new Date(NOW * 1000).toISOString();
+    const badRows = [
+      // Missing usage or malformed usage when pace is absent or null
+      { at: validIso, planned: 1, effective: 1 },
+      { at: validIso, planned: 1, effective: 1, usage: {} },
+      { at: validIso, planned: 1, effective: 1, usage: 'GO' },
+      { at: validIso, planned: 1, pace: null, effective: 1, usage: { verdict: 5 } },
+      // Missing or non-string at (both usage-only and legacy pace rows)
+      { planned: 1, effective: 1, usage: { verdict: 'GO' } },
+      { at: NOW, planned: 1, effective: 1, usage: { verdict: 'GO' } },
+      { at: NOW, planned: 1, effective: 1, pace: { verdict: 'ok' } },
+    ];
+    fs.writeFileSync(p, `${badRows.map((r) => JSON.stringify(r)).join('\n')}\n`);
+    expect(readLatestPaceRecord(p)).toBeNull();
+  });
+
+  test('formatPaceLine tolerates a parsed row whose reasons field is absent', () => {
+    const p = logPath();
+    const { reasons: _reasons, ...withoutReasons } = rowWithoutPace(NOW);
+    fs.writeFileSync(p, `${JSON.stringify(withoutReasons)}\n`);
+    const latest = readLatestPaceRecord(p);
+    expect(latest).not.toBeNull();
+    expect(formatPaceLine(latest!)).toBe(`Pace: usage GO, resource go, planned 3, effective 2 @ ${new Date(NOW * 1000).toISOString()}`);
+  });
 });

@@ -238,6 +238,23 @@ describe('usageCapsPatch', () => {
       enabled: true,
       weekly: { no_new_starts_at: 82, stop_campaign_at: 85, target_at_reset: null },
     });
+    // Disabling sizing on an equal-lines target config (80/80/80) keeps written lines untouched whether or not targetAtReset is passed
+    const equal80 = { enabled: true, weekly: { no_new_starts_at: 80, stop_campaign_at: 80, target_at_reset: 80 } };
+    expect(usageCapsPatch({ enabled: false, stopWorkersAt: null }, equal80)).toEqual({
+      enabled: false,
+      weekly: { no_new_starts_at: 80, stop_campaign_at: 80, target_at_reset: 80 },
+    });
+    expect(usageCapsPatch({ enabled: false, stopWorkersAt: null, targetAtReset: 80 }, equal80)).toEqual({
+      enabled: false,
+      weekly: { no_new_starts_at: 80, stop_campaign_at: 80, target_at_reset: 80 },
+    });
+    // With sizing off, setting a target_at_reset above existing lines does not mutate written lines
+    expect(
+      usageCapsPatch({ enabled: false, stopWorkersAt: null, targetAtReset: 90 }, { weekly: { no_new_starts_at: 78, stop_campaign_at: 80 } }),
+    ).toEqual({
+      enabled: false,
+      weekly: { no_new_starts_at: 78, stop_campaign_at: 80, target_at_reset: 90 },
+    });
   });
   test('preserves existing weekly stop lines that already satisfy the target invariant (#3813)', () => {
     expect(

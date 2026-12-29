@@ -234,7 +234,7 @@ before each grant; a peer runs the smaller of its own verdict's count and its gr
 | Verdict | Manager grants | Peer runs |
 |---|---|---|
 | `GO` | Up to the free slots | Its grant plus `peer_floor`, capped by its own `workers` |
-| `unavailable` (or a non-zero exit) | No cut: the pool is `workers` = `parallel_max`, granted as under `GO`; the reason is logged | No cut from its own gate; still bounded by its grant plus `peer_floor` |
+| `unavailable` (or a non-zero exit) | Pool is the verdict's `workers` (`1` on a stale rate-limit cache, `parallel_max` when unreadable or on a non-zero exit), granted as under `GO`; the reason is logged | Bounded by its own `workers` (`1` on a stale cache) and its grant plus `peer_floor` |
 | `NO-NEW-STARTS` | Slots only for workers that continue an issue already past handle; none for a new start | The same: no issue leaves `ready`; in-flight workers continue |
 | `NO-SPAWN` | `0`; slots already granted stay held until returned or expired | No new spawn; in-flight workers finish |
 | `STOP-WORKERS`, `PACE-WAIT`, `STOP-CAMPAIGN` | `0` | No new spawn; drain per `phase-stop.md` § Usage stop |
@@ -273,11 +273,11 @@ already running.
 
 A plan may report only a `seven_day` window, with no `five_hour` one; the windows are detected
 from the reading (`usage-source.ts`), so no config says so. There is then no 5-hour fit, and the
-weekly rules alone gate. With `usage_budget.weekly.target_at_reset` set, the pool comes from the
-weekly leg (`weekly_fit`). Without a target the verdict is `GO` capped at
-`parallel_max`, and the weekly lines still stop the run: `NO-NEW-STARTS` at
-`weekly.no_new_starts_at` (default 78%) and `STOP-CAMPAIGN` at `weekly.stop_campaign_at` (default
-80%). The cap does not track the weekly pace, so set `target_at_reset` when `manager`/`peer`
+weekly rules alone gate. With `usage_budget.enabled: true` and `usage_budget.weekly.target_at_reset`
+set, the pool comes from the weekly leg (`weekly_fit`). Without a target (or with sizing off) the
+verdict is `GO` capped at `parallel_max`, and the weekly lines still stop the run: `NO-NEW-STARTS`
+at `weekly.no_new_starts_at` (default 92%) and `STOP-CAMPAIGN` at `weekly.stop_campaign_at`
+(default 95%). The cap does not track the weekly pace, so set `target_at_reset` when `manager`/`peer`
 should share the weekly headroom evenly.
 
 ## User starting the campaign
