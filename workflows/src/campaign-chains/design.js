@@ -36,7 +36,11 @@ const aggregateProblem = (verdict) => {
 
 // `status` is what the orchestrator acts on: ready only once the promote staged the design. `aggregate_status` is the script's raw verdict.
 const blockedVerdict = (verdict) => ({
-  status: 'blocked', aggregate_status: verdict.status, winner: verdict.winner ?? null, reasons: verdict.reasons, scorer_results: verdict.scorer_results ?? [],
+  status: 'blocked',
+  aggregate_status: verdict.status,
+  winner: verdict.winner ?? null,
+  reasons: Array.isArray(verdict.reasons) ? verdict.reasons : [],
+  scorer_results: Array.isArray(verdict.scorer_results) ? verdict.scorer_results : [],
 })
 
 const afterPromote = (design_verdict, promoted) => {
