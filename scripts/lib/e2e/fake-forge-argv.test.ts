@@ -81,6 +81,11 @@ describe('apiCallKind, forgeCallKind, and unscripted', () => {
     expect(forgeCallKind(['pr', 'edit', '1', '--body', '--', '--help'])).toBe('read');
     expect(forgeCallKind(['pr', 'close', '1', '--unknown-switch', '--', 'foo', '--help'])).toBe('write');
     expect(forgeCallKind(['--', '--help'])).toBe('write');
+    expect(forgeCallKind(['--', 'foo', '--help'])).toBe('write');
+    expect(forgeCallKind(['pr', '--', '--help'])).toBe('write');
+    expect(forgeCallKind(['pr', '-R', '--help', 'close', '1'])).toBe('write');
+    expect(forgeCallKind(['pr', '--unknown', '--help'])).toBe('write');
+    expect(forgeCallKind(['--unknown', 'foo', '--help'])).toBe('write');
     expect(forgeCallKind(['pr', '--help'])).toBe('read');
 
     const res = unscripted(emptyState, ['pr', 'close', '1']);
@@ -112,6 +117,7 @@ describe('flag helpers, helpText, jqPath, and applyJq', () => {
     expect(helpText(['pr', 'view', '1', '-R', '--help'])).toBeUndefined();
     expect(helpText(['pr', 'view', '1', '--repo', '--help'])).toBeUndefined();
     expect(helpText(['pr', 'edit', '1', '--add-label', '--help'])).toBeUndefined();
+    expect(helpText(['pr', 'edit', '1', '--bogus=1', '--help'])).toBeUndefined();
     expect(helpText(['pr', 'merge', '1', '--squash', '--help'])).toContain('Usage:  gh pr merge <number> [flags]');
     expect(helpText(['pr', 'edit', '1', '--body', '--', '--help'])).toContain('Usage:  gh pr edit <number> [flags]');
   });

@@ -89,7 +89,7 @@ export const apiCallKind = (args: string[]): 'read' | 'write' => {
 };
 
 /** Whether `args` carries `--help` in flag position (before `--`, not as a valued flag's argument, and failing closed
- *  on any unknown flag without `=` whose arity is not known). */
+ *  on any unknown flag outside the allowlisted valued/switch sets). */
 const hasFlagHelp = (
   args: string[],
   valued: { has(k: string): boolean },
@@ -101,7 +101,7 @@ const hasFlagHelp = (
     if (a === '--help') return true;
     if (valued.has(a)) i++;
     else if (switches.has(a)) continue;
-    else if (a.startsWith('-') && !a.includes('=')) return false;
+    else if (a.startsWith('-')) return false;
   }
   return false;
 };
@@ -118,6 +118,7 @@ const isHelpRequest = (argv: string[]): boolean => {
   if (argv[0] === '--help' || (argv[0] !== undefined && !argv[0].startsWith('-') && argv[1] === '--help')) return true;
   if (argv[0] === 'api') return hasFlagHelp(argv.slice(1), API_HELP_VALUED, API_HELP_SWITCHES);
   if (PORCELAIN_FORMS[`${argv[0]} ${argv[1]}`]) return porcelainHasHelp(argv);
+  if (argv.length < 3 || argv[0].startsWith('-') || argv[1].startsWith('-')) return false;
   return hasFlagHelp(argv.slice(2), REPO_FLAGS, NO_FLAGS);
 };
 
