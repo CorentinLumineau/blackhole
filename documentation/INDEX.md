@@ -933,6 +933,7 @@
 | reviews/review-fix-eval-drop-the-seed-label-of-a-recorded-worker-fixture-and-make-the-score-bas.md | Review artifact for issue #3023 (LGTM) | review | current | on file change |
 | reviews/review-fix-forge-adapter-pass-allow-escape-sequences-for-gh-api-job-log-reads.md | Review artifact for issue #1823 (LGTM) | review | current | on file change |
 | reviews/review-fix-forge-sync-a-failed-read-of-the-open-pull-requests-overwrites-open-agent-prs.md | Review artifact for issue #3971 (LGTM) | review | current | on file change |
+| reviews/review-fix-forge-sync-a-live-cross-repo-queue-entry-crashes-the-sync-or-closes-a-drain.md | Review artifact for issue #4077 (LGTM) | review | current | on file change |
 | reviews/review-fix-forge-sync-a-stale-answered-owner-decision-comment-from-an-earlier-block-rel.md | Review artifact for issue #2275 (LGTM) | review | current | on file change |
 | reviews/review-fix-forge-sync-close-live-entries-missing-from-a-whole-open-list.md | Review artifact for issue #1821 (LGTM) | review | current | on file change |
 | reviews/review-fix-forge-sync-deferred-finding-reopened-as-manual-triage-when-its-tracked-issue.md | Review artifact for issue #2627 (LGTM) | review | current | on file change |

@@ -1,7 +1,7 @@
 import { issueMatchesScope, readScope } from '../forge-scope.ts';
 import { awaitsAcceptance } from './author-trust.ts';
 import { ownerGateLabelOf,waitReason } from './campaign-status/blocked-classes.ts';
-import { DONE_STATUSES } from './campaign-status/queue.ts';
+import { DONE_STATUSES, isSameRepoKey } from './campaign-status/queue.ts';
 import type { Initiative, InitiativeMilestone, OwnerDecision, PrDrain, QueueIssue, QueueJson } from './campaign-status/types.ts';
 import { drainError, isNumberList, isObject } from './drain-shape.ts';
 import type { ForgePr } from './forge-adapter/types.ts';
@@ -96,7 +96,7 @@ export function prHolds(
   { loops = [], lane }: { loops?: Loop[]; lane?: string | null } = {},
 ): Pick<DrainView, 'held' | 'running'> {
   const issues = withAnsweredHolds(queue, decisions, loops).issues ?? {};
-  const live = Object.entries(issues).flatMap(([key, issue]) => (typeof issue.pr === 'number' ? [{ n: Number(key), pr: issue.pr, issue, step: drainStep(issue) }] : []));
+  const live = Object.entries(issues).flatMap(([key, issue]) => (isSameRepoKey(key) && typeof issue.pr === 'number' ? [{ n: Number(key), pr: issue.pr, issue, step: drainStep(issue) }] : []));
   const running = new Set(live.filter(({ issue, step }) => issue.dispatch && step?.kind === 'held' && step.reason === 'running').map(({ pr }) => pr));
   const held = new Set(live.filter(({ issue, step }) => issueWaitsOnOwner(issue, issues, step)).map(({ pr }) => pr));
   const pending = ownerGateLabelOf(config);

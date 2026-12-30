@@ -1,4 +1,4 @@
-import { DONE_STATUSES } from './campaign-status/queue.ts';
+import { DONE_STATUSES, isSameRepoKey } from './campaign-status/queue.ts';
 import type { Initiative, QueueIssue } from './campaign-status/types.ts';
 import { candidatesOf } from './initiative-design.ts';
 import { isLaneNote } from './forge-sync.ts';
@@ -44,7 +44,7 @@ export function repairOrphans<T extends QueueIssue>(issues: Record<string, T>, v
   const orphans: Orphan[] = [];
   const unproven: number[] = [];
   for (const [key, entry] of Object.entries(issues)) {
-    if (DONE_STATUSES.includes(entry.status ?? '')) continue;
+    if (!isSameRepoKey(key) || DONE_STATUSES.includes(entry.status ?? '')) continue;
     const isBare = !entry.dispatch && entry.status === 'in-flight' && typeof entry.pr !== 'number';
     if (!entry.dispatch && !isBare) continue;
     const lead = String(entry.group_lead ?? key);
