@@ -82,6 +82,13 @@
         "Parse the retry header"
       ],
       "expect_exit": 2
+    },
+    {
+      "run": "doc-health-signal",
+      "args": [
+        "--repo-root",
+        ".blackhole/changed-contract-repo"
+      ]
     }
   ],
   "assert": [
@@ -92,7 +99,9 @@
         "script:doc-related",
         "script:doc-lifecycle-sweep",
         "script:doc-curate",
-        "script:analysis-path"
+        "script:analysis-path",
+        "vcode:V-DOCHEALTH-03#trigger",
+        "vcode:V-DOCHEALTH-03#near-miss"
       ]
     }
   ]
