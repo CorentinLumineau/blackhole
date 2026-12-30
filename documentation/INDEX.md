@@ -518,6 +518,7 @@
 | plans/plan-kaizen-parsevcodetablerows-splits-on-raw-instead-of-splitunescapedpipes-corrupti.md | [Kaizen] parseVcodeTableRows splits on raw '\|' instead of splitUnescapedPipes, corrupting severity and site when a rule contains '\\\|' | plan | archived | on issue-close #3848 |
 | plans/plan-kaizen-pass-ownergatelabelof-config-in-forge-sync-blockedrecheck-and-blockedentr.md | Blocked recheck of forge-sync reads the configured owner-gate label | plan | archived | on issue-close #3617 |
 | plans/plan-kaizen-planfrontmattervalue-fails-on-crlf-line-endings-and-yaml-quoted-scalars-s.md | [Kaizen] planFrontmatterValue fails on CRLF line endings and YAML-quoted scalars, silently dropping required audit modules | plan | archived | on issue-close #3845 |
+| plans/plan-kaizen-pr-gate-source-supersede-failed-gate-rerun.md | [Kaizen] Re-run passing gate workflow fails to supersede earlier failed gate run in pr-gate-source | plan | archived | on issue-close #4019 |
 | plans/plan-kaizen-probehosttools-records-non-zero-claude-version-stdout-as-claudecodeversio.md | [Kaizen] probeHostTools records non-zero claude --version stdout as claudeCodeVersion instead of "unknown" | plan | archived | on issue-close #3817 |
 | plans/plan-kaizen-prune-ignored-directories-and-avoid-redundant-monorepo-re-traversal-in-sc.md | [Kaizen] Prune ignored directories and avoid redundant monorepo re-traversal in scripts/detect-frontend.sh | plan | archived | on issue-close #3302 |
 | plans/plan-kaizen-regeneraterootdocindex-reads-documentation-index-md-before-realpathrefusa.md | [Kaizen] regenerateRootDocIndex reads documentation/INDEX.md before realPathRefusal security gate, crashing on symlink-to-directory targets | plan | archived | on issue-close #3844 |
@@ -1065,6 +1066,7 @@
 | reviews/review-kaizen-planfrontmattervalue-fails-on-crlf-line-endings-and-yaml-quoted-scalars-s.md | Review artifact for issue #3845 (LGTM) | review | current | on file change |
 | reviews/review-kaizen-probehosttools-records-non-zero-claude-version-stdout-as-claudecodeversio.md | Review artifact for issue #3817 (LGTM) | review | current | on file change |
 | reviews/review-kaizen-prune-ignored-directories-and-avoid-redundant-monorepo-re-traversal-in-sc.md | Review artifact for issue #3302 (LGTM) | review | current | on file change |
+| reviews/review-kaizen-re-run-passing-gate-workflow-fails-to-supersede-earlier-failed-gate-run-i.md | Review artifact for issue #4019 (LGTM) | review | current | on file change |
 | reviews/review-kaizen-readmergereadyfield-silently-ignores-non-object-merge-ready-config-values.md | Review artifact for issue #4023 (LGTM) | review | current | on file change |
 | reviews/review-kaizen-regeneraterootdocindex-reads-documentation-index-md-before-realpathrefusa.md | Review artifact for issue #3844 (LGTM) | review | current | on file change |
 | reviews/review-kaizen-release-cadence-publish-a-pushed-tag-that-has-no-release.md | Review artifact for issue #2760 (LGTM) | review | current | on file change |
