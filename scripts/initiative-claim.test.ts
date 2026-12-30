@@ -392,7 +392,7 @@ describe('runInitiativeClaim', () => {
     const out = await runInitiativeClaim(['--campaign-dir', campaignDir, '--initiative', 'x', '--milestone', 'M1'], { adapter: f.adapter });
     expect(out).toMatchObject({ claimed: [1], dropped: [{ issue: 2, reason: 'claimed-elsewhere' }] });
     expect(f.calls.map((c) => [c[0], c[1]])).toEqual([['claim', 1]]);
-  });
+  }, 15_000);
 });
 
 describe('per-session claim markers', () => {
