@@ -214,6 +214,59 @@ describe('the shipped registry', () => {
     expect(custom.config).not.toHaveProperty('autonomy');
     expect(migrateConfig(custom.config, registry).lines).toEqual([]);
   });
+
+  test('migrates retired usage_budget.rates.* cleanly at defaults and records non-default owner values while keeping live usage_budget keys', () => {
+    const atDefaults = migrateConfig(
+      {
+        ...BASE,
+        usage_budget: {
+          enabled: true,
+          weekly: { target_at_reset: 95 },
+          rates: {
+            orchestrator_pct_per_hour: 6,
+            worker_pct_per_hour: 7,
+            orchestrator_weekly_pct_per_hour: 0.1,
+            worker_weekly_pct_per_hour: 0.15,
+          },
+        },
+      },
+      registry,
+    );
+    expect(atDefaults.lines).toContain('config migrated: removed usage_budget.rates.orchestrator_pct_per_hour');
+    expect(atDefaults.lines).toContain('config migrated: removed usage_budget.rates.worker_pct_per_hour');
+    expect(atDefaults.lines).toContain('config migrated: removed usage_budget.rates.orchestrator_weekly_pct_per_hour');
+    expect(atDefaults.lines).toContain('config migrated: removed usage_budget.rates.worker_weekly_pct_per_hour');
+    expect(atDefaults.config).toMatchObject({ usage_budget: { enabled: true, weekly: { target_at_reset: 95 } } });
+    expect(atDefaults.config.usage_budget as Record<string, unknown>).not.toHaveProperty('rates');
+    expect(migrateConfig(atDefaults.config, registry).lines).toEqual([]);
+
+    const custom = migrateConfig(
+      {
+        ...BASE,
+        usage_budget: {
+          rates: {
+            orchestrator_pct_per_hour: 4,
+            worker_pct_per_hour: 9,
+            orchestrator_weekly_pct_per_hour: 0.2,
+            worker_weekly_pct_per_hour: 0.3,
+          },
+        },
+      },
+      registry,
+    );
+    expect(custom.lines).toContain('config migrated: removed usage_budget.rates.orchestrator_pct_per_hour (was 4)');
+    expect(custom.lines).toContain('config migrated: removed usage_budget.rates.worker_pct_per_hour (was 9)');
+    expect(custom.lines).toContain('config migrated: removed usage_budget.rates.orchestrator_weekly_pct_per_hour (was 0.2)');
+    expect(custom.lines).toContain('config migrated: removed usage_budget.rates.worker_weekly_pct_per_hour (was 0.3)');
+    expect(custom.config).not.toHaveProperty('usage_budget');
+    expect(migrateConfig(custom.config, registry).lines).toEqual([]);
+
+    const emptyBlock = migrateConfig({ ...BASE, usage_budget: { enabled: true, rates: {} } }, registry);
+    expect(emptyBlock.lines).toContain('config migrated: removed usage_budget.rates');
+    expect(emptyBlock.config).toMatchObject({ usage_budget: { enabled: true } });
+    expect(emptyBlock.config.usage_budget as Record<string, unknown>).not.toHaveProperty('rates');
+    expect(migrateConfig(emptyBlock.config, registry).lines).toEqual([]);
+  });
 });
 
 describe('parseRetiredKeysFile optional migration fields', () => {

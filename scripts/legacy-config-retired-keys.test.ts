@@ -15,7 +15,7 @@ import { DEFAULT_QUEUE_ALLOWANCE } from './lib/ci-capacity.ts';
 import { resolveCiCapacityConfig } from './lib/ci-capacity-reader.ts';
 import { DEFAULT_CLAIM_LEASE_HOURS, readLaneConfig } from './lib/lane.ts';
 import { PR_SIZING_BUDGETS, readPrSizing } from './lib/pr-sizing.ts';
-import { DEFAULT_USAGE_BUDGET, resolveUsageBudget } from './lib/usage-budget.ts';
+import { DEFAULT_USAGE_BUDGET, resolveUsageBudget, workersAllowed } from './lib/usage-budget.ts';
 import { AGENT_WAIT_SOURCE } from './lib/agent-wait.ts';
 import { DEFAULT_RULE, fileRegression } from './lib/agent-wait-regression.ts';
 import { decideScale, DEFAULT_MB_PER_WORKER, readScaling } from './lib/scale.ts';
@@ -292,5 +292,39 @@ describe('a legacy config carrying every retired key', () => {
     expect(rowOf(rows, 'autonomy').value).toContain('mode full');
     expect(rowOf(rows, 'other_config').value).toContain('scaling.mb_per_worker');
     expect(rowOf(rows, 'other_config').value).toContain('autonomy.scope');
+  });
+
+  test('retired usage_budget.rates.* leave fixed DEFAULT_USAGE_BUDGET.rates in force while measured weekly rates still override', async () => {
+    const tuned = {
+      ...LIVE_CONFIG,
+      usage_budget: {
+        enabled: true,
+        weekly: { target_at_reset: 100 },
+        rates: {
+          orchestrator_pct_per_hour: 1,
+          worker_pct_per_hour: 1,
+          orchestrator_weekly_pct_per_hour: 0.01,
+          worker_weekly_pct_per_hour: 0.01,
+        },
+      },
+    };
+    const resolved = resolveUsageBudget(tuned);
+    expect(resolved.rates).toEqual(DEFAULT_USAGE_BUDGET.rates);
+    expect(resolved.rates).toEqual({
+      orchestrator_pct_per_hour: 6,
+      worker_pct_per_hour: 7,
+      orchestrator_weekly_pct_per_hour: 0.1,
+      worker_weekly_pct_per_hour: 0.15,
+    });
+    const now = 1_800_000_000;
+    const hour = 3600;
+    const weekOnly90 = { seven_day: { used_percentage: 90, resets_at: now + 100 * hour } };
+    expect(workersAllowed(weekOnly90, now, resolved, 9).verdict).toBe('PACE-WAIT');
+    expect(
+      workersAllowed(weekOnly90, now, resolved, 9, { orchestrator_weekly_pct_per_hour: 0.01, worker_weekly_pct_per_hour: 0.02 }),
+    ).toMatchObject({ verdict: 'GO', workers: 4 });
+
+    const { rows } = await run(campaignWith(tuned));
+    expect(rowOf(rows, 'other_config').value).toContain('usage_budget.rates');
   });
 });

@@ -40,7 +40,7 @@ function reconcileWeekly(currentWeekly: unknown, targetAtReset: number | null, e
 /**
  * The `usage_budget` block after the owner's answers: `current` with `enabled`, the 5-hour pair
  * (`no_spawn_at = stop_workers_at - 5`) and `weekly.target_at_reset` merged in; every other key
- * (rates, coordination, windows) is kept. `targetAtReset` undefined leaves the target alone, null clears it,
+ * (coordination, windows, or any legacy key) is kept. `targetAtReset` undefined leaves the target alone, null clears it,
  * reconciling existing weekly stop lines when the updated target would otherwise break the weekly invariants.
  * Throws when the result fails `resolveBudgetSettings`, with the resolver's message.
  */

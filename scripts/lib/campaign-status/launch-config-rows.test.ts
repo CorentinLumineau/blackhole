@@ -275,6 +275,16 @@ describe('the Other config row', () => {
     expect(shown(rowsOf(withRetired), 'budget')).toBe(shown(rowsOf(LIVE), 'budget'));
   });
 
+  test('lists retired usage_budget.rates under Other config while Pacing and Peers keep live usage_budget keys', () => {
+    const withRetired = {
+      ...LIVE,
+      usage_budget: { ...(LIVE.usage_budget as Record<string, unknown>), rates: { worker_pct_per_hour: 9 } },
+    };
+    expect(names(withRetired)).toContain('usage_budget.rates');
+    expect(shown(rowsOf(withRetired), 'pacing')).toBe(shown(rowsOf(LIVE), 'pacing'));
+    expect(shown(rowsOf(withRetired), 'peers')).toBe(shown(rowsOf(LIVE), 'peers'));
+  });
+
   test('omits what a row shows: claimed sub-keys and whole-block claims', () => {
     const list = names(LIVE);
     expect(list).not.toContain('usage_budget.coordination');

@@ -295,15 +295,15 @@ describe('usage-budget CLI', () => {
 
 describe('usage-budget CLI weekly pacing', () => {
   const weekOnly = (used: number, hours: number) => JSON.stringify({ seven_day: { used_percentage: used, resets_at: NOW + hours * HOUR } });
-  const paced = { usage_budget: { enabled: true, weekly: { target_at_reset: 100 }, rates: { orchestrator_weekly_pct_per_hour: 0.1, worker_weekly_pct_per_hour: 0.2 } } };
+  const paced = { usage_budget: { enabled: true, weekly: { target_at_reset: 100 } } };
 
   test('seven_day only with a target prints GO and the weekly fit', () => {
     withTempDir('usage-budget-cli', (dir) => {
       const r = run(dir, ['--usage', weekOnly(21, 110)], paced);
       expect(r.code).toBe(0);
-      // (79/110 - 0.1)/0.2 = 3, within parallel_max 3
-      expect(r.out).toMatchObject({ verdict: 'GO', workers: 3, weekly_fit: 3 });
-      expect(r.err).toContain('weekly fit 3 worker(s) toward 100% at reset');
+      // fixed defaults 0.1 + 0.15/worker: (79/110 - 0.1)/0.15 = 4.12 -> 4, clamped to parallel_max 3
+      expect(r.out).toMatchObject({ verdict: 'GO', workers: 3, weekly_fit: 4 });
+      expect(r.err).toContain('weekly fit 4 worker(s) toward 100% at reset');
     });
   });
   test('prints PACE-WAIT with its wake time', () => {
@@ -323,13 +323,17 @@ describe('usage-budget CLI weekly pacing', () => {
 });
 
 describe('usage-budget CLI with a scaling block', () => {
-  const scaled = { parallel_max: 3, scaling: { cap: 12 }, usage_budget: { enabled: true, rates: { orchestrator_pct_per_hour: 1, worker_pct_per_hour: 2 } } };
+  const scaled = { parallel_max: 3, scaling: { cap: 12 }, usage_budget: { enabled: true } };
+  const oneHourLeft = JSON.stringify({
+    five_hour: { used_percentage: 14, resets_at: NOW + HOUR },
+    seven_day: { used_percentage: 20, resets_at: NOW + 3 * 24 * HOUR },
+  });
 
   test('workers keeps its ceiling, fit says how many the tokens carry up to scaling.cap', () => {
     withTempDir('usage-budget-cli', (dir) => {
-      // (90 - 10)/4 h = 20 %/h; (20 - 1)/2 = 9.5, rounded to 10
-      expect(run(dir, ['--usage', usageJson(10, 20)], scaled).out).toMatchObject({ verdict: 'GO', workers: 3, fit: 10, ci: null, free_slots: null });
-      const ci = run(dir, ['--usage', usageJson(10, 20), '--ci-capacity', '{"idle_runners":0,"busy_runners":2,"queued_jobs":3}'], scaled).out;
+      // fixed defaults 6/7: (90 - 14)/1 h = 76 %/h; (76 - 6)/7 = 10
+      expect(run(dir, ['--usage', oneHourLeft], scaled).out).toMatchObject({ verdict: 'GO', workers: 3, fit: 10, ci: null, free_slots: null });
+      const ci = run(dir, ['--usage', oneHourLeft, '--ci-capacity', '{"idle_runners":0,"busy_runners":2,"queued_jobs":3}'], scaled).out;
       expect(ci).toMatchObject({ workers: 1, fit: 10, ci: { idle_runners: 0, busy_runners: 2, queued_jobs: 3 } });
     });
   });

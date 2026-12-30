@@ -4,7 +4,7 @@ summary: "A catchup mode paces the weekly plan quota to a linear weekly line (we
 status: accepted
 review_trigger: "on a change to plan usage windows, the usage provider chain, or the lane claim convention"
 created: 2026-11-17
-last_updated: 2026-12-06
+last_updated: 2026-12-29
 related:
   - documentation/brainstorms/weekly-quota-pacing.md
   - documentation/decisions/ADR-027-forge-adapter-interface.md
@@ -197,3 +197,10 @@ one account is unsafe until then.
   invocation and are never stored; the launch gate writes the same flags. `pace-gate.ts --burn-asap` is
   replaced by `--catchup`, which skips the per-day and per-session compartments unconditionally, since the
   lines replace them. `run` mode and `usage_budget.weekly.target_at_reset` for non-catchup runs are unchanged.
+- 2026-12-29 (issue #4063; #4048 Q6, resolved on 2026-12-29 from recorded decisions and standing rules):
+  `usage_budget.rates` and its four sub-keys (`orchestrator_pct_per_hour`, `worker_pct_per_hour`,
+  `orchestrator_weekly_pct_per_hour`, `worker_weekly_pct_per_hour`) are retired from `config.json` via
+  `src/references/retired-config-keys.json`. The four starting burn rates stay fixed constants in
+  `DEFAULT_USAGE_BUDGET.rates` (`6`, `7`, `0.1`, `0.15` %/h) in `scripts/lib/usage-budget.ts`, which both
+  `run` sizing and `catchup` worker sizing (`scripts/lib/catchup.ts`) continue to use, while valid measured
+  weekly rates from usage history still override the weekly starting estimates.
