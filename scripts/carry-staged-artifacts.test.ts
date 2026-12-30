@@ -137,6 +137,28 @@ describe('carry-staged-artifacts CLI — end to end', () => {
     expect(stderr.match(/^carry-staged-artifacts: note: /gm)).toHaveLength(1);
   });
 
+  test('a blackhole root index with a leftover conflict marker is reported as a skipped entry, not a note (#4032)', async () => {
+    const stagedRel = '.blackhole/staged/1/plan-x.md';
+    fs.mkdirSync(path.join(dir, path.dirname(stagedRel)), { recursive: true });
+    fs.writeFileSync(path.join(dir, stagedRel), '---\ntype: plan\nstatus: current\n---\n# Plan\n');
+    fs.mkdirSync(path.join(dir, 'documentation'), { recursive: true });
+    const damaged =
+      '# Documentation Index\n\n| path | summary | type | status | review_trigger |\n|------|---------|------|--------|----------------|\n| existing.md | Existing | reference | current | on change |\n<<<<<<< HEAD\n';
+    fs.writeFileSync(path.join(dir, 'documentation/INDEX.md'), damaged);
+    const entry = { route: 'plan', sub_mode: null, produced_by: 'planner', declared_at: 'x', staged_path: stagedRel, target_path: 'documentation/plans/plan-x.md', target_kind: 'new_file' };
+    const manifestPath = path.join(dir, 'manifest.json');
+    fs.writeFileSync(manifestPath, JSON.stringify({ issue: 1, updated_at: 'x', entries: [entry] }));
+
+    const proc = run(['--manifest', manifestPath, '--repo-root', dir]);
+    const [code, stdout, stderr] = await Promise.all([proc.exited, new Response(proc.stdout).text(), new Response(proc.stderr).text()]);
+
+    expect(code).toBe(0);
+    expect(JSON.parse(stdout)).toEqual(['documentation/plans/plan-x.md']);
+    expect(fs.readFileSync(path.join(dir, 'documentation/INDEX.md'), 'utf-8')).toBe(damaged);
+    expect(stderr).toContain('carry-staged-artifacts: skipped entries[-1]:');
+    expect(stderr).not.toContain('carry-staged-artifacts: note:');
+  });
+
   test('--issue-stays-open with a value exits 2 with usage on stderr', async () => {
     const proc = run(['--manifest', path.join(dir, 'missing.json'), '--repo-root', dir, '--issue-stays-open', 'false']);
     const [code, stderr] = await Promise.all([proc.exited, new Response(proc.stderr).text()]);

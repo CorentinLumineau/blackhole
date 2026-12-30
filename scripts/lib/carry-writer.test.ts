@@ -84,6 +84,97 @@ describe('regenerateRootDocIndex', () => {
     });
   });
 
+  test('keeps a note and leaves bytes unchanged for a foreign header even under "# Documentation Index" or Setext underline (#4032)', () => {
+    const cases = [
+      '# Documentation Index\n\n| Path | Summary | Type | Status | Review trigger |\n|---|---|---|---|---|\n| [a.md](a.md) | hand-written | doc | current | quarterly |\n',
+      'Documentation Index\n===================\n\nCustom index prose.\n',
+    ];
+    for (const foreign of cases) {
+      withTempDir('carry-writer-regen-foreign-header', (repoRoot) => {
+        const indexPath = path.join(repoRoot, 'documentation/INDEX.md');
+        fs.mkdirSync(path.dirname(indexPath), { recursive: true });
+        fs.writeFileSync(indexPath, foreign);
+        const carriedPaths: string[] = [];
+        const skipped: Array<{ index: number; reason: string }> = [];
+
+        const note = regenerateRootDocIndex(repoRoot, undefined, DEFAULT_ARCHIVE_RULE, carriedPaths, skipped);
+
+        expect(carriedPaths).toEqual([]);
+        expect(skipped).toEqual([]);
+        expect(note).toContain('not a blackhole-generated index');
+        expect(fs.readFileSync(indexPath, 'utf-8')).toBe(foreign);
+      });
+    }
+  });
+
+  test.each([
+    [
+      'leftover <<<<<<< HEAD in blackhole index',
+      '# Documentation Index\n\n| path | summary | type | status | review_trigger |\n|------|---------|------|--------|----------------|\n| a.md | s | doc | current | x |\n<<<<<<< HEAD\n',
+    ],
+    [
+      'diff3 ||||||| base inside blackhole table',
+      '# Documentation Index\n\n| path | summary | type | status | review_trigger |\n|------|---------|------|--------|----------------|\n| a.md | s | doc | current | x |\n||||||| base\n| b.md | s | doc | current | x |\n',
+    ],
+    [
+      'closing >>>>>>> marker with CRLF',
+      '# Documentation Index\r\n\r\n| path | summary | type | status | review_trigger |\r\n|------|---------|------|--------|----------------|\r\n| a.md | s | doc | current | x |\r\n>>>>>>> origin/main\r\n',
+    ],
+    [
+      'conflict markers in a foreign index',
+      '# Docs\n\n| Path | Summary |\n|---|---|\n<<<<<<< HEAD\n| a.md | s |\n=======\n| b.md | s |\n>>>>>>> origin/main\n',
+    ],
+  ])('records a skipped entry (not a note) when documentation/INDEX.md has conflict markers: %s (#4032)', (_label, damaged) => {
+    withTempDir('carry-writer-regen-conflict', (repoRoot) => {
+      const indexPath = path.join(repoRoot, 'documentation/INDEX.md');
+      fs.mkdirSync(path.dirname(indexPath), { recursive: true });
+      fs.writeFileSync(indexPath, damaged);
+      const carriedPaths: string[] = [];
+      const skipped: Array<{ index: number; reason: string }> = [];
+
+      const note = regenerateRootDocIndex(repoRoot, undefined, DEFAULT_ARCHIVE_RULE, carriedPaths, skipped);
+
+      expect(carriedPaths).toEqual([]);
+      expect(note).toBeNull();
+      expect(skipped).toHaveLength(1);
+      expect(skipped[0]!.index).toBe(-1);
+      expect(skipped[0]!.reason).toContain('conflict marker');
+      expect(fs.readFileSync(indexPath, 'utf-8')).toBe(damaged);
+    });
+  });
+
+  test.each([
+    [
+      'stray non-table line after the table',
+      '# Documentation Index\n\n| path | summary | type | status | review_trigger |\n|------|---------|------|--------|----------------|\n| a.md | s | doc | current | x |\nbroken trailing line\n',
+    ],
+    [
+      'broken multiline row splitting the table',
+      '# Documentation Index\n\n| path | summary | type | status | review_trigger |\n|------|---------|------|--------|----------------|\n| a.md | line one\nline two | doc | current | x |\n| b.md | s | doc | current | x |\n',
+    ],
+    [
+      'missing separator row beneath blackhole table header',
+      '# Documentation Index\n\n| path | summary | type | status | review_trigger |\n| a.md | s | doc | current | x |\n',
+    ],
+  ])('records a skipped entry (not a note) for blackhole title and table header with damaged content: %s (#4032)', (_label, damaged) => {
+    withTempDir('carry-writer-regen-damaged', (repoRoot) => {
+      const indexPath = path.join(repoRoot, 'documentation/INDEX.md');
+      fs.mkdirSync(path.dirname(indexPath), { recursive: true });
+      fs.writeFileSync(indexPath, damaged);
+      const carriedPaths: string[] = [];
+      const skipped: Array<{ index: number; reason: string }> = [];
+
+      const note = regenerateRootDocIndex(repoRoot, undefined, DEFAULT_ARCHIVE_RULE, carriedPaths, skipped);
+
+      expect(carriedPaths).toEqual([]);
+      expect(note).toBeNull();
+      expect(skipped).toHaveLength(1);
+      expect(skipped[0]!.index).toBe(-1);
+      expect(skipped[0]!.reason).toContain('damaged');
+      expect(fs.readFileSync(indexPath, 'utf-8')).toBe(damaged);
+    });
+  });
+
   test.skipIf(!supportsSymlinks())('refuses symlinked documentation/INDEX.md pointing into a protected tree', () => {
     withTempDir('carry-writer-regen-symlink', (repoRoot) => {
       fs.mkdirSync(path.join(repoRoot, 'documentation'));
