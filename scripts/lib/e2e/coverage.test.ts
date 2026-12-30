@@ -303,7 +303,7 @@ describe('script tier routes', () => {
   // a new route is an explicit, reviewed edit of this list, as a baseline entry is of the baseline.
   test('the committed routes are exactly this set, each off T2 with a reason', () => {
     expect(Object.keys(SCRIPT_TIER_ROUTES).sort()).toEqual([
-      'build', 'doctor', 'e2e', 'e2e-forge', 'e2e-inventory', 'eval-live', 'eval-record',
+      'build', 'doctor', 'e2e', 'e2e-forge', 'e2e-inventory',
       'improvement-loop', 'improvement-loop-verify', 'install-verify', 'issues-per-pr', 'project-identity',
       'push-recovered', 'release', 'release-policy', 'review-worktree', 'sync-shadcn-skill', 'tree-shape', 'verify',
     ]);

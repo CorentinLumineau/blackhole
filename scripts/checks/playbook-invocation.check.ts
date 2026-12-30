@@ -115,10 +115,6 @@ export const findForgeTextArguments = (content: string, label: string): string[]
     FORGE_TEXT_PLACEHOLDER_RE.test(match[0]) ? [`${label}:${lineNumberAt(content, match.index)}`] : [],
   );
 
-// Maintainer-only scripts: prose cites them as a command for a maintainer in a blackhole checkout
-// (V-EVAL-02's fixture-lock refresh), so the build must never ship them into a consumer bundle.
-const MAINTAINER_SCRIPTS = new Set(['scripts/eval-lock.ts']);
-
 // A backticked span that opens on a script path and carries arguments, wrapped over lines or not.
 const BARE_CALL_RE = /`(scripts\/[\w./-]+\.ts)\s+[^`]+`/g;
 
@@ -131,7 +127,7 @@ const BARE_CALL_RE = /`(scripts\/[\w./-]+\.ts)\s+[^`]+`/g;
 export const findUnbundledBareCalls = (content: string, label: string, bundled: ReadonlySet<string>): string[] =>
   [...content.matchAll(BARE_CALL_RE)].flatMap((match) => {
     const script = match[1];
-    if (bundled.has(script) || MAINTAINER_SCRIPTS.has(script)) return [];
+    if (bundled.has(script)) return [];
     const line = lineNumberAt(content, match.index);
     return [`${label}:${line} (bare \`${script}\` call ships no script: prefix it with \`bun run \`)`];
   });

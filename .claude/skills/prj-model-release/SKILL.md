@@ -72,8 +72,7 @@ Edit sources only. `plugins/`, `.claude/skills/blackhole`, `.cursor/`, `codex-*`
    `Pareto:` line and label.
 5. Merge per `merge-gate.md` once CI is green.
 
-Do not touch recorded data (`fixtures/**`, `fixtures/evals/fixtures.lock.json`,
-`e2e/attestation.json`): old model ids there are history, not drift.
+Do not touch recorded data (`fixtures/**`, `e2e/attestation.json`): old model ids there are history, not drift.
 
 ## 6. Log the run
 

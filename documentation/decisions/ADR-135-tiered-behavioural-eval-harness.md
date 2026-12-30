@@ -1,11 +1,13 @@
 ---
 type: adr
 summary: "A tiered behavioural eval harness with zero runtime dependencies: an offline replay tier gated by V-EVAL-01..03 in bun run verify, plus an opt-in live tier run by hand; ported from Mercure's harness decision rather than reusing it"
-status: accepted
-review_trigger: "on a change to fixtures/evals, scripts/lib/eval or the V-EVAL rows"
+status: superseded
+superseded_by: ADR-053
+review_trigger: "on a change to ADR-053 or V-E2E-01"
 created: 2026-12-11
-last_updated: 2026-12-23
+last_updated: 2026-12-30
 related:
+  - documentation/decisions/ADR-053-behaviour-e2e-suite.md
   - documentation/reference/behavioural-eval-harness.md
   - documentation/decisions/ADR-007-drift-proof-toolchain-reseating.md
 ---
@@ -13,6 +15,8 @@ related:
 # ADR-135: Tiered behavioural eval harness
 
 ## Status
+
+Superseded by ADR-053 (issues #4048, #4065) — 2026-12-30. `ADR-053` (`V-E2E-01`) is now the sole V-code proof ratchet; the original acceptance follows.
 
 accepted. Issue #2251. The Mercure harness decision this ports lives in the Mercure repository, not in this tree; this ADR is the Blackhole-side decision.
 
@@ -38,3 +42,7 @@ Every prompt-enforced V-code in `src/references/blackhole-vcodes.md` was proven 
 - `bun run verify` gains three blocking checks; any edit to `src/agents/*.md` or a declared audit module requires `bun run eval:lock write`. That refreshes the lock only: a recorded fixture whose `recordedInputs` no longer match its prompt is reported as not re-recorded and does not count as `covered` until `bun run eval:record` records it again.
 - Adding a V-code row requires an inventory regeneration (`bun run eval:inventory`) and a coverage-map entry.
 - The 84 pending-fixture rows are the backlog for real recorded fixtures.
+
+## Post-acceptance amendments
+
+- 2026-12-30 (issues #4048, #4065): superseded in full by ADR-053 (`V-E2E-01`) as the sole V-code proof ratchet. `V-EVAL-01`, `V-EVAL-02`, and `V-EVAL-03`, `scripts/checks/enforcement-coverage.check.ts`, `fixtures/evals/`, `documentation/reference/enforcement-inventory.json`, `e2e/scenarios/eval-tooling/`, and the ADR-135 eval CLI (`scripts/eval-*.ts` and its exclusive `scripts/lib/eval/` modules) were retired; `scripts/lib/eval/target-conformance.ts` (`V-TARGET-01`) and ADR-053's T2/T3/T4/T5 suite remain active.
