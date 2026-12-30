@@ -10,12 +10,18 @@ function buildRunUrl(context) {
   return `${context.serverUrl}/${context.repo.owner}/${context.repo.repo}/actions/runs/${context.runId}`;
 }
 
-function buildFailureBody({ runUrl, publishResult, tag }) {
+function buildFailureBody({ runUrl, publishResult, dispatchVerifyResult, tag }) {
   const publishFailed = ['failure', 'cancelled'].includes(publishResult);
-  return [
-    publishFailed
+  const dispatchVerifyFailed = ['failure', 'cancelled'].includes(dispatchVerifyResult);
+  const summary = publishFailed && dispatchVerifyFailed
+    ? `The publish and dispatch-verify jobs of the release cadence failed: ${tag} is tagged with no GitHub Release, and Verify was not dispatched on main.`
+    : publishFailed
       ? `The publish job of the release cadence failed: ${tag} is tagged and has no GitHub Release.`
-      : `The release-cadence cut job failed. No release will be cut until this is fixed.`,
+      : dispatchVerifyFailed
+        ? `The dispatch-verify job of the release cadence failed: ${tag || 'the release commit'} was pushed to main with GITHUB_TOKEN and Verify was not dispatched, leaving main's tip without check runs.`
+        : `The release-cadence cut job failed. No release will be cut until this is fixed.`;
+  return [
+    summary,
     ``,
     `Failing run: ${runUrl}`,
     ``,
@@ -59,9 +65,9 @@ async function closeTrackingIssue({ github, context, core }) {
   return existing.number;
 }
 
-async function reportFailureIssue({ github, context, core, publishResult, tag }) {
+async function reportFailureIssue({ github, context, core, publishResult, dispatchVerifyResult, tag }) {
   const runUrl = buildRunUrl(context);
-  const body = buildFailureBody({ runUrl, publishResult, tag });
+  const body = buildFailureBody({ runUrl, publishResult, dispatchVerifyResult, tag });
   const existing = await findOpenTrackingIssue({ github, context });
   if (existing) {
     await github.rest.issues.createComment({
