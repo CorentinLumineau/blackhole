@@ -1,4 +1,4 @@
-import { JQ_FLAGS, JQ_PATH, PORCELAIN_FORMS, REPO_FLAGS, applyJq, flagValue, forgeCallKind, helpText, parseArgv, unscripted } from './fake-forge-argv.ts';
+import { JQ_PATH, PORCELAIN_FORMS, REPO_FLAGS, applyJq, forgeCallKind, helpText, parseArgv, unscripted } from './fake-forge-argv.ts';
 import { porcelain, resolveBranchPr } from './fake-forge-porcelain.ts';
 import { PULL_ROUTES } from './fake-forge-pull-routes.ts';
 import { CORE_ROUTES, dispatchApiRoute } from './fake-forge-routes.ts';
@@ -89,14 +89,6 @@ const handlePorcelain = (state: ForgeState, argv: string[], ctx: ForgeContext): 
   return mapped.jq === undefined ? { ...res, stdout: out } : (applyJq(res, out, mapped.jq, ctx) ?? unscripted(state, argv));
 };
 
-const handleApiJq = (state: ForgeState, argv: string[], stdin: string, apiFilter: string, ctx: ForgeContext): HandleResult => {
-  // Without a host jq only a plain path is answered, and that is decided before a write is applied.
-  if (!ctx.jq && !JQ_PATH.test(apiFilter)) return unscripted(state, argv);
-  const res = handle(state, argv.filter((a, i, all) => !JQ_FLAGS.has(a) && !JQ_FLAGS.has(all[i - 1])), stdin, ctx);
-  if (res.status === UNSCRIPTED_STATUS) return unscripted(state, argv);
-  return res.status === 0 ? (applyJq(res, res.stdout, apiFilter, ctx) ?? unscripted(state, argv)) : res;
-};
-
 /** Answers one `gh` argv against `state`; a mutating call returns the new state and a `write` for the log. */
 export function handle(given: ForgeState, argv: string[], stdin = '', ctx: ForgeContext = {}): HandleResult {
   const state = followHeads(given, ctx);
@@ -106,10 +98,13 @@ export function handle(given: ForgeState, argv: string[], stdin = '', ctx: Forge
   const help = helpText(argv);
   if (help !== undefined) return { state, status: 0, stdout: help, stderr: '' };
   if (argv[0] !== 'api') return handlePorcelain(state, argv, ctx);
-  const apiFilter = flagValue(argv, '--jq', '-q');
-  if (apiFilter !== undefined) return handleApiJq(state, argv, stdin, apiFilter, ctx);
   // gh fills `:owner` and `:repo` in an api path from the current repo.
   const req = parseArgv(argv.map((a) => a.replace(/^(\/?repos\/):owner\/:repo(?=[/?]|$)/, `$1${state.repo}`)));
   if (!req) return unscripted(state, argv);
-  return dispatchApiRoute(state, argv, req, stdin, ctx, ALL_ROUTES);
+  // Without a host jq only a plain path is answered, and that is decided before a write is applied.
+  if (req.jq !== undefined && !ctx.jq && !JQ_PATH.test(req.jq)) return unscripted(state, argv);
+  const res = dispatchApiRoute(state, argv, req, stdin, ctx, ALL_ROUTES);
+  if (req.jq === undefined) return res;
+  if (res.status === UNSCRIPTED_STATUS) return unscripted(state, argv);
+  return res.status === 0 ? (applyJq(res, res.stdout, req.jq, ctx) ?? unscripted(state, argv)) : res;
 }

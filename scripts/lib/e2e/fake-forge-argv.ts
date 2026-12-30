@@ -2,7 +2,10 @@ import { UNSCRIPTED_STATUS, type ForgeContext, type ForgeState, type HandleResul
 
 // CLI argv parsing, read/write classification, porcelain flag specs, `--help` usage, and `--jq` evaluation.
 
-export type ParsedApiArgv = { method: string; path: string[]; params: URLSearchParams; input: boolean; fields?: Record<string, unknown> };
+export type ParsedApiArgv = { method: string; path: string[]; params: URLSearchParams; input: boolean; fields?: Record<string, unknown>; jq?: string };
+
+export const JQ_PATH = /^(\.[A-Za-z_][A-Za-z0-9_]*)+$/;
+export const JQ_FLAGS = new Set(['--jq', '-q']);
 
 /** gh's `-F` value: `true`, `false`, `null` and integers are typed, anything else is a string. A `@file` value is not
  *  read, so it makes the argv unscripted. */
@@ -13,21 +16,28 @@ const typedField = (value: string): unknown | null => {
   return /^-?\d+$/.test(value) ? Number(value) : value;
 };
 
-/** `gh api [-X METHOD] [--allow-escape-sequences] <endpoint> [--input - | -f/-F key=value...]`; anything else is null.
- *  As in gh, a field or `--input` with no `-X` makes the method POST, and a GET's fields are sent as query parameters.
- *  A `key[]` or `key[sub]` field, which gh nests into an array or object, is not built, so it is null. */
+/** `gh api [-X METHOD] [--allow-escape-sequences] [--jq|-q <filter>] <endpoint> [--input - | -f/-F key=value...]`;
+ *  anything else is null. As in gh, a field or `--input` with no `-X` makes the method POST, and a GET's fields are
+ *  sent as query parameters. A `key[]` or `key[sub]` field, which gh nests into an array or object, is not built, so
+ *  it is null; dangling or repeated `-X`, `--input`, or `--jq`/`-q` flags are also null. */
 export const parseArgv = (argv: string[]): ParsedApiArgv | null => {
   if (argv[0] !== 'api') return null;
   let method: string | null = null;
   let endpoint: string | null = null;
   let input = false;
+  let jq: string | undefined;
   let fields: Record<string, unknown> | undefined;
   for (let i = 1; i < argv.length; i++) {
-    if (argv[i] === '-X') method = argv[++i] ?? '';
-    else if (argv[i] === '--allow-escape-sequences') continue;
+    if (argv[i] === '-X') {
+      if (method !== null || i + 1 >= argv.length || argv[i + 1] === '') return null;
+      method = argv[++i];
+    } else if (argv[i] === '--allow-escape-sequences') continue;
     else if (argv[i] === '--input') {
-      if (argv[++i] !== '-') return null;
+      if (input || argv[++i] !== '-') return null;
       input = true;
+    } else if (JQ_FLAGS.has(argv[i])) {
+      if (jq !== undefined || i + 1 >= argv.length) return null;
+      jq = argv[++i];
     } else if (['-f', '--raw-field', '-F', '--field'].includes(argv[i])) {
       const typed = argv[i] === '-F' || argv[i] === '--field';
       const pair = argv[++i] ?? '';
@@ -46,7 +56,7 @@ export const parseArgv = (argv: string[]): ParsedApiArgv | null => {
     for (const [key, value] of Object.entries(fields)) url.searchParams.append(key, String(value));
     fields = undefined;
   }
-  return { method: verb, path: url.pathname.split('/').filter(Boolean).map(decodeURIComponent), params: url.searchParams, input, fields };
+  return { method: verb, path: url.pathname.split('/').filter(Boolean).map(decodeURIComponent), params: url.searchParams, input, fields, ...(jq !== undefined ? { jq } : {}) };
 };
 
 const READ_VERBS = new Set(['view', 'list', 'checks', 'diff', 'status']);
@@ -136,9 +146,6 @@ export const helpText = (argv: string[]): string | undefined => {
   const flags = [...form.valued.keys(), ...form.switches].map((f) => `  ${f}\n`).join('');
   return `Usage:  gh ${argv[0]} ${argv[1]}${form.selector ? ` ${form.selector}` : ''} [flags]\n\nFLAGS\n${flags}`;
 };
-
-export const JQ_PATH = /^(\.[A-Za-z_][A-Za-z0-9_]*)+$/;
-export const JQ_FLAGS = new Set(['--jq', '-q']);
 
 /** gh's `--jq` for a plain `.a.b` path, a string printing raw, null as an empty line and anything else as JSON: the
  *  fallback when the host has no jq. Undefined for any other filter, and the path yields null where it would index an

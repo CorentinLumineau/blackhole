@@ -6,6 +6,7 @@ import { GitHubForgeAdapter } from '../forge-adapter/github.ts';
 import { parseRateLimit } from '../gh-budget.ts';
 import { makeTempDir } from '../fs.ts';
 import { ISSUE_ROW_KEYS, PR_ROW_KEYS, UNSCRIPTED_STATUS, forgeCallKind, handle, issueRow, prRow, type ForgeContext, type ForgeState } from './fake-forge.ts';
+import { parseArgv } from './fake-forge-argv.ts';
 
 const root = path.resolve(import.meta.dirname, '..', '..', '..');
 const recording = (name: string): { row: Record<string, unknown> } => JSON.parse(fs.readFileSync(path.join(root, 'e2e', 'forge-recordings', `${name}.json`), 'utf8'));
@@ -967,6 +968,34 @@ describe('handle: unscripted calls are classed read or write, and --jq runs thro
     const write = handle(state, ['api', '-X', 'PATCH', 'repos/acme/widgets/pulls/3', '-f', 'body=x', '--jq', '.number, .body']);
     expect(write).toMatchObject({ status: UNSCRIPTED_STATUS, write: { op: 'unscripted', kind: 'write' } });
     expect(write.state.prs[0].body).toBe('Closes #1');
+  });
+
+  test('gh api rejects repeated or dangling --jq/-q flags and valueless or repeated -X with UNSCRIPTED_STATUS', () => {
+    const state = seeded(1);
+    const malformed = [
+      ['api', 'repos/acme/widgets/issues/1', '-q', '.number', '-q', '.title'],
+      ['api', 'repos/acme/widgets/issues/1', '--jq', '.number', '-q', '.title'],
+      ['api', 'repos/acme/widgets/issues/1', '-q', '.number', '--jq'],
+      ['api', 'repos/acme/widgets/issues/1', '--jq'],
+      ['api', 'repos/acme/widgets/issues/1', '-q'],
+      ['api', 'repos/acme/widgets/issues/1', '--jq', '-q', 'EXTRA'],
+      ['api', 'repos/acme/widgets/issues/1', '-X'],
+      ['api', '-X', '', 'repos/acme/widgets/issues/1'],
+      ['api', '-X', 'GET', '-X', 'POST', 'repos/acme/widgets/issues/1'],
+      ['api', 'repos/acme/widgets/issues/1', '-X', '-q'],
+    ];
+    for (const argv of malformed) {
+      expect(handle(state, argv)).toMatchObject({ status: UNSCRIPTED_STATUS });
+      expect(handle(state, argv, '', { jq: echoJq })).toMatchObject({ status: UNSCRIPTED_STATUS });
+    }
+    expect(parseArgv(['api', 'repos/acme/widgets/issues/1', '-X'])).toBeNull();
+    expect(parseArgv(['api', '-X', '', 'repos/acme/widgets/issues/1'])).toBeNull();
+    expect(parseArgv(['api', '-X', 'GET', '-X', 'POST', 'repos/acme/widgets/issues/1'])).toBeNull();
+    expect(parseArgv(['api', 'repos/acme/widgets/issues/1', '-q', '.number', '-q', '.title'])).toBeNull();
+    expect(parseArgv(['api', 'repos/acme/widgets/issues/1', '--jq'])).toBeNull();
+    const withPull = withPr();
+    const refusedWrite = handle(withPull, ['api', '-X', 'PATCH', 'repos/acme/widgets/pulls/3', '-f', 'body=mutated', '-q', '.number', '-q', '.body'], '', { jq: echoJq });
+    expect(refusedWrite).toMatchObject({ status: UNSCRIPTED_STATUS, state: withPull });
   });
 });
 
