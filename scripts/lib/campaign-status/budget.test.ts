@@ -5,7 +5,6 @@ import * as path from 'path';
 import { budgetRows, buildBudgetPanel, NOT_PROBED, parallelMaxOf, readBudgetPanel, withoutHome } from './budget.ts';
 import { appendUsageReading } from '../usage-history.ts';
 import { formatDashboard } from './dashboard.ts';
-import { buildStatusData } from './data.ts';
 import { fixtureReport } from './data-fixture.ts';
 import { renderStatusHtml } from './html.ts';
 
@@ -326,21 +325,17 @@ describe('the budget panel on every surface', () => {
     config: enabled(),
   });
 
-  // The panel's last data row is not about usage: `data.test.ts` covers it.
-  const ratioRow = { key: 'Issues per merged PR (7 days)', value: 'not read (merged pull requests not read)' };
-
   it('a report built without a usage record says "usage not probed"', () => {
     const report = fixtureReport();
     expect(report.budget).toEqual(NOT_PROBED);
     expect(renderStatusHtml(report)).toContain('usage not probed');
-    expect(buildStatusData(report).budget).toEqual([
+    expect(budgetRows(report.budget)).toEqual([
       { key: 'Usage', value: `usage not probed — ${NOT_PROBED.reason}` },
       { key: 'Pace', value: 'unknown — no usage reading' },
-      ratioRow,
     ]);
   });
 
-  it('text dashboard, --html and the data rows carry the same lines', () => {
+  it('text dashboard and --html carry the same lines', () => {
     const report = { ...fixtureReport(), budget: probed };
     const text = formatDashboard({ checkpoint: {}, queue: { issues: {} }, ledger: {}, forge: { openIssues: 0, openPrs: 0, ok: true }, view: report });
     expect(text).toContain('### Usage budget');
@@ -349,7 +344,12 @@ describe('the budget panel on every surface', () => {
     const html = renderStatusHtml(report);
     expect(html).toContain('Usage budget');
     expect(html).toContain('Weekly: 47% · resets Mon 18 Jan 20:00 UTC');
-    expect(buildStatusData(report).budget).toEqual([...budgetRows(probed), ratioRow]);
+    const rows = budgetRows(report.budget);
+    expect(rows).toEqual(budgetRows(probed));
+    for (const row of rows) {
+      expect(text).toContain(`- **${row.key}:** ${row.value}`);
+      expect(html).toContain(`${row.key}: ${row.value}`);
+    }
   });
 });
 

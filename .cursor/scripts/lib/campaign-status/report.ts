@@ -25,7 +25,7 @@ import { reconcileMerged } from './merged.ts';
 import { COUNT_LIMIT, type OpenIssueRead } from './forge.ts';
 import { computePrSizingEscapeRate } from './pr-sizing-escape.ts';
 import { readScopeEntries } from './record.ts';
-import { computeStatusAlerts, isStateStale, newestStateWrite, stateAgeHours, statusPageEnabled, type CorruptStateFile } from './staleness.ts';
+import { computeStatusAlerts, isStateStale, newestStateWrite, stateAgeHours, type CorruptStateFile } from './staleness.ts';
 import { computeStatusCounts, groupIssuesByPhase, isSameRepoKey, QUEUE_STATUSES } from './queue.ts';
 import type {
   BlockedClass,
@@ -63,8 +63,8 @@ export type StatusReportInput = {
   generatedAt: string;
   /** Forge host from the origin remote; only Gitea needs it. Absent ⇒ GitHub links. */
   forgeWeb?: { forge: string; host: string | null };
-  /** Whether `.blackhole/status-artifact.json` exists with a valid url, whether this host publishes one, and any corrupt state files. Absent ⇒ no never-published alert. */
-  publish?: { artifactPublished: boolean; publishExpected: boolean; corruptFiles?: CorruptStateFile[]; notSynced?: boolean };
+  /** Any corrupt state files and whether `queue.json` is absent. Absent ⇒ no corrupt/not-synced alert. */
+  publish?: { corruptFiles?: CorruptStateFile[]; notSynced?: boolean };
   /** The read-time decision journal (`buildDecisionJournal`); absent ⇒ none recorded. */
   decisionJournal?: DecisionJournal;
   /** Keep security-sensitive free text (pending questions, owner and blocked notes, finding summaries); off by default. */
@@ -462,9 +462,6 @@ export function buildStatusReport(input: StatusReportInput): StatusReport {
       checkpointRefreshedAt: checkpoint.refreshed_at,
       queueRefreshedAt: queue.refreshed_at,
       nowIso: input.generatedAt,
-      statusPageEnabled: statusPageEnabled(config),
-      artifactPublished: input.publish?.artifactPublished ?? false,
-      publishExpected: input.publish?.publishExpected ?? false,
       corruptFiles: input.publish?.corruptFiles,
       notSynced: input.publish?.notSynced,
     }),

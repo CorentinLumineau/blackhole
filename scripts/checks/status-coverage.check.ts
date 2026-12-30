@@ -1,26 +1,44 @@
 import { read, type CheckResult } from './check-utils.ts';
 import { parseConfigTemplateKeys } from './config-registration.check.ts';
 import { budgetRows, NOT_PROBED } from '../lib/campaign-status/budget.ts';
+import { renderStatusHtml } from '../lib/campaign-status/html.ts';
 import { LAUNCH_ROW_CLAIMS, LAUNCH_ROW_LABELS } from '../lib/campaign-status/launch-config-rows.ts';
 import type { LaunchRowKey } from '../lib/campaign-status/types.ts';
-import { STATUS_DATASET_IDS } from '../lib/campaign-status/data.ts';
 import { buildConfigRows } from '../lib/campaign-status/overview.ts';
+import { buildStatusReport } from '../lib/campaign-status/report.ts';
 import { RUN_ROW_KEYS } from '../lib/campaign-status/run-state.ts';
 
 // V-CONFIG-03: every top-level block registered in config-template.md's field table declares,
-// in its `## Status page coverage` table, the status dataset that shows it — or `none` with a
-// reason. A run feature that adds config cannot ship invisible on the status page: removing a
-// row, naming a dataset the plugin does not write, a row the dataset does not emit, or a dataset
-// no template panel draws all fail verify. A sub-block (`usage_budget.coordination`) may add its
-// own row when another panel shows it; the top-level block still needs its own.
-// The appended Launch summary column holds the same promise for the launch gate: each top-level
-// block names the launch summary rows whose LAUNCH_ROW_CLAIMS cover it, or Other config, so a new
-// block cannot reach a run without the owner seeing it before the first spawn.
+// in its `## Status page coverage` table, the static `--html` status-page section that shows it —
+// or `none` with a reason. A run feature that adds config cannot ship invisible on the status page:
+// removing a row, naming an unknown section, a row the section does not emit, or a section
+// `scripts/lib/campaign-status/html.ts` does not render all fail verify. A sub-block
+// (`usage_budget.coordination`) may add its own row when another section shows it; the top-level
+// block still needs its own. The Launch summary column holds the same promise for the launch gate
+// (`launch-config-rows.ts`), so no new block reaches a run without the owner seeing it first.
 
 export const COVERAGE_HEADING = '## Status page coverage';
 const NONE = 'none';
 
-export type CoverageRow = { block: string; dataset: string; rows: string[]; reason: string; launch: string[] };
+/** Sections rendered by `scripts/lib/campaign-status/html.ts` (`--html`), paired with the HTML marker each emits. */
+export const STATUS_HTML_SECTION_MARKERS: Readonly<Record<string, string>> = {
+  overview: 'class="overview"',
+  moves: '<h2>Your move',
+  blockers: '<h2>Blocking the run',
+  board: '<h2>Stage board',
+  streams: '<h2>Workstreams',
+  scope: '<h2>Scope',
+  config: '<h2>Config',
+  decisions: '<section id="decisions">',
+  links: 'class="links"',
+  budget: '<h2>Usage budget',
+  run: '<h2>Run',
+  pending: '<h2>Decisions waiting for you',
+};
+
+export const STATUS_PAGE_SECTIONS: readonly string[] = Object.keys(STATUS_HTML_SECTION_MARKERS);
+
+export type CoverageRow = { block: string; section: string; rows: string[]; reason: string; launch: string[] };
 
 const cell = (c: string | undefined): string => (c ?? '').trim().replace(/^`+|`+$/g, '').trim();
 
@@ -39,7 +57,7 @@ export const parseCoverageTable = (doc: string): CoverageRow[] => {
     if (line.startsWith('## ')) break;
     if (!line.startsWith('|') || /^\|[-| ]+\|$/.test(line.trim()) || /^\|\s*Block\s*\|/.test(line)) continue;
     const cols = line.split('|').slice(1, -1);
-    rows.push({ block: cell(cols[0]), dataset: cell(cols[1]), rows: list(cols[2]), reason: cell(cols[3]), launch: list(cols[4]) });
+    rows.push({ block: cell(cols[0]), section: cell(cols[1]), rows: list(cols[2]), reason: cell(cols[3]), launch: list(cols[4]) });
   }
   return rows;
 };
@@ -66,25 +84,40 @@ const FULL_BUDGET = {
   target_at_reset: 70,
 };
 
-/** Row keys of the key/value datasets, so a declared row can be checked against what the renderer emits. */
+/** Row keys of the key/value sections, so a declared row can be checked against what the renderer emits. */
 export const PANEL_ROW_KEYS: Record<string, readonly string[]> = {
   config: buildConfigRows({}, null).map((r) => r.key),
   run: RUN_ROW_KEYS,
   budget: [...new Set([...budgetRows(NOT_PROBED), ...budgetRows(FULL_BUDGET)].map((r) => r.key))],
 };
 
-/** Datasets the status-page template draws (`data-source="<id>"`). */
-export const templateDatasets = (template: string): Set<string> =>
-  new Set([...template.matchAll(/data-source="([^"]+)"/g)].flatMap((m) => m[1].split(/\s+/)));
+/** Sections present in a rendered `--html` page. */
+export const htmlSections = (renderedHtml: string): Set<string> =>
+  new Set(Object.entries(STATUS_HTML_SECTION_MARKERS).filter(([, marker]) => renderedHtml.includes(marker)).map(([id]) => id));
+
+/** Renders a minimal sample status page with `renderStatusHtml` so `checkStatusCoverage` tests the live `--html` renderer. */
+export const renderSampleStatusHtml = (): string =>
+  renderStatusHtml(
+    buildStatusReport({
+      config: { repo: 'owner/repo' },
+      queue: { issues: {} },
+      ledger: { findings: [] },
+      checkpoint: {},
+      forge: { openIssues: 0, openPrs: 0, ok: false, error: 'skipped' },
+      paceLine: null,
+      hostNotes: [],
+      generatedAt: '2026-01-01T00:00:00.000Z',
+    }),
+  );
 
 const rowGaps = (r: CoverageRow, drawn: Set<string>): string[] => {
-  if (r.dataset === NONE) return r.reason ? [] : [`${r.block}: status page none needs a reason`];
-  if (!(STATUS_DATASET_IDS as readonly string[]).includes(r.dataset)) return [`${r.block}: "${r.dataset}" is not a status dataset (STATUS_DATASET_IDS)`];
+  if (r.section === NONE) return r.reason ? [] : [`${r.block}: status page none needs a reason`];
+  if (!STATUS_PAGE_SECTIONS.includes(r.section)) return [`${r.block}: "${r.section}" is not a status page section (STATUS_PAGE_SECTIONS)`];
   const gaps: string[] = [];
-  if (!drawn.has(r.dataset)) gaps.push(`${r.block}: dataset "${r.dataset}" is drawn by no panel of templates/status-dashboard/index.html`);
-  const keys = PANEL_ROW_KEYS[r.dataset];
+  if (!drawn.has(r.section)) gaps.push(`${r.block}: section "${r.section}" is not rendered by scripts/lib/campaign-status/html.ts`);
+  const keys = PANEL_ROW_KEYS[r.section];
   for (const row of keys ? r.rows : []) {
-    if (!keys!.includes(row)) gaps.push(`${r.block}: "${row}" is not a row of the ${r.dataset} dataset (${keys!.join(', ')})`);
+    if (!keys!.includes(row)) gaps.push(`${r.block}: "${row}" is not a row of the ${r.section} section (${keys!.join(', ')})`);
   }
   return gaps;
 };
@@ -124,11 +157,11 @@ const launchGaps = (r: CoverageRow): string[] => {
 
 const isRegistered = (block: string, keys: Set<string>): boolean => [...keys].some((k) => k === block || k.startsWith(`${block}.`));
 
-export const findStatusCoverageGaps = (configTemplate: string, template: string): string[] => {
+export const findStatusCoverageGaps = (configTemplate: string, renderedHtml: string): string[] => {
   const templateKeys = parseConfigTemplateKeys(configTemplate);
   const blocks = registeredBlocks(templateKeys);
   const rows = parseCoverageTable(configTemplate);
-  const drawn = templateDatasets(template);
+  const drawn = htmlSections(renderedHtml);
   const gaps: string[] = [];
   const seen = new Set<string>();
   for (const r of rows) {
@@ -137,12 +170,12 @@ export const findStatusCoverageGaps = (configTemplate: string, template: string)
     if (!isRegistered(r.block, templateKeys)) gaps.push(`${r.block}: listed in ${COVERAGE_HEADING} but registered in no field row`);
     gaps.push(...rowGaps(r, drawn), ...launchGaps(r));
   }
-  for (const b of blocks) if (!seen.has(b)) gaps.push(`${b}: registered in config-template.md but declares no status dataset or none (${COVERAGE_HEADING})`);
+  for (const b of blocks) if (!seen.has(b)) gaps.push(`${b}: registered in config-template.md but declares no status section or none (${COVERAGE_HEADING})`);
   return gaps;
 };
 
 export const checkStatusCoverage = (): CheckResult => {
-  const gaps = findStatusCoverageGaps(read('src/references/config-template.md'), read('templates/status-dashboard/index.html'));
+  const gaps = findStatusCoverageGaps(read('src/references/config-template.md'), renderSampleStatusHtml());
   return gaps.length ? { id: 'V-CONFIG-03', ok: false, detail: gaps.join('; ') } : { id: 'V-CONFIG-03', ok: true };
 };
 

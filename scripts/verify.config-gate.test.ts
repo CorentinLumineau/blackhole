@@ -33,7 +33,6 @@ const LAUNCH_GATE_FIXTURE_FIXED = `
 # Launch Gate
 
 Run \`bun run scripts/campaign-status.ts --summary --json\`, print the table, then one Accept / Adjust per section.
-Record the probe with \`scripts/status-probe.ts record\`; it writes \`last_probe\`.
 Print-only mode asks nothing and never waits. A catchup adds the Pacing row.
 `;
 
@@ -94,7 +93,7 @@ describe('V-CONFGATE-01 marker contract', () => {
     expect(findMissingGateMarkers(COORDINATOR_FIXTURE_RUN_ONLY, COORDINATOR_ROUTINE_RESUME_REQUIRED_MARKERS)).toEqual(['run` and `catchup` modes only']);
   });
 
-  test('launch-gate.md must carry the summary, per-section choice, probe and print-only clause', () => {
+  test('launch-gate.md must carry the summary, per-section choice, and print-only clause', () => {
     expectMarkerContract(LAUNCH_GATE_FIXTURE_FIXED, LAUNCH_GATE_FIXTURE_STALE, LAUNCH_GATE_REQUIRED_MARKERS);
   });
 
@@ -157,12 +156,12 @@ describe('config-gate check fails on the real files with one marker removed', ()
     'src/SKILL.md': read('src/SKILL.md'),
   });
 
-  test('launch-gate.md without last_probe fails', () => {
+  test('launch-gate.md without Print-only mode fails', () => {
     const files = realFiles();
-    files['src/references/launch-gate.md'] = files['src/references/launch-gate.md'].replaceAll('last_probe', 'probe');
+    files['src/references/launch-gate.md'] = files['src/references/launch-gate.md'].replaceAll('Print-only mode', 'Headless');
     const result = checkConfigConfirmationGate(files);
     expect(result.ok).toBe(false);
-    expect(result.detail).toBe('launch-gate.md missing "last_probe"');
+    expect(result.detail).toBe('launch-gate.md missing "Print-only mode"');
   });
 
   test('coordinator.md without the launch-gate.md pointer fails', () => {

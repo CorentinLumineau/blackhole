@@ -18,7 +18,6 @@ export const BUILD_OUTPUT_PATTERNS = [
   'plugins/',
   'SKILL.md',
   'marketplace.json',
-  'templates/status-dashboard/index.html',
   'workflows/campaign-chains.js',
 ];
 

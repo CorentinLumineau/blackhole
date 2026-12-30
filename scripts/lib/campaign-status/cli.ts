@@ -16,7 +16,7 @@ const resolveFromRoot = (p: string): string => (path.isAbsolute(p) ? p : path.jo
 export const STATUS_COMMAND = scriptCommand('campaign-status.ts');
 
 const USAGE =
-  `Usage: ${STATUS_COMMAND} [config-summary | activity [--window <days>d] [--json] | target [--stated <repo>] [--json] | usage-caps --enabled <true|false> [--stop-workers-at <6-100>] [--target-at-reset <1-100|none>] | release-contract --answer <confirm|edit|keep> [--release-json <json>]] [--json | --html [--out <path>] | --data <dir> | --db-batch <dir> [--versions <dir>] | --stale-check | --record-refresh <file> | --summary [--mode run|catchup] [--usage <json>] [--now <epoch s>] [--json] [--unattended] [catchup only: --usage-file <path> --floor <pct> --weekly-target <pct> --five-hour-target <pct> --no-spawn-at <pct> --lane <name>] [catchup, or run with --unattended: --stop-workers-at <pct> --parallel-max <n>] [run with --unattended only: --merge-mode <immediate|gated-batch|leave-open> --scope-milestone <name> --scope-labels <a,b> --usage-budget <on|off> --kaizen <on|off> --staging <on|off>]] [--campaign-dir <dir>] [--no-gh] [--include-security-text]`;
+  `Usage: ${STATUS_COMMAND} [config-summary | activity [--window <days>d] [--json] | target [--stated <repo>] [--json] | usage-caps --enabled <true|false> [--stop-workers-at <6-100>] [--target-at-reset <1-100|none>] | release-contract --answer <confirm|edit|keep> [--release-json <json>]] [--json | --html [--out <path>] | --stale-check | --record-refresh <file> | --summary [--mode run|catchup] [--usage <json>] [--now <epoch s>] [--json] [--unattended] [catchup only: --usage-file <path> --floor <pct> --weekly-target <pct> --five-hour-target <pct> --no-spawn-at <pct> --lane <name>] [catchup, or run with --unattended: --stop-workers-at <pct> --parallel-max <n>] [run with --unattended only: --merge-mode <immediate|gated-batch|leave-open> --scope-milestone <name> --scope-labels <a,b> --usage-budget <on|off> --kaizen <on|off> --staging <on|off>]] [--campaign-dir <dir>] [--no-gh] [--include-security-text]`;
 
 const pctFlag = (flags: Record<string, string>, name: string): number | null => {
   if (flags[name] === undefined) return null;
@@ -73,16 +73,13 @@ const catchupArgs = (flags: Record<string, string>): CatchupArgs => ({
   parallelMax: capFlag(flags, '--parallel-max'),
 });
 
-type PathField = 'campaignDir' | 'outPath' | 'dataDir' | 'dbBatchDir' | 'recordRefreshFile' | 'versionsDir';
+type PathField = 'campaignDir' | 'outPath' | 'recordRefreshFile';
 type BoolField = 'staleCheck' | 'summary' | 'unattended' | 'includeSecurityText' | 'skipGh' | 'json' | 'html';
 
 type ParsedTokens = {
   campaignDir: string;
   outPath: string | null;
-  dataDir: string | null;
-  dbBatchDir: string | null;
   recordRefreshFile: string | null;
-  versionsDir: string | null;
   staleCheck: boolean;
   summary: boolean;
   unattended: boolean;
@@ -102,10 +99,7 @@ type ParsedTokens = {
 const PATH_FLAGS = new Map<string, { field: PathField; kind: 'directory' | 'file' }>([
   ['--campaign-dir', { field: 'campaignDir', kind: 'directory' }],
   ['--out', { field: 'outPath', kind: 'file' }],
-  ['--data', { field: 'dataDir', kind: 'directory' }],
-  ['--db-batch', { field: 'dbBatchDir', kind: 'directory' }],
   ['--record-refresh', { field: 'recordRefreshFile', kind: 'file' }],
-  ['--versions', { field: 'versionsDir', kind: 'directory' }],
 ]);
 
 const BOOL_FLAGS = new Map<string, BoolField>([
@@ -149,8 +143,6 @@ const SHARED_FLAGS = new Set(['--stop-workers-at', '--parallel-max']);
 const OUTPUT_MODES: ReadonlyArray<readonly [StatusMode, (t: ParsedTokens) => boolean]> = [
   ['json', (t) => t.json],
   ['html', (t) => t.html],
-  ['data', (t) => t.dataDir !== null],
-  ['db-batch', (t) => t.dbBatchDir !== null],
   ['stale-check', (t) => t.staleCheck],
   ['record-refresh', (t) => t.recordRefreshFile !== null],
   ['config-summary', (t) => t.mode === 'config-summary'],
@@ -174,10 +166,7 @@ const tokenizeStatusArgs = (argv: string[]): ParsedTokens => {
   const tokens: ParsedTokens = {
     campaignDir: defaultCampaignDir(),
     outPath: null,
-    dataDir: null,
-    dbBatchDir: null,
     recordRefreshFile: null,
-    versionsDir: null,
     staleCheck: false,
     summary: false,
     unattended: false,
@@ -221,7 +210,7 @@ const tokenizeStatusArgs = (argv: string[]): ParsedTokens => {
 };
 
 const hasSummaryConflict = (t: ParsedTokens): boolean =>
-  [t.html, t.dataDir, t.dbBatchDir, t.versionsDir, t.staleCheck, t.recordRefreshFile, t.outPath, t.mode === 'config-summary'].some(Boolean);
+  [t.html, t.staleCheck, t.recordRefreshFile, t.outPath, t.mode === 'config-summary'].some(Boolean);
 
 const validateSummaryModeFlags = (t: ParsedTokens): boolean => {
   const summaryMode = t.summaryMode ?? 'run';
@@ -254,7 +243,7 @@ const assertSummaryAbsent = (t: ParsedTokens): void => {
 
 const validateSummaryArgs = (t: ParsedTokens): StatusArgs | null => {
   if (t.summary && hasSummaryConflict(t)) {
-    throw new Error(`--summary cannot be combined with --html, --out, --data, --db-batch, --versions, --stale-check, --record-refresh or config-summary. ${USAGE}`);
+    throw new Error(`--summary cannot be combined with --html, --out, --stale-check, --record-refresh or config-summary. ${USAGE}`);
   }
   const unknown = t.summary && t.includeSecurityText ? [...t.unknown, '--include-security-text'] : t.unknown;
   if (unknown.length) {
@@ -271,10 +260,7 @@ const validateSummaryArgs = (t: ParsedTokens): StatusArgs | null => {
     skipGh: t.skipGh,
     includeSecurityText: false,
     outPath: null,
-    dataDir: null,
-    dbBatchDir: null,
     recordRefreshFile: null,
-    versionsDir: null,
     usage: t.usage,
     now: t.now,
     summaryJson: t.json,
@@ -286,15 +272,14 @@ const validateSummaryArgs = (t: ParsedTokens): StatusArgs | null => {
 
 const validateOutputModeArgs = (t: ParsedTokens): StatusArgs => {
   if (t.json && t.html) throw new Error(`Pass either --json or --html, not both. ${USAGE}`);
-  if (t.versionsDir && !t.dbBatchDir) throw new Error(`--versions requires --db-batch. ${USAGE}`);
   const activeModes = OUTPUT_MODES.filter(([, active]) => active(t)).map(([name]) => name);
   if (activeModes.length > 1) {
-    throw new Error(`Pass only one of --json, --html, --data, --db-batch, --stale-check, --record-refresh or config-summary. ${USAGE}`);
+    throw new Error(`Pass only one of --json, --html, --stale-check, --record-refresh or config-summary. ${USAGE}`);
   }
   if (t.outPath && !t.html) throw new Error(`--out requires --html. ${USAGE}`);
   const mode: StatusMode = activeModes[0] ?? t.mode;
 
-  // The flag unlocks the local outputs only; the page, `--data` and `--db-batch` are published surfaces and always withhold.
+  // The flag unlocks the local outputs only; the HTML page is a rendered file surface and always withholds.
   const showsSecurityText = t.includeSecurityText && LOCAL_SECURITY_MODES.has(mode);
   return {
     mode,
@@ -302,10 +287,7 @@ const validateOutputModeArgs = (t: ParsedTokens): StatusArgs => {
     skipGh: t.skipGh,
     includeSecurityText: showsSecurityText,
     outPath: t.outPath,
-    dataDir: t.dataDir,
-    dbBatchDir: t.dbBatchDir,
     recordRefreshFile: t.recordRefreshFile,
-    versionsDir: t.versionsDir,
     usage: null,
     now: null,
     summaryJson: false,

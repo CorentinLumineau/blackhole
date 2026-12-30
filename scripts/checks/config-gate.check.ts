@@ -12,7 +12,7 @@ import { findMissingGateMarkers } from '../lib/check-common.ts';
 //   Pattern A — SKILL.md Phase 0 (legacy direct `/blackhole run` in a single session)
 //
 // Documenting the gate in only one of them silently reopens the bypass hole on the other two.
-// The routine-resume gate's own body (summary, per-section Accept/Adjust, status-page probe,
+// The routine-resume gate's own body (summary, per-section Accept/Adjust,
 // print-only clause) lives once in launch-gate.md; coordinator.md carries the pointer to it.
 // Marker-based content assertion, modeled on agents.check.ts's V-GATE-01 — a prose convention alone
 // is not regression-detectable, a required-substring check is.
@@ -27,8 +27,6 @@ export const COORDINATOR_ROUTINE_RESUME_REQUIRED_MARKERS = [
 export const LAUNCH_GATE_REQUIRED_MARKERS = [
   'campaign-status.ts --summary',
   'Accept / Adjust',
-  'status-probe.ts record',
-  'last_probe',
   'Print-only mode',
   'never waits',
   'catchup',

@@ -1,7 +1,15 @@
 import * as fs from 'fs';
 import * as path from 'path';
 import { root } from './paths.ts';
-import { readPart } from './status-dashboard.ts';
+
+/** Text of one authoring part, with LF line ends and without trailing blank space. */
+const readPart = (srcDir: string, file: string): string => {
+  const abs = path.join(srcDir, file);
+  if (!fs.existsSync(abs)) {
+    throw new Error(`assembleCampaignChains: missing source part ${abs}`);
+  }
+  return fs.readFileSync(abs, 'utf-8').replace(/\r\n/g, '\n').trimEnd();
+};
 
 /** Directory of the authoring parts, relative to `workflows/`. No reader of `workflows/*.js` descends into it, so no part ships. */
 export const CAMPAIGN_CHAINS_SRC_SUBDIR = path.join('src', 'campaign-chains');
@@ -29,7 +37,7 @@ const WORKFLOWS_DIR = path.join(root, 'workflows');
 
 /** Joins the parts in `srcDir` with one blank line between them. */
 export const assembleCampaignChains = (srcDir: string = path.join(WORKFLOWS_DIR, CAMPAIGN_CHAINS_SRC_SUBDIR)): string =>
-  `${CAMPAIGN_CHAINS_PARTS.map((file) => readPart(srcDir, file, 'assembleCampaignChains')).join('\n\n')}\n`;
+  `${CAMPAIGN_CHAINS_PARTS.map((file) => readPart(srcDir, file)).join('\n\n')}\n`;
 
 /** Writes the assembled `campaign-chains.js` into `workflowsDir` from its parts below it. */
 export const syncCampaignChains = (workflowsDir: string = WORKFLOWS_DIR): string => {

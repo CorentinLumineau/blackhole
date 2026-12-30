@@ -106,21 +106,23 @@ describe('pending decisions rows', () => {
 });
 
 describe('the run panel and the parked decisions on every surface', () => {
-  test('text dashboard, --html and the data rows carry the same lines', async () => {
+  test('text dashboard, --html and StatusReport carry the same lines', async () => {
     const { fixtureReport } = await import('./data-fixture.ts');
-    const { buildStatusData } = await import('./data.ts');
     const { formatDashboard } = await import('./dashboard.ts');
     const { renderStatusHtml } = await import('./html.ts');
     const report = fixtureReport();
-    expect(report.pending_decisions.map((d) => d.id)).toEqual(['PD-1']);
-    const data = buildStatusData(report);
-    expect(data.run).toEqual(runRows(report.run));
-    expect(data.pending).toEqual([{ id: 'PD-1', question: 'Ship the gate as a draft?', recommended: 'Yes', waiting_items: 1, gate: 'plan-approval', created_at: '2026-11-11T09:00:00.000Z' }]);
+    expect(report.pending_decisions).toEqual([
+      { id: 'PD-1', question: 'Ship the gate as a draft?', recommended: 'Yes', waiting_items: 1, gate: 'plan-approval', created_at: '2026-11-11T09:00:00.000Z' },
+    ]);
     const text = formatDashboard({ checkpoint: {}, queue: { issues: {} }, ledger: {}, forge: { openIssues: 0, openPrs: 0, ok: true }, view: report });
     expect(text).toContain('### Run');
     expect(text).toContain('- **Decisions:** park · 1 waiting — run /blackhole decide');
     expect(text).toContain('### Decisions waiting for you (1) — run /blackhole decide');
     const html = renderStatusHtml(report);
+    for (const row of runRows(report.run)) {
+      expect(text).toContain(`- **${row.key}:** ${row.value}`);
+      expect(html).toContain(`${row.key}: ${row.value}`);
+    }
     expect(html).toContain('Decisions waiting for you <span class="count">1</span>');
     expect(html).toContain('Decisions: park · 1 waiting — run /blackhole decide');
     expect(html).toContain('Answer them all with /blackhole decide.');

@@ -1793,7 +1793,7 @@
       "class": "v-code",
       "source": "src/references/blackhole-vcodes.md",
       "line": 100,
-      "expected": "A top-level config block registered in config-template.md declares no status page dataset (or none with a reason) in § Status page coverage, or names a dataset the plugin does not write, a row it does not emit, or one no template panel draw",
+      "expected": "A top-level config block registered in config-template.md declares no status page section (or none with a reason) in § Status page coverage, or names an unknown section, a section scripts/lib/campaign-status/html.ts (--html) does not render",
       "severity": "BLOCK",
       "site": "scripts/checks/status-coverage.check.ts",
       "tier": 0,

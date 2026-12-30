@@ -6,10 +6,7 @@ describe('parseStatusArgs — path flags', () => {
   test.each([
     ['--campaign-dir', 'directory', [], 'campaignDir'],
     ['--out', 'file', ['--html'], 'outPath'],
-    ['--data', 'directory', [], 'dataDir'],
-    ['--db-batch', 'directory', [], 'dbBatchDir'],
     ['--record-refresh', 'file', [], 'recordRefreshFile'],
-    ['--versions', 'directory', ['--db-batch', '/abs/batch'], 'versionsDir'],
   ] as const)('%s resolves relative and absolute paths and rejects missing/flag/empty values', (flag, kind, extra, field) => {
     expect(parseStatusArgs([...extra, flag, 'rel/target'])[field]).toBe(path.join(process.cwd(), 'rel/target'));
     expect(parseStatusArgs([...extra, flag, '/abs/target'])[field]).toBe('/abs/target');
@@ -27,10 +24,7 @@ describe('parseStatusArgs — path flags', () => {
       skipGh: false,
       includeSecurityText: false,
       outPath: null,
-      dataDir: null,
-      dbBatchDir: null,
       recordRefreshFile: null,
-      versionsDir: null,
       usage: null,
       now: null,
       summaryJson: false,
@@ -84,14 +78,11 @@ describe('parseStatusArgs — summary-mode validation', () => {
   test.each([
     [['--html']],
     [['--out', 'page.html']],
-    [['--data', 'd']],
-    [['--db-batch', 'b']],
-    [['--versions', 'v']],
     [['--stale-check']],
     [['--record-refresh', 'w.json']],
   ])('--summary rejects combination with %j', (other) => {
     expect(() => parseStatusArgs(['--summary', ...other])).toThrow(
-      '--summary cannot be combined with --html, --out, --data, --db-batch, --versions, --stale-check, --record-refresh or config-summary.',
+      '--summary cannot be combined with --html, --out, --stale-check, --record-refresh or config-summary.',
     );
   });
 
@@ -145,9 +136,7 @@ describe('parseStatusArgs — output-mode validation', () => {
     expect(() => parseStatusArgs(['--json', '--html'])).toThrow('Pass either --json or --html, not both.');
   });
 
-  test('--versions requires --db-batch and --out requires --html', () => {
-    expect(() => parseStatusArgs(['--versions', 'v'])).toThrow('--versions requires --db-batch.');
-    expect(() => parseStatusArgs(['--versions', 'v', '--json'])).toThrow('--versions requires --db-batch.');
+  test('--out requires --html', () => {
     expect(() => parseStatusArgs(['--out', 'p.html'])).toThrow('--out requires --html.');
     expect(() => parseStatusArgs(['--json', '--out', 'p.html'])).toThrow('--out requires --html.');
   });
@@ -156,8 +145,6 @@ describe('parseStatusArgs — output-mode validation', () => {
     const modes: string[][] = [
       ['--json'],
       ['--html'],
-      ['--data', 'd'],
-      ['--db-batch', 'b'],
       ['--stale-check'],
       ['--record-refresh', 'w.json'],
     ];
@@ -166,13 +153,13 @@ describe('parseStatusArgs — output-mode validation', () => {
         const expected =
           i === 0 && j === 1
             ? 'Pass either --json or --html, not both.'
-            : 'Pass only one of --json, --html, --data, --db-batch, --stale-check, --record-refresh or config-summary.';
+            : 'Pass only one of --json, --html, --stale-check, --record-refresh or config-summary.';
         expect(() => parseStatusArgs([...modes[i], ...modes[j]])).toThrow(expected);
       }
     }
     for (const mode of modes) {
       expect(() => parseStatusArgs(['config-summary', ...mode])).toThrow(
-        'Pass only one of --json, --html, --data, --db-batch, --stale-check, --record-refresh or config-summary.',
+        'Pass only one of --json, --html, --stale-check, --record-refresh or config-summary.',
       );
     }
   });
@@ -182,8 +169,6 @@ describe('parseStatusArgs — output-mode validation', () => {
     expect(parseStatusArgs(['--json', '--include-security-text']).includeSecurityText).toBe(true);
     for (const argv of [
       ['--html', '--include-security-text'],
-      ['--data', 'd', '--include-security-text'],
-      ['--db-batch', 'b', '--include-security-text'],
       ['--stale-check', '--include-security-text'],
       ['--record-refresh', 'w.json', '--include-security-text'],
       ['config-summary', '--include-security-text'],

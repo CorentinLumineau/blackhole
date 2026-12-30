@@ -6,27 +6,38 @@
     {
       "run": "campaign-status",
       "args": [
-        "--data",
-        ".blackhole/.tmp/status-data"
+        "--json"
+      ],
+      "expect_exit": 0,
+      "stdout_pick": [
+        "headline",
+        "state.kind",
+        "forge_checked",
+        "stage_counts",
+        "moves",
+        "board",
+        "blockers"
+      ]
+    },
+    {
+      "run": "campaign-status",
+      "args": [
+        "--html",
+        "--out",
+        ".blackhole/.tmp/status.html"
       ],
       "expect_exit": 0
     }
   ],
-  "outputs": [
-    ".blackhole/.tmp/status-data/overview.json",
-    ".blackhole/.tmp/status-data/moves.json",
-    ".blackhole/.tmp/status-data/board.json",
-    ".blackhole/.tmp/status-data/blockers.json"
-  ],
   "assert": [
     {
-      "golden": "outputs.json",
+      "golden": "trace.json",
       "covers": [
         "behaviour:status.page-github-forge-read"
       ]
     },
     {
-      "golden": "outputs.json",
+      "golden": "trace.json",
       "covers": [
         "behaviour:status.untracked-and-unclassified"
       ]

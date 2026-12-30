@@ -60,7 +60,7 @@ disagree. The Peers row reads `scripts/peer-campaigns.ts detect` (ADR-057) and s
 `N live peers in this clone: <worktree> (turn T, heartbeat Mm ago)` for an uncoordinated peer,
 and `unknown (N unreadable: <file names>)` when records cannot be read; either makes the row the gate's stop / join / take-over question (`launch-gate.md` §
 Questions). `--summary` takes the flags above, the catchup form's and `launch-gate.md` § Headless run's; any other
-argument exits `2`. It cannot be combined with `--html`, `--out`, `--data`, `--db-batch` or `config-summary`.
+argument exits `2`. It cannot be combined with `--html`, `--out`, `--stale-check`, `--record-refresh` or `config-summary`.
 The Roadmap row lists up to 5 entries in
 `scripts/lib/pareto-order.ts` order: `#N <step|action>` for an open PR, `#N P<priority>` for a new issue (`unscored` when the queue holds no score), then `held: #N <reason>` for held entries, then `N re-scored this run` (scores stamped at or after the queue's
 `refreshed_at`; 0 when the queue has none) and `N more ready`.
@@ -94,33 +94,12 @@ numbers never diverge from `bun run "${BLACKHOLE_PLUGIN_ROOT:-.cursor}"/scripts/
 ```bash
 bun run "${BLACKHOLE_PLUGIN_ROOT:-.cursor}"/scripts/campaign-status.ts --json                    # StatusReport JSON on stdout
 bun run "${BLACKHOLE_PLUGIN_ROOT:-.cursor}"/scripts/campaign-status.ts --html [--out <path>]     # self-contained page, default .blackhole/.tmp/status.html
-bun run "${BLACKHOLE_PLUGIN_ROOT:-.cursor}"/scripts/campaign-status.ts --data <dir>              # row files <dir>/<id>.json (also the row source of --db-batch)
-bun run "${BLACKHOLE_PLUGIN_ROOT:-.cursor}"/scripts/campaign-status.ts --db-batch <dir> [--versions <dir>]  # <dir>/writes.json: the one ArtifactData batch of the Claude Data dashboard
 bun run "${BLACKHOLE_PLUGIN_ROOT:-.cursor}"/scripts/campaign-status.ts --stale-check             # exit 1 + the refresh command when state is newer than the last recorded refresh
 bun run "${BLACKHOLE_PLUGIN_ROOT:-.cursor}"/scripts/campaign-status.ts --record-refresh <file>   # records <file>'s mtime as the last refresh, after a successful refresh
 ```
 
-All accept `--campaign-dir` and `--no-gh`. `--json`, `--html`, `--data`, `--db-batch`, `--stale-check` and `--record-refresh` are mutually exclusive,
-`--out` requires `--html` and `--versions` requires `--db-batch`.
-
-`--data <dir>` writes one JSON array of flat rows per dataset, all derived from the `StatusReport`
-(`scripts/lib/campaign-status/data.ts`, `STATUS_DATASET_IDS`):
-
-| Dataset | Rows |
-|---------|------|
-| `overview` | One: `title`, `headline`, `headline_source`, `state_kind`, `last_activity_at`, `stale_after_hours` (the one `STALE_AFTER_HOURS`, so the page computes stale when it is opened), `generated_at`, `forge_checked`, `decisions_skipped` (journal records that failed the decision-record contract, counted never drawn), and the `stage_counts` |
-| `moves` | `text`, `url`, `ref` per item of `moves` |
-| `blockers` | `text`, `tone`, `source` |
-| `board` | `stage`, `ref`, `kind`, `issue`, `title`, `status`, `tone`, `url`, `stream`, `decisions` (non-route decision records naming the card's issue) per card |
-| `streams` | `stream`, `done`, `in_review`, `left`, `next` |
-| `scope` | `kind` (`In`, `Parked`, `Deferred`, `Blocked upstream`, `Out`), `text`, `reason`, `date`; empty when no scope is recorded |
-| `config` | `key`, `value` |
-| `decisions` | The decision journal (`decision-journal.ts`), newest first, capped (`decision-rows.ts`): `id`, `kind`, `at`, `actor`, `issues`, `prs` (comma-joined), `text`, `reason`, `outcome`; security findings and store locators never appear |
-| `links` | `label`, `url` |
-
-The page (`${BLACKHOLE_PLUGIN_ROOT:-.cursor}/templates/status-dashboard/index.html`) reads these and nothing else; a contract test
-(`dashboard-template.test.ts`) fails when it names a dataset or field the generator does not
-write. Publishing it is `status-page.md`'s job.
+All accept `--campaign-dir` and `--no-gh`. `--json`, `--html`, `--stale-check` and `--record-refresh` are mutually exclusive,
+and `--out` requires `--html`. Refresh procedure: `status-page.md`.
 
 `--json` emits the `StatusReport` type (`scripts/lib/campaign-status/types.ts`, the one
 definition of the shape; bump `schema_version` on a breaking change):
@@ -130,7 +109,7 @@ definition of the shape; bump `schema_version` on a breaking change):
 | `schema_version`, `generated_at` | `1`, ISO time of the render |
 | `campaign` | `repo`, `scope` (`milestone`, `labels`), `started_at`, `queue_refreshed_at` |
 | `state` | The banner (additive): `kind` (`running` \| `waiting_on_you` \| `idle` \| `done` \| `stale`), `underlying` (the kind without the stale override), `reason`, `last_activity_at`, `stale_hours`, `next_action`. `done` = no active issue; `running` = the checkpoint names a worker or an issue is in flight (a PR delivered at LGTM is not work in flight); `waiting_on_you` = nothing runs and the owner has an item or a PR to merge; `idle` = otherwise. `kind` is `stale` when the newest of `checkpoint.refreshed_at` / `campaign.queue_refreshed_at` is older than `STALE_AFTER_HOURS` (2 h, `scripts/lib/campaign-status/staleness.ts`) or neither parses, and it wins over every other kind. `next_action` is the first owner item's note (gate token removed; its next step when the note is empty), else "Review and merge PR #N", else what fits the state: nothing to do while it runs or when no issue is active, else to check that the campaign runs, or to look at what the open issues wait for |
-| `alerts` | Loud lines (additive), each `{kind, message}`: `stale_state` when the newest state write is older than `STALE_AFTER_HOURS` (the banner's rule, one helper), `page_never_published` when `status_page.enabled` is not `false`, the host publishes an artifact (`run-context.json` `context.host.value` is `claude`) and `.blackhole/status-artifact.json` is absent or parses without a non-empty string `url` (a file that fails JSON parse raises `corrupt_state` instead, never `page_never_published`), `corrupt_state` when a state file such as `run-context.json` or `status-artifact.json` exists but fails JSON parse (one alert per file, naming it). Empty when all is well |
+| `alerts` | Loud lines (additive), each `{kind, message}`: `stale_state` when the newest state write is older than `STALE_AFTER_HOURS` (the banner's rule, one helper), `not_synced` when `queue.json` is absent, and `corrupt_state` when `run-context.json` exists but fails JSON parse. Empty when all is well |
 | `checkpoint` | `turn`, `refreshed_at`, `last_completed_phase`, `notes` (`## Notes` lines), `active_workers` (the bullets of `## In-flight workers`, without the bullet; an empty marker such as `none`, a sentence and a wrapped line are no worker) |
 | `forge` | Open issue/PR counts and `ok`/`error`, as on the dashboard's **Forge** line |
 | `counts` | `queue` (`active`, `done`, `in_flight`, `blocked`, `ready`, `unclassified`, `by_status`) and `ledger` (`open`, `block`, `warn`, `note`, `deferred`) — the dashboard's **Queue** and **Ledger** lines |
@@ -150,9 +129,9 @@ definition of the shape; bump `schema_version` on a breaking change):
 | `run` | The Run panel (`scripts/lib/campaign-status/run-state.ts`): `route` (`run-context.json`'s `host`, `pattern`, `state_store`, `question_channel`, `forge_channel`, `missing`, `refreshed_at`, `worker_cap` (`null` when uncapped); `null` when the file is absent or has no route), `decisions_mode` (`decisionsMode()`: `park` unless the config opts into `ask`), `retired_sleep_mode` (a retired `sleep_mode` block is still in `config.json`, ignored), `parked` (decisions in `pending-decisions.json`, `null` with `parked_error` when the file is unreadable) and `coordination` (`usage_budget.coordination`, `null` with `coordination_invalid` when `usage_budget` is invalid). Its rows are `RUN_ROW_KEYS`: Run route, Decisions (`park · 3 waiting — run /blackhole decide`, then `retired sleep_mode ignored` while that block remains), Coordination, Doc carry (`doc_carry`: artifacts promised vs staged vs carried, `null` when docs governance is off, `doc_carry_error` when a manifest is unreadable), Docs lifecycle (`doc_lifecycle`: archivable/skipped deprecated-doc counts from `planArchive` and open `docs-lifecycle: archive` task number, the `doc-health.json` figures with `stale` when that file is missing, incomplete or older than 2 days, `null` when docs governance is off or `documentation/` is absent, `doc_lifecycle_error` when unreadable), and from `parallel` (`parallel-rows.ts`): Parallel workers (running now, what the last wave aimed at and the limit that set it), Worker slots (shared slots per account and host; another host is a hash) and Lanes (this lane, and the issues each other lane or session holds). Additive |
 | `pr_sizing_escape` | Post-merge BLOCK findings on merged grouped vs singleton PRs since campaign start (`grouped` / `singleton` buckets with `merged_prs`, `post_merge_regressions`, `escape_rate`), over the merged PRs the forge returned (the newest 300); all null when they were not read. Additive |
 | `pending_decisions` | The parked owner decisions (`id`, `question`, `recommended` option label, `waiting_items`, `gate`, `created_at`), most-blocking first as the decide round asks them (`wakeBatch`); empty when none is parked or the file is unreadable. The **Decisions waiting for you** panel shows their count and `run /blackhole decide`. Additive |
-| `worker_context` | The runtime worker-context report from `.blackhole/worker-context.json` (`scripts/worker-context-report.ts --record`), or `null` when none is recorded: `recorded_at`, `workers`, `unattributed` (workers with no issue number in the file name, the `.meta.json` `name` or its `description`), `median_first_turn_tokens`, `roles` (`spawns` and `median_first_turn_tokens` per role), `merged_prs`, `spawns_per_merged_pr` and `respawns` (`total`, `warm`, `cold`: a same-role respawn on an issue within the 5-minute cache TTL of the previous worker's last turn is warm). The `overview` dataset carries it as `worker_median_first_turn_tokens`, `worker_spawns_per_merged_pr`, `worker_respawns`, `worker_respawns_warm`, `worker_respawns_cold` and `worker_context_recorded_at`, and none of them when nothing is recorded. Additive |
+| `worker_context` | The runtime worker-context report from `.blackhole/worker-context.json` (`scripts/worker-context-report.ts --record`), or `null` when none is recorded: `recorded_at`, `workers`, `unattributed` (workers with no issue number in the file name, the `.meta.json` `name` or its `description`), `median_first_turn_tokens`, `roles` (`spawns` and `median_first_turn_tokens` per role), `merged_prs`, `spawns_per_merged_pr` and `respawns` (`total`, `warm`, `cold`: a same-role respawn on an issue within the 5-minute cache TTL of the previous worker's last turn is warm). Additive |
 | `agent_wait` | CI wait of the pull requests merged in the 7 days before `generated_at`, from `.blackhole/agent-wait.json` (ADR-143): `median_ms` (`null` when none has a number, never 0), `pull_requests` (those with a record), `without_reading` (those whose wait could not be read). A merged pull request the forge sync has not recorded yet is in neither count. `null` when the file is absent or cannot be read. The dashboard's **CI wait (7 days)** line. Additive |
-| `issues_per_pr` | Issues closed per merged pull request (`scripts/issues-per-pr.ts` prints the same by day): `target` (2), `week` (`merged_prs`, `issues`, `ratio`, `closing_none`, `closing_several` for the last 7 UTC days, today included; `null` when the list of pull requests was not read or does not reach back that far, with the cause in `not_read`), `days` (when the list was cut inside the 7 days, only those that start after the cut), and `opened_since`: when it is set, the list was cut there and a pull request opened earlier is not counted, even if it merged in the 7 days. The dashboard's **Issues per merged pull request (7 days)** line, the last row of the `budget` dataset, and the `--html` page's Host and environment section. Additive |
+| `issues_per_pr` | Issues closed per merged pull request (`scripts/issues-per-pr.ts` prints the same by day): `target` (2), `week` (`merged_prs`, `issues`, `ratio`, `closing_none`, `closing_several` for the last 7 UTC days, today included; `null` when the list of pull requests was not read or does not reach back that far, with the cause in `not_read`), `days` (when the list was cut inside the 7 days, only those that start after the cut), and `opened_since`: when it is set, the list was cut there and a pull request opened earlier is not counted, even if it merged in the 7 days. The dashboard's **Issues per merged pull request (7 days)** line and the `--html` page's Host and environment section. Additive |
 | `host` | `pace` (the pace line or `null`) and `notes` (host notes; none are produced today) |
 | `scope_record` | `recorded` and the `entries` of `config.json` `campaign_scope` (`kind`, `text`, `set_at`, optional `reason`, `refs`, `filter`); malformed entries are dropped. Additive |
 | `decisions` | The decision journal as `DecisionRow`s, newest first (`id`, `kind`, `at`, `actor`, `issues`, `prs`, `text`, `reason`, `outcome`), with `decisions_skipped` the count of records that failed the contract. Additive |
@@ -175,7 +154,7 @@ findings. A stale state is shown as `STALE` so a frozen page never looks live.
 Every string comes from campaign state, and issue titles are untrusted: `--html` escapes each
 value, inlines its CSS (theme tokens with a dark-mode block, readable at ~400px) and loads
 nothing from the network. Its only links are anchors (`target=_blank rel=noopener`, http(s) URLs only): the quick links, the
-moves and board cards, and the `Open PR` / `Files changed` anchors of **Waiting on you**. Publishing it is `status-page.md`'s job.
+moves and board cards, and the `Open PR` / `Files changed` anchors of **Waiting on you**. Writing and tracking the local static `--html` file is `status-page.md`'s job.
 
 ## When to print (REQUIRED)
 
@@ -187,16 +166,15 @@ moves and board cards, and the `Open PR` / `Files changed` anchors of **Waiting 
 | Intake files a GitHub issue | `coordinator` | Print one line: `📋 Filed #N — <title> (milestone <M>)` then re-run status if campaign is active |
 | Orchestrator ends turn | `orchestrator` | Ensure checkpoint written; coordinator prints dashboard on notification |
 
-### When to publish the status page
+### When to refresh the status page
 
-Skipped entirely when `status_page.enabled` is `false`. Procedure and per-harness view:
-`status-page.md`.
+Skipped entirely when `status_page.enabled` is `false`. Procedure: `status-page.md`.
 
 | Event | Who | Action |
 |-------|-----|--------|
-| Campaign start | `coordinator` or main-chat orchestrator | Claude Code: `bun run "${BLACKHOLE_PLUGIN_ROOT:-.cursor}"/scripts/campaign-status.ts --db-batch` → create the Data dashboard once (saves `.blackhole/status-artifact.json`); elsewhere `bun run "${BLACKHOLE_PLUGIN_ROOT:-.cursor}"/scripts/campaign-status.ts --html` → publish |
-| Every checkpoint write | `orchestrator` | Claude Code: `bun run "${BLACKHOLE_PLUGIN_ROOT:-.cursor}"/scripts/campaign-status.ts --db-batch` → one `ArtifactData` batch updates the row documents of the same dashboard; else `bun run "${BLACKHOLE_PLUGIN_ROOT:-.cursor}"/scripts/campaign-status.ts --html` → refresh the `Blackhole status` canvas / rewrite the local file (`checkpoint-protocol.md` § Write order, step 5) |
-| Main chat hands the turn back with workers in flight (Pattern C) | main-chat orchestrator | Same refresh as a checkpoint write |
+| Campaign start | `coordinator` or main-chat orchestrator | `bun run "${BLACKHOLE_PLUGIN_ROOT:-.cursor}"/scripts/campaign-status.ts --html` → write `.blackhole/.tmp/status.html` and print path once |
+| Every checkpoint write | `orchestrator` | `bun run "${BLACKHOLE_PLUGIN_ROOT:-.cursor}"/scripts/campaign-status.ts --html` → rewrite `.blackhole/.tmp/status.html` (`checkpoint-protocol.md` § Write order, step 5) |
+| Main chat hands the turn back with workers in flight (Pattern C) | main-chat orchestrator | Same `--html` refresh as a checkpoint write |
 | User asks `status` | Coordinator or orchestrator | Print the dashboard as above, then refresh the page |
 
 **Do not** collapse the dashboard to a one-line confirmation. Users rely on the main

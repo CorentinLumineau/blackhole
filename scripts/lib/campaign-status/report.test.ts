@@ -5,7 +5,6 @@ import * as path from 'path';
 import { OUTSIDE_AUTHOR } from '../author-trust.ts';
 import { parseStatusArgs } from './cli.ts';
 import { formatDashboard } from './dashboard.ts';
-import { buildStatusData } from './data.ts';
 import { COUNT_LIMIT } from './forge.ts';
 import { renderStatusHtml } from './html.ts';
 import { buildStatusReport, classifyBlocked, dropStaleOwnerItems, inProgressItems, READY_TO_MERGE_DETAIL, readyToMergeDetail } from './report.ts';
@@ -682,8 +681,8 @@ describe('buildStatusReport — a PR held for the owner (needs-chef)', () => {
     expect(readyToMergeDetail(r.ready_to_merge[2])).toBe('Held for your decision — review and merge');
   });
 
-  test('the dashboard lists it under your move, saying it is held', () => {
-    const rows = buildStatusData(r).moves;
+  test('the report lists it under your move, saying it is held', () => {
+    const rows = r.moves;
     expect(rows.map((m) => m.ref)).toEqual([25, 21, 22]);
     expect(rows[1].text).toBe('Decide on #21: held for you (workflows, security) · CI not checked');
     expect(rows[2].text).toMatch(/^Merge #22: /);
@@ -752,11 +751,10 @@ describe('buildStatusReport — entries no section claims, and PRs no entry name
     expect(build(FORGE_OK).untracked_prs).toBeNull();
   });
 
-  test('both reach the dashboard data, the text dashboard and the HTML page', () => {
-    const data = buildStatusData(online);
-    expect(data.board.filter((c) => c.tone === 'bad' && c.stage === 'blocked').map((c) => c.ref).sort((a, b) => a - b)).toEqual([2, 31]);
-    expect(data.board.filter((c) => c.kind === 'pr' && c.title.toLowerCase().includes('trunk')).map((c) => c.ref)).toEqual([35]);
-    expect(data.board.some((c) => c.ref === 40)).toBe(true);
+  test('both reach the report board, the text dashboard and the HTML page', () => {
+    expect(online.board.filter((c) => c.tone === 'bad' && c.stage === 'blocked').map((c) => c.ref).sort((a, b) => a - b)).toEqual([2, 31]);
+    expect(online.board.filter((c) => c.kind === 'pr' && c.title.toLowerCase().includes('trunk')).map((c) => c.ref)).toEqual([35]);
+    expect(online.board.some((c) => c.ref === 40)).toBe(true);
     const text = formatDashboard({ checkpoint: {}, queue, ledger: {}, forge: FORGE_OK });
     expect(text).toContain('2 unclassified');
     expect(text).toContain('### Unclassified');
@@ -936,11 +934,10 @@ describe('buildStatusReport — security-sensitive text is withheld', () => {
   const report = securityFixtureReport();
   const json = JSON.stringify(report);
 
-  test('no secret string reaches the report, the page, any dataset or the text dashboard; every clean string does', () => {
+  test('no secret string reaches the report, the HTML page or the text dashboard; every clean string does', () => {
     const surfaces = {
       json,
       html: renderStatusHtml(report),
-      data: JSON.stringify(buildStatusData(report)),
       text: formatDashboard({ checkpoint: {}, queue: SECURITY_QUEUE, ledger: SECURITY_LEDGER, forge: report.forge, view: report }),
     };
     for (const [name, out] of Object.entries(surfaces)) {

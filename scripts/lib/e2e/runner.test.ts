@@ -422,10 +422,11 @@ describe('runScenario', () => {
     for (const [key, value] of Object.entries(leaked)) process.env[key] = value;
     try {
       const out = await runScenario(path.join(SCENARIOS_DIR, 'status-page-gitea'));
-      const outputs = out['outputs.json'] as Record<string, Array<{ forge_checked?: boolean; total?: number }>>;
-      expect(outputs['.blackhole/.tmp/status-data/overview.json'][0]).toMatchObject({
+      const trace = out['trace.json'] as Array<{ stdout: string }>;
+      const picked = JSON.parse(trace[0].stdout) as { forge_checked?: boolean; stage_counts?: { total?: number } };
+      expect(picked).toMatchObject({
         forge_checked: true,
-        total: 5,
+        stage_counts: { total: 5 },
       });
     } finally {
       for (const key of keys) {

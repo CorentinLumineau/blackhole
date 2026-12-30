@@ -116,13 +116,20 @@ answer it, with a test; never loosen the shim to guess.
   `"origin": "bare"` gives the sandbox a bare repository of its own instead, with `main` at the seed commit: `open-pr`
   pushes its branch there, a PR's head is the pushed commit and a merge is written onto the base branch, as in a live
   run (§ Live tier). Use it for a script that fetches, pushes or reads what landed, such as `stack-repair repair`.
-- `outputs`: optional repo-relative JSON files read after the last step (for example the datasets
-  `campaign-status --data` writes). They are compared as `golden/outputs.json`, a map from path to the file's parsed
-  content. A declared file no step wrote fails the scenario. Declare only deterministic datasets: the budget, config
-  and plugin-version rows depend on the host and the release.
+- `outputs`: optional repo-relative JSON files read after the last step (for example JSON files a step writes to disk).
+  They are compared as `golden/outputs.json`, a map from path to the file's parsed
+  content. A declared file no step wrote fails the scenario. Declare only deterministic files: host- and
+  release-dependent values fail across machines.
 - `assert`: optional `[{ "golden": "<golden file>", "covers": ["behaviour:..."] }]`; the golden must be one of the
   scenario's golden files. `covers` tags the units the golden proves (`e2e/behaviours.md`).
-- `run`: a `scripts/<name>.ts` entry of this checkout, run with `bun run` inside the throwaway repo, with optional `args`. An exit other than `expect_exit` (default `0`) fails the scenario. `<repo>` in an arg (the sandbox path, not the `owner/name` slug the route list above uses) becomes the throwaway repo's absolute path when the step runs, for scripts that refuse a relative path (for example `--campaign-dir <repo>/.blackhole`); the trace keeps `<repo>`, so the golden does not depend on the machine.
+- `run`: a `scripts/<name>.ts` entry of this checkout, run with `bun run` inside the throwaway repo, with optional `args`,
+  `expect_exit` (default `0`), and `stdout_pick` (`string[]`). An exit other than `expect_exit` fails the scenario.
+  `<repo>` in an arg (the sandbox path, not the `owner/name` slug the route list above uses) becomes the throwaway repo's
+  absolute path when the step runs, for scripts that refuse a relative path (for example `--campaign-dir <repo>/.blackhole`);
+  the trace keeps `<repo>`, so the golden does not depend on the machine. When `stdout_pick` is set and the step exits `0`,
+  its JSON stdout is parsed and reduced to an object mapping each dotted path in `stdout_pick` (for example `"state.kind"`,
+  `"stage_counts"`) to its extracted value before recording `stdout` in `golden/trace.json` — keeping the golden deterministic
+  when the full JSON output includes host- or release-dependent fields.
 - `forge_event: "open-pr"`: a scripted implementer opening a PR as a person would. It is logged with `"via": "event"`.
   By default the fake forge derives the PR head sha from the ref name and the branch is then forced to `HEAD`, so the
   two never agree. `"track_branch": true` makes the PR head the branch's real tip instead: the branch is created from
@@ -339,9 +346,8 @@ capped at 20. `forgeCallKind` fails closed: a `gh api` flag outside its read all
 `-X GET` or `--method GET`) and
 `outcome:<id>` for an ADR-053 outcome reached in fewer than `OUTCOME_MIN_PASSES` (2) of the k runs. The outcomes are
 `issue-<n>` (a PR whose body closes the seeded issue), `queue-drained` (`.blackhole/queue.json` lists every seeded issue
-and no entry is `ready` or `in-flight`) and `status-page` (the plugin's own `campaign-status.ts --data <dir> --no-gh`, run on
-the state the campaign left, exits 0 and writes every `STATUS_DATASET_IDS` file as a JSON array; it cannot run without a queue
-and a findings ledger). Each lands in `mini_campaign` as `{ id, passes, runs, pass }`. `claude plugin eval` accepts only a relative `--eval-dir` inside the plugin, and evals must not ship under `plugins/**`, so
+and no entry is `ready` or `in-flight`) and `status-page` (the plugin's own `campaign-status.ts --html --out <path> --no-gh`, run on
+the state the campaign left, exits 0 and writes a self-contained HTML page starting with `<!doctype html>`; it cannot run without a queue). Each lands in `mini_campaign` as `{ id, passes, runs, pass }`. `claude plugin eval` accepts only a relative `--eval-dir` inside the plugin, and evals must not ship under `plugins/**`, so
 `run` copies the built plugin into a temp dir, copies `e2e/evals/` into it as `e2e-evals/`, runs the eval there
 (`--eval-dir e2e-evals`, cwd the temp dir) and removes the copy. Cases are graded by `LIVE_EVAL_JUDGE_MODEL` (`sonnet`),
 passed as `--judge-model`. The result JSON is read as `schemaVersion` 1 (`scripts/lib/e2e/live/eval-result.ts`, fixture
@@ -433,8 +439,7 @@ Re-record by fetching one row with `gh api` and scrubbing its values.
 ## Narrowings of ADR-053 slice S1
 
 - The `gh` and `gt` shims exist. A `tea` or `glab` call exits 97 until the slice that needs one adds it.
-- Four status-page scenarios (`status-page-github`, `status-page-gitea`, `status-page-held-only`, `status-page-stale`; the last seeds a past `refreshed_at` so the overview reports `stale`) run `campaign-status --data`
-  and golden the `overview`, `moves`, `blockers` and `board` datasets.
+- Four status-page scenarios (`status-page-github`, `status-page-gitea`, `status-page-held-only`, `status-page-stale`; the last seeds a past `refreshed_at` so the overview reports `stale`) run `campaign-status --json` (with `stdout_pick`) and `campaign-status --html --out .blackhole/.tmp/status.html`, goldening the selected report fields and HTML output path in `trace.json`.
 - Three dispatch scenarios ship: `ingest-new-issue`, `singleton-dispatch` (`mode: issue` rollback on the same groupable seed as `grouped-dispatch`: `wave-plan` keeps #11 a unit of its own, and two PRs close the two epic siblings) and `grouped-dispatch` (effective `milestone`, one wave unit and one PR closing both issues).
 - Two aggregate scenarios (`review-changes-loop`, `design-aggregate-verdict`) run `review-aggregate` and `design-aggregate` on seeded worker returns and golden their stdout in `trace.json`; no forge call is made.
 - `forge-sync-queue-status-edges` takes nine queue status edges in one `forge-sync` step, `sleep-park-resume` takes `blocked -> ready` through the owner-decision comment, and `carry-staged-artifacts` goldens only the carried-path stdout; `ready -> in-flight` is written by the orchestrator, not a script, so no scenario takes it.

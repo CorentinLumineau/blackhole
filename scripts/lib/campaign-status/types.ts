@@ -341,7 +341,7 @@ export type PrFacts = {
 /** `current`: the label was set after `head` reached its branch. `updated_at` is the PR's at that read; null when the dating failed. */
 export type VerdictRead = { label: string; head: string; current: boolean; updated_at: string | null; undated?: boolean; promoted_from?: string };
 
-export type StatusMode = 'dashboard' | 'config-summary' | 'json' | 'html' | 'data' | 'db-batch' | 'summary' | 'stale-check' | 'record-refresh';
+export type StatusMode = 'dashboard' | 'config-summary' | 'json' | 'html' | 'summary' | 'stale-check' | 'record-refresh';
 
 export type StatusArgs = {
   mode: StatusMode;
@@ -351,14 +351,8 @@ export type StatusArgs = {
   includeSecurityText: boolean;
   /** `--html` only: absolute output path; null ⇒ `<campaignDir>/.tmp/status.html`. */
   outPath: string | null;
-  /** `--data` only: absolute directory the row files are written to; null otherwise. */
-  dataDir: string | null;
-  /** `--db-batch` only: absolute directory `writes.json` and its docs are written to; null otherwise. */
-  dbBatchDir: string | null;
   /** `--record-refresh` only: absolute path of the file whose mtime becomes the refresh time; null otherwise. */
   recordRefreshFile: string | null;
-  /** `--db-batch` only: the `ArtifactData list` out_dir root pinning document versions; null ⇒ every doc is created. */
-  versionsDir: string | null;
   /** `--summary` only: the raw `--usage` JSON (parsed by `main`, which exits 2 on a malformed one); null otherwise. */
   usage: string | null;
   /** `--summary` only: `--now` in epoch seconds; null ⇒ the clock. */
@@ -465,8 +459,8 @@ export type BlockedClass = {
  */
 export type ReadyToMergeItem = StatusItem & { pr_url: string | null; held_for?: string };
 
-/** A loud line `bun run status` prints when the campaign's state stopped moving, its page was never published, or a state file is corrupt. */
-export type StatusAlert = { kind: 'stale_state' | 'not_synced' | 'page_never_published' | 'corrupt_state'; message: string };
+/** A loud line `bun run status` prints when the campaign's state stopped moving, is unsynced, or a state file is corrupt. */
+export type StatusAlert = { kind: 'stale_state' | 'not_synced' | 'corrupt_state'; message: string };
 
 /** What the campaign is doing right now. `stale` replaces any other kind when the state is old. */
 export type StatusStateKind = 'running' | 'waiting_on_you' | 'idle' | 'done' | 'stale';
@@ -709,8 +703,6 @@ export type LaunchRow = {
   adjustable: boolean;
   /** The row's own choices; absent ⇒ Accept / Adjust. */
   options?: GateOption[];
-  /** Status page only: the stored URL to probe before the gate asks. */
-  probe_needed?: { url: string };
 };
 
 /**

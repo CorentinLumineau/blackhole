@@ -40,7 +40,7 @@ describe('findAliasInvocations', () => {
     ['bun run status', 'Run `bun run status` for the dashboard.'],
     ['bun run status with arguments', '`bun run status config-summary`'],
     ['bun run doctor', 'Run `bun run doctor` before launch.'],
-    ['bun run --cwd pinned alias', '`bun run --cwd . status --data`'],
+    ['bun run --cwd pinned alias', '`bun run --cwd . status --html`'],
     ['bun run --cwd placeholder alias', '`bun run --cwd <repo root> doctor`'],
     ['bun shorthand', '`bun status`'],
     ['npm run', '`npm run status`'],
@@ -49,7 +49,7 @@ describe('findAliasInvocations', () => {
   });
 
   test.each([
-    ['source-path invocation', '`bun run scripts/campaign-status.ts --data`'],
+    ['source-path invocation', '`bun run scripts/campaign-status.ts --html`'],
     ['exempt maintainer alias build', '`bun run build`'],
     ['exempt maintainer alias verify', '`bun run verify`'],
     ['consumer repo script', '`bun run setup`'],
@@ -135,8 +135,8 @@ describe('findUnguardedSubstitutions', () => {
   test.each([
     ['hoisted guarded assignment', 'scope_args=$(bun scripts/forge-scope.ts list-args) || exit 1'],
     ['hoisted assignment then use', '`scope_args=$(bun scripts/forge-scope.ts create-args) || exit 1; gh issue create $scope_args`'],
-    ['hoisted bun run --cwd assignment', 'X=$(bun run --cwd . scripts/campaign-status.ts --data) || exit 1'],
-    ['plain invocation', '`bun run scripts/campaign-status.ts --data`'],
+    ['hoisted bun run --cwd assignment', 'X=$(bun run --cwd . scripts/campaign-status.ts --html) || exit 1'],
+    ['plain invocation', '`bun run scripts/campaign-status.ts --html`'],
     ['guard that returns', 'x=$(bun scripts/a.ts) || return 1'],
     ['guard group that exits', 'x=$(bun scripts/a.ts) || { echo "scope failed" >&2; exit 1; }'],
     ['hoisted assignment with an env prefix', 'scope_args=$(CAMPAIGN_CONFIG=/tmp/c.json bun scripts/forge-scope.ts list-args) || exit 1'],
@@ -176,7 +176,7 @@ describe('findUnbundledBareCalls', () => {
     ['bun run call', '`bun run scripts/new-thing.ts --apply`'],
     ['bun shorthand call', '`bun scripts/new-thing.ts --apply`'],
     ['bare citation without arguments', 'see `scripts/new-thing.ts` for the rule'],
-    ['bare call of a bundled script', '`scripts/campaign-status.ts --data` prints the dashboard'],
+    ['bare call of a bundled script', '`scripts/campaign-status.ts --html` prints the dashboard'],
     ['maintainer-only script', 'refresh with `scripts/eval-lock.ts write`'],
     ['shell script', '`scripts/setup.sh --force`'],
   ])('does not flag %s', (_name, line) => {

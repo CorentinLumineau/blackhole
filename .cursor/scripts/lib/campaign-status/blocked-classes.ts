@@ -5,7 +5,7 @@ import { ownerGateBlock } from './owner-gate-block.ts';
 import { isPeerHold } from '../peer-campaigns.ts';
 import type { BlockedClassKind, IssueRow, QueueIssue } from './types.ts';
 
-// Shared by report.ts (the page and `--data`/`--json` feed) and dashboard.ts (the text view). It sits
+// Shared by report.ts (the HTML page and `--json` feed) and dashboard.ts (the text view). It sits
 // below both: report.ts imports dashboard.ts, so the classifier cannot live in either of them.
 
 /** Blocked-Iteration escalation note (checkpoint-protocol.md § Blocked-Iteration Counter). */

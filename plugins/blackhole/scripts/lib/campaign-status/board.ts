@@ -214,7 +214,7 @@ export function buildMoves(board: BoardItem[], delivered: Set<number>): StatusRe
 
 /**
  * The board's five columns, left to right, and the stages each holds. `--html` lays its board out
- * from this list; the Data dashboard template carries the same list as `COLUMNS` (it cannot import).
+ * from this list.
  */
 export const BOARD_COLUMNS: ReadonlyArray<{ key: Exclude<keyof StageCounts, 'on_you' | 'total'>; label: string; stages: readonly BoardStage[] }> = [
   { key: 'in_review', label: 'in review', stages: ['ready', 'review', 'active'] },

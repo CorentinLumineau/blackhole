@@ -91,8 +91,8 @@ part of the file a first bootstrap copies:
 | `status_page` | no | Nested object for the campaign status page (`status-page.md`). **Resolution**: absent block or key ⇒ `enabled: true` |
 | `status_page.streams` | no | How issues map to the page's workstreams. **Resolution**: absent ⇒ one stream, `All work`. `from`: `label` (a label `<label_prefix><name>`, prefix default `stream:`), `milestone` (the queue entry's milestone) or `epic` (the title of the entry's `epic_parent`); `overrides`: issue or PR number → stream name, wins over `from`; `default`: the stream of an item `from` cannot place (sub-keys: from, overrides, default, label_prefix) |
 | `status_page.links` | no | Extra quick links on the page, `[{label, url}]`; only http(s) URLs are shown. The forge's PR, issue and CI pages are added without configuration |
-| `campaign_scope.entries` | no | The campaign scope in words, shown at the top of the status page. Written only by `bun "${BLACKHOLE_PLUGIN_ROOT:-.cursor}"/scripts/campaign-record.ts scope` (the launch configuration gate and every owner scope change, `status-page.md` § What the orchestrator records). Each entry: `kind` (`in` \| `parked` \| `deferred` \| `blocked_upstream` \| `out`), `text`, `set_at` (`YYYY-MM-DD`), optional `reason`, optional `refs` (issue or PR numbers: a non-`in` entry naming one moves its card to parked, or blocked for `blocked_upstream`), optional `filter` (the gate's description of the issue filter). Independent of `scope_milestone`/`scope_labels`, which still decide what is ingested. **Resolution**: absent ⇒ the page and `--db-batch` show the issue filter (`all open issues` when none is set), nothing else changes |
-| `status_page.enabled` | no | When `true` (default), the page is regenerated (`bun run "${BLACKHOLE_PLUGIN_ROOT:-.cursor}"/scripts/campaign-status.ts --db-batch` on Claude Code, `--html` elsewhere) at campaign start, every checkpoint write and on `status`, then published to the harness's one view (Claude Code artifact, Cursor canvas `Blackhole status`, or the local file); when `false`, none of that runs and the text dashboard is unchanged |
+| `campaign_scope.entries` | no | The campaign scope in words, shown at the top of the status page. Written only by `bun "${BLACKHOLE_PLUGIN_ROOT:-.cursor}"/scripts/campaign-record.ts scope` (the launch configuration gate and every owner scope change, `status-page.md` § What the orchestrator records). Each entry: `kind` (`in` \| `parked` \| `deferred` \| `blocked_upstream` \| `out`), `text`, `set_at` (`YYYY-MM-DD`), optional `reason`, optional `refs` (issue or PR numbers: a non-`in` entry naming one moves its card to parked, or blocked for `blocked_upstream`), optional `filter` (the gate's description of the issue filter). Independent of `scope_milestone`/`scope_labels`, which still decide what is ingested. **Resolution**: absent ⇒ the page shows the issue filter (`all open issues` when none is set), nothing else changes |
+| `status_page.enabled` | no | When `true` (default), the static HTML status page is regenerated (`bun run "${BLACKHOLE_PLUGIN_ROOT:-.cursor}"/scripts/campaign-status.ts --html`, writing `.blackhole/.tmp/status.html`) at campaign start, every checkpoint write, and on `status`; when `false`, `--html` generation and `--stale-check` are skipped and the text dashboard and `--json` are unchanged |
 | `agent_wait` | no | When the loop files a P1 issue for a slower CI (`scripts/lib/agent-wait-regression.ts`, ADR-143). **Resolution**: absent block or key ⇒ the defaults below; a value that is not a positive number, or an unknown key, stops the command |
 | `agent_wait.regression_pct` | no | How far, in percent, the median CI wait of a window may rise above the window before it (default `25`) |
 | `agent_wait.window_days` | no | Length of both windows in days (default `7`) |
@@ -336,14 +336,14 @@ Two switches stay config because no single value fits every consumer: `docs_gove
 
 ## Status page coverage
 
-Every top-level block registered in the field table above names the status page dataset that
-shows it (`STATUS_DATASET_IDS`, `scripts/lib/campaign-status/data.ts`), and for the `config`,
-`run` and `budget` datasets the rows (comma-separated); or `none` with the reason the page leaves
-it out. A sub-block another panel shows (`usage_budget.coordination`) adds a row of its own. A PR that adds a block
-adds its row here, and a new panel bumps the template's `bh-template-version`
-(`status-page.md` § Refresh procedure). `bun run verify` fails (`V-CONFIG-03`,
-`scripts/checks/status-coverage.check.ts`) on a block with no row, a dataset the plugin does not
-write or no template panel draws, a row the dataset does not emit, or `none` without a reason.
+Every top-level block registered in the field table above names the static `--html` status-page
+section that shows it (`STATUS_PAGE_SECTIONS`, `scripts/checks/status-coverage.check.ts`, rendered
+by `scripts/lib/campaign-status/html.ts`), and for the `config`, `run` and `budget` sections the
+rows (comma-separated); or `none` with the reason the page leaves it out. A sub-block another
+section shows (`usage_budget.coordination`) adds a row of its own. A PR that adds a block adds its
+row here. `bun run verify` fails (`V-CONFIG-03`, `scripts/checks/status-coverage.check.ts`) on a
+block with no row, an unknown section, a section `--html` does not render, a row the section does
+not emit, or `none` without a reason.
 
 The `Launch summary` column holds the same promise for the launch gate (`launch-gate.md` § The
 summary): each top-level block names every launch summary row whose `LAUNCH_ROW_CLAIMS`
@@ -360,7 +360,7 @@ cell leaves out.
 | `decide_publish` | none | — | Whether decide-round writes are pushed; the `State:` line the command prints reports it, not the page | Other config |
 | `state_store` | none | — | Which state store `run-context.ts` routes to; its `Run context:` line and `run-context.json` report the resolved store, not the page | Other config |
 | `parallel_max` | `config` | Concurrency | | Budget |
-| `scaling` | `config` | Concurrency | The size and reason of the last wave: `run` dataset, Parallel workers | Budget |
+| `scaling` | `config` | Concurrency | The size and reason of the last wave: `run` section, Parallel workers | Budget |
 | `trusted_marker_authors` | none | — | Logins whose claim markers count; nothing the owner acts on | Other config |
 | `claim_labels` | none | — | Contract labels claimed at implementer dispatch (`scripts/claim-labels.ts`) and released on stop or when a member is split out of its group; the stop report lists them, not the page | Other config |
 | `claim_marker_lease_hours` | none | — | How long a claim marker counts; the value the host repository already applies, nothing the owner acts on here | Other config |
@@ -383,7 +383,7 @@ cell leaves out.
 | `decisions` | `run` | Decisions | | Decisions |
 | `merge_mode` | `config` | Merge mode | | Merge |
 | `merge_ready` | none | — | Read by the merge step's CI verdict only; the merge decision it feeds is already shown on the PR cards | Other config |
-| `status_page` | `streams` | — | Configures the page itself: its streams and links; `enabled: false` publishes no page | Status page |
+| `status_page` | `streams` | — | Configures the page itself: its streams and links; `enabled: false` skips static `--html` generation | Status page |
 | `campaign_scope` | `scope` | — | | Other config |
 | `wave_scheduling` | none | — | The hot-file lock (PR grouping is the Overview PR sizing row); the board shows what is in flight | Wave scheduling |
 | `pipeline` | `config` | CI mode | | Other config |

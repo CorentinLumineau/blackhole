@@ -111,11 +111,11 @@ describe('evaluateDistributionBundle', () => {
       populateGeminiDistributionTree(destRoot);
       fs.appendFileSync(
         path.join(destRoot, 'skills', 'blackhole', 'SKILL.md'),
-        '\nSee `templates/status-dashboard/index.html`.\n',
+        '\nSee `templates/companion-files/README.md`.\n',
         'utf-8',
       );
       const errors = evaluateDistributionBundle(destRoot);
-      expect(errors.some((e) => e.includes('cites bare templates/status-dashboard/index.html'))).toBe(true);
+      expect(errors.some((e) => e.includes('cites bare templates/companion-files/README.md'))).toBe(true);
     });
   });
 });

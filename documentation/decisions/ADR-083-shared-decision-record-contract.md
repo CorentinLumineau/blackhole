@@ -1,10 +1,10 @@
 ---
 type: adr
-summary: "One decision-record contract shared by mercure and blackhole: a record shape and kind enum published as a decision_record section of the doc contract each plugin already ships; blackhole projects its existing decision stores into it at read time, with no new store, for a status-page Decisions panel and board-card counts; three follow-up slices"
+summary: "One decision-record contract shared by mercure and blackhole: a record shape and kind enum published as a decision_record section of the doc contract each plugin already ships; blackhole projects its existing decision stores into it at read time, with no new store, for a status-page Decisions panel and board-card counts; three follow-up slices (D7 amended 2026-12-29: static --html uses plain #decisions anchors after hosted page retirement)"
 status: accepted
 review_trigger: "on ADR acceptance"
 created: 2026-12-08
-last_updated: 2026-12-08
+last_updated: 2026-12-29
 related:
   - documentation/decisions/ADR-012-shared-artifact-substrate.md
   - documentation/decisions/ADR-052-campaign-dashboard-state.md
@@ -328,3 +328,16 @@ security finding text out of the page instead of relying on it.
   ]
 }
 ```
+
+## Post-acceptance amendments
+
+### 2026-12-29 — Plain `#decisions` anchors in static `--html` (#4064)
+
+Following the retirement of hosted `ArtifactData` status-page publication (ADR-052 amendment
+2026-12-29, #4048 Q2, #4064), the interactive filter links in D7 (which lived only in the
+removed hosted page template) are retired. Static `--html` (`scripts/lib/campaign-status/html.ts`)
+renders the Decisions panel below the stage board (first 10 non-route rows, remainder in a native
+`<details>`, route records omitted from the default HTML view) and each board card with decision
+records carries a plain `#decisions` anchor with the count. Full filtering by `kind`, `issue`,
+`pr`, `actor`, date range, and text remains available via `scripts/decision-journal.ts` and
+`campaign-status.ts --json`.

@@ -4,10 +4,21 @@
     "kind": "run",
     "name": "campaign-status",
     "args": [
-      "--data",
-      ".blackhole/.tmp/status-data"
+      "--json"
     ],
     "exit": 0,
-    "stdout": "<repo>/.blackhole/.tmp/status-data/overview.json\n<repo>/.blackhole/.tmp/status-data/moves.json\n<repo>/.blackhole/.tmp/status-data/blockers.json\n<repo>/.blackhole/.tmp/status-data/board.json\n<repo>/.blackhole/.tmp/status-data/streams.json\n<repo>/.blackhole/.tmp/status-data/scope.json\n<repo>/.blackhole/.tmp/status-data/config.json\n<repo>/.blackhole/.tmp/status-data/decisions.json\n<repo>/.blackhole/.tmp/status-data/links.json\n<repo>/.blackhole/.tmp/status-data/budget.json\n<repo>/.blackhole/.tmp/status-data/run.json\n<repo>/.blackhole/.tmp/status-data/pending.json\n"
+    "stdout": "{\n  \"headline\": {\n    \"text\": \"0 of 5 done; 1 item waits on you, 3 in review, 1 blocked, 1 not started.\",\n    \"source\": \"generated\"\n  },\n  \"state.kind\": \"running\",\n  \"forge_checked\": true,\n  \"stage_counts\": {\n    \"done\": 0,\n    \"in_review\": 3,\n    \"blocked\": 1,\n    \"parked\": 0,\n    \"not_started\": 1,\n    \"on_you\": 1,\n    \"total\": 5\n  },\n  \"moves\": [\n    {\n      \"text\": \"Decide on #64: LGTM, CI green: held for you (security)\",\n      \"url\": \"https://gitea.e2e.invalid/acme/widgets/pulls/64\",\n      \"ref\": 64\n    }\n  ],\n  \"board\": [\n    {\n      \"stage\": \"ready\",\n      \"status\": \"LGTM, CI green: held for you (security)\",\n      \"tone\": \"warn\",\n      \"ref\": 64,\n      \"kind\": \"pr\",\n      \"issue\": 54,\n      \"pr\": 64,\n      \"title\": \"Add a health endpoint\",\n      \"url\": \"https://gitea.e2e.invalid/acme/widgets/pulls/64\",\n      \"stream\": \"All work\",\n      \"decisions\": 0\n    },\n    {\n      \"stage\": \"review\",\n      \"status\": \"waiting for review\",\n      \"tone\": \"\",\n      \"ref\": 63,\n      \"kind\": \"pr\",\n      \"issue\": null,\n      \"pr\": 63,\n      \"title\": \"Pin the runner image\",\n      \"url\": \"https://gitea.e2e.invalid/acme/widgets/pulls/63\",\n      \"stream\": \"All work\",\n      \"decisions\": 0\n    },\n    {\n      \"stage\": \"review\",\n      \"status\": \"waiting for review, CI running\",\n      \"tone\": \"\",\n      \"ref\": 62,\n      \"kind\": \"pr\",\n      \"issue\": 52,\n      \"pr\": 62,\n      \"title\": \"Handle an empty queue file\",\n      \"url\": \"https://gitea.e2e.invalid/acme/widgets/pulls/62\",\n      \"stream\": \"All work\",\n      \"decisions\": 0\n    },\n    {\n      \"stage\": \"blocked\",\n      \"status\": \"CI failing: ci\",\n      \"tone\": \"bad\",\n      \"ref\": 61,\n      \"kind\": \"pr\",\n      \"issue\": 51,\n      \"pr\": 61,\n      \"title\": \"Retry a failed sync once\",\n      \"url\": \"https://gitea.e2e.invalid/acme/widgets/pulls/61\",\n      \"stream\": \"All work\",\n      \"decisions\": 0\n    },\n    {\n      \"stage\": \"todo\",\n      \"status\": \"\",\n      \"tone\": \"\",\n      \"ref\": 53,\n      \"kind\": \"issue\",\n      \"issue\": 53,\n      \"pr\": null,\n      \"title\": \"Add a csv export\",\n      \"url\": \"https://gitea.e2e.invalid/acme/widgets/issues/53\",\n      \"stream\": \"All work\",\n      \"decisions\": 0\n    }\n  ],\n  \"blockers\": [\n    {\n      \"text\": \"#61 CI failing: ci\",\n      \"tone\": \"bad\",\n      \"source\": \"generated\"\n    }\n  ]\n}\n"
+  },
+  {
+    "step": 2,
+    "kind": "run",
+    "name": "campaign-status",
+    "args": [
+      "--html",
+      "--out",
+      ".blackhole/.tmp/status.html"
+    ],
+    "exit": 0,
+    "stdout": "<repo>/.blackhole/.tmp/status.html\n"
   }
 ]

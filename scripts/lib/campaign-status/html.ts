@@ -11,7 +11,7 @@ import { campaignName, elseClasses, inProgressItems, ownerDetail, readyToMergeDe
 import type { BlockedClass, BoardItem, DecisionRow, ReadyToMergeItem, StatusItem, StatusReport, StatusStateKind, Tone } from './types.ts';
 import { conceptHeadText, conceptRowText } from './concept-rows.ts';
 
-/** Cards shown per board column before the rest fold into "N more" — the template's `CARDS_SHOWN`. */
+/** Cards shown per board column before the rest fold into "N more". */
 const BOARD_CARDS_SHOWN = 4;
 
 const HTML_ESCAPES: Record<string, string> = { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' };
@@ -176,7 +176,7 @@ function decisionLi(d: DecisionRow): string {
 function decisionsPanel(r: StatusReport): string {
   const rows = r.decisions.filter((d) => d.kind !== ROUTE_KIND);
   const skipped = r.decisions_skipped > 0 ? `<p class="meta">${escapeHtml(r.decisions_skipped)} record${r.decisions_skipped === 1 ? '' : 's'} skipped: they failed the decision record contract.</p>` : '';
-  const note = '<p class="meta">Route records, and the kind and issue filters, are in the Data dashboard; this page shows the default view.</p>';
+  const note = '<p class="meta">Route records are omitted from this view; run campaign-status.ts --json for the full journal.</p>';
   const rest = rows.slice(DECISIONS_SHOWN);
   const body = rows.length
     ? `<ul class="lines">${rows.slice(0, DECISIONS_SHOWN).map(decisionLi).join('')}</ul>${rest.length ? `<details class="more"><summary>${escapeHtml(rest.length)} more</summary><ul class="lines">${rest.map(decisionLi).join('')}</ul></details>` : ''}`

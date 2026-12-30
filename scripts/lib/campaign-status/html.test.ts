@@ -440,7 +440,7 @@ describe('renderStatusHtml — class rows', () => {
   });
 });
 
-describe('renderStatusHtml — the Page layout sections the Data dashboard also shows', () => {
+describe('renderStatusHtml — the Page layout sections', () => {
   const issues: QueueJson['issues'] = {
     '1': { title: 'gate', status: 'blocked', phase: 'plan', notes: 'awaiting-plan-approval' },
     '2': { title: 'motion', status: 'in-flight', phase: 'review', pr: 9 },

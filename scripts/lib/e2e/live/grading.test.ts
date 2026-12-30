@@ -4,7 +4,6 @@ import * as path from 'path';
 import { spawnSync } from 'node:child_process';
 import { CHECKOUT_ROOT } from '../scenarios.ts';
 import { withTempDir } from '../../test-fixtures.ts';
-import { STATUS_DATASET_IDS } from '../../campaign-status/data.ts';
 import { originMerge } from '../../../e2e-forge.ts';
 import {
   issuesWithDuplicatePr,
@@ -135,10 +134,10 @@ describe('statusPageRenders', () => {
       return { ok, files: fs.existsSync(out) ? fs.readdirSync(out).sort() : [] };
     });
 
-  test('renders every status dataset offline from the campaign state the run left', () => {
+  test('renders static status.html offline from the campaign state the run left', () => {
     const { ok, files } = render({ '1': { status: 'merged', pr: 4 } });
     expect(ok).toBe(true);
-    expect(files).toEqual(STATUS_DATASET_IDS.map((id) => `${id}.json`).sort());
+    expect(files).toEqual(['status.html']);
   });
 
   test('fails without a queue, and when the page cannot be built from the state', () => {

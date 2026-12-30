@@ -13,7 +13,7 @@ preflight lists them).
 
 | Bootstrap | What the gate does |
 |-----------|--------------------|
-| Routine resume (the 6-step form is skipped) | The full gate below: summary, probe, one Accept / Adjust per section |
+| Routine resume (the 6-step form is skipped) | The full gate below: summary, one Accept / Adjust per section |
 | First bootstrap, post-campaign restart, explicit reconfigure, missing `merge_mode` | The form asks every section, so after its step 6 print the summary once and ask nothing more |
 
 Bootstrap order, every `run` start:
@@ -38,10 +38,10 @@ Bootstrap order, every `run` start:
    or a `queue.json` or `config.json` that could not be read (one line naming it; the record is still written); exit 2 is a usage error.
 4. The 6-step form when a `coordinator.md` trigger condition holds.
 5. Migrate the config (§ Config migration), when `.blackhole/config.json` exists.
-6. The summary and the status-page probe (§ Probe procedure). A headless `run --unattended` has its
+6. The summary (§ The summary). A headless `run --unattended` has its
    flags checked here and prints the effective config (§ Headless run).
 7. The questions (§ Questions), unless print-only (§ Print-only mode).
-8. The rest is `coordinator.md`'s, in its order: publish or refresh the status page, then
+8. The rest is `coordinator.md`'s, in its order: generate or refresh the static status page (`status-page.md`), then
    `bun run "${BLACKHOLE_PLUGIN_ROOT:-.agents/skills/blackhole}"/scripts/doctor.ts` before the spawn (a non-zero exit stops it), then spawn or resume the
    orchestrator.
 
@@ -143,37 +143,10 @@ gate adds two steps of its own:
   catchup skips rather than spends.
 - A catchup is single-account until lane claims land: `lane unset` is shown, not enforced.
 
-## Probe procedure
-
-The Status page row says whether the stored page opens from this account. A stored URL that no
-longer opens must surface before the first spawn, not on the first failed refresh.
-
-1. Skip the probe when `status_page.enabled` is `false`, when the host publishes no artifact, or
-   when `.blackhole/status-artifact.json` is absent (the row then reads `never published`).
-2. When the summary's Status page row carries `probe_needed.url`, probe that URL: an
-   `ArtifactData` `list` of `datasets` on it.
-3. Record the result into `status-artifact.json`'s `last_probe` (`{at, ok, url, reason?}`) with
-   the recorder (`scripts/status-probe.ts`):
-
-   ```bash
-   bun run "${BLACKHOLE_PLUGIN_ROOT:-.agents/skills/blackhole}"/scripts/status-probe.ts record --ok
-   bun run "${BLACKHOLE_PLUGIN_ROOT:-.agents/skills/blackhole}"/scripts/status-probe.ts record --fail --reason "<why>"
-   ```
-
-   `--url` defaults to the stored `url`. It writes atomically, keeps every other key, and leaves
-   an unchanged, still-fresh probe alone (`PROBE_FRESH_MINUTES`). Exit `2` (usage error, or a
-   missing, malformed or url-less file) leaves the file untouched.
-4. Re-run the summary so the Status page row shows the probed state.
-
-A failed probe offers, before the first spawn: reuse another artifact (pick one from `Artifact`
-`action: "list"`) or publish a new page. A page whose `template_version` is behind the template
-also offers "Refresh template". Never delete the stored page to reset it (`status-page.md`).
-
 ## Questions
 
-One Accept / Adjust question per adjustable row (Budget with no usage limit asks Set usage caps / Run with no limit instead), at most 4 per card. Scope, Merge, Budget and
-Kaizen and staging (and Pacing in a catchup) are always adjustable, and so is Status page unless the host publishes no
-page: with the contract declared a full gate is 2 cards, or 1 card when the Status page row reads `none on this host`. The `Release contract` question is added only while `release` is undeclared and the recent git history was readable, which makes 5 questions (2 cards) with no status page and 6 (2 cards) with one. Rows: 14, or 15 with the Release contract row after Kaizen and staging.
+One Accept / Adjust question per adjustable row (Budget with no usage limit asks Set usage caps / Run with no limit instead), at most 4 per card. Scope, Merge, Budget, Status page, and
+Kaizen and staging (and Pacing in a catchup) are always adjustable: with the contract declared a full gate is 2 cards (5 questions in `run`, 6 in `catchup`). The `Release contract` question is added only while `release` is undeclared and the recent git history was readable, which makes 6 questions (2 cards) in `run`. Rows: 14, or 15 with the Release contract row after Kaizen and staging.
 Print the summary (the CLI output, unedited) as chat text in the body of the answer immediately before the cards, then
 send the cards the `--json` output returns; every option carries its own description. Each question stands alone (it names
 the row and its consequence), and each question's first option carries the compact `preview` the CLI returns (that row's
@@ -188,7 +161,7 @@ row as shown. Adjust opens only that row's form steps, never the whole form:
 | Pacing (catchup) | The weekly or 5-hour target, the floor, the 5h caps or the lane, for this invocation only; `config.json` is untouched |
 | Pacing (run) | Display only: `usage_budget` absent, disabled or on, its thresholds, the pace gate's max age and where the reading came from |
 | Budget | Step 4 (`parallel_max`, then the usage caps: `enabled`, the 5-hour stop line, the weekly target; in `catchup` mode, set a per-invocation `--parallel-max <n>` cap or adjust 5h caps and pace targets); a stale or missing reading is refreshed with `usage-probe.ts`, then the summary re-runs |
-| Status page | Reuse the stored page, reuse another, publish new, or refresh template |
+| Status page | Turn the static HTML status page (`status_page.enabled`) on or off in `config.json` |
 | Kaizen and staging | Step 5 |
 | Release contract | Asked only while `release` is undeclared: Confirm writes the proposed block (current `version_bump`, the PR trailers found in the last 50 first-parent commits), Edit opens a form for the block and writes it, Keep undeclared writes nothing and asks again next launch. Both writes go through `bun run "${BLACKHOLE_PLUGIN_ROOT:-.agents/skills/blackhole}"/scripts/campaign-status.ts release-contract --answer <confirm\|edit\|keep> [--release-json <json>]`, which validates the block and keeps every other key |
 | Autonomy, Resource policy, Wave scheduling | Display only: edit the block in `config.json` to change it |
@@ -263,9 +236,7 @@ exception, the peer question:
   drain" --evidence "<the Peers row value>; join: <id, or none>"` (`none` whenever the row offers no
   Join). A Join answer when the evidence
   says `join: none` is treated as Take over. With no question channel and no `--unattended` flag, refusing
-  is enough;
-- a failed probe or an unreachable page: say so in one line and continue without the page; the
-  next interactive start offers the reuse / publish choice.
+  is enough.
 
 ## Headless run
 

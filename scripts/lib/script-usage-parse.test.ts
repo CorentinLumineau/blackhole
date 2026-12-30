@@ -100,14 +100,14 @@ describe('campaign-status usage', () => {
     const subcommands = new Set(forms.flatMap((f) => f.subcommands));
     const flags = new Set(forms.flatMap((f) => f.flags));
     for (const sub of ['config-summary', 'target', 'usage-caps', 'release-contract']) expect(subcommands.has(sub)).toBe(true);
-    for (const flag of ['--summary', '--stale-check', '--record-refresh', '--json', '--html', '--data', '--db-batch']) {
+    for (const flag of ['--summary', '--stale-check', '--record-refresh', '--json', '--html']) {
       expect(flags.has(flag)).toBe(true);
     }
   });
 
   test('each flag mode is its own form that requires that flag', () => {
     const required = new Set(forms.flatMap((f) => f.requiredFlags));
-    for (const flag of ['--summary', '--stale-check', '--record-refresh', '--html', '--data', '--db-batch']) {
+    for (const flag of ['--summary', '--stale-check', '--record-refresh', '--html']) {
       expect(required.has(flag)).toBe(true);
     }
   });

@@ -9,9 +9,9 @@ import {
 import { CLAUDE_PLUGIN_ROOT_TOKEN } from './paths.ts';
 
 describe('rewriteBundledTemplatePaths', () => {
-  test('rewrites bare companion-files and status-dashboard paths and leaves templates/hooks/ untouched', () => {
+  test('rewrites bare companion-files paths and leaves templates/hooks/ untouched', () => {
     const input = [
-      'Read `templates/companion-files/{name}.template` and `templates/status-dashboard/index.html`.',
+      'Read `templates/companion-files/{name}.template`.',
       'Dir: `templates/companion-files/`.',
       'Link: [templates/companion-files/README.md](../../templates/companion-files/README.md).',
       'Unbundled: `templates/hooks/subagent-stop-validate.json`.',
@@ -19,7 +19,6 @@ describe('rewriteBundledTemplatePaths', () => {
 
     const out = rewriteBundledTemplatePaths(input, CLAUDE_PLUGIN_ROOT_TOKEN);
     expect(out).toContain('`${CLAUDE_PLUGIN_ROOT}/templates/companion-files/{name}.template`');
-    expect(out).toContain('`${CLAUDE_PLUGIN_ROOT}/templates/status-dashboard/index.html`');
     expect(out).toContain('`${CLAUDE_PLUGIN_ROOT}/templates/companion-files/`');
     expect(out).toContain('[${CLAUDE_PLUGIN_ROOT}/templates/companion-files/README.md](../../templates/companion-files/README.md)');
     expect(out).toContain('`templates/hooks/subagent-stop-validate.json`');
@@ -28,7 +27,7 @@ describe('rewriteBundledTemplatePaths', () => {
 
   test('is idempotent and does not double-prefix already-prefixed paths', () => {
     const once = rewriteBundledTemplatePaths(
-      'See `templates/companion-files/README.md` and `${CLAUDE_PLUGIN_ROOT}/templates/status-dashboard/index.html`.',
+      'See `templates/companion-files/README.md` and `${CLAUDE_PLUGIN_ROOT}/templates/companion-files/journeys.md.template`.',
       CLAUDE_PLUGIN_ROOT_TOKEN,
     );
     expect(rewriteBundledTemplatePaths(once, CLAUDE_PLUGIN_ROOT_TOKEN)).toBe(once);
@@ -41,12 +40,11 @@ describe('unrewrittenTemplatePathErrors', () => {
       const file = path.join(dir, 'doc.md');
       fs.writeFileSync(
         file,
-        'Use `templates/companion-files/ARCHITECTURE.md.template`, `templates/status-dashboard/index.html`, and `templates/hooks/README.md`.\n',
+        'Use `templates/companion-files/ARCHITECTURE.md.template` and `templates/hooks/README.md`.\n',
         'utf-8',
       );
       expect(unrewrittenTemplatePathErrors(dir)).toEqual([
         'Claude bundle: doc.md:1 cites bare templates/companion-files/ARCHITECTURE.md.template',
-        'Claude bundle: doc.md:1 cites bare templates/status-dashboard/index.html',
       ]);
 
       const rewritten = rewriteBundledTemplatePaths(fs.readFileSync(file, 'utf-8'), CLAUDE_PLUGIN_ROOT_TOKEN);
@@ -64,12 +62,12 @@ describe('unrewrittenTemplatePathErrors', () => {
       );
       fs.writeFileSync(
         path.join(dir, 'coordinator.yaml'),
-        'instructions: |\n  Read `templates/status-dashboard/index.html`.\n',
+        'instructions: |\n  Read `templates/companion-files/README.md`.\n',
         'utf-8',
       );
       const errors = unrewrittenTemplatePathErrors(dir, 'Test bundle');
       expect(errors).toEqual([
-        'Test bundle: coordinator.yaml:2 cites bare templates/status-dashboard/index.html',
+        'Test bundle: coordinator.yaml:2 cites bare templates/companion-files/README.md',
         'Test bundle: doc-governance.mdc:1 cites bare templates/companion-files/journeys.md.template',
       ]);
     });
@@ -80,16 +78,16 @@ describe('unrewrittenTemplatePathErrors', () => {
       for (const name of ['z.yaml', 'a.mdc', 'm.md', 'b.yaml', 'c.mdc']) {
         fs.writeFileSync(
           path.join(dir, name),
-          'Read `templates/status-dashboard/index.html`.\n',
+          'Read `templates/companion-files/README.md`.\n',
           'utf-8',
         );
       }
       expect(unrewrittenTemplatePathErrors(dir, 'Test bundle')).toEqual([
-        'Test bundle: a.mdc:1 cites bare templates/status-dashboard/index.html',
-        'Test bundle: b.yaml:1 cites bare templates/status-dashboard/index.html',
-        'Test bundle: c.mdc:1 cites bare templates/status-dashboard/index.html',
-        'Test bundle: m.md:1 cites bare templates/status-dashboard/index.html',
-        'Test bundle: z.yaml:1 cites bare templates/status-dashboard/index.html',
+        'Test bundle: a.mdc:1 cites bare templates/companion-files/README.md',
+        'Test bundle: b.yaml:1 cites bare templates/companion-files/README.md',
+        'Test bundle: c.mdc:1 cites bare templates/companion-files/README.md',
+        'Test bundle: m.md:1 cites bare templates/companion-files/README.md',
+        'Test bundle: z.yaml:1 cites bare templates/companion-files/README.md',
       ]);
     });
   });
