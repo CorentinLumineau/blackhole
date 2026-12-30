@@ -33,7 +33,7 @@ export const unrewrittenInvocationErrorsForDir = (
   return errors;
 };
 
-/** Checks that every required runtime script (and every `import.meta`-relative asset its closure reads) ships in `destRoot`. */
+/** Checks that every required runtime script, its transitive relative-import closure, and every `import.meta`-relative asset that closure reads ship in `destRoot`. */
 export const missingScriptErrors = (
   destRoot: string,
   label: string,
@@ -43,13 +43,13 @@ export const missingScriptErrors = (
   const required = [
     ...new Set([...listRuntimeScriptEntrypoints(path.join(repoRoot, 'src')), ...extraEntrypoints]),
   ];
-  const missing = required
-    .filter((rel) => !fs.existsSync(path.join(destRoot, rel)))
-    .map((rel) => `${label}: missing runtime script ${rel}`);
   const shipped = runtimeScriptClosure(
     required.filter((rel) => fs.existsSync(path.join(repoRoot, rel))),
     repoRoot,
   );
+  const missing = [...new Set([...required, ...shipped])]
+    .filter((rel) => !fs.existsSync(path.join(destRoot, rel)))
+    .map((rel) => `${label}: missing runtime script ${rel}`);
   return [
     ...missing,
     ...importMetaReadErrors(destRoot, label, repoRoot, shipped.filter((rel) => rel.endsWith('.ts'))),

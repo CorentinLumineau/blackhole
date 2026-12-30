@@ -41,6 +41,64 @@ describe('missingScriptErrors', () => {
       expect(missingScriptErrors(dest, 'Test', repo, ['scripts/extra.ts'])).toEqual([]);
     });
   });
+
+  test('reports missing transitive runtime script dependencies and clears once copied (#4103)', () => {
+    withTempDir('pr-checks-transitive', (tmp) => {
+      const repo = path.join(tmp, 'repo');
+      const dest = path.join(tmp, 'dest');
+      for (const [rel, body] of [
+        ['src/doc.md', 'Run `bun run scripts/a.ts`.\n'],
+        ['scripts/a.ts', "import { helper } from './lib/helper.ts';\nexport const run = () => helper();\n"],
+        ['scripts/lib/helper.ts', "import { leaf } from './nested/leaf.ts';\nexport const helper = () => leaf();\n"],
+        ['scripts/lib/nested/leaf.ts', 'export const leaf = () => 1;\n'],
+      ]) {
+        fs.mkdirSync(path.dirname(path.join(repo, rel)), { recursive: true });
+        fs.writeFileSync(path.join(repo, rel), body);
+      }
+      fs.mkdirSync(path.join(dest, 'scripts'), { recursive: true });
+      fs.copyFileSync(path.join(repo, 'scripts/a.ts'), path.join(dest, 'scripts/a.ts'));
+
+      const missingBoth = missingScriptErrors(dest, 'Test', repo);
+      expect(missingBoth).toEqual([
+        'Test: missing runtime script scripts/lib/helper.ts',
+        'Test: missing runtime script scripts/lib/nested/leaf.ts',
+      ]);
+
+      fs.mkdirSync(path.join(dest, 'scripts/lib'), { recursive: true });
+      fs.copyFileSync(path.join(repo, 'scripts/lib/helper.ts'), path.join(dest, 'scripts/lib/helper.ts'));
+      expect(missingScriptErrors(dest, 'Test', repo)).toEqual([
+        'Test: missing runtime script scripts/lib/nested/leaf.ts',
+      ]);
+
+      fs.mkdirSync(path.join(dest, 'scripts/lib/nested'), { recursive: true });
+      fs.copyFileSync(path.join(repo, 'scripts/lib/nested/leaf.ts'), path.join(dest, 'scripts/lib/nested/leaf.ts'));
+      expect(missingScriptErrors(dest, 'Test', repo)).toEqual([]);
+    });
+  });
+
+  test('deduplicates missing entrypoints that also appear in runtimeScriptClosure (#4103)', () => {
+    withTempDir('pr-checks-dedupe', (tmp) => {
+      const repo = path.join(tmp, 'repo');
+      const dest = path.join(tmp, 'dest');
+      for (const [rel, body] of [
+        ['src/doc.md', 'Run `bun run scripts/a.ts` and `bun run scripts/ghost.ts`.\n'],
+        ['scripts/a.ts', "import { helper } from './lib/helper.ts';\nexport const run = () => helper();\n"],
+        ['scripts/lib/helper.ts', 'export const helper = () => 1;\n'],
+      ]) {
+        fs.mkdirSync(path.dirname(path.join(repo, rel)), { recursive: true });
+        fs.writeFileSync(path.join(repo, rel), body);
+      }
+      fs.mkdirSync(dest, { recursive: true });
+
+      const errors = missingScriptErrors(dest, 'Test', repo);
+      expect(errors).toEqual([
+        'Test: missing runtime script scripts/a.ts',
+        'Test: missing runtime script scripts/ghost.ts',
+        'Test: missing runtime script scripts/lib/helper.ts',
+      ]);
+      expect(errors.filter((e) => e === 'Test: missing runtime script scripts/a.ts')).toHaveLength(1);
+    });
+  });
 });
 
 describe('forbiddenCitationErrors', () => {
