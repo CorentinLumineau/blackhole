@@ -100,6 +100,7 @@ while [ "$#" -gt 0 ]; do
     *) endpoint="$1"; shift ;;
   esac
 done
+[ -n "\${FAKE_GH_LOG:-}" ] && printf '%s\\n' "$endpoint" >>"$FAKE_GH_LOG"
 
 apply_jq() {
   local payload="$1"
@@ -587,6 +588,43 @@ describe.skipIf(IS_WINDOWS)('green-tree-pr-check.sh', () => {
     expect(r.code).toBe(0);
     expect(r.stdout).toBe('hit=false');
     expect(r.githubOutput).toBe('hit=false');
+  });
+
+  test('CRLF jq output on empty suite_ids logs no-workflow-run and skips check-runs lookup', () => {
+    const realJq = Bun.which('jq');
+    expect(realJq).toBeTruthy();
+    const crlfBin = path.join(dir, 'crlf-bin');
+    fs.mkdirSync(crlfBin);
+    // Simulate Windows jq.exe emitting CRLF line endings.
+    fs.writeFileSync(
+      path.join(crlfBin, 'jq'),
+      `#!/usr/bin/env bash
+set -euo pipefail
+"${realJq}" "$@" | awk '{ printf "%s\\r\\n", $0 }'
+`,
+      { mode: 0o755 },
+    );
+    const ghLog = path.join(dir, 'gh.log');
+    const r = runCheck(
+      {
+        pulls: [makePr()],
+        commits: { [PR_HEAD_SHA]: { tree: { sha: HEAD_TREE } } },
+        workflowRunPages: prWorkflowRuns([
+          makeWorkflowRun({ id: 5001, path: '.github/workflows/pr-lint.yml', check_suite_id: OTHER_SUITE }),
+        ]),
+        checkRunPages: prCheckRuns([makeRun()]),
+      },
+      {
+        PATH: `${path.join(dir, 'bin')}:${crlfBin}:${process.env.PATH ?? ''}`,
+        FAKE_GH_LOG: ghLog,
+      },
+    );
+    expect(r.code).toBe(0);
+    expect(r.stdout).toBe('hit=false');
+    expect(r.githubOutput).toBe('hit=false');
+    expect(r.stderr).toContain(`green-tree: no '${VERIFY_PATH}' workflow run for PR #2373 (${PR_HEAD_SHA})`);
+    const endpoints = fs.readFileSync(ghLog, 'utf-8').trim().split('\n');
+    expect(endpoints.some((e) => e.includes('/check-runs'))).toBe(false);
   });
 });
 

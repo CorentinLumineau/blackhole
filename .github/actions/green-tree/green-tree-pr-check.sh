@@ -106,6 +106,7 @@ while IFS=$'\t' read -r pr_number pr_head_sha; do
     printf 'green-tree: malformed workflow runs response for PR #%s (%s)\n' "$pr_number" "$pr_head_sha" >&2
     continue
   fi
+  suite_ids=${suite_ids//$'\r'/}
 
   if [ -z "$suite_ids" ] || [ "$suite_ids" = "[]" ]; then
     printf "green-tree: no '%s' workflow run for PR #%s (%s)\n" "$workflow_path" "$pr_number" "$pr_head_sha" >&2
