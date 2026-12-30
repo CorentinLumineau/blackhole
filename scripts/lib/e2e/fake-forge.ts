@@ -1,4 +1,4 @@
-import { JQ_FLAGS, JQ_PATH, REPO_FLAGS, applyJq, flagValue, forgeCallKind, helpText, parseArgv, unscripted } from './fake-forge-argv.ts';
+import { JQ_FLAGS, JQ_PATH, PORCELAIN_FORMS, REPO_FLAGS, applyJq, flagValue, forgeCallKind, helpText, parseArgv, unscripted } from './fake-forge-argv.ts';
 import { porcelain, resolveBranchPr } from './fake-forge-porcelain.ts';
 import { PULL_ROUTES } from './fake-forge-pull-routes.ts';
 import { CORE_ROUTES, dispatchApiRoute } from './fake-forge-routes.ts';
@@ -45,8 +45,39 @@ export {
 
 const ALL_ROUTES = [...CORE_ROUTES, ...PULL_ROUTES];
 
+/** Strips at most one `-R`/`--repo <repo>` in flag position, skipping values of other valued porcelain flags and
+ *  stopping at `--`; returns null (unscripted) when the form is unknown or `-R`/`--repo` is dangling, repeated, or
+ *  targets a repository other than `expectedRepo`. */
+const stripRepoFlag = (argv: string[], expectedRepo: string): string[] | null => {
+  const form = PORCELAIN_FORMS[`${argv[0]} ${argv[1]}`];
+  if (!form) return null;
+  const out = argv.slice(0, 2);
+  let seenRepo = false;
+  for (let i = 2; i < argv.length; i++) {
+    const arg = argv[i];
+    if (arg === '--') {
+      out.push(...argv.slice(i));
+      break;
+    }
+    if (form.valued.has(arg)) {
+      out.push(arg);
+      if (i + 1 < argv.length) out.push(argv[++i]);
+      continue;
+    }
+    if (REPO_FLAGS.has(arg)) {
+      if (seenRepo || i + 1 >= argv.length || argv[++i] !== expectedRepo) return null;
+      seenRepo = true;
+      continue;
+    }
+    out.push(arg);
+  }
+  return out;
+};
+
 const handlePorcelain = (state: ForgeState, argv: string[], ctx: ForgeContext): HandleResult => {
-  const args = resolveBranchPr(state, argv.filter((a, i, all) => !REPO_FLAGS.has(a) && !REPO_FLAGS.has(all[i - 1])), ctx);
+  const stripped = stripRepoFlag(argv, state.repo);
+  if (!stripped) return unscripted(state, argv);
+  const args = resolveBranchPr(state, stripped, ctx);
   if (!Array.isArray(args)) return args;
   const mapped = porcelain(state, args, ctx);
   if (!mapped) return unscripted(state, argv);

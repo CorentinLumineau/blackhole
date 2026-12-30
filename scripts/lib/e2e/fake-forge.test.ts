@@ -345,6 +345,48 @@ describe('handle: gh porcelain routed to the REST handlers', () => {
     expect(result.write).toMatchObject({ op: 'pr-create', head: 'feat' });
   });
 
+  test('-R and --repo as values of another valued flag are preserved without corrupting subsequent flags', () => {
+    const createDashR = handle(seeded(1), ['pr', 'create', '--title', '-R', '--body', 'Closes #1', '--head', 'feat']);
+    expect(createDashR.status).toBe(0);
+    expect(createDashR.write).toMatchObject({ op: 'pr-create', title: '-R', body: 'Closes #1', head: 'feat' });
+
+    const createWithRepo = handle(seeded(1), ['pr', 'create', '--title', '--repo', '-b', '-R', '--head', 'feat', '-R', 'acme/widgets']);
+    expect(createWithRepo.status).toBe(0);
+    expect(createWithRepo.write).toMatchObject({ op: 'pr-create', title: '--repo', body: '-R', head: 'feat' });
+
+    const edited = handle(createDashR.state, ['pr', 'edit', '3', '--body', '--repo', '-t', '-R', '--repo', 'acme/widgets']);
+    expect(edited.status).toBe(0);
+    expect(edited.state.prs[0]).toMatchObject({ title: '-R', body: '--repo' });
+
+    const branchView = handle(createDashR.state, ['pr', 'view', '-R', 'acme/widgets', '--json', 'url'], '', { branch: 'feat' });
+    expect(branchView.status).toBe(0);
+    expect(JSON.parse(branchView.stdout)).toEqual({ url: 'https://github.com/acme/widgets/pull/3' });
+  });
+
+  test('-R/--repo targeting another repo, dangling, repeated, or unscripted spelling fails closed with UNSCRIPTED_STATUS', () => {
+    const withPr = handle(seeded(1), ['pr', 'create', '--title', 'T', '--body', 'Closes #1', '--head', 'feat']).state;
+    const cases: Array<[string[], ForgeContext?]> = [
+      [['issue', 'view', '1', '-R', 'other/repo']],
+      [['issue', 'view', '1', '--repo', 'other/repo']],
+      [['issue', 'view', '1', '-R', '']],
+      [['pr', 'create', '--title', 'T', '--body', 'Closes #1', '--head', 'feat', '-R', 'other/repo']],
+      [['pr', 'view', '-R', 'other/repo', '--json', 'url'], { branch: 'feat' }],
+      [['issue', 'view', '1', '-R']],
+      [['issue', 'view', '1', '--repo']],
+      [['pr', 'view', '-R'], { branch: 'feat' }],
+      [['issue', 'view', '1', '-R', 'acme/widgets', '-R', 'acme/widgets']],
+      [['issue', 'view', '1', '-R', 'acme/widgets', '--repo', 'acme/widgets']],
+      [['issue', 'view', '1', '--repo', 'acme/widgets', '--repo', 'other/repo']],
+      [['issue', 'view', '1', '--', '-R', 'acme/widgets']],
+      [['issue', 'view', '1', '--repo=acme/widgets']],
+      [['-R', 'acme/widgets', 'issue', 'view', '1']],
+    ];
+    for (const [argv, ctx] of cases) {
+      const result = handle(withPr, argv, '', ctx);
+      expect(result).toMatchObject({ status: UNSCRIPTED_STATUS, state: withPr, write: { op: 'unscripted', argv } });
+    }
+  });
+
   test('issueComments reads the seeded comments of an issue through the shim, mapped by the real adapter', async () => {
     await withShim(
       { ...seeded(2), comments: { '1': [{ id: 7, body: 'Owner decision PD-1: A', created_at: '2026-01-02T00:00:00Z', author_association: 'OWNER' }] } },
