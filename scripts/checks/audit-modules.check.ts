@@ -7,7 +7,7 @@ import { PLANNER_TRACK_MODULE_COUNT, REVIEWER_AUDIT_MODULE_COUNT, REVIEWER_ONDEM
 import { markdownHeadings } from '../lib/markdown-headings.ts';
 import { findOnDemandStubDrift, findPlannerTrackDrift, findStalePlannerSectionCitations, stubBody, stubMatchesSection, type StubModule } from '../lib/on-demand-stubs.ts';
 import { AUDIT_MODULE_TRIGGERS, AUDIT_TRIGGER_GLOBS } from '../lib/audit-module-triggers.ts';
-import { unquote } from '../lib/doc-status-vocabulary.ts';
+import { parseYamlScalar } from '../lib/doc-status-vocabulary.ts';
 
 // ADR-034 — audit-modules.check.ts: V-AUDIT-01 keeps the reviewer's audit-module registry and
 // the `blackhole-vcodes.md` table honest about each other, now that `src/agents/reviewer.md` is
@@ -131,7 +131,7 @@ export const loadAuditModules = (absDir: string): AuditModule[] =>
             track: fields['track'],
             body,
             // `""` and a lone comment are empty YAML values, so neither counts as a stated reason.
-            noVcodesReason: unquote((fields['no_vcodes_reason'] ?? '').replace(/(?:^|\s)#.*$/, '').trim()).trim(),
+            noVcodesReason: parseYamlScalar(fields['no_vcodes_reason'] ?? ''),
           };
         })
     : [];

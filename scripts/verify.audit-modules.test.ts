@@ -439,6 +439,42 @@ describe('findUncodedSeverityFindings (leg F)', () => {
     (line) => expect(findingsForReason(line)).toEqual([]),
   );
 
+  test('loadAuditModules preserves # inside quoted no_vcodes_reason values and strips only unquoted trailing comments (#4127)', () => {
+    const loadReason = (reasonLine: string): string | undefined => {
+      const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'audit-modules-'));
+      try {
+        fs.writeFileSync(path.join(dir, '08-docs.md'), `---\nsection: Docs\nvcodes: []\n${reasonLine}\n---\nMismatch — severity \`BLOCK\`.\n`);
+        return loadAuditModules(dir)[0]?.noVcodesReason;
+      } finally {
+        fs.rmSync(dir, { recursive: true, force: true });
+      }
+    };
+    expect(loadReason('no_vcodes_reason: "delegates to issue #1387"')).toBe('delegates to issue #1387');
+    expect(loadReason('no_vcodes_reason: "delegates to issue #1387" # trailing comment')).toBe('delegates to issue #1387');
+    expect(loadReason("no_vcodes_reason: 'delegates to issue #1387' # trailing comment")).toBe('delegates to issue #1387');
+    expect(loadReason('no_vcodes_reason: " #only"')).toBe('#only');
+    expect(loadReason('no_vcodes_reason: "escaped \\"quote\\" #1387" # note')).toBe('escaped "quote" #1387');
+    expect(loadReason("no_vcodes_reason: 'it''s #1387' # note")).toBe("it's #1387");
+    expect(loadReason('no_vcodes_reason: "   " # trailing')).toBe('');
+    expect(findingsForReason('no_vcodes_reason: "   " # trailing')).toHaveLength(1);
+    for (const malformed of [
+      'no_vcodes_reason: "',
+      'no_vcodes_reason: \'',
+      'no_vcodes_reason: "   # todo',
+      "no_vcodes_reason: ' # todo",
+      'no_vcodes_reason: ""#todo',
+      "no_vcodes_reason: ''#todo",
+      'no_vcodes_reason: "" junk',
+      'no_vcodes_reason: "abc\\"',
+      'no_vcodes_reason: "\\t"',
+      'no_vcodes_reason: "\\n"',
+    ]) {
+      expect(loadReason(malformed)).toBe('');
+      expect(findingsForReason(malformed)).toHaveLength(1);
+    }
+    expect(loadReason('no_vcodes_reason: "line1\\nline2"')).toBe('line1\nline2');
+  });
+
   test('red — declaring both vcodes and a stale no_vcodes_reason fails', () => {
     const errors = findUncodedSeverityFindings([
       { file: '08-docs.md', vcodes: ['V-DOC-08'], body: 'Missing table — `V-DOC-08`, severity `BLOCK`.', noVcodesReason: 'old reason' },
