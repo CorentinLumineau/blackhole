@@ -1047,6 +1047,7 @@
 | reviews/review-kaizen-haspostacceptanceamendmentcitingissue-uses-substring-includes-allowing-71.md | Review artifact for issue #3849 (LGTM) | review | current | on file change |
 | reviews/review-kaizen-holdgate-ignores-unmet-depends-on-on-folded-issues.md | Review artifact for issue #3982 (LGTM) | review | current | on file change |
 | reviews/review-kaizen-holdgate-silently-drops-non-merge-hold-owner-holds-on-folded-issues-with.md | Review artifact for issue #4020 (LGTM) | review | current | on file change |
+| reviews/review-kaizen-initiative-claim-lsremoteheads-runs-git-in-process-cwd-instead-of-target.md | Review artifact for issue #4092 (LGTM) | review | current | on file change |
 | reviews/review-kaizen-install-hook-sh-crashes-with-not-a-directory-in-any-linked-git-worktree.md | Review artifact for issue #3894 (LGTM) | review | current | on file change |
 | reviews/review-kaizen-launch-summary-says-a-pinned-floor-waits-for-the-line-to-rise-while-its-v.md | Review artifact for issue #3908 (LGTM) | review | current | on file change |
 | reviews/review-kaizen-lifecycle-check-ts-hand-writes-an-eighth-source-file-not-a-test-filter.md | Review artifact for issue #3969 (LGTM) | review | current | on file change |
