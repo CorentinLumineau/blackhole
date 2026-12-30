@@ -197,6 +197,8 @@ export function addPendingDecision(
 ): { file: PendingFile; decision: PendingDecision } {
   const twin = file.decisions.find((d) => d.question === next.question);
   if (twin) {
+    const nextWhy = pendingDecisionError({ id: twin.id, ...next });
+    if (nextWhy) throw new Error(`The decision ${nextWhy}.`);
     if (!sameOptions(twin.options, next.options)) {
       throw new Error(
         `${twin.id} already parks "${twin.question}" with options ${twin.options.map((o) => o.label).join(', ')}; ` +
@@ -205,12 +207,14 @@ export function addPendingDecision(
     }
     const hashes = { ...twin.body_hashes, ...next.body_hashes };
     const evidence = next.evidence?.trim() ? next.evidence : undefined;
-    const merged = {
+    const merged: PendingDecision = {
       ...twin,
       blocks: [...new Set([...twin.blocks, ...next.blocks])],
       ...(Object.keys(hashes).length ? { body_hashes: hashes } : {}),
       ...(evidence !== undefined ? { evidence } : {}),
     };
+    const mergedWhy = pendingDecisionError(merged);
+    if (mergedWhy) throw new Error(`The decision ${mergedWhy}.`);
     return { file: { ...file, decisions: file.decisions.map((d) => (d === twin ? merged : d)) }, decision: merged };
   }
   const decision: PendingDecision = { id: `PD-${file.next_id}`, ...next };
