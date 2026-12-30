@@ -1375,3 +1375,100 @@ describe('wave-plan and an approved design', () => {
     expect(design(governance, staged)).toMatchObject({ step: 'design' });
   });
 });
+
+describe('wave-plan malformed CLI flags (#4118)', () => {
+  const runIn = (cwd: string, ...args: string[]) => {
+    const r = Bun.spawnSync(['bun', SCRIPT, ...args], { cwd, stderr: 'pipe', stdout: 'pipe' });
+    return { code: r.exitCode, out: r.stdout.toString().trim(), err: r.stderr.toString() };
+  };
+
+  test('rejects valueless, empty, and whitespace --parallel-max in plan and check with exit 2', () => {
+    const dir = campaign(light);
+    for (const args of [
+      ['plan', '--parallel-max', '--campaign-dir', dir],
+      ['plan', '--campaign-dir', dir, '--parallel-max'],
+      ['plan', '--campaign-dir', dir, '--parallel-max', ''],
+      ['plan', '--campaign-dir', dir, '--parallel-max', '   '],
+      ['check', '--parallel-max', '--campaign-dir', dir, '--proposal', JSON.stringify({ units: [] }), ...GATES],
+      ['check', '--campaign-dir', dir, '--proposal', JSON.stringify({ units: [] }), ...GATES, '--parallel-max'],
+    ]) {
+      const r = run(...args);
+      expect(r.code).toBe(2);
+      expect(r.out).toBe('');
+      expect(r.err).toContain('--parallel-max');
+      expect(r.err).toContain('Usage:');
+    }
+  });
+
+  test('rejects valued --write and --record-milestones with exit 2 without mutating files', () => {
+    const milestoneQueue = {
+      issues: {
+        '1': { status: 'ready', pareto: p(8, 5) },
+        '2': { status: 'ready', pareto: p(8, 5) },
+        '3': { status: 'merged', initiative: 'a', milestone_id: 'M1' },
+      },
+      initiatives: { a: { topic: 't', status: 'active', milestones: [{ id: 'M1', issues: [1, 2, 3], status: 'pending' }] } },
+    };
+    const dir = campaign(milestoneQueue);
+    const queueBefore = fs.readFileSync(path.join(dir, 'queue.json'), 'utf-8');
+
+    for (const args of [
+      ['plan', '--write', 'false', '--campaign-dir', dir],
+      ['plan', '--write', 'false', '--write', '--campaign-dir', dir],
+    ]) {
+      const r = run(...args);
+      expect(r.code).toBe(2);
+      expect(r.out).toBe('');
+      expect(r.err).toContain('--write takes no value');
+      expect(fs.existsSync(path.join(dir, 'wave-plan.json'))).toBe(false);
+    }
+
+    for (const args of [
+      ['plan', '--record-milestones', 'false', '--campaign-dir', dir, ...GATES],
+      ['plan', '--record-milestones', 'false', '--record-milestones', '--campaign-dir', dir, ...GATES],
+    ]) {
+      const r = run(...args);
+      expect(r.code).toBe(2);
+      expect(r.out).toBe('');
+      expect(r.err).toContain('--record-milestones takes no value');
+      expect(fs.readFileSync(path.join(dir, 'queue.json'), 'utf-8')).toBe(queueBefore);
+    }
+  });
+
+  test('rejects valueless or empty --campaign-dir in plan, check, and check-batch instead of falling back to .blackhole', () => {
+    const workspace = fs.mkdtempSync(path.join(os.tmpdir(), 'wave-plan-cwd-'));
+    dirs.push(workspace);
+    const fallbackDir = path.join(workspace, '.blackhole');
+    fs.mkdirSync(fallbackDir);
+    fs.writeFileSync(path.join(fallbackDir, 'queue.json'), JSON.stringify(light));
+    fs.writeFileSync(path.join(fallbackDir, 'config.json'), JSON.stringify({ repo: 'o/a', docs_governance: { enabled: false }, parallel_max: 4 }));
+    const validDir = campaign(light);
+    const emptyProposal = JSON.stringify({ units: [] });
+
+    for (const args of [
+      ['plan', '--campaign-dir', '--write'],
+      ['plan', '--campaign-dir'],
+      ['plan', '--campaign-dir', ''],
+      ['plan', '--campaign-dir', '   '],
+      ['plan', '--campaign-dir', validDir, '--campaign-dir'],
+      ['plan', '--campaign-dir', '--campaign-dir', validDir],
+      ['check', '--campaign-dir', '--proposal', emptyProposal, ...GATES],
+      ['check', '--proposal', emptyProposal, ...GATES, '--campaign-dir'],
+      ['check', '--campaign-dir', '', '--proposal', emptyProposal, ...GATES],
+      ['check', '--campaign-dir', validDir, '--campaign-dir', '--proposal', emptyProposal, ...GATES],
+      ['check-batch', '1', '--campaign-dir'],
+      ['check-batch', '1', '--campaign-dir', '--light-only'],
+      ['check-batch', '1', '--campaign-dir', ''],
+      ['check-batch', '1', '--campaign-dir', validDir, '--campaign-dir'],
+    ]) {
+      const r = runIn(workspace, ...args);
+      expect(r.code).toBe(2);
+      expect(r.out).toBe('');
+      expect(r.err).toContain('--campaign-dir');
+      expect(r.err).toContain('Usage:');
+    }
+
+    expect(fs.existsSync(path.join(fallbackDir, 'wave-plan.json'))).toBe(false);
+    expect(fs.existsSync(path.join(fallbackDir, 'wave-receipt.json'))).toBe(false);
+  });
+});

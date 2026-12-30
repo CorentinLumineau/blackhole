@@ -1,6 +1,6 @@
 import * as fs from 'fs';
 import * as path from 'path';
-import { flagValues, parseFlags, unknownFlagKeys } from './lib/argv-flags.ts';
+import { booleanFlag, flagValues, parseFlags, unknownFlagKeys, validateFlagShape } from './lib/argv-flags.ts';
 import { ownerHoldLabelsOf } from './lib/campaign-status/blocked-classes.ts';
 import { DONE_STATUSES } from './lib/campaign-status/queue.ts';
 import type { QueueIssue, QueueJson } from './lib/campaign-status/types.ts';
@@ -47,6 +47,8 @@ const fail = (code: number, message: string): never => {
   console.error(message);
   return process.exit(code);
 };
+
+const usageFail = (message: string): never => fail(2, `${message}\n${USAGE}`);
 
 const jsonFlag = (value: string | true | undefined, name: string, readFailCode: number): unknown => {
   if (value === undefined) return null;
@@ -126,16 +128,29 @@ function issuesOf(queue: QueueJson, config: Config): Record<string, QueueIssue> 
   }
 }
 
+const PLAN_VALUE_FLAGS = ['campaign-dir', 'lane', 'pace', 'usage', 'resource', 'gh-budget', 'parallel-max'] as const;
+const PLAN_BOOLEAN_FLAGS = ['write', 'catchup', 'record-milestones'] as const;
+const PLAN_FLAGS = [...PLAN_VALUE_FLAGS, ...PLAN_BOOLEAN_FLAGS];
+const CHECK_VALUE_FLAGS = [...PLAN_VALUE_FLAGS, 'proposal'] as const;
+const CHECK_BOOLEAN_FLAGS = ['catchup', 'no-pace-log'] as const;
+const CHECK_BATCH_VALUE_FLAGS = ['campaign-dir', 'lane'] as const;
+const CHECK_BATCH_BOOLEAN_FLAGS = ['light-only'] as const;
+
 function checkBatchMain(argv: string[]): void {
-  const lightOnly = argv.includes('--light-only');
-  const rest = argv.filter((a) => a !== '--light-only');
-  const flags = parseFlags(rest);
-  const unknown = unknownFlagKeys(flags, ['campaign-dir', 'lane']);
-  const list = rest[1] ?? '';
+  const list = argv[1] ?? '';
+  const flagArgs = argv.slice(2);
+  const flags = parseFlags(flagArgs);
+  const unknown = unknownFlagKeys(flags, [...CHECK_BATCH_VALUE_FLAGS, ...CHECK_BATCH_BOOLEAN_FLAGS]);
   const proposed = list.split(',').filter(Boolean).map(Number);
   if (unknown.length || list.startsWith('--') || !proposed.length || proposed.some((n) => !Number.isInteger(n) || n < 1)) {
     fail(2, `${unknown.length ? `Unknown flag(s): ${unknown.join(', ')}` : `Invalid batch: ${list}`}\n${USAGE}`);
   }
+  const shapeError = validateFlagShape(flagArgs, {
+    valueFlags: CHECK_BATCH_VALUE_FLAGS,
+    booleanFlags: CHECK_BATCH_BOOLEAN_FLAGS,
+  });
+  if (shapeError) usageFail(shapeError);
+  const lightOnly = booleanFlag(flags, 'light-only', usageFail);
   const dir = path.resolve(process.cwd(), typeof flags['campaign-dir'] === 'string' ? flags['campaign-dir'] : '.blackhole');
   const queue = readQueue(dir, 1);
   const config = readConfig(dir, 1);
@@ -147,8 +162,6 @@ function checkBatchMain(argv: string[]): void {
   }
   console.log(JSON.stringify(proposed));
 }
-
-const PLAN_FLAGS = ['campaign-dir', 'lane', 'write', 'pace', 'usage', 'resource', 'gh-budget', 'parallel-max', 'catchup', 'record-milestones'];
 
 /** The `pr_sizing` block of a campaign's config; a malformed block is a usage error. The budgets of a wave are the first campaign's. */
 function sizingOf(config: Config): PrSizing {
@@ -217,9 +230,17 @@ async function loadInput(argv: string[], flags: ReturnType<typeof parseFlags>, n
   const { incidentArmed, parallelMaxOf } = await import('./lib/campaign-status/budget.ts');
   const { isGhBudgetVerdict, isPaceVerdict, isResourceVerdict, isUsageRecordVerdict, readLastServed, readPreviousScale } = await import('./lib/pace-log.ts');
   const { capWorkersByRoute, readRecordedWorkerCap } = await import('./lib/run-context.ts');
-  if (flags.catchup !== undefined && flags.catchup !== true) fail(2, `--catchup takes no value\n${USAGE}`);
-  const parallelFlag = flags['parallel-max'] === undefined ? null : Number(flags['parallel-max']);
-  if (parallelFlag !== null && (!Number.isInteger(parallelFlag) || parallelFlag < 1)) fail(2, `--parallel-max must be a positive integer\n${USAGE}`);
+  const catchupFlag = booleanFlag(flags, 'catchup', usageFail);
+  let parallelFlag: number | null = null;
+  if (flags['parallel-max'] !== undefined) {
+    if (typeof flags['parallel-max'] !== 'string' || flags['parallel-max'].trim() === '') {
+      usageFail('--parallel-max must be a positive integer');
+    }
+    parallelFlag = Number(flags['parallel-max']);
+    if (!Number.isInteger(parallelFlag) || parallelFlag < 1) {
+      usageFail('--parallel-max must be a positive integer');
+    }
+  }
   const dirs = flagValues(argv, 'campaign-dir').map((d) => path.resolve(process.cwd(), d));
   if (dirs.length === 0) dirs.push(path.resolve(process.cwd(), '.blackhole'));
 
@@ -278,7 +299,7 @@ async function loadInput(argv: string[], flags: ReturnType<typeof parseFlags>, n
     };
   });
   const usage = gateFlag<NonNullable<WaveInput['usage']>>(flags, 'usage', isUsageRecordVerdict, noQueueCode);
-  const isCatchup = flags.catchup === true || (usage !== null && typeof (usage as { floor_pct?: unknown }).floor_pct === 'number');
+  const isCatchup = catchupFlag || (usage !== null && typeof (usage as { floor_pct?: unknown }).floor_pct === 'number');
   const requested =
     parallelFlag !== null
       ? parallelFlag
@@ -344,14 +365,18 @@ function sizeContext(proposal: Proposal, dirOf: Map<string, string>, configs: Co
 async function checkMain(argv: string[]): Promise<void> {
   const { buildReceipt, checkProposal } = await import('./lib/wave-plan.ts');
   const { appendPaceLog, buildPaceRecord, isPaceVerdict, isResourceVerdict, isUsageRecordVerdict } = await import('./lib/pace-log.ts');
-  const flags = parseFlags(argv);
-  const unknown = unknownFlagKeys(flags, [...PLAN_FLAGS.filter((f) => f !== 'write'), 'proposal', 'no-pace-log']);
+  const flagArgs = argv.slice(1);
+  const flags = parseFlags(flagArgs);
+  const unknown = unknownFlagKeys(flags, [...CHECK_VALUE_FLAGS, ...CHECK_BOOLEAN_FLAGS]);
   if (argv[0] !== 'check' || unknown.length || flags.proposal === undefined) {
     fail(2, `${unknown.length ? `Unknown flag(s): ${unknown.join(', ')}\n` : ''}${USAGE}`);
   }
-  if (flags['no-pace-log'] !== undefined && flags['no-pace-log'] !== true) {
-    fail(2, `--no-pace-log takes no value\n${USAGE}`);
-  }
+  const shapeError = validateFlagShape(flagArgs, {
+    valueFlags: CHECK_VALUE_FLAGS,
+    booleanFlags: CHECK_BOOLEAN_FLAGS,
+  });
+  if (shapeError) usageFail(shapeError);
+  const noPaceLog = booleanFlag(flags, 'no-pace-log', usageFail);
   const proposal = jsonFlag(flags.proposal, 'proposal', 2) as Proposal | null;
   if (!proposal || !Array.isArray(proposal.units)) fail(2, `--proposal needs {"units":[{"id","step","chain"}],"actions":[],"skips":[]}\n${USAGE}`);
   const { input, dirs, dirOf, configs } = await loadInput(argv, flags, 3, proposal!.units.map((u) => u.id));
@@ -372,7 +397,7 @@ async function checkMain(argv: string[]): Promise<void> {
     const dir = dirOf.get(u.id.slice(0, u.id.lastIndexOf('#')));
     if (dir) for (const n of u.members ?? [Number(u.id.slice(u.id.lastIndexOf('#') + 1))]) ensureHeartbeatForCampaign(dir, undefined, { claim: n });
   }
-  if (flags['no-pace-log'] !== true && isPaceVerdict(input.pace)) {
+  if (!noPaceLog && isPaceVerdict(input.pace)) {
     const record = buildPaceRecord(
       Math.floor(now.getTime() / 1000),
       receipt.units.length,
@@ -413,17 +438,25 @@ async function main(): Promise<void> {
   const argv = process.argv.slice(2);
   if (argv[0] === 'check-batch') return checkBatchMain(argv);
   if (argv[0] === 'check') return checkMain(argv);
-  const flags = parseFlags(argv);
+  const flagArgs = argv.slice(1);
+  const flags = parseFlags(flagArgs);
   const unknown = unknownFlagKeys(flags, PLAN_FLAGS);
   if (argv[0] !== 'plan' || unknown.length) fail(2, `${unknown.length ? `Unknown flag(s): ${unknown.join(', ')}\n` : ''}${USAGE}`);
+  const shapeError = validateFlagShape(flagArgs, {
+    valueFlags: PLAN_VALUE_FLAGS,
+    booleanFlags: PLAN_BOOLEAN_FLAGS,
+  });
+  if (shapeError) usageFail(shapeError);
+  const shouldRecordMilestones = booleanFlag(flags, 'record-milestones', usageFail);
+  const shouldWrite = booleanFlag(flags, 'write', usageFail);
   const { input, dirs, dirOf } = await loadInput(argv, flags, 1);
   const plan = planWave(input);
   if (plan.missingGates.length) {
     fail(2, `wave-plan: a heavy step is a candidate, so the gate verdicts are required; missing ${plan.missingGates.map((g) => `--${g}`).join(', ')}\n${USAGE}`);
   }
   for (const h of plan.held) console.error(`held ${h.id}: ${h.reason}${h.detail ? ` (${h.detail.join('; ')})` : ''}`);
-  if (flags['record-milestones']) recordMilestones(plan.milestoneDrops ?? [], dirOf);
-  if (flags.write) writeJsonAtomic(path.join(dirs[0], 'wave-plan.json'), plan);
+  if (shouldRecordMilestones) recordMilestones(plan.milestoneDrops ?? [], dirOf);
+  if (shouldWrite) writeJsonAtomic(path.join(dirs[0], 'wave-plan.json'), plan);
   console.log(JSON.stringify(plan));
 }
 
