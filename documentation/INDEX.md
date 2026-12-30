@@ -1042,6 +1042,7 @@
 | reviews/review-kaizen-findlineruleviolations-matches-hardcoded-tmp-re-into-trailing-comments-an.md | Review artifact for issue #3852 (LGTM) | review | current | on file change |
 | reviews/review-kaizen-findvcodenamespacedrift-captures-trailing-cell-padding-bypassing-retired.md | Review artifact for issue #3871 (LGTM) | review | current | on file change |
 | reviews/review-kaizen-flattenconfigkeys-drops-empty-object-keys-letting-unregistered-config-blo.md | Review artifact for issue #3878 (LGTM) | review | current | on file change |
+| reviews/review-kaizen-forge-sync-cli-silently-falls-back-to-default-campaign-dir-lane-when-camp.md | Review artifact for issue #4093 (LGTM) | review | current | on file change |
 | reviews/review-kaizen-forge-sync-readissues-calls-issueview-nan-on-live-cross-repo-queue-entrie.md | Review artifact for issue #4072 (LGTM) | review | current | on file change |
 | reviews/review-kaizen-gitleaks-scan-sh-git-quoted-paths-bypass-gitleaksignore-gitleaks-toml-ref.md | Review artifact for issue #3892 (LGTM) | review | current | on file change |
 | reviews/review-kaizen-guardfor-re-reads-queue-json-and-re-spawns-git-for-each-ref-per-issue-in.md | Review artifact for issue #3251 (LGTM) | review | current | on file change |
