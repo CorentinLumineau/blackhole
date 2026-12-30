@@ -196,6 +196,55 @@ describe('checkPlanBaseAncestry', () => {
       expect(checkPlanBaseAncestry({ repoRoot: repo, baseCommit: checkpointSha, targetBranch: 'release' }).ok).toBe(false);
     }, 'release');
   });
+
+  test('ignores inherited GIT_DIR, GIT_WORK_TREE, and GIT_INDEX_FILE pointing at a foreign repo (issue #4119)', () => {
+    withOriginAndCheckpointBranch(({ repo, mainSha, checkpointSha }) => {
+      withTempDir('plan-base-foreign', (foreignRepo) => {
+        git(foreignRepo, ['init', '--initial-branch', 'main']);
+        git(foreignRepo, ['commit', '--allow-empty', '-m', 'chore: foreign repo commit']);
+        const foreignSha = revParse(foreignRepo, 'HEAD');
+
+        const campaignDir = path.join(repo, '.blackhole');
+        fs.mkdirSync(path.join(campaignDir, 'plans'), { recursive: true });
+        fs.writeFileSync(path.join(campaignDir, 'config.json'), JSON.stringify({ target_branch: 'main' }));
+        const planPath = path.join(campaignDir, 'plans', 'issue-4119.md');
+        fs.writeFileSync(planPath, `---\nissue: #4119\nplan_base_commit: ${mainSha}\n---\n# Plan\n`);
+
+        const saved: Record<string, string | undefined> = {
+          GIT_DIR: process.env.GIT_DIR,
+          GIT_WORK_TREE: process.env.GIT_WORK_TREE,
+          GIT_INDEX_FILE: process.env.GIT_INDEX_FILE,
+        };
+        process.env.GIT_DIR = path.join(foreignRepo, '.git');
+        process.env.GIT_WORK_TREE = foreignRepo;
+        process.env.GIT_INDEX_FILE = path.join(foreignRepo, '.git', 'index');
+        try {
+          expect(checkPlanBaseAncestry({ repoRoot: repo, baseCommit: mainSha, targetBranch: 'main' })).toEqual({
+            ok: true,
+            ref: 'origin/main',
+          });
+          expect(checkPlanBaseAncestry({ repoRoot: repo, baseCommit: mainSha, targetBranch: 'main', fetch: true })).toEqual({
+            ok: true,
+            ref: 'origin/main',
+          });
+          expect(checkPlanBaseAncestry({ repoRoot: repo, baseCommit: foreignSha, targetBranch: 'main' }).ok).toBe(false);
+          expect(checkPlanBaseAncestry({ repoRoot: repo, baseCommit: checkpointSha, targetBranch: 'main' }).ok).toBe(false);
+
+          expect(checkCampaignPlanBase(campaignDir, 4119)).toEqual({
+            ok: true,
+            ref: 'origin/main',
+          });
+          fs.writeFileSync(planPath, `---\nissue: #4119\nplan_base_commit: ${checkpointSha}\n---\n# Plan\n`);
+          expect(checkCampaignPlanBase(campaignDir, 4119).ok).toBe(false);
+        } finally {
+          for (const [key, val] of Object.entries(saved)) {
+            if (val === undefined) delete process.env[key];
+            else process.env[key] = val;
+          }
+        }
+      });
+    });
+  });
 });
 
 describe('checkCampaignPlanBase', () => {

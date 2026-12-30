@@ -4,6 +4,7 @@ import * as path from 'path';
 import { parseFrontmatterFields, parseMdFrontmatter } from './build/content.ts';
 import { unquote } from './doc-status-vocabulary.ts';
 import { readJsonFile } from './fs.ts';
+import { cleanGitEnv } from './git-env-guard.ts';
 import { gitFailureText, gitSpawnGuard } from './git-network.ts';
 
 export type GitResult = { status: number | null; stdout: string; stderr: string };
@@ -14,7 +15,7 @@ export type PlanBaseCheckResult =
   | { ok: false; reason: string };
 
 const defaultGit: GitRunner = (repoRoot, args) => {
-  const res = spawnSync('git', ['-C', repoRoot, ...args], { encoding: 'utf-8', ...gitSpawnGuard(args) });
+  const res = spawnSync('git', ['-C', repoRoot, ...args], { encoding: 'utf-8', ...gitSpawnGuard(args, cleanGitEnv()) });
   return { status: res.status, stdout: res.stdout ?? '', stderr: gitFailureText(res) };
 };
 
