@@ -1,11 +1,11 @@
-import { spawn, spawnSync, type ChildProcess } from 'child_process';
+import { spawnSync } from 'child_process';
 import {
-  FORGE_CLI_KILL_GRACE_MS,
+  createConcurrencyGate,
   FORGE_CLI_MAX_BUFFER,
-  forgeOutputOverflow,
   forgeSpawnFailure,
   parseForgeJson,
   resolveForgeTimeoutMs,
+  spawnForgeAsync,
   toForgeSpawnResult,
   type ForgeSpawnResult,
 } from './spawn.ts';
@@ -14,45 +14,14 @@ export type GhSpawnResult = ForgeSpawnResult;
 
 export const DEFAULT_GH_CONCURRENCY = 6;
 
-let ghConcurrencyLimit = DEFAULT_GH_CONCURRENCY;
-let activeGhSpawns = 0;
-const ghWaitQueue: Array<() => void> = [];
+const ghGate = createConcurrencyGate('gh', DEFAULT_GH_CONCURRENCY);
 
 export function getGhConcurrencyLimit(): number {
-  return ghConcurrencyLimit;
+  return ghGate.getLimit();
 }
 
 export function setGhConcurrencyLimit(limit: number): void {
-  if (!Number.isInteger(limit) || limit < 1) {
-    throw new RangeError(`gh concurrency limit must be a positive integer, got ${limit}`);
-  }
-  ghConcurrencyLimit = limit;
-  drainGhWaitQueue();
-}
-
-function drainGhWaitQueue(): void {
-  while (activeGhSpawns < ghConcurrencyLimit && ghWaitQueue.length > 0) {
-    const next = ghWaitQueue.shift();
-    next?.();
-  }
-}
-
-function acquireGhSlot(): Promise<void> {
-  if (activeGhSpawns < ghConcurrencyLimit) {
-    activeGhSpawns++;
-    return Promise.resolve();
-  }
-  return new Promise<void>((resolve) => {
-    ghWaitQueue.push(() => {
-      activeGhSpawns++;
-      resolve();
-    });
-  });
-}
-
-function releaseGhSlot(): void {
-  activeGhSpawns = Math.max(0, activeGhSpawns - 1);
-  drainGhWaitQueue();
+  ghGate.setLimit(limit);
 }
 
 /** `args` with `--repo <repo>` appended unless the caller already pinned one. */
@@ -124,79 +93,20 @@ export type RunGhAsyncOptions = {
   killGraceMs?: number;
 };
 
-/** Keeps what `stream` sends while `accepts()`, up to `maxBuffer` bytes; the chunk that goes past them is dropped and calls `onOverflow`. Returns a reader of the text so far. */
-function collectBounded(stream: NodeJS.ReadableStream | null, maxBuffer: number, accepts: () => boolean, onOverflow: () => void): () => string {
-  const chunks: Buffer[] = [];
-  let bytes = 0;
-  stream?.on('data', (chunk: Buffer | string) => {
-    if (!accepts()) return;
-    const buf = Buffer.isBuffer(chunk) ? chunk : Buffer.from(String(chunk), 'utf-8');
-    bytes += buf.length;
-    if (bytes > maxBuffer) onOverflow();
-    else chunks.push(buf);
-  });
-  return () => Buffer.concat(chunks).toString('utf-8');
-}
-
-/** After `timeoutMs` (0: never) sends `SIGTERM` and calls `onTimeout`; a child still alive `graceMs` later gets `SIGKILL`. */
-function armKillTimeout(child: ChildProcess, timeoutMs: number, graceMs: number, onTimeout: () => void): NodeJS.Timeout | undefined {
-  if (timeoutMs <= 0) return undefined;
-  return setTimeout(() => {
-    // A hung child may ignore SIGTERM; escalate unless it has exited meanwhile. unref'd so it never holds the event loop open.
-    const escalation = setTimeout(() => void child.kill('SIGKILL'), graceMs).unref();
-    for (const end of ['error', 'close']) child.once(end, () => clearTimeout(escalation));
-    child.kill('SIGTERM');
-    onTimeout();
-  }, timeoutMs);
-}
-
 /**
  * Non-blocking counterpart to `runGh` using `child_process.spawn` under the in-process
  * concurrency semaphore so `Promise.all` bursts overlap on the event loop without exceeding
  * `ghConcurrencyLimit` active subprocesses.
  */
 export async function runGhAsync(args: string[], options?: RunGhAsyncOptions): Promise<GhSpawnResult> {
-  const fullArgs = withRepoFlag(args, options?.repo);
-  const maxBuffer = options?.maxBuffer ?? FORGE_CLI_MAX_BUFFER;
-  const spawnOptions = {
-    stdio: ['pipe', 'pipe', 'pipe'] as ['pipe', 'pipe', 'pipe'],
+  return spawnForgeAsync('gh', withRepoFlag(args, options?.repo), ghGate, {
+    input: options?.input,
+    timeoutMs: options?.timeoutMs,
+    maxBuffer: options?.maxBuffer,
+    killGraceMs: options?.killGraceMs,
     // A credential for one call goes in the child's environment, never in argv (visible in `ps`).
     ...(options?.env === undefined ? {} : { env: { ...process.env, ...options.env } }),
-  };
-
-  await acquireGhSlot();
-  let timer: NodeJS.Timeout | undefined;
-  try {
-    const child = spawn('gh', fullArgs, spawnOptions);
-    return await new Promise<GhSpawnResult>((resolve, reject) => {
-      let settled = false;
-      const accepts = (): boolean => !settled;
-      const onOverflow = (): void => {
-        settled = true;
-        child.kill('SIGTERM');
-        reject(forgeOutputOverflow('gh', fullArgs, maxBuffer));
-      };
-      const stdout = collectBounded(child.stdout, maxBuffer, accepts, onOverflow);
-      const stderr = collectBounded(child.stderr, maxBuffer, accepts, onOverflow);
-      const finish = (status: number | null, error: NodeJS.ErrnoException | null): void => {
-        if (settled) return;
-        settled = true;
-        resolve({ status, stdout: stdout(), stderr: stderr(), error });
-      };
-      timer = armKillTimeout(child, resolveForgeTimeoutMs(options?.timeoutMs), options?.killGraceMs ?? FORGE_CLI_KILL_GRACE_MS, () =>
-        finish(null, Object.assign(new Error('spawn gh ETIMEDOUT'), { code: 'ETIMEDOUT' })),
-      );
-      child.on('error', (err) => finish(null, err));
-      child.on('close', (code) => finish(code, null));
-
-      child.stdin?.on('error', () => {});
-      if (options?.input !== undefined) child.stdin?.write(options.input);
-      child.stdin?.end();
-    });
-  } finally {
-    clearTimeout(timer);
-    releaseGhSlot();
-  }
+  });
 }
 
 export async function runGhJsonAsync<T>(args: string[], options?: { repo?: string; timeoutMs?: number }): Promise<T> {

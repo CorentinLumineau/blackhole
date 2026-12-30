@@ -6,7 +6,7 @@ import { findMatchingClose, scanTopLevelPunct, type TsToken } from './ts-tokens.
 
 export type NamedBody = { name: string; start: number; end: number };
 
-const ARGV_SPAWN_FNS = new Set(['spawn', 'spawnSync', 'execFile', 'execFileSync']);
+const ARGV_SPAWN_FNS = new Set(['spawn', 'spawnSync', 'execFile', 'execFileSync', 'spawnForgeAsync']);
 const VAR_DECL_RE = /^(?:const|let|var)$/;
 
 const isArgvSpawnAt = (tokens: TsToken[], i: number): boolean =>

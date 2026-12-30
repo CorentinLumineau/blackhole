@@ -1,4 +1,4 @@
-import { probeGt, runGtApiJson, type GtApiMethod, type GtTarget } from './gt-cli.ts';
+import { probeGt, runGtApiJson, runGtApiJsonAsync, type GtApiMethod, type GtTarget } from './gt-cli.ts';
 import { claimIssue, readClosingPrActivity, releaseIssue, type ClaimOps } from './claim.ts';
 import {
   clearPhase as clearTargetPhase,
@@ -105,7 +105,7 @@ const MAX_LIST_PAGES = 100;
 const MERGE_CHECK_WAIT_MS = 2000;
 
 /** A repo's label name -> id map, read on first use and re-read after `invalidate`. */
-type LabelIndex = { get(): Map<string, number>; invalidate(): void };
+type LabelIndex = { get(): Promise<Map<string, number>>; invalidate(): void };
 
 const STATUS_CONCLUSION: Record<string, ForgeCheck['conclusion']> = {
   success: 'SUCCESS',
@@ -199,8 +199,8 @@ export class GiteaForgeAdapter implements ForgeAdapter {
     this.target = { repo, checkout };
   }
 
-  private api<T>(method: GtApiMethod, endpoint: string, body?: unknown): { data: T; headers: string } {
-    return runGtApiJson<T>(method, endpoint, body, this.target);
+  private api<T>(method: GtApiMethod, endpoint: string, body?: unknown): Promise<{ data: T; headers: string }> {
+    return runGtApiJsonAsync<T>(method, endpoint, body, this.target);
   }
 
   async authStatus(): Promise<ForgeAuthStatus> {
@@ -216,12 +216,12 @@ export class GiteaForgeAdapter implements ForgeAdapter {
     const labels = wanted.length ? `&labels=${encodeURIComponent(wanted.join(','))}` : '';
     const query = `type=issues&state=${filter.state ?? 'open'}${labels}`;
     const carriesAll = (row: GiteaApiIssueRow): boolean => wanted.every((name) => row.labels?.some((l) => l.name === name));
-    return this.listRest<GiteaApiIssueRow>('issues', query, filter.limit ?? 200, 'issue', carriesAll).map(mapIssue);
+    return (await this.listRest<GiteaApiIssueRow>('issues', query, filter.limit ?? 200, 'issue', carriesAll)).map(mapIssue);
   }
 
   async issueView(number: number): Promise<ForgeIssue | null> {
     try {
-      return mapIssue(this.api<GiteaApiIssueRow>('GET', `repos/${this.apiSlug()}/issues/${number}`).data);
+      return mapIssue((await this.api<GiteaApiIssueRow>('GET', `repos/${this.apiSlug()}/issues/${number}`)).data);
     } catch (error) {
       if (isUnavailable(String(error))) return null;
       throw error;
@@ -230,14 +230,15 @@ export class GiteaForgeAdapter implements ForgeAdapter {
 
   async issueCreate(params: IssueCreateParams): Promise<ForgeIssue> {
     const body: Record<string, unknown> = { title: params.title, body: params.body };
-    if (params.labels?.length) body.labels = this.labelIds(params.labels);
-    return mapIssue(this.api<GiteaApiIssueRow>('POST', `repos/${this.apiSlug()}/issues`, body).data);
+    if (params.labels?.length) body.labels = await this.labelIds(params.labels);
+    return mapIssue((await this.api<GiteaApiIssueRow>('POST', `repos/${this.apiSlug()}/issues`, body)).data);
   }
 
   /** Gitea's REST create takes label ids; an unknown name fails here rather than filing the issue unlabelled. */
-  private labelIds(names: string[], index: LabelIndex = this.labelIndex()): number[] {
+  private async labelIds(names: string[], index: LabelIndex = this.labelIndex()): Promise<number[]> {
+    const known = await index.get();
     return names.map((name) => {
-      const id = index.get().get(name);
+      const id = known.get(name);
       if (id === undefined) throw new Error(`label "${name}" does not exist in ${this.repo}`);
       return id;
     });
@@ -248,13 +249,13 @@ export class GiteaForgeAdapter implements ForgeAdapter {
    * create, so a repo can hold duplicates: the lowest id is the canonical one, so every caller
    * resolves a name to the same label and never spreads issues across its copies.
    */
-  private listLabels(): Map<string, number> {
+  private async listLabels(): Promise<Map<string, number>> {
     const ids = new Map<string, number>();
     let read = 0;
     let done = false;
     for (let page = 1; !done; page++) {
       if (page > MAX_LABEL_PAGES) throw new Error(`label list passed ${MAX_LABEL_PAGES} pages`);
-      const { data, headers } = this.api<Array<{ id: number; name: string }>>('GET', `repos/${this.apiSlug()}/labels?page=${page}&limit=${API_PAGE}`);
+      const { data, headers } = await this.api<Array<{ id: number; name: string }>>('GET', `repos/${this.apiSlug()}/labels?page=${page}&limit=${API_PAGE}`);
       for (const l of data) {
         const known = ids.get(l.name);
         if (known === undefined || l.id < known) ids.set(l.name, l.id);
@@ -269,7 +270,7 @@ export class GiteaForgeAdapter implements ForgeAdapter {
 
   /** One lazily read label listing, shared by every ensure and id lookup of a single adapter call. */
   private labelIndex(): LabelIndex {
-    let names: Map<string, number> | null = null;
+    let names: Promise<Map<string, number>> | null = null;
     return {
       get: () => (names ??= this.listLabels()),
       invalidate: () => {
@@ -282,16 +283,16 @@ export class GiteaForgeAdapter implements ForgeAdapter {
     const body: Record<string, string> = {};
     if (params.title) body.title = params.title;
     if (params.body) body.body = params.body;
-    this.api('PATCH', `repos/${this.apiSlug()}/issues/${number}`, body);
+    await this.api('PATCH', `repos/${this.apiSlug()}/issues/${number}`, body);
   }
 
   async issueClose(number: number, _reason: 'completed' | 'not_planned' | 'duplicate'): Promise<void> {
-    this.api('PATCH', `repos/${this.apiSlug()}/issues/${number}`, { state: 'closed' });
+    await this.api('PATCH', `repos/${this.apiSlug()}/issues/${number}`, { state: 'closed' });
   }
 
   /** A pull request shares its index with the issues, so one comment endpoint serves both. */
   async issueComment(number: number, body: string): Promise<void> {
-    this.api('POST', `repos/${this.apiSlug()}/issues/${number}/comments`, { body });
+    await this.api('POST', `repos/${this.apiSlug()}/issues/${number}/comments`, { body });
   }
 
   private apiSlug(): string {
@@ -303,20 +304,20 @@ export class GiteaForgeAdapter implements ForgeAdapter {
    * is an error, so a server page cap never truncates the list silently. `limit` counts the rows `keep` accepts;
    * `enough` ends the read after a page.
    */
-  private listRest<T>(
+  private async listRest<T>(
     resource: string,
     query: string,
     limit: number,
     noun: string,
     keep: (row: T) => boolean = () => true,
     enough: (rows: T[]) => boolean = () => false,
-  ): T[] {
+  ): Promise<T[]> {
     const out: T[] = [];
     let read = 0;
     let total: number | null = null;
     const prefix = query ? `${query}&` : '';
     for (let page = 1; page <= MAX_LIST_PAGES; page++) {
-      const { data, headers } = this.api<T[]>('GET', `repos/${this.apiSlug()}/${resource}?${prefix}page=${page}&limit=${API_PAGE}`);
+      const { data, headers } = await this.api<T[]>('GET', `repos/${this.apiSlug()}/${resource}?${prefix}page=${page}&limit=${API_PAGE}`);
       total ??= totalCount(headers);
       if (data.length === 0) {
         if (total !== null && read < total) {
@@ -331,14 +332,14 @@ export class GiteaForgeAdapter implements ForgeAdapter {
     throw new Error(`${noun} list passed ${MAX_LIST_PAGES} pages`);
   }
 
-  private listPrsRest(state: 'open' | 'closed' | 'all', limit: number): ForgePr[] {
-    return this.listRest<GiteaApiPrRow>('pulls', `state=${state}`, limit, `${state} PR`).map(mapGiteaApiPr);
+  private async listPrsRest(state: 'open' | 'closed' | 'all', limit: number): Promise<ForgePr[]> {
+    return (await this.listRest<GiteaApiPrRow>('pulls', `state=${state}`, limit, `${state} PR`)).map(mapGiteaApiPr);
   }
 
   async prFiles(number: number): Promise<string[]> {
     const files: string[] = [];
     for (let page = 1; page <= MAX_FILE_PAGES; page++) {
-      const { data } = this.api<GiteaApiFile[]>(
+      const { data } = await this.api<GiteaApiFile[]>(
         'GET',
         `repos/${this.apiSlug()}/pulls/${number}/files?page=${page}&limit=${API_PAGE}`,
       );
@@ -352,7 +353,12 @@ export class GiteaForgeAdapter implements ForgeAdapter {
   }
 
   async prChangeBase(number: number, base: string): Promise<PrChangeBaseResult> {
-    return changeGiteaPrBase(this.repo, number, base, this.target);
+    const endpoint = `repos/${this.apiSlug()}/pulls/${number}`;
+    await this.api('PATCH', endpoint, { base });
+    const actual = (await this.api<GiteaApiPrRow>('GET', endpoint)).data.base.ref;
+    return actual === base
+      ? { ok: true, base: actual }
+      : { ok: false, base: actual, detail: `base is ${actual} after the change, expected ${base}` };
   }
 
   async prUpdateBranch(_number: number, _expectedHeadSha: string): Promise<PrUpdateBranchResult> {
@@ -380,13 +386,13 @@ export class GiteaForgeAdapter implements ForgeAdapter {
       return { owner, repo, index: ref.number };
     };
     return {
-      list: ({ issue }) => {
+      list: async ({ issue }) => {
         if (issue == null) return [];
         const edges: NativeEdge[] = [];
         for (let page = 1; page <= MAX_BLOCKER_PAGES; page++) {
           let rows: GiteaBlockerRow[];
           try {
-            rows = this.api<GiteaBlockerRow[]>('GET', `${endpoint(issue)}?page=${page}&limit=${API_PAGE}`).data ?? [];
+            rows = (await this.api<GiteaBlockerRow[]>('GET', `${endpoint(issue)}?page=${page}&limit=${API_PAGE}`)).data ?? [];
           } catch (error) {
             if (page === 1 && isUnavailable(String(error))) return null;
             throw error;
@@ -400,11 +406,11 @@ export class GiteaForgeAdapter implements ForgeAdapter {
         throw new Error(`issue #${issue} blocker list passed ${MAX_BLOCKER_PAGES} pages`);
       },
       holds: (ref, target) => target.issue != null && ref.repo === this.apiSlug() && ref.kind === 'issue',
-      add: ({ issue }, ref) => {
-        this.api('POST', endpoint(issue as number), meta(ref));
+      add: async ({ issue }, ref) => {
+        await this.api('POST', endpoint(issue as number), meta(ref));
       },
-      remove: ({ issue }, edge) => {
-        this.api('DELETE', endpoint(issue as number), meta(edge.ref));
+      remove: async ({ issue }, edge) => {
+        await this.api('DELETE', endpoint(issue as number), meta(edge.ref));
       },
     };
   }
@@ -421,9 +427,9 @@ export class GiteaForgeAdapter implements ForgeAdapter {
   private prBodies(): BodyChannel {
     const endpoint = (pr: number) => `repos/${this.apiSlug()}/pulls/${pr}`;
     return {
-      read: (pr) => this.api<GiteaApiPrRow>('GET', endpoint(pr)).data.body ?? '',
-      write: (pr, body) => {
-        this.api('PATCH', endpoint(pr), { body });
+      read: async (pr) => (await this.api<GiteaApiPrRow>('GET', endpoint(pr))).data.body ?? '',
+      write: async (pr, body) => {
+        await this.api('PATCH', endpoint(pr), { body });
       },
     };
   }
@@ -440,12 +446,12 @@ export class GiteaForgeAdapter implements ForgeAdapter {
       return branches.every((branch) => merged.has(branch));
     };
     if (branches.length === 0) return { prs: [], truncated: false };
-    const prs = this.listRest<GiteaApiPrRow>('pulls', 'state=closed', limit, 'closed PR', undefined, found).map(mapGiteaApiPr);
+    const prs = (await this.listRest<GiteaApiPrRow>('pulls', 'state=closed', limit, 'closed PR', undefined, found)).map(mapGiteaApiPr);
     return { prs, truncated: prs.length >= limit };
   }
 
-  private readPr(number: number): GiteaApiPrRow {
-    return this.api<GiteaApiPrRow>('GET', `repos/${this.apiSlug()}/pulls/${number}`).data;
+  private async readPr(number: number): Promise<GiteaApiPrRow> {
+    return (await this.api<GiteaApiPrRow>('GET', `repos/${this.apiSlug()}/pulls/${number}`)).data;
   }
 
   /**
@@ -454,16 +460,16 @@ export class GiteaForgeAdapter implements ForgeAdapter {
    */
   async prView(number: number): Promise<ForgePr> {
     const unproven = (row: GiteaApiPrRow): boolean => row.mergeable === false && row.draft !== true && mapGiteaApiPr(row).state === 'OPEN';
-    const first = this.readPr(number);
+    const first = await this.readPr(number);
     if (!unproven(first)) return mapGiteaApiPr(first);
     await this.wait(MERGE_CHECK_WAIT_MS);
-    const second = this.readPr(number);
+    const second = await this.readPr(number);
     return unproven(second) ? { ...mapGiteaApiPr(second), mergeable: false } : mapGiteaApiPr(second);
   }
 
   async prCreate(params: PrCreateParams): Promise<ForgePr> {
     const body = { title: params.title, body: params.body, head: params.head, base: params.base };
-    return mapGiteaApiPr(this.api<GiteaApiPrRow>('POST', `repos/${this.apiSlug()}/pulls`, body).data);
+    return mapGiteaApiPr((await this.api<GiteaApiPrRow>('POST', `repos/${this.apiSlug()}/pulls`, body)).data);
   }
 
   async prComment(number: number, body: string): Promise<void> {
@@ -475,31 +481,32 @@ export class GiteaForgeAdapter implements ForgeAdapter {
   }
 
   async prClose(number: number): Promise<void> {
-    this.api('PATCH', `repos/${this.apiSlug()}/pulls/${number}`, { state: 'closed' });
+    await this.api('PATCH', `repos/${this.apiSlug()}/pulls/${number}`, { state: 'closed' });
   }
 
   /** Gitea fails a label add on a name the repo lacks (GitHub and GitLab create it), so a missing one is created first. */
   async labelAdd(entity: { type: 'issue' | 'pr'; number: number }, labels: string[]): Promise<void> {
     const index = this.labelIndex();
-    for (const label of labels) this.ensureLabel(label, undefined, index);
-    this.addLabels(entity, labels, index);
+    for (const label of labels) await this.ensureLabel(label, undefined, index);
+    await this.addLabels(entity, labels, index);
   }
 
-  private addLabels(entity: { type: 'issue' | 'pr'; number: number }, labels: string[], index: LabelIndex = this.labelIndex()): void {
+  private async addLabels(entity: { type: 'issue' | 'pr'; number: number }, labels: string[], index: LabelIndex = this.labelIndex()): Promise<void> {
     if (labels.length === 0) return;
-    this.api('POST', `repos/${this.apiSlug()}/issues/${entity.number}/labels`, { labels: this.labelIds(labels, index) });
+    await this.api('POST', `repos/${this.apiSlug()}/issues/${entity.number}/labels`, { labels: await this.labelIds(labels, index) });
   }
 
   /** Creates the label only when the listing lacks it: a create is never the existence check (see `listLabels`). */
-  private ensureLabel(label: string, spec: PhaseLabelSpec | undefined, index: LabelIndex): void {
-    if (index.get().has(label)) return;
+  private async ensureLabel(label: string, spec: PhaseLabelSpec | undefined, index: LabelIndex): Promise<void> {
+    const known = await index.get();
+    if (known.has(label)) return;
     try {
-      const { data } = this.api<{ id?: number } | null>('POST', `repos/${this.apiSlug()}/labels`, {
+      const { data } = await this.api<{ id?: number } | null>('POST', `repos/${this.apiSlug()}/labels`, {
         name: label,
         color: spec ? `#${spec.color}` : '#1d76db',
         ...(spec?.description ? { description: spec.description } : {}),
       });
-      if (typeof data?.id === 'number') index.get().set(label, data.id);
+      if (typeof data?.id === 'number') known.set(label, data.id);
       else index.invalidate();
     } catch (error) {
       // A concurrent session may have created it between the listing and the create.
@@ -509,21 +516,21 @@ export class GiteaForgeAdapter implements ForgeAdapter {
   }
 
   async labelRemove(entity: { type: 'issue' | 'pr'; number: number }, labels: string[]): Promise<void> {
-    this.removeLabels(entity, labels);
+    await this.removeLabels(entity, labels);
   }
 
   /**
    * Detaches by the ids the issue itself carries, not by the repo listing: under duplicate names
    * (see `listLabels`) an issue may carry any copy, or several, and each must go.
    */
-  private removeLabels(entity: { type: 'issue' | 'pr'; number: number }, labels: string[]): void {
+  private async removeLabels(entity: { type: 'issue' | 'pr'; number: number }, labels: string[]): Promise<void> {
     if (labels.length === 0) return;
     const wanted = new Set(labels);
-    const row = this.api<GiteaApiIssueRow>('GET', `repos/${this.apiSlug()}/issues/${entity.number}`).data;
+    const row = (await this.api<GiteaApiIssueRow>('GET', `repos/${this.apiSlug()}/issues/${entity.number}`)).data;
     for (const label of row.labels ?? []) {
       if (!wanted.has(label.name)) continue;
       if (typeof label.id !== 'number') throw new Error(`#${entity.number} label "${label.name}" has no id to detach in ${this.repo}`);
-      this.api('DELETE', `repos/${this.apiSlug()}/issues/${entity.number}/labels/${label.id}`);
+      await this.api('DELETE', `repos/${this.apiSlug()}/issues/${entity.number}/labels/${label.id}`);
     }
   }
 
@@ -546,7 +553,7 @@ export class GiteaForgeAdapter implements ForgeAdapter {
     return clearTargetPhase(this.phaseOps(), target);
   }
 
-  private listCommentsRaw(issue: number): GiteaApiComment[] {
+  private listCommentsRaw(issue: number): Promise<GiteaApiComment[]> {
     return this.listRest<GiteaApiComment>(`issues/${issue}/comments`, '', Infinity, `issue #${issue} comment`);
   }
 
@@ -559,50 +566,72 @@ export class GiteaForgeAdapter implements ForgeAdapter {
    */
   associationReader(): (author: ForgeAuthor) => Promise<string> {
     const read = this.permissionReader();
-    return async ({ login }) => read(login);
+    return ({ login }) => read(login);
   }
 
   /** `null` only with `unknownAccess`: without it an unreadable permission throws. */
-  private permissionReader(): (login: string) => string;
-  private permissionReader(unknownAccess: boolean): (login: string) => string | null;
-  private permissionReader(unknownAccess = false): (login: string) => string | null {
+  private permissionReader(): (login: string) => Promise<string>;
+  private permissionReader(unknownAccess: boolean): (login: string) => Promise<string | null>;
+  private permissionReader(unknownAccess = false): (login: string) => Promise<string | null> {
     const owner = this.apiSlug().split('/')[0].toLowerCase();
-    const associations = new Map<string, string | null>();
-    let writers: Set<string> | null | undefined;
-    const lookup = (login: string): string | null => {
-      if (writers === undefined || (writers === null && !unknownAccess)) {
+    const associations = new Map<string, Promise<string | null>>();
+    let writers: Promise<Set<string> | null> | undefined;
+    const readWriters = (): Promise<Set<string> | null> => {
+      if (!writers) {
+        writers = this.writers().catch((error) => {
+          writers = undefined;
+          throw error;
+        });
+      }
+      return writers;
+    };
+    const lookup = async (login: string): Promise<string | null> => {
+      let writerSet = writers ? await writers : undefined;
+      if (writerSet === undefined || (writerSet === null && !unknownAccess)) {
         try {
-          const permission = this.api<{ permission?: string }>('GET', `repos/${this.apiSlug()}/collaborators/${encodeURIComponent(login)}/permission`).data?.permission;
+          const permission = (await this.api<{ permission?: string }>('GET', `repos/${this.apiSlug()}/collaborators/${encodeURIComponent(login)}/permission`)).data?.permission;
           return GITEA_PERMISSION_ASSOCIATION[permission ?? ''] ?? 'NONE';
         } catch (error) {
           if (isUnavailable(String(error))) return 'NONE';
           if (!isForbidden(String(error))) throw error;
-          writers = this.writers();
+          writerSet = await readWriters();
         }
       }
-      if (writers === null) {
+      if (writerSet === null) {
         if (unknownAccess) return null;
         throw new Error(`the permission of an author on ${this.repo} is not readable: the gt account needs admin access to this organization repository`);
       }
-      if (!writers.has(login.toLowerCase())) return 'NONE';
+      if (!writerSet.has(login.toLowerCase())) return 'NONE';
       return login.toLowerCase() === owner ? 'OWNER' : 'COLLABORATOR';
     };
     return (login) => {
-      if (!associations.has(login)) associations.set(login, lookup(login));
-      return associations.get(login) ?? null;
+      let pending = associations.get(login);
+      if (!pending) {
+        pending = lookup(login).catch((error) => {
+          associations.delete(login);
+          throw error;
+        });
+        associations.set(login, pending);
+      }
+      return pending;
     };
   }
 
   /** Every comment of an issue, oldest first, with each author's association from `permissionReader`. */
   async issueComments(issue: number, wants: (body: string) => boolean = () => true, unknownAccess = false): Promise<IssueComment[]> {
     const associationOf = this.permissionReader(unknownAccess);
-    return this.listCommentsRaw(issue).filter((c) => wants(c.body ?? '')).map((c) => ({
-      id: c.id,
-      body: c.body ?? '',
-      createdAt: c.created_at ?? null,
-      authorAssociation: c.user?.login ? associationOf(c.user.login) : null,
-      ...(c.user?.login ? { authorLogin: c.user.login } : {}),
-    }));
+    const wanted = (await this.listCommentsRaw(issue)).filter((c) => wants(c.body ?? ''));
+    const out: IssueComment[] = [];
+    for (const c of wanted) {
+      out.push({
+        id: c.id,
+        body: c.body ?? '',
+        createdAt: c.created_at ?? null,
+        authorAssociation: c.user?.login ? await associationOf(c.user.login) : null,
+        ...(c.user?.login ? { authorLogin: c.user.login } : {}),
+      });
+    }
+    return out;
   }
 
   /**
@@ -610,12 +639,12 @@ export class GiteaForgeAdapter implements ForgeAdapter {
    * organization's repo that list also holds read-only members, so it proves nothing there: `null`. The teams endpoint tells the
    * two apart: it answers 405 only for a repo a user owns.
    */
-  private writers(): Set<string> | null {
+  private async writers(): Promise<Set<string> | null> {
     try {
-      this.api('GET', `repos/${this.apiSlug()}/teams`);
+      await this.api('GET', `repos/${this.apiSlug()}/teams`);
     } catch (error) {
       if (!NOT_ORGANIZATION.test(String(error))) throw error;
-      const rows = this.api<Array<{ login?: string }>>('GET', `repos/${this.apiSlug()}/assignees`).data ?? [];
+      const rows = (await this.api<Array<{ login?: string }>>('GET', `repos/${this.apiSlug()}/assignees`)).data ?? [];
       return new Set(rows.flatMap((u) => (u.login ? [u.login.toLowerCase()] : [])));
     }
     return null;
@@ -624,12 +653,12 @@ export class GiteaForgeAdapter implements ForgeAdapter {
   async upsertStateComment(issue: number, markerPrefix: string, body: string): Promise<'created' | 'updated'> {
     return upsertStateCommentWithOps(
       {
-        listComments: async () => this.listCommentsRaw(issue).map((c) => ({ id: c.id, body: c.body ?? '' })),
+        listComments: async () => (await this.listCommentsRaw(issue)).map((c) => ({ id: c.id, body: c.body ?? '' })),
         createComment: async (text) => {
           await this.issueComment(issue, text);
         },
         updateComment: async (id, text) => {
-          this.api('PATCH', `repos/${this.apiSlug()}/issues/comments/${id}`, { body: text });
+          await this.api('PATCH', `repos/${this.apiSlug()}/issues/comments/${id}`, { body: text });
         },
       },
       markerPrefix,
@@ -641,47 +670,47 @@ export class GiteaForgeAdapter implements ForgeAdapter {
     const index = this.labelIndex();
     return {
       readLabels: async (target) => {
-        const row = this.api<GiteaApiIssueRow>('GET', `repos/${this.apiSlug()}/issues/${target.number}`).data;
+        const row = (await this.api<GiteaApiIssueRow>('GET', `repos/${this.apiSlug()}/issues/${target.number}`)).data;
         return (row.labels ?? []).map((l) => l.name);
       },
-      ensureLabel: async (label, spec) => this.ensureLabel(label, spec, index),
-      labelAdd: async (target, label) => this.addLabels(target, [label], index),
-      labelRemove: async (target, label) => this.removeLabels(target, [label]),
+      ensureLabel: (label, spec) => this.ensureLabel(label, spec, index),
+      labelAdd: (target, label) => this.addLabels(target, [label], index),
+      labelRemove: (target, label) => this.removeLabels(target, [label]),
     };
   }
 
   async viewerLogin(): Promise<string> {
-    return this.api<{ login: string }>('GET', 'user').data.login;
+    return (await this.api<{ login: string }>('GET', 'user')).data.login;
   }
 
   /** Gitea resolves labels by name and fails on an unknown one, so `ensureLabel` creates it; assignees are replaced as a whole list. */
   private claimOps(): ClaimOps {
     const endpoint = (issue: number) => `repos/${this.apiSlug()}/issues/${issue}`;
     const index = this.labelIndex();
-    const setAssignees = (issue: number, assignees: string[]) => {
-      this.api('PATCH', endpoint(issue), { assignees });
+    const setAssignees = async (issue: number, assignees: string[]) => {
+      await this.api('PATCH', endpoint(issue), { assignees });
     };
     return {
       read: async (issue) => {
-        const row = this.api<GiteaApiIssueRow>('GET', endpoint(issue)).data;
+        const row = (await this.api<GiteaApiIssueRow>('GET', endpoint(issue))).data;
         const mapped = mapIssue(row);
         return { state: mapped.state, labels: mapped.labels.map((l) => l.name), assignees: mapped.assignees ?? [], updatedAt: mapped.updatedAt };
       },
-      prActivity: async (issue, trusted) => readClosingPrActivity(this.listPrsRest('open', 100), issue, this.associationReader(), trusted),
-      ensureLabel: async (label) => this.ensureLabel(label, undefined, index),
-      labelAdd: async (issue, label) => this.addLabels({ type: 'issue', number: issue }, [label], index),
-      labelRemove: async (issue, label) => this.removeLabels({ type: 'issue', number: issue }, [label]),
-      assign: async (issue, user, current) => setAssignees(issue, [...current, user]),
-      unassign: async (issue, user, current) => setAssignees(issue, current.filter((a) => a !== user)),
+      prActivity: async (issue, trusted) => readClosingPrActivity(await this.listPrsRest('open', 100), issue, this.associationReader(), trusted),
+      ensureLabel: (label) => this.ensureLabel(label, undefined, index),
+      labelAdd: (issue, label) => this.addLabels({ type: 'issue', number: issue }, [label], index),
+      labelRemove: (issue, label) => this.removeLabels({ type: 'issue', number: issue }, [label]),
+      assign: (issue, user, current) => setAssignees(issue, [...current, user]),
+      unassign: (issue, user, current) => setAssignees(issue, current.filter((a) => a !== user)),
     };
   }
 
   async prChecks(number: number): Promise<ForgeCheck[]> {
-    const sha = this.readPr(number).head.sha;
+    const sha = (await this.readPr(number)).head.sha;
     if (!sha) throw new Error(`PR #${number} reports no head commit to read CI for`);
     const rows: GiteaCommitStatus[] = [];
     for (let page = 1; page <= MAX_STATUS_PAGES; page++) {
-      const { data } = this.api<GiteaCombinedStatus>('GET', `repos/${this.apiSlug()}/commits/${sha}/status?page=${page}&limit=${API_PAGE}`);
+      const { data } = await this.api<GiteaCombinedStatus>('GET', `repos/${this.apiSlug()}/commits/${sha}/status?page=${page}&limit=${API_PAGE}`);
       const statuses = data?.statuses ?? [];
       // `total_count` is the length of this page, not of the whole list, and a server may cap a page: only an empty one ends the read.
       if (statuses.length === 0) return rows.map(mapGiteaStatus);
