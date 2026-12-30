@@ -1,7 +1,7 @@
 import * as fs from 'fs';
 import * as path from 'path';
 import { root, read, type CheckResult } from './check-utils.ts';
-import { expandVcodeTableKey, parseVcodeTableRows, PLANNER_TRACK_MODULE_DIR } from '../lib/check-common.ts';
+import { expandVcodeTableKey, parseVcodeTableRows, PLANNER_TRACK_MODULE_DIR, walkMdFilesAbs } from '../lib/check-common.ts';
 import { parseFrontmatterFields, parseMdFrontmatter } from '../lib/build/content.ts';
 import { PLANNER_TRACK_MODULE_COUNT, REVIEWER_AUDIT_MODULE_COUNT, REVIEWER_ONDEMAND_AUDIT_MODULE_COUNT } from '../lib/build/facts.ts';
 import { markdownHeadings } from '../lib/markdown-headings.ts';
@@ -179,15 +179,24 @@ const checkAuditModules = (): CheckResult => {
   return errors.length ? { id: 'V-AUDIT-01', ok: false, detail: errors.join('; ') } : { id: 'V-AUDIT-01', ok: true };
 };
 
+const PLANNER_CITATION_DIRS = ['src/agents', 'src/references'] as const;
+
+export const collectPlannerCitationTexts = (repoRoot = root): Record<string, string> =>
+  Object.fromEntries(
+    PLANNER_CITATION_DIRS.flatMap((d) =>
+      walkMdFilesAbs(path.join(repoRoot, d))
+        .sort()
+        .map((abs) => [path.relative(repoRoot, abs).split(path.sep).join('/'), fs.readFileSync(abs, 'utf-8')]),
+    ),
+  );
+
 // V-AUDIT-02 — planner track modules, stub drift in `lib/on-demand-stubs.ts`.
-const checkPlannerTracks = (): CheckResult => {
-  const modules = loadAuditModules(path.join(root, PLANNER_TRACK_MODULE_DIR));
+export const checkPlannerTracks = (repoRoot = root): CheckResult => {
+  const modules = loadAuditModules(path.join(repoRoot, PLANNER_TRACK_MODULE_DIR));
   const errors = [
     ...findAuditModuleCountDrift(PLANNER_TRACK_MODULE_COUNT, modules.length, 'PLANNER_TRACK_MODULE_COUNT', PLANNER_TRACK_MODULE_DIR),
-    ...findPlannerTrackDrift(fs.readFileSync(path.join(root, 'src/agents/planner.md'), 'utf-8'), modules),
-    ...findStalePlannerSectionCitations(
-      Object.fromEntries(['src/agents', 'src/references'].flatMap((d) => fs.readdirSync(path.join(root, d)).filter((f) => f.endsWith('.md')).map((f) => [`${d}/${f}`, read(`${d}/${f}`)]))),
-    ),
+    ...findPlannerTrackDrift(fs.readFileSync(path.join(repoRoot, 'src/agents/planner.md'), 'utf-8'), modules),
+    ...findStalePlannerSectionCitations(collectPlannerCitationTexts(repoRoot)),
   ];
   return errors.length ? { id: 'V-AUDIT-02', ok: false, detail: errors.join('; ') } : { id: 'V-AUDIT-02', ok: true };
 };
