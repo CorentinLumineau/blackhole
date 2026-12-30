@@ -54,9 +54,8 @@ export async function fetchMergedPrs(adapter: ForgeAdapter, now: number): Promis
     const prs = listed
       .filter((p) => p.state === 'MERGED' && p.mergedAt)
       .map((p) => ({ number: p.number, title: p.title, mergedAt: p.mergedAt as string, closes: closedIssues(p.body), labels: p.labels }));
-    // GitLab rows carry no opening time; the merge time is later, so it can only make the reach look shorter.
-    const opened = listed.map((p) => p.createdAt ?? p.mergedAt).filter((at): at is string => typeof at === 'string').sort();
-    return { prs, cut_at: listed.length >= limit ? (opened[0] ?? new Date().toISOString()) : null };
+    const opened = listed.length >= limit ? earliestTimestamp(listed) : null;
+    return { prs, cut_at: listed.length >= limit ? (opened ?? new Date(now).toISOString()) : null };
   };
   try {
     const newest = await read(MERGED_PR_LIMIT);
@@ -85,6 +84,22 @@ export function crossRepoBlockersOf(
 ): CrossRepoBlocker[] | null {
   if (!open.ok) return null;
   return crossRepoBlockers(open.issues.filter((i) => queueIssues.has(i.number)), read, forgeDeclared, forge);
+}
+
+function parseTimestamp(at: string | null | undefined): { at: string; ms: number } | null {
+  if (typeof at !== 'string' || !at) return null;
+  const ms = Date.parse(at);
+  return Number.isNaN(ms) ? null : { at, ms };
+}
+
+function earliestTimestamp(listed: ReadonlyArray<{ createdAt?: string | null; mergedAt?: string | null }>): string | null {
+  let earliest: { at: string; ms: number } | null = null;
+  for (const p of listed) {
+    // GitLab rows carry no opening time; the merge time is later, so it can only make the reach look shorter.
+    const candidate = parseTimestamp(p.createdAt) ?? parseTimestamp(p.mergedAt);
+    if (candidate && (!earliest || candidate.ms < earliest.ms)) earliest = candidate;
+  }
+  return earliest?.at ?? null;
 }
 
 function errorText(error: unknown): string {
