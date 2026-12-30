@@ -42,7 +42,7 @@ export type UsageVerdict = {
   weekly_fit: number | null;
 };
 
-/** Weekly %/h rates measured from probe samples; each one present wins over its configured rate. */
+/** Weekly %/h rates measured from probe samples; each one present wins over its fixed starting rate. */
 export type MeasuredWeeklyRates = { orchestrator_weekly_pct_per_hour?: number; worker_weekly_pct_per_hour?: number };
 
 export type WeeklySample = { at: number; used_percentage: number };
@@ -128,7 +128,6 @@ export const resolveUsageBudget = (config: Record<string, unknown>): UsageBudget
   const block = raw as Record<string, unknown>;
   const five = section(block, 'five_hour');
   const weekly = section(block, 'weekly');
-  const rates = section(block, 'rates');
   const coord = section(block, 'coordination');
   const P = 'usage_budget';
   const enabled = pick(block, 'enabled', `${P}.enabled`, d.enabled, (v) => typeof v === 'boolean', 'a boolean');
@@ -158,12 +157,8 @@ export const resolveUsageBudget = (config: Record<string, unknown>): UsageBudget
       stop_campaign_at: weeklyPair.second,
       target_at_reset: target,
     },
-    rates: {
-      orchestrator_pct_per_hour: pick(rates, 'orchestrator_pct_per_hour', `${P}.rates.orchestrator_pct_per_hour`, d.rates.orchestrator_pct_per_hour, isPositive, 'a number > 0'),
-      worker_pct_per_hour: pick(rates, 'worker_pct_per_hour', `${P}.rates.worker_pct_per_hour`, d.rates.worker_pct_per_hour, isPositive, 'a number > 0'),
-      orchestrator_weekly_pct_per_hour: pick(rates, 'orchestrator_weekly_pct_per_hour', `${P}.rates.orchestrator_weekly_pct_per_hour`, d.rates.orchestrator_weekly_pct_per_hour, isPositive, 'a number > 0'),
-      worker_weekly_pct_per_hour: pick(rates, 'worker_weekly_pct_per_hour', `${P}.rates.worker_weekly_pct_per_hour`, d.rates.worker_weekly_pct_per_hour, isPositive, 'a number > 0'),
-    },
+    // Fixed starting burn rates (retired from config.json); measured weekly rates from usage history still override the weekly estimates.
+    rates: { ...d.rates },
     coordination: {
       role: pick(coord, 'role', `${P}.coordination.role`, d.coordination.role, (v) => typeof v === 'string' && ROLES.includes(v), 'one of manager, peer, solo'),
       manager_session: pick<string | null>(coord, 'manager_session', `${P}.coordination.manager_session`, d.coordination.manager_session, (v) => v === null || typeof v === 'string', 'a string or null'),

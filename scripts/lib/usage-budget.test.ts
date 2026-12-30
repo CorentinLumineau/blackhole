@@ -179,12 +179,10 @@ describe('resolveUsageBudget', () => {
     ['no_new_starts_at not below stop_campaign_at', { usage_budget: { weekly: { no_new_starts_at: 95, stop_campaign_at: 95 } } }, 'usage_budget.weekly.no_new_starts_at must be less'],
     ['no_new_starts_at 100 leaves no room for stop_campaign_at', { usage_budget: { weekly: { no_new_starts_at: 100 } } }, 'usage_budget.weekly.no_new_starts_at must be less'],
     ['stop_campaign_at above 100', { usage_budget: { weekly: { stop_campaign_at: 120 } } }, 'usage_budget.weekly.stop_campaign_at'],
-    ['orchestrator rate zero', { usage_budget: { rates: { orchestrator_pct_per_hour: 0 } } }, 'usage_budget.rates.orchestrator_pct_per_hour'],
-    ['worker rate negative', { usage_budget: { rates: { worker_pct_per_hour: -1 } } }, 'usage_budget.rates.worker_pct_per_hour'],
     ['unknown role', { usage_budget: { coordination: { role: 'boss' } } }, 'usage_budget.coordination.role'],
     ['peer without manager_session', { usage_budget: { coordination: { role: 'peer' } } }, 'usage_budget.coordination.manager_session'],
     ['peer with empty manager_session', { usage_budget: { coordination: { role: 'peer', manager_session: '' } } }, 'usage_budget.coordination.manager_session'],
-    ['section not an object', { usage_budget: { rates: [] } }, 'usage_budget.rates must be an object'],
+    ['section not an object', { usage_budget: { five_hour: [] } }, 'usage_budget.five_hour must be an object'],
   ];
   for (const [name, config, path] of invalid) {
     test(`throws with the key path: ${name}`, () => {
@@ -230,7 +228,6 @@ describe('config registration of the usage_budget block (V-CONFIG-02)', () => {
       enabled: true,
       five_hour: { no_spawn_at: 85, stop_workers_at: 90 },
       weekly: { no_new_starts_at: 92, stop_campaign_at: 95 },
-      rates: { orchestrator_pct_per_hour: 6, worker_pct_per_hour: 7 },
       coordination: { role: 'solo', manager_session: null },
     },
   };
@@ -238,7 +235,7 @@ describe('config registration of the usage_budget block (V-CONFIG-02)', () => {
   const template = fs.readFileSync(path.join(root, 'src', 'references', 'config-template.md'), 'utf-8');
 
   test('every leaf is registered in config-template.md', () => {
-    expect(keys.length).toBe(9);
+    expect(keys.length).toBe(7);
     expect(findUnregisteredConfigKeys(keys, parseConfigTemplateKeys(template))).toEqual([]);
   });
   test('removing any one row makes a leaf unregistered', () => {
@@ -278,6 +275,44 @@ describe('a leftover usage_budget.max_workers is ignored', () => {
   });
 });
 
+describe('a leftover usage_budget.rates is ignored', () => {
+  test('resolveUsageBudget ignores retired rates keys regardless of value or type and keeps fixed DEFAULT_USAGE_BUDGET.rates', () => {
+    const cases: Record<string, unknown>[] = [
+      { usage_budget: { rates: { orchestrator_pct_per_hour: 1, worker_pct_per_hour: 2, orchestrator_weekly_pct_per_hour: 0.5, worker_weekly_pct_per_hour: 0.8 } } },
+      { usage_budget: { rates: { orchestrator_pct_per_hour: 0, worker_pct_per_hour: -1, orchestrator_weekly_pct_per_hour: '1', worker_weekly_pct_per_hour: null } } },
+      { usage_budget: { rates: [] } },
+      { usage_budget: { rates: 'legacy' } },
+    ];
+    for (const cfg of cases) {
+      expect(resolveUsageBudget(cfg).rates).toEqual({
+        orchestrator_pct_per_hour: 6,
+        worker_pct_per_hour: 7,
+        orchestrator_weekly_pct_per_hour: 0.1,
+        worker_weekly_pct_per_hour: 0.15,
+      });
+    }
+  });
+
+  test('workersAllowed sizes with the fixed rates even when config.json sets custom rates, while measured weekly rates still override', () => {
+    const resolved = resolveUsageBudget({
+      usage_budget: {
+        enabled: true,
+        weekly: { target_at_reset: 100 },
+        rates: { orchestrator_pct_per_hour: 1, worker_pct_per_hour: 1, orchestrator_weekly_pct_per_hour: 0.01, worker_weekly_pct_per_hour: 0.01 },
+      },
+    });
+    // 5-hour leg uses fixed 6/7: (90-10)/4 = 20 %/h; (20-6)/7 = 2 (custom 1/1 would give 19 -> 4)
+    expect(workersAllowed(usage(10, 10), NOW, resolved, 4)).toMatchObject({ verdict: 'GO', workers: 2 });
+    // Weekly leg uses fixed 0.1/0.15: 90% at 100h -> 0.1 %/h -> 0 workers (PACE-WAIT)
+    const weekOnly90 = { seven_day: { used_percentage: 90, resets_at: NOW + 100 * HOUR } };
+    expect(workersAllowed(weekOnly90, NOW, resolved, 9).verdict).toBe('PACE-WAIT');
+    // Measured weekly rates still override the fixed weekly starting estimates
+    expect(
+      workersAllowed(weekOnly90, NOW, resolved, 9, { orchestrator_weekly_pct_per_hour: 0.01, worker_weekly_pct_per_hour: 0.02 }),
+    ).toMatchObject({ verdict: 'GO', workers: 4 });
+  });
+});
+
 
 describe('weekly pacing to target_at_reset', () => {
   const target = (t: number, extra: Record<string, unknown> = {}): UsageBudgetConfig =>
@@ -290,25 +325,22 @@ describe('weekly pacing to target_at_reset', () => {
     five_hour: { used_percentage: five, resets_at: NOW + 4 * HOUR },
     seven_day: { used_percentage: week, resets_at: NOW + weekHours * HOUR },
   });
-  // light measured rates: 0.1 orchestrator, 0.2 per worker (weekly %/h)
-  const light = { rates: { orchestrator_weekly_pct_per_hour: 0.1, worker_weekly_pct_per_hour: 0.2 } };
-
   const rows: [string, RateLimits, UsageBudgetConfig, string, number][] = [
     // shipped defaults 0.1 + 0.15/worker: (79/110 - 0.1)/0.15 = 4.12 -> 4
     ['owner case: seven_day only, 21% at 110h, target 100, shipped defaults -> GO', weekOnly(21, 110), target(100), 'GO', 4],
     // 0.05% left over the 15-minute floor = 0.2 %/h < one worker's 0.25 -> wait for the reset
     ['near the target at 1h -> PACE-WAIT', weekOnly(99.95, 1), target(100), 'PACE-WAIT', 0],
-    // under pace: (50/10 - 0.1)/0.2 = 24.5 -> clamped to parallelMax 4
-    ['under pace clamps to parallelMax', weekOnly(50, 10), target(100, light), 'GO', 4],
+    // under pace: (50/10 - 0.1)/0.15 = 32.6 -> clamped to parallelMax 4
+    ['under pace clamps to parallelMax', weekOnly(50, 10), target(100), 'GO', 4],
     // over pace with default rates: 10/100 = 0.1 %/h, all of it the orchestrator's -> nothing fits
     ['over pace with default rates -> PACE-WAIT', weekOnly(90, 100), target(100), 'PACE-WAIT', 0],
-    // 5h leg gives 2 (see GO worker count), weekly leg gives 3 -> min 2
-    ['min() picks the five_hour fit when it is smaller', both(10, 21, 110), target(100, light), 'GO', 2],
-    // 5h leg gives 2, weekly leg (40/100 - 0.1)/0.2 = 1.5 -> 1
-    ['min() picks the weekly fit when it is smaller', both(10, 60, 100), target(100, light), 'GO', 1],
+    // 5h leg gives 2 (see GO worker count), weekly leg gives 4 -> min 2
+    ['min() picks the five_hour fit when it is smaller', both(10, 21, 110), target(100), 'GO', 2],
+    // 5h leg gives 2, weekly leg (30/100 - 0.1)/0.15 = 1.33 -> 1
+    ['min() picks the weekly fit when it is smaller', both(10, 70, 100), target(100), 'GO', 1],
     // 5h leg gives 2, weekly fit 0 -> PACE-WAIT, never STOP-CAMPAIGN
     ['weekly fit below 1 with a five_hour window -> PACE-WAIT', both(10, 90, 100), target(100), 'PACE-WAIT', 0],
-    ['reaching the target is STOP-CAMPAIGN (stop_campaign_at defaults to target)', weekOnly(90, 10), target(90, light), 'STOP-CAMPAIGN', 0],
+    ['reaching the target is STOP-CAMPAIGN (stop_campaign_at defaults to target)', weekOnly(90, 10), target(90), 'STOP-CAMPAIGN', 0],
   ];
   for (const [name, u, b, verdict, workers] of rows) {
     test(name, () => {
@@ -336,15 +368,14 @@ describe('weekly pacing to target_at_reset', () => {
     expect(workersAllowed(weekOnly(96, 10), NOW, b, 9)).toMatchObject({ verdict: 'PACE-WAIT', wake_at: NOW + 10 * HOUR });
   });
   test('hours to the weekly reset are floored at 15 minutes', () => {
-    // rates 1 + 10/worker: 3% left over 0.25h = 12 %/h -> (12-1)/10 = 1 (no floor would give thousands)
-    const b = target(100, { rates: { orchestrator_weekly_pct_per_hour: 1, worker_weekly_pct_per_hour: 10 } });
-    const r = workersAllowed({ seven_day: { used_percentage: 97, resets_at: NOW + 1 } }, NOW, b, 9);
+    // fixed defaults 0.1 + 0.15/worker: 0.075% left over 0.25h = 0.3 %/h -> (0.3-0.1)/0.15 = 1.33 -> 1 (no floor would give thousands)
+    const r = workersAllowed({ seven_day: { used_percentage: 99.925, resets_at: NOW + 1 } }, NOW, target(100), 9);
     expect(r).toMatchObject({ verdict: 'GO', workers: 1, weekly_fit: 1, hours_to_reset: 0.25 });
   });
   test('five_hour absent skips the 5-hour legs with one reason line', () => {
-    const r = workersAllowed(weekOnly(21, 110), NOW, target(100, light), 9);
+    const r = workersAllowed(weekOnly(21, 110), NOW, target(100), 9);
     expect(r.reasons.filter((l) => l.includes('five_hour absent'))).toHaveLength(1);
-    expect(r.weekly_fit).toBe(3);
+    expect(r.weekly_fit).toBe(4);
   });
   test('five_hour absent and no target: GO capped at the ceiling, no weekly fit', () => {
     expect(workersAllowed(weekOnly(21, 110), NOW, budget, 3)).toMatchObject({ verdict: 'GO', workers: 3, weekly_fit: null });
@@ -355,17 +386,17 @@ describe('weekly pacing to target_at_reset', () => {
     expect(r.reasons.join()).toContain('seven_day absent');
   });
   test('of two accounts with the same tokens left, the one with the nearer reset gets at least as many workers, until its hard stop', () => {
-    const workers = (used: number, hours: number) => workersAllowed(weekOnly(used, hours), NOW, target(100, light), 99).workers;
+    const workers = (used: number, hours: number) => workersAllowed(weekOnly(used, hours), NOW, target(100), 99).workers;
     const hours = [150, 100, 50, 20, 5];
     for (const used of [20, 60, 90]) {
       const counts = hours.map((h) => workers(used, h));
       expect(counts).toEqual([...counts].sort((a, b) => a - b));
       expect(counts.at(-1)!).toBeGreaterThan(counts[0]);
     }
-    expect(workersAllowed(weekOnly(80, 1), NOW, target(80, light), 99)).toMatchObject({ verdict: 'STOP-CAMPAIGN', workers: 0 });
+    expect(workersAllowed(weekOnly(80, 1), NOW, target(80), 99)).toMatchObject({ verdict: 'STOP-CAMPAIGN', workers: 0 });
   });
   test('weekly-only fit is clamped to parallelMax', () => {
-    expect(workersAllowed(weekOnly(50, 10), NOW, target(100, light), 2).workers).toBe(2);
+    expect(workersAllowed(weekOnly(50, 10), NOW, target(100), 2).workers).toBe(2);
   });
   test('measured weekly rates win over the configured ones', () => {
     // configured defaults PACE-WAIT at 90% / 100h; measured 0.01 + 0.02 give (0.1 - 0.01)/0.02 = 4.5 -> 4
@@ -439,20 +470,18 @@ describe('resolveUsageBudget weekly target keys', () => {
     ['stop_campaign_at below the target', { usage_budget: { enabled: true, weekly: { target_at_reset: 100, stop_campaign_at: 80 } } }, 'usage_budget.weekly.stop_campaign_at must be >= usage_budget.weekly.target_at_reset'],
     ['no_new_starts_at below the target', { usage_budget: { enabled: true, weekly: { target_at_reset: 100, no_new_starts_at: 78 } } }, 'usage_budget.weekly.no_new_starts_at must be >= usage_budget.weekly.target_at_reset'],
     ['no_new_starts_at above stop_campaign_at with a target', { usage_budget: { enabled: true, weekly: { target_at_reset: 90, no_new_starts_at: 100, stop_campaign_at: 95 } } }, 'usage_budget.weekly.no_new_starts_at must be at most'],
-    ['weekly worker rate zero', { usage_budget: { rates: { worker_weekly_pct_per_hour: 0 } } }, 'usage_budget.rates.worker_weekly_pct_per_hour'],
-    ['weekly orchestrator rate string', { usage_budget: { rates: { orchestrator_weekly_pct_per_hour: '1' } } }, 'usage_budget.rates.orchestrator_weekly_pct_per_hour'],
   ];
   for (const [name, config, p] of invalid) {
     test(`throws with the key path: ${name}`, () => {
       expect(() => resolveUsageBudget(config)).toThrow(p);
     });
   }
-  test('the three new keys are registered in config-template.md', () => {
+  test('target_at_reset is registered in config-template.md', () => {
     const template = fs.readFileSync(path.join(root, 'src', 'references', 'config-template.md'), 'utf-8');
     const keys = flattenConfigKeys({
-      usage_budget: { weekly: { target_at_reset: 100 }, rates: { orchestrator_weekly_pct_per_hour: 1, worker_weekly_pct_per_hour: 1 } },
+      usage_budget: { weekly: { target_at_reset: 100 } },
     });
-    expect(keys.length).toBe(3);
+    expect(keys.length).toBe(1);
     expect(findUnregisteredConfigKeys(keys, parseConfigTemplateKeys(template))).toEqual([]);
   });
 });

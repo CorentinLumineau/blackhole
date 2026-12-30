@@ -116,10 +116,6 @@ part of the file a first bootstrap copies:
 | `usage_budget.weekly.no_new_starts_at` | no | Weekly (`seven_day`) `used_percentage` at or above which no new chain starts, in-flight chains finish and wake at the weekly reset once nothing is left to continue (default `92`, or `Math.max(0, stop_campaign_at - 3)` when only `stop_campaign_at <= 92` is set; when `enabled: true` and `target_at_reset` is set, defaults to `target_at_reset` and crossing it is `PACE-WAIT` until the weekly reset). Five-hour `NO-SPAWN` takes precedence over `NO-NEW-STARTS` when both first lines are crossed without a weekly target |
 | `usage_budget.weekly.stop_campaign_at` | no | Weekly `used_percentage` at or above which the campaign drains and stops with `wake_at: null` (default `95`, or `Math.min(100, no_new_starts_at + 3)` when only `no_new_starts_at >= 95` is set; `<= 100`; when `enabled: true` and `target_at_reset` is set, defaults to `target_at_reset` and an explicit value below it is rejected) |
 | `usage_budget.weekly.target_at_reset` | no | Weekly `used_percentage` to land on exactly at the weekly reset (default `null` = no weekly pacing, an explicit `null` is the same as absent; number in (0, 100]; belongs to sizing and requires `enabled: true`). When `enabled: true` and set, workers = min(5-hour fit, weekly fit), weekly fit = `floor((headroom per hour to the target - orchestrator weekly rate) / worker weekly rate)` with the hours to the reset floored at 15 minutes; a weekly fit below 1 is `PACE-WAIT` with `wake_at` = when one worker fits again. Without a `five_hour` window the weekly fit alone sizes the round; with no target either, the weekly lines gate and `parallel_max` caps the round |
-| `usage_budget.rates.orchestrator_pct_per_hour` | no | Calibrated 5-hour percentage points per hour the orchestrator session itself burns (default `6`; `> 0`) |
-| `usage_budget.rates.worker_pct_per_hour` | no | Calibrated 5-hour percentage points per hour one worker burns (default `7`; `> 0`) |
-| `usage_budget.rates.orchestrator_weekly_pct_per_hour` | no | Weekly percentage points per hour the orchestrator burns, used by `target_at_reset` pacing; a valid measured rate wins over it (default `0.1`; `> 0`). The default is a starting point, to be replaced by probe calibration (#1201) |
-| `usage_budget.rates.worker_weekly_pct_per_hour` | no | Weekly percentage points per hour one worker burns, used by `target_at_reset` pacing; a valid measured rate wins over it (default `0.15`; `> 0`). The default is a starting point, to be replaced by probe calibration (#1201) |
 | `usage_budget.coordination.role` | no | `solo`, `manager` or `peer`: how this session shares one budget with others (default `solo`) |
 | `usage_budget.coordination.manager_session` | no | Session that grants worker slots; required non-empty when `role` is `peer` (default `null`) |
 | `release` | no | Optional nested object declaring this repo's release model (ADR-072). Sub-keys: `version_bump`, `hold_paths`, `pr_trailers`, `doc`. **Resolution**: absent block or key ⇒ `at-cut`, `[]`, `[]` and `null`; a wrong type or invalid value throws with the key path (`readReleaseContract`, which composes `readVersionBump` and `readReleaseHoldPaths`, `scripts/lib/version-bump-model.ts`; `bun run "${BLACKHOLE_PLUGIN_ROOT:-.agents/skills/blackhole}"/scripts/doctor.ts` reports an invalid value for any of the four keys, and a `doc` path that does not exist in the repo, as `D-RELEASE-01`) |
@@ -246,9 +242,11 @@ Every field above is a `.blackhole/config.json` key. The tunables that deliberat
 The `usage_budget` keys above are frozen: later work may add behavior that reads them but does not
 rename, remove or retype one. The executive-summary launch gate's Budget row may read
 `usage_budget.enabled`, `usage_budget.five_hour.*` and `usage_budget.weekly.*`;
-`parallel_max` is the worker ceiling; the `rates` and `coordination` keys are pacing internals.
-`usage_budget.weekly.target_at_reset`, `usage_budget.rates.orchestrator_weekly_pct_per_hour` and
-`usage_budget.rates.worker_weekly_pct_per_hour` (issue #1200) join the frozen set on the same terms;
+`parallel_max` is the worker ceiling; `coordination` is a pacing internal, and the four starting
+burn rates (`6`, `7`, `0.1`, `0.15` %/h) are fixed constants (`DEFAULT_USAGE_BUDGET.rates`,
+§ Retired config keys; valid measured weekly rates from usage history still override the weekly
+starting estimates).
+`usage_budget.weekly.target_at_reset` (issue #1200) joins the frozen set on the same terms;
 the verdict `PACE-WAIT` (drain, wake at `wake_at`, resume) is part of the gate's output contract. The gate is
 `scripts/usage-budget.ts`; it sits beside the pace gate (`resource_policy.pace`), which is unchanged.
 
@@ -327,6 +325,7 @@ or `forge`.
 | `agent_wait` (`regression_pct`, `window_days`) | `scripts/lib/agent-wait-regression.ts` compares the median CI wait of the last `7` days against the `7` days before and files one P1 issue when it rises more than `25`% (`DEFAULT_RULE`, ADR-143) |
 | `scaling.mb_per_worker` | The memory term in `scripts/lib/scale.ts` counts one worker per `1000` MB available above `2500` MB (`DEFAULT_MB_PER_WORKER`, ADR-140); `scaling.floor` and `scaling.cap` stay config |
 | `autonomy.scope` | Note only, never read at runtime: a leftover note is ignored and listed under Other config; record an owner decision worth keeping with `scripts/campaign-record.ts decision` |
+| `usage_budget.rates` (and each sub-key `orchestrator_pct_per_hour`, `worker_pct_per_hour`, `orchestrator_weekly_pct_per_hour`, `worker_weekly_pct_per_hour`) | Five-hour (`6` / `7` %/h) and weekly (`0.1` / `0.15` %/h) starting burn rates are fixed constants (`DEFAULT_USAGE_BUDGET.rates`, `scripts/lib/usage-budget.ts`); valid measured weekly rates from usage history still override the weekly starting estimates |
 
 Two switches stay config because no single value fits every consumer: `docs_governance.enabled`
 (on by default, since a campaign's documents belong in the repo; a repo that wants none switches it off) and
