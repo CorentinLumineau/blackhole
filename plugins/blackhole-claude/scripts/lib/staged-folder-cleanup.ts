@@ -2,6 +2,7 @@ import * as fs from 'fs';
 import * as path from 'path';
 import type { ForgeAdapter } from './forge-adapter/types.ts';
 import type { OpenPrSnapshot } from './open-pr-snapshot.ts';
+import { readJsonFile } from './fs.ts';
 import { planBody } from './stage-document.ts';
 import { waiverReasonOf } from './stage-manifest.ts';
 import { loadStagedInput, sweepStaged, type SweepInput } from './staged-promotion-sweep.ts';
@@ -31,6 +32,12 @@ export type Kept = { issue: number; reason: KeepReason; detail?: string };
 type Keep = Omit<Kept, 'issue'>;
 type Entry = { staged_path: string; target_path: string; target_kind?: unknown; waiver_reason?: unknown };
 type TargetReader = Required<Pick<SweepInput, 'targetExists' | 'readTarget'>>;
+type StagedReader = Required<Pick<SweepInput, 'stagedPathExists' | 'readStaged'>>;
+
+const isEntry = (raw: unknown): raw is Entry => {
+  const e = raw as Partial<Entry> | null;
+  return typeof e?.staged_path === 'string' && typeof e.target_path === 'string';
+};
 
 export type StagedFolderCleanupReport = {
   dryRun: boolean;
@@ -62,37 +69,42 @@ const plainFiles = (dir: string): string[] | null => {
  * lost. Stricter than the `carried` of `sweepStaged`, which takes an existing `new_file` target as carried: here the
  * target must hold the staged document. Frontmatter is left out of that comparison, because the carry step rewrites it.
  */
-const localKeep = (campaignDir: string, issue: number, target: TargetReader, repoRoot: string): Keep | null => {
+const localKeep = (campaignDir: string, issue: number, staged: StagedReader, target: TargetReader, repoRoot: string): Keep | null => {
   const dir = path.join(campaignDir, 'staged', String(issue));
   const files = plainFiles(dir);
   if (files === null) return { reason: 'symlink' };
 
-  const input = loadStagedInput(campaignDir, String(issue));
-  const manifest = input.manifests[0]?.manifest as { issue?: unknown; entries?: Entry[] } | null | undefined;
-  const rows = sweepStaged({ ...input, ...target, repoRoot });
-  if (rows.length === 0 || manifest?.issue !== issue || rows.some((r) => r.state === 'manifest_unreadable' || r.state === 'legacy_manifest_shape')) {
+  let manifest: { issue?: unknown; entries?: unknown } | null;
+  try {
+    manifest = readJsonFile(path.join(dir, 'manifest.json'), 'staged manifest') as typeof manifest;
+  } catch {
     return { reason: 'manifest-unusable' };
   }
-  const entries = manifest.entries!;
+  const entries = manifest?.entries;
+  if (manifest?.issue !== issue || !Array.isArray(entries) || entries.length === 0 || !entries.every(isEntry)) return { reason: 'manifest-unusable' };
   if (entries.some((e) => waiverReasonOf(e.waiver_reason))) return { reason: 'waived' };
-  const stale = rows.find((r) => r.state === 'carried_out_of_date');
-  if (stale) return { reason: 'target-differs', detail: stale.target_path! };
-  const open = rows.find((r) => r.state !== 'carried');
-  if (open) return { reason: 'not-carried', detail: `${open.target_path} (${open.state})` };
 
+  // Disk checks first: a folder they keep costs no git read, turn after turn.
   const listed = new Set([path.join(dir, 'manifest.json')]);
   for (const e of entries) {
     const abs = path.resolve(path.dirname(campaignDir), e.staged_path);
     if (!abs.startsWith(dir + path.sep)) return { reason: 'path-outside-folder', detail: e.staged_path };
+    if (!files.includes(abs)) return { reason: 'staged-file-missing', detail: e.staged_path };
     listed.add(abs);
-    const staged = input.readStaged(e.staged_path);
-    if (staged === null) return { reason: 'staged-file-missing', detail: e.staged_path };
-    if (e.target_kind === 'append_row') continue;
-    const landed = target.readTarget(e.target_path);
-    if (landed === null || planBody(landed) !== planBody(staged)) return { reason: 'target-differs', detail: e.target_path };
   }
   const unlisted = files.find((f) => !listed.has(f));
-  return unlisted ? { reason: 'unlisted-file', detail: path.relative(dir, unlisted) } : null;
+  if (unlisted) return { reason: 'unlisted-file', detail: path.relative(dir, unlisted) };
+
+  // No queue: the forge says whether the issue is closed.
+  const rows = sweepStaged({ manifests: [{ issue, manifest }], queue: {}, ...staged, ...target, repoRoot });
+  const open = rows.find((r) => r.state !== 'carried' && r.state !== 'carried_out_of_date');
+  if (open) return { reason: 'not-carried', detail: open.target_path ?? undefined };
+  const differs = entries.find((e) => {
+    if (e.target_kind === 'append_row') return false;
+    const [mine, landed] = [staged.readStaged(e.staged_path), target.readTarget(e.target_path)];
+    return mine === null || landed === null || planBody(landed) !== planBody(mine);
+  });
+  return differs ? { reason: 'target-differs', detail: differs.target_path } : null;
 };
 
 /** The folders that open pull requests edit, or null when that could not be read in full. */
@@ -138,9 +150,10 @@ export async function cleanStagedFolders(opts: {
   const { campaignDir, dryRun } = opts;
   const report: StagedFolderCleanupReport = { dryRun, swept: 0, deleted: [], kept: [], errors: [] };
   const keep = (issue: number, k: Keep): void => void report.kept.push({ issue, ...k });
-  const local = (issue: number): Keep | null => localKeep(campaignDir, issue, opts.target, opts.repoRoot);
+  const { manifests, stagedPathExists, readStaged } = loadStagedInput(campaignDir, opts.issue);
+  const local = (issue: number): Keep | null => localKeep(campaignDir, issue, { stagedPathExists, readStaged }, opts.target, opts.repoRoot);
 
-  const issues = loadStagedInput(campaignDir, opts.issue).manifests.map((m) => m.issue).sort((a, b) => a - b);
+  const issues = manifests.map((m) => m.issue).sort((a, b) => a - b);
   report.swept = issues.length;
   const candidates = issues.filter((issue) => {
     const why = local(issue);

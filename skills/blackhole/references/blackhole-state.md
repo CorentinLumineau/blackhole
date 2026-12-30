@@ -343,7 +343,7 @@ at escalation — never overlapping for one issue), so there is no lost-update r
   never-carried artifact is implemented at `reviewer.md` § Staged Artifact Carry Audit
   (`V-AUTO-02`, BLOCK) — this section only documents the manifest shape that audit consumes.
 - **Post-merge sweep**: `scripts/staged-promotion-sweep.ts` re-checks every staged entry against the merged trunk (read-only). The carry allowlist is `documentation/**` and root `ARCHITECTURE.md`; a plan with `package_root` adds that package's own two families via `--package-root`.
-- **Folder cleanup**: `scripts/staged-folder-cleanup.ts` deletes the folder of a closed issue once the target branch holds its documents (`phase-loop.md` § Ledger cleanup on merge). It compares the document text, not only the path, and keeps a folder with a waived entry or a file the manifest does not list.
+- **Folder cleanup**: `scripts/staged-folder-cleanup.ts` deletes the folder of a closed issue once the target branch holds its documents (`phase-loop.md` § Ledger cleanup on merge). It compares the document text, not only the path, and keeps a folder with a waived entry or a file the manifest does not list. With `state_store: branch`, another machine's copy brings the folder back until that machine runs the cleanup too (`state-branch.md` § Merge and retry).
 - **Resolved gap (issue #474 follow-up, closed by #557)**: `implementer.md` § Carry Staged
   Artifacts' `append_row` idempotency guard originally keyed off "the row's `path` column
   value" — a table-row assumption that did not generalize to the `ARCHITECTURE.md`

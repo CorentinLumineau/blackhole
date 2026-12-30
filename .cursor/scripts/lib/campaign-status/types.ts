@@ -770,7 +770,8 @@ export type ParallelWork = {
 /**
  * The Run panel's Doc carry totals over the live (not done) issues: routes promised and staged, docs
  * carried, issues with no route (named) or an unreadable manifest, and the issues past `handle` whose promised
- * routes are not all staged. `history` is the merged issues' routes promised/staged, null when none.
+ * routes are not all staged. `history` is the routes promised/staged of the
+ * merged issues whose staged folder is still there (`staged-folder-cleanup.ts` deletes it), null when none.
  */
 export type DocCarry = {
   promised: number;
