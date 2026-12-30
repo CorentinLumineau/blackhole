@@ -426,10 +426,11 @@ this section states only what the script does not decide.
     (<target_kind>, from <route>)`, or `Carried Artifacts: none (no manifest for this issue)`
     when nothing was staged. No new `implementer-schemas.md` return field — the PR-body record is
     the falsifiable evidence.
-*   **Do not delete** `.blackhole/staged/<issue>/` after carrying — it remains as campaign
+*   **Do not delete** `.blackhole/staged/<issue>/` before the merge — after carrying it remains as campaign
     state so the reviewer audit (`reviewer.md` § Staged Artifact Carry Audit, `V-AUTO-02`) has stable data to diff
     against, and so a resumed session after interruption can re-derive what was already carried
-    via the script's idempotent dedup.
+    via the script's idempotent dedup. Once the issue is closed, `scripts/staged-folder-cleanup.ts` deletes the
+    folder (`phase-loop.md` § Ledger cleanup on merge); never delete it by hand.
 *   **Declared-ADR-supersession stamping** (`V-ADR-06` leg 1, independent of the manifest.json
     branch above — `supersedes_adr` is read directly from the plan's own frontmatter, already
     available via `<PLAN_CONTEXT>`, never staged). When the plan's `supersedes_adr` is
