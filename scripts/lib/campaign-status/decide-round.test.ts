@@ -537,6 +537,89 @@ describe('publishDecideState', () => {
     expect(fs.readFileSync(path.join(off.campaign, 'owner-decisions.json'), 'utf-8')).toContain('Off');
   });
 
+  test('decide_publish direct refuses without committing when origin/main advances on a non-.blackhole file (#4116)', () => {
+    const { repo, origin, campaign } = trackedRepo(direct);
+    const headBefore = git(repo, 'rev-parse', 'HEAD');
+    const other = path.join(path.dirname(repo), 'other-code');
+    git(path.dirname(repo), 'clone', origin, other);
+    fs.mkdirSync(path.join(other, 'src'), { recursive: true });
+    fs.writeFileSync(path.join(other, 'src', 'app.ts'), 'export const v = 1;\n');
+    git(other, 'add', 'src/app.ts');
+    git(other, 'commit', '-m', 'merge code PR');
+    git(other, 'push', 'origin', 'main');
+    const originTip = git(origin, 'rev-parse', 'main');
+
+    const line = runRecord(['decision', '--text', 'After code PR', '--campaign-dir', campaign], NOW);
+    expect(line).toContain('State: refused target-branch');
+    expect(line).toContain('1 commit(s) behind origin/main');
+    expect(git(repo, 'rev-parse', 'HEAD')).toBe(headBefore);
+    expect(git(repo, 'rev-list', '--count', 'origin/main..HEAD')).toBe('0');
+    expect(git(origin, 'rev-parse', 'main')).toBe(originTip);
+    expect(fs.readFileSync(path.join(campaign, 'owner-decisions.json'), 'utf-8')).toContain('After code PR');
+
+    // Direct call also refuses before invoking deps.commitAndPush.
+    const directResult = publishDecideState(
+      { campaignDir: campaign, store: 'local', kind: 'tracked', targetBranch: 'main', direct: true, message: 'decide: test' },
+      unreachable,
+    );
+    expect(directResult.status).toBe('refused');
+    expect(directResult.target).toBe('target-branch');
+    expect(directResult.reason).toContain('1 commit(s) behind origin/main');
+
+    // Because local main never diverged, fast-forwarding unblocks subsequent direct publishes cleanly.
+    git(repo, 'merge', '--ff-only', 'origin/main');
+    expect(runRecord(['decision', '--text', 'After ff', '--campaign-dir', campaign], NOW)).toContain('State: pushed target-branch');
+    expect(originFile(origin, '.blackhole/owner-decisions.json')).toContain('After code PR');
+    expect(originFile(origin, '.blackhole/owner-decisions.json')).toContain('After ff');
+    expect(git(repo, 'rev-parse', 'HEAD')).toBe(git(origin, 'rev-parse', 'main'));
+  });
+
+  test.each([
+    ['behind', 'HEAD..origin/main', ''],
+    ['behind', 'HEAD..origin/main', 'not-a-number'],
+    ['behind', 'HEAD..origin/main', '-1'],
+    ['behind', 'HEAD..origin/main', 'NaN'],
+    ['behind', 'HEAD..origin/main', '1.5'],
+    ['ahead', 'origin/main..HEAD', ''],
+    ['ahead', 'origin/main..HEAD', '-2'],
+    ['ahead', 'origin/main..HEAD', 'NaN'],
+  ])('decide_publish direct fails closed on malformed %s rev-list count (%s -> %j) without committing', (_side, range, fakeOutput) => {
+    const { repo, campaign } = trackedRepo(direct);
+    const headBefore = git(repo, 'rev-parse', 'HEAD');
+    const result = publishDecideState(
+      { campaignDir: campaign, store: 'local', kind: 'tracked', targetBranch: 'main', direct: true, message: 'decide: test' },
+      {
+        ...unreachable,
+        git: (cwd, args) => (args[0] === 'rev-list' && args[1] === '--count' && args[2] === range ? fakeOutput : git(cwd, ...args)),
+      },
+    );
+    expect(result.status).toBe('refused');
+    expect(result.target).toBe('target-branch');
+    expect(result.reason).toContain('unexpected rev-list output');
+    expect(git(repo, 'rev-parse', 'HEAD')).toBe(headBefore);
+  });
+
+  test('decide_publish direct fails closed when rev-list --count HEAD..origin/<branch> errors without committing', () => {
+    const { repo, campaign } = trackedRepo(direct);
+    const headBefore = git(repo, 'rev-parse', 'HEAD');
+    const result = publishDecideState(
+      { campaignDir: campaign, store: 'local', kind: 'tracked', targetBranch: 'main', direct: true, message: 'decide: test' },
+      {
+        ...unreachable,
+        git: (cwd, args) => {
+          if (args[0] === 'rev-list' && args[1] === '--count' && args[2] === 'HEAD..origin/main') {
+            throw new Error('git rev-list --count HEAD..origin/main: fatal: bad revision');
+          }
+          return git(cwd, ...args);
+        },
+      },
+    );
+    expect(result.status).toBe('failed');
+    expect(result.target).toBe('target-branch');
+    expect(result.reason).toContain('bad revision');
+    expect(git(repo, 'rev-parse', 'HEAD')).toBe(headBefore);
+  });
+
   test('a rejected push is failed, never an exception, and the decision stands', () => {
     const { campaign, origin } = trackedRepo(direct);
     fs.writeFileSync(path.join(origin, 'hooks', 'pre-receive'), '#!/bin/sh\necho nope >&2\nexit 1\n', { mode: 0o755 });
