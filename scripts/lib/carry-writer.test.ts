@@ -84,10 +84,11 @@ describe('regenerateRootDocIndex', () => {
     });
   });
 
-  test('keeps a note and leaves bytes unchanged for a foreign header even under "# Documentation Index" or Setext underline (#4032)', () => {
+  test('keeps a note and leaves bytes unchanged for a foreign header even under "# Documentation Index" or Setext underlines (#4032)', () => {
     const cases = [
       '# Documentation Index\n\n| Path | Summary | Type | Status | Review trigger |\n|---|---|---|---|---|\n| [a.md](a.md) | hand-written | doc | current | quarterly |\n',
       'Documentation Index\n===================\n\nCustom index prose.\n',
+      'My Docs\n=======\n\n| File | Notes |\n|---|---|\n| [a](./a.md) | note |\n',
     ];
     for (const foreign of cases) {
       withTempDir('carry-writer-regen-foreign-header', (repoRoot) => {
@@ -123,6 +124,18 @@ describe('regenerateRootDocIndex', () => {
     [
       'conflict markers in a foreign index',
       '# Docs\n\n| Path | Summary |\n|---|---|\n<<<<<<< HEAD\n| a.md | s |\n=======\n| b.md | s |\n>>>>>>> origin/main\n',
+    ],
+    [
+      'leftover ======= inside a blackhole table',
+      '# Documentation Index\n\n| path | summary | type | status | review_trigger |\n|------|---------|------|--------|----------------|\n| a.md | s | doc | current | x |\n=======\n| b.md | s | doc | current | x |\n',
+    ],
+    [
+      'leftover ======= after a blank line in a foreign index',
+      '# Docs\n\n=======\n\n| File | Notes |\n|---|---|\n| [a](./a.md) | note |\n',
+    ],
+    [
+      'conflict-marker-size > 7 (======== after blank line)',
+      '# Docs\n\n========\n\n| File | Notes |\n|---|---|\n| [a](./a.md) | note |\n',
     ],
   ])('records a skipped entry (not a note) when documentation/INDEX.md has conflict markers: %s (#4032)', (_label, damaged) => {
     withTempDir('carry-writer-regen-conflict', (repoRoot) => {

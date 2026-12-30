@@ -58,12 +58,22 @@ export const shouldRegenerateRootIndex = (entry: { target_kind: string; target_p
   );
 };
 
-const CONFLICT_MARKER_LINE = /^(?:<{7,}(?:[ \t].*)?|>{7,}(?:[ \t].*)?|\|{7,}(?:[ \t].*)?|={7})$/;
+const UNAMBIGUOUS_CONFLICT_MARKER_LINE = /^(?:<{7,}|>{7,}|\|{7,})(?:[ \t].*)?$/;
+const CONFLICT_SEPARATOR_LINE = /^={7,}$/;
 
 const BLACKHOLE_INDEX_HEADER_CELLS = 'path,summary,type,status,review_trigger';
 
-const hasConflictMarker = (content: string): boolean =>
-  content.split(/\r?\n/).some((line) => CONFLICT_MARKER_LINE.test(line));
+const isNonSetextPredecessor = (prev: string | undefined): boolean => {
+  if (prev === undefined) return true;
+  const trimmed = prev.trim();
+  return trimmed === '' || trimmed.startsWith('|') || /^#{1,6}(?:[ \t]|$)/.test(trimmed);
+};
+
+const hasConflictMarker = (content: string): boolean => {
+  const lines = content.split(/\r?\n/);
+  if (lines.some((line) => UNAMBIGUOUS_CONFLICT_MARKER_LINE.test(line))) return true;
+  return lines.some((line, i) => CONFLICT_SEPARATOR_LINE.test(line) && isNonSetextPredecessor(lines[i - 1]));
+};
 
 const pipeRowCells = (line: string): string[] =>
   line.trim().replace(/^\|/, '').replace(/\|$/, '').split('|').map((c) => c.trim());
