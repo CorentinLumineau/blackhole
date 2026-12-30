@@ -457,6 +457,22 @@ describe('findUncodedSeverityFindings (leg F)', () => {
     expect(loadReason("no_vcodes_reason: 'it''s #1387' # note")).toBe("it's #1387");
     expect(loadReason('no_vcodes_reason: "   " # trailing')).toBe('');
     expect(findingsForReason('no_vcodes_reason: "   " # trailing')).toHaveLength(1);
+    for (const malformed of [
+      'no_vcodes_reason: "',
+      'no_vcodes_reason: \'',
+      'no_vcodes_reason: "   # todo',
+      "no_vcodes_reason: ' # todo",
+      'no_vcodes_reason: ""#todo',
+      "no_vcodes_reason: ''#todo",
+      'no_vcodes_reason: "" junk',
+      'no_vcodes_reason: "abc\\"',
+      'no_vcodes_reason: "\\t"',
+      'no_vcodes_reason: "\\n"',
+    ]) {
+      expect(loadReason(malformed)).toBe('');
+      expect(findingsForReason(malformed)).toHaveLength(1);
+    }
+    expect(loadReason('no_vcodes_reason: "line1\\nline2"')).toBe('line1\nline2');
   });
 
   test('red — declaring both vcodes and a stale no_vcodes_reason fails', () => {

@@ -113,35 +113,48 @@ export const findAuditModuleCountDrift = (
 ): string[] =>
   declared === actual ? [] : [`${constName} declares ${declared} audit modules, ${dir} holds ${actual}`];
 
+const DOUBLE_QUOTE_ESCAPES: Record<string, string> = {
+  n: '\n',
+  r: '\r',
+  t: '\t',
+  '0': '\0',
+  b: '\b',
+  f: '\f',
+  v: '\v',
+};
+
 // Parses a single-line YAML scalar for `no_vcodes_reason:` so `#` inside single/double quotes is
-// preserved while trailing unquoted `# ...` comments and empty/whitespace-only quotes yield `""`.
+// preserved while trailing unquoted `# ...` comments, malformed/unclosed quotes, and
+// empty/whitespace-only quotes yield `""`.
 const parseYamlReason = (raw: string): string => {
   const s = raw.trim();
   if (s.startsWith('"')) {
     let out = '';
     for (let i = 1; i < s.length; i++) {
       if (s[i] === '\\' && i + 1 < s.length) {
-        out += s[++i];
+        const ch = s[++i];
+        out += DOUBLE_QUOTE_ESCAPES[ch] ?? ch;
       } else if (s[i] === '"') {
-        if (/^(?:\s+#.*)?\s*$/.test(s.slice(i + 1))) return out.trim();
-        break;
+        return /^(?:\s+#.*)?\s*$/.test(s.slice(i + 1)) ? out.trim() : '';
       } else {
         out += s[i];
       }
     }
-  } else if (s.startsWith("'")) {
+    return '';
+  }
+  if (s.startsWith("'")) {
     let out = '';
     for (let i = 1; i < s.length; i++) {
       if (s[i] === "'" && s[i + 1] === "'") {
         out += "'";
         i++;
       } else if (s[i] === "'") {
-        if (/^(?:\s+#.*)?\s*$/.test(s.slice(i + 1))) return out.trim();
-        break;
+        return /^(?:\s+#.*)?\s*$/.test(s.slice(i + 1)) ? out.trim() : '';
       } else {
         out += s[i];
       }
     }
+    return '';
   }
   return s.replace(/(?:^|\s)#.*$/, '').trim();
 };
