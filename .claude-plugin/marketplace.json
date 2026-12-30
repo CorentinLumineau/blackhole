@@ -8,7 +8,7 @@
     {
       "name": "blackhole",
       "description": "Agent-agnostic backlog campaign orchestrator to empty the forge backlog.",
-      "version": "1.25.2",
+      "version": "1.25.3",
       "author": {
         "name": "blackhole contributors"
       },
