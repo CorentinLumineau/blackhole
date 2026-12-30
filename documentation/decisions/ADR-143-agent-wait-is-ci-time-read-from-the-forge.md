@@ -4,7 +4,7 @@ summary: "agent_wait_ms is the wall-clock time a merged pull request had CI runs
 status: accepted
 review_trigger: "on a change to schemas/agent-wait.json, a second source for the number, a forge reader for Gitea or GitLab, or local test time becoming the main wait of a campaign"
 created: 2026-12-23
-last_updated: 2026-12-23
+last_updated: 2026-12-29
 related:
   - documentation/decisions/ADR-003-synthesizer-removal.md
   - documentation/decisions/ADR-065-no-blocking-pretooluse-guards.md
@@ -31,7 +31,7 @@ What exists today: the forge keeps the run records of every head CI ran on. Work
 4. **The record.** `.blackhole/agent-wait.json`, shaped by `schemas/agent-wait.json`: one reading per issue and pull request, with the merge time, the source, the number of heads and either the number or the reason there is none.
 5. **No reading is null, never 0.** Reasons: `no_ci_runs` (a repository without CI, or CI outside Actions), `forge_not_read` (Gitea and GitLab for now), `fork_head`, `truncated`, `unfinished_runs`.
 6. **The source is named in each reading** (`github-actions-runs`). A comparison over time uses readings of one source only, so adding a source later does not look like a regression.
-7. **The regression rule.** The loop compares the median of the last 7 days with the 7 days before and files one P1 issue when it is more than 25 % higher; `agent_wait` in `config.json` changes both numbers. Each window needs five pull requests with a number, or nothing is compared. One rise stays visible for two windows, so no second issue is filed while one is open or within two windows of the last one. A second, separate rise in that time is therefore not filed.
+7. **The regression rule.** The loop compares the median of the last 7 days with the 7 days before and files one P1 issue when it is more than 25 % higher; `agent_wait` in `config.json` changes both numbers *(amended 2026-12-29 — see § Post-acceptance amendments: both parameters are now fixed constants, and `agent_wait` is retired from `config.json`)*. Each window needs five pull requests with a number, or nothing is compared. One rise stays visible for two windows, so no second issue is filed while one is open or within two windows of the last one. A second, separate rise in that time is therefore not filed.
 
 A machine needs nothing installed: no wrapper and no hook is involved.
 
@@ -66,3 +66,21 @@ ADR-140 lowers the worker count when jobs queue beyond the idle runners. The int
 - One forge read for most merged pull requests, up to five for one with very many runs. A failed read and a run still going are tried again.
 - A Gitea or GitLab campaign records readings with no number, marked `forge_not_read` and never read again. Whoever adds a reader deletes the record, or those readings, to have them read.
 - A deleted record is rebuilt for the pull requests the sync lists: the newest ones, merged since the campaign started and linked to an issue, as far back as the forge keeps runs.
+
+## Post-acceptance amendments
+
+### 2026-12-29 — Retire `agent_wait` config keys; fix regression thresholds as constants (#4048 Q6, #4066)
+
+Per #4048 (Q6, `documentation/audits/analysis-over-engineering.md` finding #9), resolved on
+2026-12-29 from recorded decisions and standing rules, and issue #4066, § 7's `agent_wait` config
+block (`agent_wait.regression_pct` and `agent_wait.window_days`) is retired:
+
+- **Fixed constants**: `scripts/lib/agent-wait-regression.ts` evaluates regressions directly against
+  `DEFAULT_RULE` (`regression_pct: 25`, `window_days: 7`) without reading `config.agent_wait`.
+- **Retired keys**: `agent_wait`, `agent_wait.regression_pct`, and `agent_wait.window_days` are
+  registered in `src/references/retired-config-keys.json` (with defaults `25` and `7`) so existing
+  configs load without error, `scripts/config-migrate.ts` removes them cleanly, and `doctor`
+  `D-CONFIG-03` flags leftovers.
+- **Kept unchanged**: § 1–6 (forge-read `agent_wait_ms`, `.blackhole/agent-wait.json`,
+  `schemas/agent-wait.json`, null-never-0 semantics, single-source comparison) and the 25 % / 7-day /
+  5-PR / 2-window regression rule itself.

@@ -16,6 +16,8 @@ import { resolveCiCapacityConfig } from './lib/ci-capacity-reader.ts';
 import { DEFAULT_CLAIM_LEASE_HOURS, readLaneConfig } from './lib/lane.ts';
 import { PR_SIZING_BUDGETS, readPrSizing } from './lib/pr-sizing.ts';
 import { DEFAULT_USAGE_BUDGET, resolveUsageBudget } from './lib/usage-budget.ts';
+import { AGENT_WAIT_SOURCE } from './lib/agent-wait.ts';
+import { DEFAULT_RULE, fileRegression } from './lib/agent-wait-regression.ts';
 
 // A config written before the dead keys were removed (`src/references/retired-config-keys.json`)
 // must still load and run through the real config consumers: the status report, the launch
@@ -230,5 +232,38 @@ describe('a legacy config carrying every retired key', () => {
     expect((state.config as Obj).issue_484_disposition).toBe('legacy issue_484_disposition');
     expect(rows).toHaveLength(14);
     expect(report.counts).toBeDefined();
+  });
+
+  test('retired agent_wait keys set to non-default values leave DEFAULT_RULE (25% / 7 days) in force', async () => {
+    const now = '2026-12-23T12:00:00.000Z';
+    const day = 24 * 60 * 60 * 1000;
+    const make = (pr: number, minutes: number, daysAgo: number) => ({
+      issue: pr + 1000,
+      pr,
+      merged_at: new Date(Date.parse(now) - daysAgo * day).toISOString(),
+      source: AGENT_WAIT_SOURCE,
+      heads: 1,
+      agent_wait_ms: minutes * 60_000,
+      reason: null,
+    });
+    const readings = [
+      ...[1, 2, 3, 4, 5].map((pr) => make(pr, 10, 10)),
+      ...[6, 7, 8, 9, 10].map((pr) => make(pr, 13, 3)),
+    ];
+    let filed = 0;
+    const line = await fileRegression(readings, {
+      now,
+      config: { agent_wait: { regression_pct: 99, window_days: 2 } } as never,
+      openAdapter: () => ({
+        issueList: async () => [],
+        issueCreate: async (params) => {
+          filed++;
+          return { number: 99, title: params.title, body: params.body, labels: [], milestone: null, state: 'OPEN' };
+        },
+      }),
+    });
+    expect(DEFAULT_RULE).toEqual({ regression_pct: 25, window_days: 7 });
+    expect(filed).toBe(1);
+    expect(line).toContain('Agent wait regression filed as #99');
   });
 });

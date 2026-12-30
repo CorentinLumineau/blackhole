@@ -93,9 +93,6 @@ part of the file a first bootstrap copies:
 | `status_page.links` | no | Extra quick links on the page, `[{label, url}]`; only http(s) URLs are shown. The forge's PR, issue and CI pages are added without configuration |
 | `campaign_scope.entries` | no | The campaign scope in words, shown at the top of the status page. Written only by `bun "${BLACKHOLE_PLUGIN_ROOT:-.}"/scripts/campaign-record.ts scope` (the launch configuration gate and every owner scope change, `status-page.md` § What the orchestrator records). Each entry: `kind` (`in` \| `parked` \| `deferred` \| `blocked_upstream` \| `out`), `text`, `set_at` (`YYYY-MM-DD`), optional `reason`, optional `refs` (issue or PR numbers: a non-`in` entry naming one moves its card to parked, or blocked for `blocked_upstream`), optional `filter` (the gate's description of the issue filter). Independent of `scope_milestone`/`scope_labels`, which still decide what is ingested. **Resolution**: absent ⇒ the page shows the issue filter (`all open issues` when none is set), nothing else changes |
 | `status_page.enabled` | no | When `true` (default), the static HTML status page is regenerated (`bun run "${BLACKHOLE_PLUGIN_ROOT:-.}"/scripts/campaign-status.ts --html`, writing `.blackhole/.tmp/status.html`) at campaign start, every checkpoint write, and on `status`; when `false`, `--html` generation and `--stale-check` are skipped and the text dashboard and `--json` are unchanged |
-| `agent_wait` | no | When the loop files a P1 issue for a slower CI (`scripts/lib/agent-wait-regression.ts`, ADR-143). **Resolution**: absent block or key ⇒ the defaults below; a value that is not a positive number, or an unknown key, stops the command |
-| `agent_wait.regression_pct` | no | How far, in percent, the median CI wait of a window may rise above the window before it (default `25`) |
-| `agent_wait.window_days` | no | Length of both windows in days (default `7`) |
 | `wave_scheduling` | no | Nested object recording campaign-specific wave-scheduling policy. **Resolution**: absent block ⇒ default orchestrator scheduling (no hot-file cap) |
 | `wave_scheduling.hot_files_max_one_per_wave` | no | Array of repo-relative paths that may have at most one in-flight worker per wave (hot-file lock) |
 | `wave_scheduling.max_open_agent_prs` | no | Maximum number of simultaneously open agent PRs (default `6`, positive integer; read by `scripts/claim.ts` and `scripts/wave-plan.ts`). At or over the cap, claiming new work returns `CAP-REACHED` naming the cap and the wave plan holds new issues as `open-pr-cap`; fixing an existing PR stays allowed and `priority:P0` issues are exempt. A draft that an answered owner decision holds (its answer starts with `hold`) does not count. The wave plan reads the open agent PR list and draft state the last forge sync recorded (`open_agent_prs`, including other lanes' PRs; falling back to `pr_facts.draft` on queues without it), `claim.ts` reads them live; a held PR marked ready, or one whose draft state is unknown, counts. Absent block or key ⇒ `6`; a non-positive-integer value throws with the key path |
@@ -329,6 +326,7 @@ or `forge`.
 | `catchup.claim_lease_hours` | A lane claim stays valid for `24` hours (`DEFAULT_CLAIM_LEASE_HOURS`, `scripts/lib/lane.ts`); `scripts/claim.ts --lease-hours` still overrides it per call |
 | `kaizen.loop_interval`, `kaizen.min_priority`, `kaizen.max_issues_per_wave` | With `trigger: every-n-loops` a hunt wave runs every `5` loops (`KAIZEN_LOOP_INTERVAL`); a finding files only at `Priority = Gain * (11 - Effort) >= 30` (the `V-PARETO-03` floor) and a wave files at most `10` issues (`V-HUNT-02`) |
 | `autonomy.confidence_threshold`, `autonomy.design_dominance_delta`, `autonomy.never_bypass` | A decision proceeds alone at composite confidence `80` or more (`CONFIDENCE_THRESHOLD`, `scripts/lib/config-defaults.ts`); autonomous design promotion needs a `30`% dominance margin (`DESIGN_DOMINANCE_DELTA`); `destructive`, `credentials` and `epic-go-no-go` always ask (`NEVER_BYPASS`) |
+| `agent_wait` (`regression_pct`, `window_days`) | `scripts/lib/agent-wait-regression.ts` compares the median CI wait of the last `7` days against the `7` days before and files one P1 issue when it rises more than `25`% (`DEFAULT_RULE`, ADR-143) |
 
 Two switches stay config because no single value fits every consumer: `docs_governance.enabled`
 (on by default, since a campaign's documents belong in the repo; a repo that wants none switches it off) and
@@ -378,7 +376,6 @@ cell leaves out.
 | `kaizen` | `config` | Kaizen | | Kaizen and staging |
 | `incident_mode` | `config` | Concurrency | | Other config |
 | `autonomy` | `config` | Autonomy | | Autonomy |
-| `agent_wait` | none | — | The limit of one loop command, which prints its own line; the page shows the wait itself | Other config |
 | `display_targets` | `config` | Verification | | Other config |
 | `decisions` | `run` | Decisions | | Decisions |
 | `merge_mode` | `config` | Merge mode | | Merge |
