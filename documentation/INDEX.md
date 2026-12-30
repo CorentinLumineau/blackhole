@@ -1152,6 +1152,7 @@
 | reviews/review-the-planned-step-follows-an-answer-that-does-not-move-the-head.md | Review artifact for issue #3188 (LGTM) | review | current | on file change |
 | reviews/review-three-edge-cases-where-the-claim-or-the-forge-sync-misses-an-owner-hold.md | Review artifact for issue #3936 (LGTM) | review | current | on file change |
 | reviews/review-triage-deferred-findings-test-ts-refused-invocation-test-overruns-bun-s-5-s-time.md | Review artifact for issue #4015 (LGTM) | review | current | on file change |
+| reviews/review-two-over-careful-cases-when-extend-looks-for-a-dependency-cycle.md | Review artifact for issue #3951 (LGTM) | review | current | on file change |
 | reviews/review-two-prs-that-only-append-to-the-decision-log-are-refused-as-overlapping.md | Review artifact for issue #3197 (LGTM) | review | current | on file change |
 | reviews/review-usage-normalize-pin-mixed-shape-precedence-and-the-expired-desktop-window-in-fil.md | Review artifact for issue #1374 (LGTM) | review | current | on file change |
 | reviews/review-usage-probe-from-oauth-ignores-the-macos-keychain-so-catchup-always-skips-on-mac.md | Review artifact for issue #2088 (LGTM) | review | current | on file change |
