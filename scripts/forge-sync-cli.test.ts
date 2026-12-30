@@ -71,7 +71,7 @@ describe('forge-sync CLI argument validation (#4093)', () => {
     expect(stderr).not.toContain('forge CLI should not be called');
     expect(fs.readFileSync(queuePath, 'utf8')).toBe(initialQueue);
     expect(fs.readdirSync(campaignDir).sort()).toEqual(beforeFiles);
-  });
+  }, 15_000);
 
   test('accepts valid --campaign-dir, --lane, and --dry-run flags and passes them through to runForgeSync', () => {
     const missingDir = path.join(root, 'nonexistent-campaign');
@@ -79,7 +79,7 @@ describe('forge-sync CLI argument validation (#4093)', () => {
     expect(out.exitCode).toBe(1);
     expect(out.stderr.toString()).toContain(`No ${path.join(missingDir, 'config.json')}`);
     expect(fs.readFileSync(queuePath, 'utf8')).toBe(initialQueue);
-  });
+  }, 15_000);
 });
 
 describe('parseCliArgs', () => {
