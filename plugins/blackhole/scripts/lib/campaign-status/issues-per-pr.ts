@@ -46,7 +46,11 @@ function bucketOf(prs: MergedPr[]): RatioBucket {
 const windowStart = (now: number): number => (Math.floor(now / DAY_MS) - RATIO_WINDOW_DAYS + 1) * DAY_MS;
 
 /** Whether a listing was cut after the window began, so the window is not whole in it. */
-export const isCutInsideWindow = ({ cut_at }: Pick<MergedRead, 'cut_at'>, now: number): boolean => cut_at !== null && Date.parse(cut_at) > windowStart(now);
+export const isCutInsideWindow = ({ cut_at }: Pick<MergedRead, 'cut_at'>, now: number): boolean => {
+  if (cut_at === null) return false;
+  const parsed = Date.parse(cut_at);
+  return Number.isNaN(parsed) || parsed > windowStart(now);
+};
 
 export function issuesPerPr(read: MergedRead | null, now: number): IssuesPerPr {
   if (!read) return { target: RATIO_TARGET, week: null, not_read: 'merged pull requests not read', opened_since: null, days: [] };
