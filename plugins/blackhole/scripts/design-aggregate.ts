@@ -19,9 +19,15 @@ export type ColumnScore = Record<string, number>;
  *  comparable across all three scorers). */
 export type ColumnWeights = Record<string, number>;
 
+const REFACTORING_IMPACT_CLASSIFICATIONS = [
+  'BREAKING',
+  'DEPRECATION',
+  'TRANSPARENT',
+] as const;
+
 export type RefactoringImpactRow = {
   consumer: string;
-  classification: 'BREAKING' | 'DEPRECATION' | 'TRANSPARENT';
+  classification: (typeof REFACTORING_IMPACT_CLASSIFICATIONS)[number];
   note?: string;
 };
 
@@ -110,6 +116,15 @@ function isColumnScore(value: unknown): value is ColumnScore {
   );
 }
 
+function isRefactoringImpactRow(value: unknown): value is RefactoringImpactRow {
+  if (!isPlainObject(value)) return false;
+  return (
+    (REFACTORING_IMPACT_CLASSIFICATIONS as readonly unknown[]).includes(value.classification) &&
+    (value.consumer === undefined || typeof value.consumer === 'string') &&
+    (value.note === undefined || typeof value.note === 'string')
+  );
+}
+
 function isAdrCitation(value: unknown): value is AdrCitation {
   if (!isPlainObject(value)) return false;
   return (
@@ -168,6 +183,11 @@ function validateInput(input: DesignAggregateInput): string | null {
   }
   if (!Array.isArray(input.primary.refactoring_impact)) {
     return 'primary.refactoring_impact must be an array';
+  }
+  for (const [i, row] of input.primary.refactoring_impact.entries()) {
+    if (!isRefactoringImpactRow(row)) {
+      return `primary.refactoring_impact[${i}] has an invalid shape (expected object with classification in ${REFACTORING_IMPACT_CLASSIFICATIONS.join(' | ')})`;
+    }
   }
   if (!isPlainObject(input.primary.per_option_scores)) {
     return 'primary.per_option_scores must be a plain object';
