@@ -2,6 +2,7 @@ import { describe, expect, test } from 'bun:test';
 import { spawnSync } from 'child_process';
 import * as fs from 'fs';
 import * as path from 'path';
+import { GENERATED_BUILD_PATHS } from './lib/build/paths.ts';
 import { cleanGitEnv, IS_WINDOWS, withTempDir } from './lib/test-fixtures.ts';
 
 const SETUP = path.join(import.meta.dir, 'setup-git-hooks.sh');
@@ -205,6 +206,145 @@ describe.skipIf(IS_WINDOWS)('install-hook.sh', () => {
       expect(diffRes.status).toBe(1);
       expect(diffRes.stderr).toContain('core.hooksPath is set to another directory');
       expect(fs.existsSync(hook)).toBe(false);
+    });
+  });
+
+  const installHookIn = (repo: string): string => {
+    fs.mkdirSync(path.join(repo, 'scripts'), { recursive: true });
+    fs.copyFileSync(INSTALL, path.join(repo, 'scripts', 'install-hook.sh'));
+    const r = spawnSync('bash', [path.join(repo, 'scripts', 'install-hook.sh')], {
+      cwd: repo,
+      encoding: 'utf-8',
+      env: { ...cleanGitEnv(), GIT_CONFIG_GLOBAL: '/dev/null', GIT_CONFIG_NOSYSTEM: '1' },
+    });
+    if (r.status !== 0) throw new Error(`install-hook.sh failed: ${r.stderr}`);
+    return path.join(repo, '.git', 'hooks', 'pre-commit');
+  };
+
+  const runHookWithStubBun = (repo: string, hook: string, bunBody: string, cwd: string = repo) => {
+    const binDir = path.join(repo, '..', 'stub-bin');
+    fs.mkdirSync(binDir, { recursive: true });
+    const stubBun = path.join(binDir, 'bun');
+    fs.writeFileSync(stubBun, `#!/usr/bin/env bash\nset -euo pipefail\n${bunBody}\n`, { mode: 0o755 });
+    return spawnSync(hook, [], {
+      cwd,
+      encoding: 'utf-8',
+      env: {
+        ...cleanGitEnv(),
+        PATH: `${binDir}:${process.env.PATH ?? '/usr/bin:/bin'}`,
+        GIT_CONFIG_GLOBAL: '/dev/null',
+        GIT_CONFIG_NOSYSTEM: '1',
+      },
+    });
+  };
+
+  test('installed hook stages build outputs when other build paths are absent and leaves hand-maintained .claude files unstaged', () => {
+    withRepo(({ repo, git }) => {
+      const hook = installHookIn(repo);
+      fs.mkdirSync(path.join(repo, 'src', 'skills', 'custom'), { recursive: true });
+      fs.mkdirSync(path.join(repo, '.claude', 'skills', 'prj-local'), { recursive: true });
+      fs.writeFileSync(path.join(repo, '.claude', 'CLAUDE.md'), 'hand-maintained\n');
+      fs.writeFileSync(path.join(repo, '.claude', 'skills', 'prj-local', 'SKILL.md'), 'maintainer skill\n');
+
+      // Stub build writes a subset of build paths (leaving .gemini-plugin/, references/, etc. absent).
+      const r = runHookWithStubBun(
+        repo,
+        hook,
+        [
+          'mkdir -p agents plugins/blackhole plugins/blackhole-claude .agents/build workflows templates/status-dashboard .claude/skills/custom',
+          'echo "# skill" > SKILL.md',
+          'echo "# agent" > agents/a.md',
+          'echo "{}" > plugins/blackhole/plugin.json',
+          'echo "{}" > plugins/blackhole-claude/plugin.json',
+          'echo "# gemini" > .agents/build/SKILL.md',
+          'echo "// chain" > workflows/campaign-chains.js',
+          'echo "<html></html>" > templates/status-dashboard/index.html',
+          'echo "# custom" > .claude/skills/custom/SKILL.md',
+        ].join('\n'),
+      );
+
+      expect(r.status).toBe(0);
+      const staged = git('diff', '--cached', '--name-only').split('\n').filter(Boolean).sort();
+      expect(staged).toEqual([
+        '.agents/build/SKILL.md',
+        '.claude/skills/custom/SKILL.md',
+        'SKILL.md',
+        'agents/a.md',
+        'plugins/blackhole-claude/plugin.json',
+        'plugins/blackhole/plugin.json',
+        'templates/status-dashboard/index.html',
+        'workflows/campaign-chains.js',
+      ]);
+    });
+  });
+
+  test('installed hook exits 0 when no build paths exist and stages deleted tracked build outputs', () => {
+    withRepo(({ repo, git }) => {
+      const hook = installHookIn(repo);
+
+      // (a) No build paths exist on disk or in index — exits 0 cleanly (also guards bash 3.2 empty-array expansion).
+      const emptyRes = runHookWithStubBun(repo, hook, ':');
+      expect(emptyRes.status).toBe(0);
+      expect(git('diff', '--cached', '--name-only')).toBe('');
+
+      // (b) Previously tracked root file and directory removed by build are both staged as deletions.
+      fs.writeFileSync(path.join(repo, 'SKILL.md'), 'old\n');
+      fs.mkdirSync(path.join(repo, 'references'), { recursive: true });
+      fs.writeFileSync(path.join(repo, 'references', 'old.md'), 'old ref\n');
+      git('add', 'SKILL.md', 'references/old.md');
+      git('commit', '--no-verify', '-q', '-m', 'add tracked build outputs');
+
+      const delRes = runHookWithStubBun(repo, hook, 'rm -rf SKILL.md references');
+      expect(delRes.status).toBe(0);
+      const stagedStatus = git('diff', '--cached', '--name-status').split('\n').filter(Boolean).sort();
+      expect(stagedStatus).toEqual(['D\tSKILL.md', 'D\treferences/old.md']);
+    });
+  });
+
+  test('installed hook propagates real build and git add failures instead of swallowing them', () => {
+    withRepo(({ repo }) => {
+      const hook = installHookIn(repo);
+
+      // (a) Failing build exits non-zero.
+      const buildFail = runHookWithStubBun(repo, hook, 'echo "boom" >&2; exit 42');
+      expect(buildFail.status).toBe(42);
+      expect(buildFail.stderr).toContain('boom');
+
+      // (b) Real git add failure (locked index) is surfaced instead of hidden by `2>/dev/null || true`.
+      const indexLock = path.join(repo, '.git', 'index.lock');
+      fs.writeFileSync(indexLock, 'locked\n');
+      try {
+        const addFail = runHookWithStubBun(repo, hook, 'echo "# skill" > SKILL.md');
+        expect(addFail.status).not.toBe(0);
+        expect(addFail.stderr).toContain('index.lock');
+      } finally {
+        fs.rmSync(indexLock, { force: true });
+      }
+    });
+  });
+
+  test('installed hook stages every path in GENERATED_BUILD_PATHS plus templates/status-dashboard/index.html', () => {
+    withRepo(({ repo, git }) => {
+      const hook = installHookIn(repo);
+      const expectedPaths = [...GENERATED_BUILD_PATHS, 'templates/status-dashboard/index.html'];
+
+      // Register any standalone skills represented under `.claude/skills/<name>/` in `src/skills/<name>/`.
+      for (const entry of GENERATED_BUILD_PATHS) {
+        const m = /^\.claude\/skills\/([^/]+)\/$/.exec(entry);
+        if (m && m[1] !== 'blackhole' && m[1] !== 'shadcn') {
+          fs.mkdirSync(path.join(repo, 'src', 'skills', m[1]), { recursive: true });
+        }
+      }
+
+      const sampleFiles = expectedPaths.map((entry) => (entry.endsWith('/') ? `${entry}probe.txt` : entry));
+      const writeLines = sampleFiles.map(
+        (file) => `mkdir -p "${path.posix.dirname(file)}" && echo "built" > "${file}"`,
+      );
+
+      const r = runHookWithStubBun(repo, hook, writeLines.join('\n'));
+      expect(r.status).toBe(0);
+      const staged = git('diff', '--cached', '--name-only').split('\n').filter(Boolean).sort();
+      expect(staged).toEqual([...sampleFiles].sort());
     });
   });
 });

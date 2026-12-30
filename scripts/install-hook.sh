@@ -30,8 +30,54 @@ if ! command -v bun >/dev/null 2>&1; then
   exit 0
 fi
 
+cd "$(git rev-parse --show-toplevel)"
 bun run build
-git add -A agents/ rules/ skills/ references/ .cursor/ .claude/ .claude-plugin/ SKILL.md marketplace.json .agents/rules/ .agents/agents/ .agents/skills/blackhole/ .gemini-plugin/ 2>/dev/null || true
+
+# Keep aligned with GENERATED_BUILD_PATHS (scripts/lib/build/paths.ts) plus
+# templates/status-dashboard/index.html (syncStatusDashboardTemplate in scripts/build.ts).
+BUILD_PATHS=(
+  agents/
+  rules/
+  skills/
+  references/
+  .cursor/
+  .claude/agents/
+  .claude/rules/
+  .claude/skills/blackhole/
+  .claude/skills/shadcn/
+  .claude/hooks/
+  .claude/workflows/
+  .claude-plugin/
+  plugins/blackhole/
+  plugins/blackhole-claude/
+  .agents/build/
+  .gemini-plugin/
+  SKILL.md
+  workflows/campaign-chains.js
+  templates/status-dashboard/index.html
+)
+
+for d in src/skills/*/; do
+  [ -d "$d" ] || continue
+  d="${d%/}"
+  BUILD_PATHS+=(".claude/skills/${d##*/}/")
+done
+
+existing=()
+for p in "${BUILD_PATHS[@]}"; do
+  if [ -e "$p" ] || [ -L "$p" ]; then
+    existing+=("$p")
+  else
+    tracked="$(git ls-files -- "$p")"
+    if [ -n "$tracked" ]; then
+      existing+=("$p")
+    fi
+  fi
+done
+
+if (( ${#existing[@]} > 0 )); then
+  git add -A -- "${existing[@]}"
+fi
 EOF
 
 chmod +x "$HOOK"
