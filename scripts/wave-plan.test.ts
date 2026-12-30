@@ -697,6 +697,51 @@ describe('wave-plan check groups (R6)', () => {
     expect(r.err).toContain('max_criteria');
     expect(fs.existsSync(path.join(dir, 'wave-receipt.json'))).toBe(false);
   });
+
+  test('#4117 a grouped implement unit still trips R6 max_files and max_criteria when proposal omits optional step', () => {
+    const touch = Array.from({ length: 13 }, (_, i) => `- \`scripts/f${i}.ts\``).join('\n');
+    const tasks = Array.from({ length: 13 }, (_, i) => `- [ ] **T${i}** step`).join('\n');
+    const cases = [
+      { budget: 'max_files', planMd: `## Touch-Paths\n${touch}\n\n## Task Breakdown\n- [ ] **T0** a\n` },
+      { budget: 'max_criteria', planMd: `## Touch-Paths\n- \`scripts/a.ts\`\n\n## Task Breakdown\n${tasks}\n` },
+    ];
+    for (const { budget, planMd } of cases) {
+      const dir = campaign(pair, MILESTONE);
+      fs.mkdirSync(path.join(dir, 'plans'));
+      fs.writeFileSync(path.join(dir, 'plans', 'issue-1.md'), planMd);
+      const { units } = separate(dir);
+      expect(units).toHaveLength(1);
+      const stepOmitted = units.map(({ id, chain }) => ({ id, chain }));
+      const r = run('check', '--campaign-dir', dir, ...GATES, '--proposal', JSON.stringify({ units: stepOmitted }));
+      expect(r.code).toBe(1);
+      expect(r.err).toContain('R6');
+      expect(r.err).toContain(budget);
+      expect(fs.existsSync(path.join(dir, 'wave-receipt.json'))).toBe(false);
+    }
+
+    // Non-implement step (plan) with step omitted and an oversized plan file is still allowed by checkUnitSize.
+    const planPhasePair = {
+      issues: {
+        '1': { ...member(['scripts/a/**']), phase: 'plan' },
+        '2': { ...member(['src/b/**']), phase: 'plan' },
+      },
+    };
+    const planDir = campaign(planPhasePair, MILESTONE);
+    fs.mkdirSync(path.join(planDir, 'plans'));
+    fs.writeFileSync(path.join(planDir, 'plans', 'issue-1.md'), `## Touch-Paths\n${touch}\n\n## Task Breakdown\n${tasks}\n`);
+    const { units: planUnits } = separate(planDir);
+    expect(planUnits).toHaveLength(1);
+    const rPlan = run(
+      'check',
+      '--campaign-dir',
+      planDir,
+      ...GATES,
+      '--proposal',
+      JSON.stringify({ units: planUnits.map(({ id, chain }) => ({ id, chain })) }),
+    );
+    expect(rPlan.code).toBe(0);
+    expect(fs.existsSync(path.join(planDir, 'wave-receipt.json'))).toBe(true);
+  });
 });
 
 describe('wave-plan plan --record-milestones', () => {

@@ -324,13 +324,14 @@ async function loadInput(argv: string[], flags: ReturnType<typeof parseFlags>, n
   return { input, dirs, dirOf, configs };
 }
 
-/** R6's context: the budgets of the first campaign's config, and the measured plan of each implement unit whose plan file exists. */
+/** R6's context: the budgets of the first campaign's config, and the measured plan of each implement (or step-omitted) unit whose plan file exists; `checkUnitSize` gates on the resolved step. */
 function sizeContext(proposal: Proposal, dirOf: Map<string, string>, configs: Config[]): SizeContext {
   const sizing = sizingOf(configs[0]);
   const plans: Record<string, PlanMeasure> = {};
   for (const u of proposal.units) {
-    if (u.step !== 'implement') continue;
+    if (u.step !== undefined && u.step !== 'implement') continue;
     const sep = u.id.lastIndexOf('#');
+    if (sep < 0) continue;
     const dir = dirOf.get(u.id.slice(0, sep));
     const planPath = dir && path.join(dir, 'plans', `issue-${u.id.slice(sep + 1)}.md`);
     if (!planPath || !fs.existsSync(planPath)) continue;
