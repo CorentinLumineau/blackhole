@@ -1,12 +1,12 @@
 import { describe, expect, test } from 'bun:test';
-import { decideScale, parseScaleInput, readScaling, type HostReading, type ScaleInput } from './scale.ts';
+import { decideScale, DEFAULT_MB_PER_WORKER, parseScaleInput, readScaling, type HostReading, type ScaleInput } from './scale.ts';
 
 const HOST: HostReading = { mem_available_mb: 30000, load1: 1, cores: 16, mem_pressure_avg60: 0 };
 const auto = (over: Partial<ScaleInput> = {}): ScaleInput => ({
   live: 4,
   ready: 40,
   parallel_max: 4,
-  scaling: { floor: 1, cap: 12, mb_per_worker: 1000 },
+  scaling: { floor: 1, cap: 12 },
   previous: { capacity: 4, target: 4, age_minutes: 5 },
   tokens_fit: 12,
   host: HOST,
@@ -55,7 +55,7 @@ describe('decideScale with scaling on', () => {
 
   test('the floor holds against a busy host, not against tokens or a stop', () => {
     const busy = { ...HOST, mem_available_mb: 1000 };
-    const scaling = { floor: 2, cap: 12, mb_per_worker: 1000 };
+    const scaling = { floor: 2, cap: 12 };
     expect(decideScale(auto({ live: 0, scaling, host: busy }))).toMatchObject({ target: 2, limited_by: 'floor' });
     expect(decideScale(auto({ live: 0, scaling, host: busy, tokens_fit: 1 }))).toMatchObject({ target: 1, limited_by: 'tokens' });
     expect(decideScale(auto({ live: 0, scaling, stop: 'weekly usage at its line' }))).toMatchObject({ target: 0, slots: 0, limited_by: 'stop' });
@@ -106,10 +106,13 @@ describe('decideScale without a scaling block', () => {
 });
 
 describe('readScaling', () => {
-  test('no block is no auto-scaling; an empty one keeps parallel_max as the cap', () => {
+  test('no block is no auto-scaling; an empty one keeps parallel_max as the cap, and retired mb_per_worker is ignored', () => {
+    expect(DEFAULT_MB_PER_WORKER).toBe(1000);
     expect(readScaling({}, 4)).toBeNull();
-    expect(readScaling({ scaling: {} }, 4)).toEqual({ floor: 1, cap: 4, mb_per_worker: 1000 });
-    expect(readScaling({ scaling: { floor: 2, cap: 12, mb_per_worker: 1500 } }, 4)).toEqual({ floor: 2, cap: 12, mb_per_worker: 1500 });
+    expect(readScaling({ scaling: {} }, 4)).toEqual({ floor: 1, cap: 4 });
+    expect(readScaling({ scaling: { floor: 2, cap: 12 } }, 4)).toEqual({ floor: 2, cap: 12 });
+    expect(readScaling({ scaling: { floor: 2, cap: 12, mb_per_worker: 1500 } }, 4)).toEqual({ floor: 2, cap: 12 });
+    expect(readScaling({ scaling: { floor: 2, cap: 12, mb_per_worker: 'legacy' } }, 4)).toEqual({ floor: 2, cap: 12 });
   });
 
   test.each([
@@ -129,6 +132,21 @@ describe('parseScaleInput', () => {
     expect(decideScale(input)).toMatchObject({ target: 3, slots: 2, limited_by: 'cap' });
   });
 
+  test('scaling.mb_per_worker in external --input is honoured for schema v1 compatibility', () => {
+    const { input, ignored } = parseScaleInput({
+      live: 1,
+      ready: 20,
+      parallel_max: 4,
+      scaling: { floor: 1, cap: 12, mb_per_worker: 4000 },
+      previous: { capacity: 4, target: 4, age_minutes: 5 },
+      tokens_fit: 20,
+      host: { ...HOST, mem_available_mb: 8000 },
+    });
+    expect(ignored).toEqual([]);
+    expect(input.scaling).toEqual({ floor: 1, cap: 12, mb_per_worker: 4000 });
+    expect(decideScale(input)).toMatchObject({ target: 2, limited_by: 'memory' });
+  });
+
   test.each([
     [{ ready: 1, parallel_max: 1 }, 'live: expected an integer of at least 0'],
     [{ live: 0, ready: 1, parallel_max: 1, schema_version: 2 }, 'schema_version: expected 1, got 2'],
@@ -136,6 +154,7 @@ describe('parseScaleInput', () => {
     [{ live: 0, ready: 1, parallel_max: 1, pace: 'slow' }, 'pace: expected ok or throttle'],
     [{ live: 0, ready: 1, parallel_max: 1, previous: { capacity: 1 } }, 'previous.target'],
     [{ live: 0, ready: 1, parallel_max: 1, scaling: { cap: 'x' } }, 'scaling.cap'],
+    [{ live: 0, ready: 1, parallel_max: 1, scaling: { mb_per_worker: 50 } }, 'scaling.mb_per_worker: expected an integer of at least 100'],
   ])('%j is refused with its field', (raw, message) => {
     expect(() => parseScaleInput(raw)).toThrow(message);
   });
