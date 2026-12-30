@@ -141,7 +141,7 @@ describe('argument contract', () => {
     [{ mode: 'decide', ...BASE, issues: [{ issue: 5, milestone: { initiative: 'a', milestone: 'M1', members: [5, 5] } }] }],
     [{ mode: 'decide', ...BASE, issues: [{ issue: 5, milestone: { initiative: 'a', milestone: 'M1', members: [5, 6] } }, { issue: 6 }] }],
     [{ mode: 'decide', ...BASE, issues: [{ issue: 5, milestone: { initiative: 'a', milestone: 'M1', members: [5] } }, { issue: 5 }] }],
-    [{ mode: 'decide', ...BASE, issues: [{ issue: 5, milestone: { initiative: 'a', milestone: 'M1', members: [5] } }, { issue: 6, milestone: { initiative: 'a', milestone: 'M1', members: [6] } }] }],
+    [{ mode: 'decide', ...BASE, issues: [{ issue: 5, milestone: { initiative: 'a', milestone: 'M1', members: [5, 7] } }, { issue: 6, milestone: { initiative: 'a', milestone: 'M1', members: [6, 7] } }] }],
     [{ mode: 'decide', ...BASE, issues: [{ issue: 5, milestone: { initiative: 'a', milestone: 'M1', members: [5, 7] } }, { issue: 6, milestone: { initiative: 'a', milestone: 'M2', members: [6, 7] } }] }],
   ])('refuses %j and spawns nothing', async (args) => {
     const { result, calls } = await run(args);
@@ -177,8 +177,8 @@ describe('argument contract', () => {
     [SHAPE, decide({ issues: [{ issue: 5, milestone: null }] })],
     [SHAPE, decide({ issues: [led(5, 'M1', [5]), led(6, 'M1', [5])] })],
     [SHAPE, decide({ issues: [led(5, 'M1', [5, 0])] })],
-    ['a milestone has one entry: its lead', decide({ issues: [led(5, 'M1', [5]), led(6, 'M1', [6])] })],
-    ['a milestone has one entry: its lead', decide({ issues: [led(5, 'M1', [5, 6]), led(6, 'M1', [6])] })],
+    ['issue #6 is named twice: pass a milestone member through its lead only', decide({ issues: [led(5, 'M1', [5, 6]), led(6, 'M1', [6])] })],
+    ['issue #5 is named twice: pass a milestone member through its lead only', decide({ issues: [led(3, 'M1', [3, 5]), led(4, 'M1', [4, 5])] })],
     ['issue #6 is named twice: pass a milestone member through its lead only', decide({ issues: [led(5, 'M1', [5, 6]), { issue: 6 }] })],
   ])('each refused argument names the first rule it breaks: %s, %j', async (error, args) => {
     expect((await run(args)).result).toEqual({ error });
@@ -266,6 +266,32 @@ describe('decide mode', () => {
     expect(prompts['implement #5']).toContain('Closes #5, Closes #6');
     expect(prompts['implement #5']).toContain('one commit per member');
     expect(prompts['implement #9']).not.toContain('Closes #');
+  });
+
+  test('a milestone split into disjoint units runs one chain per unit lead in both decide and dispatch modes', async () => {
+    const issues = [
+      { issue: 3, route: {}, milestone: { initiative: 'ini', milestone: 'M1', members: [3, 5] } },
+      { issue: 4, route: {}, milestone: { initiative: 'ini', milestone: 'M1', members: [4] } },
+    ];
+    const planned = await run({ mode: 'decide', ...BASE, issues }, { agent: answer(null) });
+    expect(planned.result.error).toBeUndefined();
+    expect(planned.result.outcomes).toMatchObject([
+      { issue: 3, outcome: 'implement', route: {} },
+      { issue: 4, outcome: 'implement', route: {} },
+    ]);
+    const planPrompts = Object.fromEntries(byRole(planned.calls, 'planner').map((c) => [c.opts.label, String(c.prompt)]));
+    expect(Object.keys(planPrompts).sort()).toEqual(['plan #3', 'plan #4']);
+    expect(planPrompts['plan #3']).toContain('initiative ini milestone M1, one unit and one pull request for #3, #5');
+    expect(planPrompts['plan #3']).toContain('one group plan covering every member');
+    expect(planPrompts['plan #4']).toContain('initiative ini milestone M1, one unit and one pull request for #4:');
+    expect(planPrompts['plan #4']).not.toContain('group plan');
+
+    const shipped = await run({ mode: 'dispatch', ...BASE, issues }, { agent: answer({ exit: 0 }) });
+    expect(shipped.result.error).toBeUndefined();
+    const implPrompts = Object.fromEntries(byRole(shipped.calls, 'implementer').map((c) => [c.opts.label, String(c.prompt)]));
+    expect(Object.keys(implPrompts).sort()).toEqual(['implement #3', 'implement #4']);
+    expect(implPrompts['implement #3']).toContain('Closes #3, Closes #5');
+    expect(implPrompts['implement #4']).not.toContain('Closes #');
   });
 
   test('an approved design is planned from its design note, not designed again', async () => {

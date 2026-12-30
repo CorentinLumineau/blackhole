@@ -11,8 +11,9 @@ export const meta = {
 
 // Assembled from workflows/src/campaign-chains/ by `bun run build`: edit a part there, never the assembled workflows/campaign-chains.js.
 // Invoked with args {mode: 'decide' | 'dispatch', campaignDir, pluginRoot, agentPrefix?, issues: [{issue, route, depends_on?, milestone?, brief?}]}.
-// `milestone` ({initiative, milestone, members}) marks the lead of a claimed initiative milestone (ADR-085): the
-// lead is the only entry for its milestone, because one chain plans and ships every member in one pull request.
+// `milestone` ({initiative, milestone, members}) marks the lead of a claimed initiative milestone unit (ADR-085): a
+// milestone may span several disjoint units in one wave, and each unit's lead is the only entry for its members,
+// because one chain plans and ships every member of its unit in one pull request.
 // `brief` is the text initiative-claim.ts prints for the issue's initiative: its goals and not-goals.
 // `design_approved` marks an issue whose design is promoted and owner-approved: decide plans it from the design note.
 // `agentPrefix` (default 'blackhole:') namespaces the campaign roles: a plugin install registers them as
@@ -303,7 +304,7 @@ const guarded = (chain) => async (it) => {
   }
 }
 
-/** The issues one entry plans and ships: every member of its milestone, or itself. */
+/** The issues one entry plans and ships: every member of its milestone unit, or itself. */
 const membersOf = (it) => (it.milestone ? it.milestone.members : [it.issue])
 
 const nonEmpty = (v) => typeof v === 'string' && v !== ''
@@ -331,8 +332,6 @@ const wellFormedMilestone = ({ issue, milestone: m }) =>
 const milestonesProblem = (entries) => {
   const led = entries.filter((it) => it.milestone !== undefined)
   if (!led.every(wellFormedMilestone)) return 'milestone must be {initiative, milestone, members}: two non-empty strings and the issue numbers of the unit, the lead included'
-  const units = led.map((it) => JSON.stringify([it.milestone.initiative, it.milestone.milestone]))
-  if (new Set(units).size !== units.length) return 'a milestone has one entry: its lead'
   const covered = entries.flatMap(membersOf)
   const doubled = covered.find((n, i) => covered.indexOf(n) !== i)
   if (doubled !== undefined) return `issue #${doubled} is named twice: pass a milestone member through its lead only`
