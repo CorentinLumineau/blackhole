@@ -77,8 +77,10 @@ milestones as groups it never merges or shortens (`FixedGroup`): a candidate tri
 joins one while the budgets hold for the issues it still reserves, else it goes to a new milestone numbered after the highest
 existing one. A milestone with an issue that stays alone, one missing from the queue, or two topics takes nothing, and nor does one
 whose issues have all left. One that lists a dropped issue which is free again takes others, not that one, which goes to a new
-milestone. An issue that an open milestone lists counts as that milestone's, for what depends on it and for its edges, even when
-a drain or a milestone that is over lists it too; one that two open milestones list counts for both. A dependency on a member of a `pending` milestone can be met, so its dependent is a candidate
+milestone. An issue that an open non-drain milestone lists counts as that milestone's, for what depends on it and for its edges,
+even when a drain or a milestone that is over lists it too; those two add no issue-level edges. An issue whose entry names another
+initiative or milestone no longer counts for an open milestone that lists it, so one that two open milestones list and whose entry
+names one of them counts for that one only. A dependency on a member of a `pending` milestone can be met, so its dependent is a candidate
 (the member itself is `excluded` as `pending-milestone`). A join that would make a milestone wait on itself, counting
 milestone-level edges (the open drains a new milestone waits on included, and those of a milestone whose issues have all left)
 and issue-level edges, is refused. A free issue whose new milestone would still close a cycle through an existing one is
