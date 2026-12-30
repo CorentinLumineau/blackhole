@@ -65,6 +65,8 @@ const READ_VERBS = new Set(['view', 'list', 'checks', 'diff', 'status']);
 const API_READ_VALUED = new Set(['--jq', '-q', '-H', '--header', '--cache', '--hostname', '-t', '--template']);
 const API_READ_SWITCHES = new Set(['--paginate', '--slurp', '-i', '--include', '--silent', '--verbose']);
 const API_FIELD_FLAGS = new Set(['-f', '--raw-field', '-F', '--field']);
+const API_HELP_VALUED = new Set(['-X', '--method', '--input', ...API_FIELD_FLAGS, ...API_READ_VALUED]);
+const API_HELP_SWITCHES = new Set(['--allow-escape-sequences', ...API_READ_SWITCHES]);
 
 export const apiCallKind = (args: string[]): 'read' | 'write' => {
   let endpoint = false;
@@ -86,13 +88,45 @@ export const apiCallKind = (args: string[]): 'read' | 'write' => {
   return fields && !explicitGet ? 'write' : 'read';
 };
 
+/** Whether `args` carries `--help` in flag position (before `--`, not as a valued flag's argument, and failing closed
+ *  on any unknown flag without `=` whose arity is not known). */
+const hasFlagHelp = (
+  args: string[],
+  valued: { has(k: string): boolean },
+  switches: { has(k: string): boolean },
+): boolean => {
+  for (let i = 0; i < args.length; i++) {
+    const a = args[i];
+    if (a === '--') return false;
+    if (a === '--help') return true;
+    if (valued.has(a)) i++;
+    else if (switches.has(a)) continue;
+    else if (a.startsWith('-') && !a.includes('=')) return false;
+  }
+  return false;
+};
+
+const NO_FLAGS = new Set<string>();
+
+const porcelainHasHelp = (argv: string[]): boolean => {
+  const form = PORCELAIN_FORMS[`${argv[0]} ${argv[1]}`];
+  if (!form) return false;
+  return hasFlagHelp(argv.slice(2), { has: (k) => form.valued.has(k) || REPO_FLAGS.has(k) }, new Set(form.switches));
+};
+
+const isHelpRequest = (argv: string[]): boolean => {
+  if (argv[0] === '--help' || (argv[0] !== undefined && !argv[0].startsWith('-') && argv[1] === '--help')) return true;
+  if (argv[0] === 'api') return hasFlagHelp(argv.slice(1), API_HELP_VALUED, API_HELP_SWITCHES);
+  if (PORCELAIN_FORMS[`${argv[0]} ${argv[1]}`]) return porcelainHasHelp(argv);
+  return hasFlagHelp(argv.slice(2), REPO_FLAGS, NO_FLAGS);
+};
+
 /** Whether a `gh` argv only reads the forge, failing closed: anything not provably a read is a write. Reads are a
- *  `--help` that is not a flag's value, `auth status`, `search`, a `<group> view|list|checks|diff|status`, and a
- *  `gh api` call `apiCallKind` passes: any flag outside its sets, a `--flag=value` or an attached `-Xvalue` included,
- *  makes it a write. */
+ *  `--help` in flag position (before `--`, not a flag's value), `auth status`, `search`, a
+ *  `<group> view|list|checks|diff|status`, and a `gh api` call `apiCallKind` passes: any flag outside its sets, a
+ *  `--flag=value` or an attached `-Xvalue` included, makes it a write. */
 export const forgeCallKind = (argv: string[]): 'read' | 'write' => {
-  const help = argv.findIndex((a, i) => a === '--help' && !(argv[i - 1] ?? '').startsWith('-'));
-  if (help >= 0 || argv[0] === 'search' || (argv[0] === 'auth' && argv[1] === 'status')) return 'read';
+  if (isHelpRequest(argv) || argv[0] === 'search' || (argv[0] === 'auth' && argv[1] === 'status')) return 'read';
   if (argv[0] === 'api') return apiCallKind(argv.slice(1));
   return argv.length > 1 && READ_VERBS.has(argv[1]) ? 'read' : 'write';
 };
@@ -138,11 +172,10 @@ export const PORCELAIN_FORMS: Record<string, { selector: string; valued: Map<str
   'pr diff': { selector: '[<number> | <branch>]', valued: NO_VALUE_FLAGS, switches: [] },
 };
 
-/** gh's usage for a mapped form asked for `--help`; undefined for any other argv. */
+/** gh's usage for a mapped form asked for `--help` in flag position; undefined for any other argv. */
 export const helpText = (argv: string[]): string | undefined => {
   const form = PORCELAIN_FORMS[`${argv[0]} ${argv[1]}`];
-  const at = argv.indexOf('--help');
-  if (!form || at < 2 || form.valued.has(argv[at - 1])) return undefined;
+  if (!form || !porcelainHasHelp(argv)) return undefined;
   const flags = [...form.valued.keys(), ...form.switches].map((f) => `  ${f}\n`).join('');
   return `Usage:  gh ${argv[0]} ${argv[1]}${form.selector ? ` ${form.selector}` : ''} [flags]\n\nFLAGS\n${flags}`;
 };

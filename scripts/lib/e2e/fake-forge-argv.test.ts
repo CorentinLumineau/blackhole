@@ -71,6 +71,17 @@ describe('apiCallKind, forgeCallKind, and unscripted', () => {
     expect(forgeCallKind(['pr', 'view', '--help'])).toBe('read');
     expect(forgeCallKind(['pr', 'create', '--title', '--help'])).toBe('write');
     expect(forgeCallKind(['pr', 'merge', '1'])).toBe('write');
+    expect(forgeCallKind(['pr', 'create', '--', 'foo', '--help'])).toBe('write');
+    expect(forgeCallKind(['api', '-X', 'DELETE', 'repos/a/b/issues/1', '--', 'foo', '--help'])).toBe('write');
+    expect(forgeCallKind(['pr', 'close', '1', '--', 'foo', '--help'])).toBe('write');
+    expect(forgeCallKind(['pr', 'edit', '1', '-R', '--help'])).toBe('write');
+    expect(forgeCallKind(['pr', 'edit', '1', '--add-label', '--help'])).toBe('write');
+    expect(forgeCallKind(['pr', 'merge', '1', '--squash', '--help'])).toBe('read');
+    expect(forgeCallKind(['api', '--paginate', '--help'])).toBe('read');
+    expect(forgeCallKind(['pr', 'edit', '1', '--body', '--', '--help'])).toBe('read');
+    expect(forgeCallKind(['pr', 'close', '1', '--unknown-switch', '--', 'foo', '--help'])).toBe('write');
+    expect(forgeCallKind(['--', '--help'])).toBe('write');
+    expect(forgeCallKind(['pr', '--help'])).toBe('read');
 
     const res = unscripted(emptyState, ['pr', 'close', '1']);
     expect(res).toEqual({
@@ -97,6 +108,12 @@ describe('flag helpers, helpText, jqPath, and applyJq', () => {
     expect(helpText(['pr', 'merge', '--help'])).toContain('  --squash\n');
     expect(helpText(['pr', 'create', '--title', '--help'])).toBeUndefined();
     expect(helpText(['repo', 'view', '--help'])).toBeUndefined();
+    expect(helpText(['pr', 'edit', '1', '--', '--help'])).toBeUndefined();
+    expect(helpText(['pr', 'view', '1', '-R', '--help'])).toBeUndefined();
+    expect(helpText(['pr', 'view', '1', '--repo', '--help'])).toBeUndefined();
+    expect(helpText(['pr', 'edit', '1', '--add-label', '--help'])).toBeUndefined();
+    expect(helpText(['pr', 'merge', '1', '--squash', '--help'])).toContain('Usage:  gh pr merge <number> [flags]');
+    expect(helpText(['pr', 'edit', '1', '--body', '--', '--help'])).toContain('Usage:  gh pr edit <number> [flags]');
   });
 
   test('jqPath evaluates plain dot paths and rejects complex filters or non-object indexing', () => {
