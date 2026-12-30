@@ -11,11 +11,12 @@ export const RAMP_STEP = 2;
 export const RAMP_MEMORY_MINUTES = 60;
 /** Memory left alone for the host itself, the line under which `resource-gate.ts` defers heavy steps. */
 export const MEM_RESERVE_MB = 2500;
+/** Fixed memory allowance one more worker is assumed to need, in MB (ADR-140 amendment). */
 export const DEFAULT_MB_PER_WORKER = 1000;
 /** Share of the last minute, in percent, that some task waited on memory: from here no worker is added. */
 export const PRESSURE_HOLD_PCT = 10;
 
-export type ScalingConfig = { floor: number; cap: number; mb_per_worker: number };
+export type ScalingConfig = { floor: number; cap: number; mb_per_worker?: number };
 export type HostReading = { mem_available_mb: number; load1: number; cores: number; mem_pressure_avg60?: number };
 export type ScaleInput = {
   schema_version?: number;
@@ -64,8 +65,12 @@ export type ScaleDecision = {
 
 const isObject = (v: unknown): v is Record<string, unknown> => typeof v === 'object' && v !== null && !Array.isArray(v);
 
-/** The `scaling` block of a campaign config, or null without one; a wrong value throws with its key. */
-export function readScaling(config: { scaling?: unknown; parallel_max?: unknown }, parallelMax: number): ScalingConfig | null {
+/** The `scaling` block of a campaign config, or null without one; a retired `mb_per_worker` key is ignored for config.json (and honoured only for `scale.ts --input` via `allowMbPerWorker`), and any other unknown key or wrong value throws with its key. */
+export function readScaling(
+  config: { scaling?: unknown; parallel_max?: unknown },
+  parallelMax: number,
+  options?: { allowMbPerWorker?: boolean },
+): ScalingConfig | null {
   const block = config.scaling;
   if (block === undefined || block === null) return null;
   if (!isObject(block)) throw new Error('scaling: expected an object');
@@ -80,7 +85,11 @@ export function readScaling(config: { scaling?: unknown; parallel_max?: unknown 
   const floor = int('floor', 1, 1);
   const cap = int('cap', Math.max(parallelMax, floor), 1);
   if (floor > cap) throw new Error(`scaling.floor: ${floor} is above scaling.cap ${cap}`);
-  return { floor, cap, mb_per_worker: int('mb_per_worker', DEFAULT_MB_PER_WORKER, 100) };
+  if (options?.allowMbPerWorker && block.mb_per_worker !== undefined) {
+    const mb = int('mb_per_worker', DEFAULT_MB_PER_WORKER, 100);
+    return { floor, cap, mb_per_worker: mb };
+  }
+  return { floor, cap };
 }
 
 const INPUT_FIELDS = ['schema_version', 'live', 'ready', 'parallel_max', 'scaling', 'ceiling', 'previous', 'tokens_fit', 'pace', 'forge_api', 'stop', 'host', 'ci', 'free_slots'];
@@ -112,7 +121,7 @@ export function parseScaleInput(raw: unknown): { input: ScaleInput; ignored: str
       live: number(raw, 'live', ''),
       ready: number(raw, 'ready', ''),
       parallel_max,
-      scaling: readScaling({ scaling: raw.scaling }, parallel_max),
+      scaling: readScaling({ scaling: raw.scaling }, parallel_max, { allowMbPerWorker: true }),
       ceiling: block('ceiling', (o) => ({ workers: number(o, 'workers', 'ceiling.'), reason: typeof o.reason === 'string' ? o.reason : refuse('ceiling.reason', 'a string', o.reason) })),
       previous: block('previous', (o) => ({ capacity: number(o, 'capacity', 'previous.'), target: number(o, 'target', 'previous.'), age_minutes: number(o, 'age_minutes', 'previous.', false) })),
       tokens_fit: optional('tokens_fit'),
@@ -155,7 +164,8 @@ export function decideScale(input: ScaleInput): ScaleDecision {
   const soft: TermLimit[] = [];
   if (scaling) {
     if (host) {
-      const spare = Math.max(0, Math.floor((host.mem_available_mb - MEM_RESERVE_MB) / scaling.mb_per_worker));
+      const { mb_per_worker: mbPerWorker = DEFAULT_MB_PER_WORKER } = scaling;
+      const spare = Math.max(0, Math.floor((host.mem_available_mb - MEM_RESERVE_MB) / mbPerWorker));
       soft.push({ term: 'memory', limit: live + spare, reading: `${host.mem_available_mb} MB available` });
       soft.push({ term: 'load', limit: live + Math.max(0, Math.floor(host.cores - host.load1)), reading: `load ${host.load1} on ${plural(host.cores, 'core')}` });
       if ((host.mem_pressure_avg60 ?? 0) >= PRESSURE_HOLD_PCT) soft.push({ term: 'pressure', limit: live, reading: `tasks waited on memory ${host.mem_pressure_avg60}% of the last minute` });

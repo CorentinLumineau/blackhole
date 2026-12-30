@@ -197,6 +197,23 @@ describe('the shipped registry', () => {
     expect(custom.lines).toContain('config migrated: removed agent_wait.window_days (was 14)');
     expect(custom.config).not.toHaveProperty('agent_wait');
   });
+
+  test('migrates retired scaling.mb_per_worker and autonomy.scope cleanly while keeping live sibling keys', () => {
+    const atDefault = migrateConfig({ ...BASE, scaling: { floor: 2, cap: 12, mb_per_worker: 1000 }, autonomy: { mode: 'full', scope: 'all backlog' } }, registry);
+    expect(atDefault.lines).toContain('config migrated: removed scaling.mb_per_worker');
+    expect(atDefault.lines).toContain('config migrated: removed autonomy.scope (was "all backlog")');
+    expect(atDefault.config).toMatchObject({ scaling: { floor: 2, cap: 12 }, autonomy: { mode: 'full' } });
+    expect((atDefault.config.scaling as Record<string, unknown>)).not.toHaveProperty('mb_per_worker');
+    expect((atDefault.config.autonomy as Record<string, unknown>)).not.toHaveProperty('scope');
+    expect(migrateConfig(atDefault.config, registry).lines).toEqual([]);
+
+    const custom = migrateConfig({ ...BASE, scaling: { mb_per_worker: 1500 }, autonomy: { scope: 'docs only' } }, registry);
+    expect(custom.lines).toContain('config migrated: removed scaling.mb_per_worker (was 1500)');
+    expect(custom.lines).toContain('config migrated: removed autonomy.scope (was "docs only")');
+    expect(custom.config.scaling).toEqual({});
+    expect(custom.config).not.toHaveProperty('autonomy');
+    expect(migrateConfig(custom.config, registry).lines).toEqual([]);
+  });
 });
 
 describe('parseRetiredKeysFile optional migration fields', () => {

@@ -18,6 +18,7 @@ import { PR_SIZING_BUDGETS, readPrSizing } from './lib/pr-sizing.ts';
 import { DEFAULT_USAGE_BUDGET, resolveUsageBudget } from './lib/usage-budget.ts';
 import { AGENT_WAIT_SOURCE } from './lib/agent-wait.ts';
 import { DEFAULT_RULE, fileRegression } from './lib/agent-wait-regression.ts';
+import { decideScale, DEFAULT_MB_PER_WORKER, readScaling } from './lib/scale.ts';
 
 // A config written before the dead keys were removed (`src/references/retired-config-keys.json`)
 // must still load and run through the real config consumers: the status report, the launch
@@ -265,5 +266,31 @@ describe('a legacy config carrying every retired key', () => {
     expect(DEFAULT_RULE).toEqual({ regression_pct: 25, window_days: 7 });
     expect(filed).toBe(1);
     expect(line).toContain('Agent wait regression filed as #99');
+  });
+
+  test('retired scaling.mb_per_worker and autonomy.scope leave DEFAULT_MB_PER_WORKER (1000) and live scaling/autonomy keys in force', async () => {
+    const tuned = {
+      ...LIVE_CONFIG,
+      scaling: { floor: 2, cap: 12, mb_per_worker: 2500 },
+      autonomy: { mode: 'full', design_autonomy: false, scope: 'entire backlog' },
+    };
+    const scaling = readScaling(tuned, 4);
+    expect(scaling).toEqual({ floor: 2, cap: 12 });
+    expect(DEFAULT_MB_PER_WORKER).toBe(1000);
+    const decision = decideScale({
+      live: 4,
+      ready: 40,
+      parallel_max: 4,
+      scaling,
+      previous: { capacity: 4, target: 4, age_minutes: 5 },
+      tokens_fit: 12,
+      host: { mem_available_mb: 3600, load1: 1, cores: 16, mem_pressure_avg60: 0 },
+    });
+    expect(decision).toMatchObject({ target: 5, limited_by: 'memory' });
+
+    const { rows } = await run(campaignWith(tuned));
+    expect(rowOf(rows, 'autonomy').value).toContain('mode full');
+    expect(rowOf(rows, 'other_config').value).toContain('scaling.mb_per_worker');
+    expect(rowOf(rows, 'other_config').value).toContain('autonomy.scope');
   });
 });

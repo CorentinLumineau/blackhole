@@ -41,7 +41,10 @@ const setPath = (obj: Record<string, unknown>, dotted: string, value: unknown): 
   return true;
 };
 
-/** Deletes `dotted`, then every parent object the delete left empty. */
+/** Parent blocks whose presence itself is meaningful (e.g. `scaling: {}` opts into auto-scaling per ADR-140 § 2), so deleting their last retired child must keep the empty object rather than removing the block. */
+const KEEP_EMPTY_PARENTS = new Set(['scaling']);
+
+/** Deletes `dotted`, then every parent object the delete left empty unless its dotted path is in `KEEP_EMPTY_PARENTS`. */
 const deletePath = (obj: Record<string, unknown>, dotted: string): void => {
   const segs = dotted.split('.');
   const chain: Record<string, unknown>[] = [obj];
@@ -51,7 +54,10 @@ const deletePath = (obj: Record<string, unknown>, dotted: string): void => {
     chain.push(next);
   }
   delete chain[chain.length - 1][segs[segs.length - 1]];
-  for (let i = chain.length - 1; i > 0 && Object.keys(chain[i]).length === 0; i--) delete chain[i - 1][segs[i - 1]];
+  for (let i = chain.length - 1; i > 0 && Object.keys(chain[i]).length === 0; i--) {
+    if (KEEP_EMPTY_PARENTS.has(segs.slice(0, i).join('.'))) break;
+    delete chain[i - 1][segs[i - 1]];
+  }
 };
 
 const assertNoProtectedKeys = (registry: RetiredRegistry): void => {

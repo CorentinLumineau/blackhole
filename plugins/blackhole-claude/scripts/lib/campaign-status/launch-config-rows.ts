@@ -24,7 +24,7 @@ export const LAUNCH_ROW_CLAIMS: Record<LaunchRowKey, readonly RowClaim[]> = {
   roadmap: [{ block: 'roadmap', keys: ['enabled', 'path'] }],
   merge: ['merge_mode'],
   pacing: [{ block: 'usage_budget', keys: ['enabled', 'five_hour', 'weekly', 'windows'] }],
-  budget: ['parallel_max', 'scaling'],
+  budget: ['parallel_max', { block: 'scaling', keys: ['floor', 'cap'] }],
   status_page: ['status_page'],
   kaizen_staging: [
     { block: 'kaizen', keys: ['enabled', 'trigger'] },

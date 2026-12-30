@@ -13,6 +13,7 @@
     "autonomy.granted_by",
     "autonomy.never_bypass",
     "autonomy.note",
+    "autonomy.scope",
     "backlog_hygiene",
     "backlog_hygiene.close_mode",
     "backlog_hygiene.enabled",
@@ -68,6 +69,7 @@
     "router_confidence_thresholds.security",
     "router_confidence_thresholds.split",
     "router_confidence_thresholds.ui",
+    "scaling.mb_per_worker",
     "sleep_mode",
     "stop_budget_cleared_at",
     "usage_budget.coordination.peer_floor",
@@ -119,7 +121,8 @@
     "router_confidence_thresholds.split": 70,
     "router_confidence_thresholds.ui": 70,
     "agent_wait.regression_pct": 25,
-    "agent_wait.window_days": 7
+    "agent_wait.window_days": 7,
+    "scaling.mb_per_worker": 1000
   },
   "added": {
     "wave_scheduling.pr_sizing": {
