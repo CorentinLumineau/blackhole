@@ -1,3 +1,4 @@
+import { isRecord } from './decision-journal/schema.ts';
 import { checkBatch, type WaveInput, type WavePlan } from './pareto-order.ts';
 import { sizingForIssue, type PrSizing } from './pr-sizing.ts';
 import { checkUnitSize, type PlanMeasure, type SizedUnit } from './unit-size.ts';
@@ -11,6 +12,18 @@ export type Proposal = {
   units: Array<{ id: string; step?: string; chain?: string[]; members?: number[] }>;
   actions?: Array<{ id: string; action: string }>;
   skips?: Array<{ id: string; reason: string }>;
+};
+
+/**
+ * Whether `v` has the shape the rules can read; anything else is bad usage, not a refused proposal.
+ * Only the `#<number>` tail of a unit id is fixed: a campaign's repo name can also be a nested group,
+ * a bare directory name or `<repo>@<dir>`.
+ */
+export const isProposal = (v: unknown): v is Proposal => {
+  if (!isRecord(v)) return false;
+  const isRows = (rows: unknown): rows is Array<Record<string, unknown>> => Array.isArray(rows) && rows.every(isRecord);
+  const isUnit = (u: Record<string, unknown>) => typeof u.id === 'string' && /^.+#\d+$/.test(u.id) && (u.chain == null || Array.isArray(u.chain));
+  return isRows(v.units) && v.units.every(isUnit) && [v.actions, v.skips].every((rows) => rows == null || isRows(rows));
 };
 
 /** One broken rule of `checkProposal`, naming the unit ids it concerns. */

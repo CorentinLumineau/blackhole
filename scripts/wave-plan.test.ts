@@ -434,10 +434,12 @@ describe('wave-plan check', () => {
     expect(rValid.code).toBe(0);
   });
 
-  test('a unit without a `<repo>#<number>` string id exits 2 with the usage line, and every id shape `plan` prints is accepted', () => {
+  test('a malformed unit, action or skip exits 2 with the usage line, and every id shape `plan` prints is accepted', () => {
     const dir = campaign(drain);
-    for (const unit of [{ ...newUnit, id: 4047 }, { ...newUnit, id: 'o/a' }, { step: 'plan' }, 'o/a#2', null]) {
-      const r = run('check', '--campaign-dir', dir, ...GATES, ...proposal([fixRound, unit]));
+    const units = [{ ...newUnit, id: 4047 }, { ...newUnit, id: 'o/a' }, { step: 'plan' }, { ...newUnit, chain: 'plan' }, 'o/a#2', null];
+    const malformed = [...units.map((unit) => ({ units: [fixRound, unit] })), ...[[null], {}].flatMap((list) => [{ units: [fixRound], actions: list }, { units: [fixRound], skips: list }])];
+    for (const bad of malformed) {
+      const r = run('check', '--campaign-dir', dir, ...GATES, '--proposal', JSON.stringify(bad));
       expect(r.code).toBe(2);
       expect(r.out).toBe('');
       expect(r.err).toContain('--proposal needs {"units"');

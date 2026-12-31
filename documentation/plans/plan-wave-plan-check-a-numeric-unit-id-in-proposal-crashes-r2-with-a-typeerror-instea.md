@@ -31,10 +31,14 @@ that names no candidate stays a rule refusal (exit 1), as today. No existing pre
 ## Touch-Paths
 - `scripts/wave-plan.ts`
 - `scripts/wave-plan.test.ts`
+- `scripts/lib/wave-plan-rules.ts`
+- `scripts/lib/wave-plan.ts`
 
 Plus all generated dist trees per `scripts/lib/build/targets.ts`.
 
-Not touched: `scripts/lib/wave-plan-rules.ts` (the refusal happens before any rule runs).
+The review of the first version found that a string `chain` (as in the issue's own example) and a
+malformed `actions` or `skips` list crash the same way. The check is therefore one guard, `isProposal`,
+beside the `Proposal` type; `checkMain` calls it before any rule runs. The rules themselves do not change.
 
 ## Documentation Impact
 None — the CLI's contract (exit 2 on bad input) and its usage line do not change.
@@ -42,7 +46,7 @@ None — the CLI's contract (exit 2 on bad input) and its usage line do not chan
 ## Task Breakdown
 - [ ] **TDD Baseline Verification**: before editing, run the existing `wave-plan check` tests only, through `with-test-lock` (full suites are left to CI). — **AC**: pass/fail counts of that run quoted in the completion evidence.
 - [ ] **Write Failing Tests**: in `scripts/wave-plan.test.ts`, add one test inside `describe('wave-plan check')`, directly after the test `a missing or malformed --proposal file exits 2 cleanly, ...`. For each of the units `{ id: 4047, step: 'plan', chain: ['plan'] }`, `null`, `'o/a#1'` (not an object) and `{ id: 'o/a' }`, assert exit 2, empty stdout, `--proposal needs` and `Usage:` (case as printed by `USAGE`) in stderr, and no `wave-receipt.json`. In the same test assert that `repo#1` (no slash) and `group/sub/repo#1` are not refused as usage errors (exit code 1, a rule refusal, against the `drain` campaign). — **AC**: the new test fails on the unfixed source because the malformed cases do not exit 2.
-- [ ] **Implement Minimal Logic**: in `checkMain`, extend the condition of the existing `!Array.isArray(proposal.units)` refusal, before `loadInput` maps `u.id`: every unit must satisfy `typeof u?.id === 'string' && /^.+#\d+$/.test(u.id)`. One condition keeps one copy of the message. Add no top-level helper (see Merge note). — **AC**: the new test passes; `git diff` of `scripts/wave-plan.ts` stays inside `checkMain`.
+- [ ] **Implement Minimal Logic**: in `checkMain`, add the guard `isProposal` beside the `Proposal` type in `scripts/lib/wave-plan-rules.ts`, reusing `isRecord` (`scripts/lib/decision-journal/schema.ts`), and use it for the existing `--proposal needs {...}` refusal in `checkMain`, before `loadInput` maps `u.id`. Absent or null `chain`, `actions` and `skips` stay accepted. — **AC**: the new test passes; the refusal message keeps one copy.
 - [ ] **Rebuild mirrors**: run `bun run build` (through `with-test-lock`) and commit the generated copies. — **AC**: `git status` is clean after the commit and a second build changes nothing.
 - [ ] **Verify Integrity**: run the `wave-plan check` tests again and lint/typecheck the two changed files. — **AC**: results quoted; CI on the pushed head is the full-suite evidence.
 - [ ] **Merge note (report only, never blocks)**: open PRs #4121 and #4122 (`antigravity/issue-4117`, `antigravity/issue-4118`) edit `checkMain`, `sizeContext` and this test file. After committing, run `git merge-tree --write-tree HEAD origin/antigravity/issue-4117` and the same for `issue-4118`. — **AC**: each result (clean or the conflicting file) is stated in the completion evidence.

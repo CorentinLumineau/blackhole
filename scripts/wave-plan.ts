@@ -341,7 +341,7 @@ function sizeContext(proposal: Proposal, dirOf: Map<string, string>, configs: Co
 }
 
 async function checkMain(argv: string[]): Promise<void> {
-  const { buildReceipt, checkProposal } = await import('./lib/wave-plan.ts');
+  const { buildReceipt, checkProposal, isProposal } = await import('./lib/wave-plan.ts');
   const { appendPaceLog, buildPaceRecord, isPaceVerdict, isResourceVerdict, isUsageRecordVerdict } = await import('./lib/pace-log.ts');
   const flags = parseFlags(argv);
   const unknown = unknownFlagKeys(flags, [...PLAN_FLAGS.filter((f) => f !== 'write'), 'proposal', 'no-pace-log']);
@@ -352,9 +352,7 @@ async function checkMain(argv: string[]): Promise<void> {
     fail(2, `--no-pace-log takes no value\n${USAGE}`);
   }
   const proposal = jsonFlag(flags.proposal, 'proposal', 2) as Proposal | null;
-  // Only the `#<number>` tail is fixed: `loadInput` also names a repo by a nested group, a bare directory or `<repo>@<dir>`.
-  const wellFormed = proposal && Array.isArray(proposal.units) && proposal.units.every((u) => typeof u?.id === 'string' && /^.+#\d+$/.test(u.id));
-  if (!wellFormed) fail(2, `--proposal needs {"units":[{"id","step","chain"}],"actions":[],"skips":[]}\n${USAGE}`);
+  if (!isProposal(proposal)) fail(2, `--proposal needs {"units":[{"id","step","chain"}],"actions":[],"skips":[]}\n${USAGE}`);
   const { input, dirs, dirOf, configs } = await loadInput(argv, flags, 3, proposal!.units.map((u) => u.id));
   const result = checkProposal(input, proposal!, sizeContext(proposal!, dirOf, configs));
   if (result.expected.missingGates.length) {

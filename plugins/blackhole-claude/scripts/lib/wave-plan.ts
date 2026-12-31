@@ -8,6 +8,7 @@ import {
   checkR4Slots,
   checkR5Chains,
   checkR6UnitSizing,
+  isProposal,
   passedOver,
   SKIP_REASONS,
   type Proposal,
@@ -17,7 +18,7 @@ import {
 } from './wave-plan-rules.ts';
 import { receiptId } from './wave-receipt.ts';
 
-export { receiptId, SKIP_REASONS, type Proposal, type ProposalCheckContext, type SizeContext, type Violation };
+export { isProposal, receiptId, SKIP_REASONS, type Proposal, type ProposalCheckContext, type SizeContext, type Violation };
 
 // The spawn gate (`wave-plan.ts check`, V-WAVE-01): a proposed batch is judged against the wave
 // `planWave` computes from the same inputs, and an accepted one yields the receipt.
