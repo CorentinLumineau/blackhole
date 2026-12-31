@@ -612,3 +612,83 @@ describe('gate 13, merge risk', () => {
     expect(await risk(over)).toMatchObject({ answer: 'wait', code: 'unreadable' });
   });
 });
+
+describe('gate 1, --stacked-into parent order scoping', () => {
+  const hold = (over: Over): Promise<GateResult> => gate('hold', over);
+  const parentPr = row(50, { headRefName: 'claude/issue-5', body: 'Closes #5' });
+  const otherPr = row(90, { headRefName: 'claude/issue-9', body: 'Closes #9' });
+  const childPr = { baseRefName: 'claude/issue-5', body: 'Closes #7' };
+
+  test('drops stacked_on, stacked_on_pr and depends_on only for the matched non-fork parent branch', async () => {
+    const res = await hold({
+      pr: childPr,
+      stackedInto: 'claude/issue-5',
+      issues: { '5': entry({ pr: 50 }), '7': entry({ stacked_on: 5, stacked_on_pr: 50, depends_on: [5] }) },
+      open: () => [parentPr, row(70, childPr)],
+    });
+    expect(res).toEqual(pass('hold'));
+  });
+
+  test('keeps unrelated depends_on when --stacked-into strips the parent dependency', async () => {
+    const res = await hold({
+      pr: childPr,
+      stackedInto: 'claude/issue-5',
+      issues: { '5': entry({ pr: 50 }), '9': entry({ pr: 90 }), '7': entry({ stacked_on: 5, stacked_on_pr: 50, depends_on: [5, 9] }) },
+      open: () => [parentPr, otherPr, row(70, childPr)],
+    });
+    expect(res).toMatchObject({ answer: 'wait', code: 'order', reason: expect.stringContaining('#9') });
+  });
+
+  test('keeps stacked_on naming another open issue', async () => {
+    const res = await hold({
+      pr: childPr,
+      stackedInto: 'claude/issue-5',
+      issues: { '5': entry({ pr: 50 }), '9': entry({ pr: 90 }), '7': entry({ stacked_on: 9, stacked_on_pr: null }) },
+      open: () => [parentPr, otherPr, row(70, childPr)],
+    });
+    expect(res).toMatchObject({ answer: 'wait', code: 'order', reason: expect.stringContaining('#9') });
+  });
+
+  test('keeps stacked_on_pr naming another open pull request', async () => {
+    const res = await hold({
+      pr: childPr,
+      stackedInto: 'claude/issue-5',
+      issues: { '5': entry({ pr: 50 }), '9': entry({ pr: 90 }), '7': entry({ stacked_on: null, stacked_on_pr: 90 }) },
+      open: () => [parentPr, otherPr, row(70, childPr)],
+    });
+    expect(res).toMatchObject({ answer: 'wait', code: 'order', reason: expect.stringContaining('#9') });
+  });
+
+  test('does not match an open pull request whose headRefName differs from --stacked-into', async () => {
+    const mismatchedParent = row(50, { headRefName: 'claude/other-branch', body: 'Closes #5' });
+    const res = await hold({
+      pr: childPr,
+      stackedInto: 'claude/issue-5',
+      issues: { '5': entry({ pr: 50 }), '7': entry({ stacked_on: 5, stacked_on_pr: 50 }) },
+      open: () => [mismatchedParent, row(70, childPr)],
+    });
+    expect(res).toMatchObject({ answer: 'wait', code: 'order' });
+  });
+
+  test('does not match a fork parent PR or a PR whose baseRefName differs from --stacked-into', async () => {
+    const forkParent = row(50, { headRefName: 'claude/issue-5', headRepoIsFork: true, body: 'Closes #5' });
+    expect(
+      await hold({
+        pr: childPr,
+        stackedInto: 'claude/issue-5',
+        issues: { '5': entry({ pr: 50 }), '7': entry({ stacked_on: 5, stacked_on_pr: 50 }) },
+        open: () => [forkParent, row(70, childPr)],
+      }),
+    ).toMatchObject({ answer: 'wait', code: 'order' });
+
+    const wrongBase = { baseRefName: 'main', body: 'Closes #7' };
+    expect(
+      await hold({
+        pr: wrongBase,
+        stackedInto: 'claude/issue-5',
+        issues: { '5': entry({ pr: 50 }), '7': entry({ stacked_on: 5, stacked_on_pr: 50 }) },
+        open: () => [parentPr, row(70, wrongBase)],
+      }),
+    ).toMatchObject({ answer: 'wait', code: 'order' });
+  });
+});
