@@ -35,7 +35,7 @@ None — test-only change; no behaviour, public surface or documented procedure 
 3. Green: repeat the command pair of task 1 with the same decoy, then stop the decoy.
    **AC**: the same test passes while the decoy is alive.
 4. Confirm no other test on the branch puts a fixed session id on a real process: `grep -rnE -- "--resume|--session-id|'-r'" scripts/ | grep "\.test\.ts:"`.
-   **AC**: the only real process carrying a session id is the child in the test above. Exempt: ids passed through the environment (`OBSERVER`, via the `cli` helper) or in-process deps, parser input strings in `scripts/lib/peer-campaigns.test.ts`, and `--resume` used as a flag of `initiative-design.ts` without a session id.
+   **AC**: the only real process carrying `--resume` or `--session-id` with a session id is the child in the test above. Exempt: `worker-slots.test.ts`, whose `--session a` the process scan does not match and which reads only its own temp directory; ids passed through the environment (`OBSERVER`, via the `cli` helper) or in-process deps, parser input strings in `scripts/lib/peer-campaigns.test.ts`, and `--resume` used as a flag of `initiative-design.ts` without a session id.
 
 ## Follow-up (not work now)
 Open PR #4082 (branch `antigravity/issue-4079`, not ours, do not touch it) adds two more tests to the same file that put a fixed `WAITING` id on a real process. They are not on `main`. Once #4082 is merged, bring `main` into this issue's branch and give `WAITING` a per-run id the same way, as a follow-up commit. If this issue's PR merges first, the same change needs its own issue, because the third acceptance criterion would no longer hold.
