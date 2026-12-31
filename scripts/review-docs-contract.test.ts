@@ -24,7 +24,7 @@ describe('reviewer audit prose', () => {
     expect(bullet).toContain('repo root');
     expect(bullet).toContain('severity `BLOCK`');
     expect(bullet).toContain('`docs_governance.architecture_scope` is `"root"`');
-    expect(bullet).toContain('a package root without `ARCHITECTURE.md` is no finding');
+    expect(bullet).toContain('check the repo root only: a package root without `ARCHITECTURE.md` is no finding');
     expect(bullet).toContain('any other value checks package roots too');
     expect(parseConfigTemplateKeys(fs.readFileSync(path.join(src, 'references/config-template.md'), 'utf8'))).toContain('docs_governance.architecture_scope');
   });
