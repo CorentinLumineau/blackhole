@@ -49,7 +49,7 @@ PR #4008 changes `state-write-guard.ts` lines 35-43 and `blackhole-state.md` lin
 ## Risks
 
 - A pair that is already in a ledger stays until someone renumbers it.
-- A campaign with a local pair that its state branch does not hold has its state push refused until one row is renumbered. `repo-state-guard.ts fast-forward` keeps the local ledger in that case and says so in one line, so the incoming rows are missing until the repair.
+- A campaign with a local pair that its state branch does not hold has its state push refused until one row is renumbered. `repo-state-guard.ts fast-forward` keeps the local ledger in that case and says so in one line, so the incoming rows are missing from the local ledger. Renumbering does not bring them back: copy them from `HEAD` before the ledger is committed.
 - `mergeLedgerRows` compares raw ids, so `R-1` on one side and `R-00001` on the other are both kept, and the guard now refuses that merge.
 
 ## Not deliverable here

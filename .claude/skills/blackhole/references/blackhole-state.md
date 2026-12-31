@@ -108,9 +108,10 @@ To change only the status or phase of an entry, run `scripts/lifecycle.ts move` 
    To validate an existing live file in place (bootstrap, `SKILL.md` Phase 0 step 4), use
    `bun run scripts/lib/state-write-guard.ts --check <queue.json|findings-ledger.json>`: same
    validator, entity key inferred from the file name, exit 1 on invalid. Without a live file to compare with, a
-   `routing_decisions` id held twice is only named on stderr (exit 0). Repair it by giving one of its rows a new id, or every
-   one when the campaign syncs through a state branch, where a merge would bring the old pair back. This is the one change allowed
-   to a written row. Keep `created_at`: an issue's live route is its newest row by that date.
+   `routing_decisions` id held twice is only named on stderr (exit 0). Repair it by giving one of its rows a new id, or, when
+   the campaign syncs through a state branch, every one after a `state-branch.ts pull` (a merge would bring the old pair back). This is
+   the one change allowed to a written row. Keep `created_at`: an issue's live route is its newest row by that date. Rows without
+   a date go by highest id, so renumber one only where it keeps its place among the rows of its issue.
 
    **Consumer-repo invocation** (issue #796): `scripts/lib/state-write-guard.ts` does not
    resolve from a consumer repo's root — it lives inside the vendored plugin, not the consumer's
