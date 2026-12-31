@@ -575,6 +575,21 @@ describe('state-write-guard CLI — --check <file> validates an existing state f
     const clean = await check('findings-ledger.json', ledger('R-00001', 'R-00002'));
     expect(clean.exitCode).toBe(0);
     expect(clean.stderr).toBe('');
+    const highCounter = await check('findings-ledger.json', JSON.stringify({ findings: [], next_routing_id: 50, routing_decisions: [{ id: 'R-1' }, { id: 'R-1' }] }));
+    expect(highCounter.stderr).toContain('from R-00050 on');
+  });
+
+  test('a first write whose live file does not exist yet names a routing id held twice too', async () => {
+    const dir = makeTempDir('state-guard-first');
+    try {
+      const tmp = path.join(dir, 'findings-ledger.json.tmp');
+      fs.writeFileSync(tmp, JSON.stringify({ findings: [], routing_decisions: [{ id: 'R-1' }, { id: 'R-1' }] }));
+      const r = await runStateWriteGuardCli(['--tmp', tmp, '--live', path.join(dir, 'findings-ledger.json'), '--entity-key', 'findings']);
+      expect(r.exitCode).toBe(0);
+      expect(r.stderr).toContain('warning: routing_decisions id R-00001 is held by 2 rows');
+    } finally {
+      fs.rmSync(dir, { recursive: true, force: true });
+    }
   });
 
   test('exit 2 on a file name that is neither queue.json nor findings-ledger.json', async () => {

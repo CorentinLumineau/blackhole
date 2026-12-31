@@ -364,7 +364,7 @@ const ledgerIdError = (candidate: unknown, live: unknown): string | null => {
   return null;
 };
 
-/** The same duplicate rule for `routing_decisions`. A `live` of null judges every row, which `--check` prints as a warning. */
+/** The same duplicate rule for `routing_decisions`. A `live` of null judges every row, which `main` prints as a warning when there is no live file. */
 const routingIdError = (candidate: unknown, live: unknown): string | null => {
   const keyOf = (row: unknown): string | undefined => {
     const id = asRecord(row)?.id;
@@ -374,9 +374,11 @@ const routingIdError = (candidate: unknown, live: unknown): string | null => {
   const duplicate = addedDuplicate(counts, countIds(rowsOf(live, 'routing_decisions'), keyOf));
   if (!duplicate) return null;
   const [key, n] = duplicate;
-  const highest = Math.max(...[...counts.keys()].map((k) => ledgerIdNum(k) ?? 0));
-  const id = ledgerIdNum(key) === null ? key : `R-${key.padStart(5, '0')}`;
-  return `routing_decisions id ${id} is held by ${n} rows — number new rows from next_routing_id and set next_routing_id to the highest id + 1 (${highest + 1}).`;
+  const counter = asRecord(candidate)?.next_routing_id;
+  const free = Math.max(typeof counter === 'number' ? counter : 0, ...[...counts.keys()].map((k) => (ledgerIdNum(k) ?? 0) + 1));
+  const rowId = (num: number | string): string => `R-${String(num).padStart(5, '0')}`;
+  const id = ledgerIdNum(key) === null ? key : rowId(key);
+  return `routing_decisions id ${id} is held by ${n} rows — give the extra rows new ids from ${rowId(free)} on and set next_routing_id above the last one.`;
 };
 
 const asRecord = (value: unknown): Record<string, unknown> | undefined =>
@@ -766,7 +768,7 @@ function main(): number {
     console.error(result.reason);
     return 1;
   }
-  if (entityKey === LEDGER_ENTITY_KEY && !live) {
+  if (entityKey === LEDGER_ENTITY_KEY && !(live && fs.existsSync(live))) {
     const duplicate = routingIdError(readJsonFile(tmp, tmp), null);
     if (duplicate) console.error(`warning: ${duplicate}`);
   }

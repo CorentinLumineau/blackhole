@@ -22,9 +22,9 @@ The state-write guard refuses a write that adds a duplicate `routing_decisions[]
 
 ## Decisions
 
-1. **The duplicate rule of the finding ids also covers the routing ids**: an id held by more rows than in the live ledger is refused. The comparison with the live ledger is needed, because a real campaign ledger already holds one routing id twice and a blanket refusal would stop every write to it.
+1. **The duplicate rule of the finding ids also covers the routing ids**: an id held by more rows than in the live ledger is refused. The comparison with the live ledger is needed, because existing campaign ledgers already hold a routing id twice and a blanket refusal would stop every write to it.
 2. **`--check` exits 0 and names the duplicate on stderr.** It has no live file to compare with, and it runs at every campaign bootstrap (`src/SKILL.md`, state validation), so a refusal would stop a campaign with an old pair until someone edits rows that are documented as append-only.
-3. **Not added: the counter rule** (a new row must be below its counter) for routing rows. The issue does not ask for it, `planRecordRoute` numbers from the highest id whatever the counter says, and it would refuse a merge that passes today when one side has no routing rows.
+3. **Not added: the counter rule** (a new row must be below its counter) for routing rows. The issue does not ask for it, `planRecordRoute` always writes a counter above its new row, so the rule would catch nothing there, and it would refuse a merge that passes today when one side has no `routing_decisions` array and the counter of the other side lags.
 
 ## Touch-Paths
 
@@ -49,7 +49,8 @@ PR #4008 changes `state-write-guard.ts` lines 35-43 and `blackhole-state.md` lin
 ## Risks
 
 - A pair that is already in a ledger stays until someone renumbers it.
-- A campaign with a local pair that its state branch does not hold has its state push refused until one row is renumbered.
+- A campaign with a local pair that its state branch does not hold has its state push refused until one row is renumbered. `repo-state-guard.ts fast-forward` keeps the local ledger in that case and says so in one line, so the incoming rows are missing until the repair.
+- `mergeLedgerRows` compares raw ids, so `R-1` on one side and `R-00001` on the other are both kept, and the guard now refuses that merge.
 
 ## Not deliverable here
 
