@@ -667,6 +667,7 @@
 | plans/plan-test-ci-cover-the-gitleaks-scan-sh-guards-and-exit-codes.md | Test-only coverage of the gitleaks-scan.sh usage, merge-base and allowlist-tamper guards and their exit codes | plan | archived | on issue-close #1711 |
 | plans/plan-test-ci-kill-the-rest-of-a-pass-when-only-its-wrapper-died.md | test-ci: kill the rest of a pass when only its wrapper died | plan | archived | on issue-close #2843 |
 | plans/plan-test-ci-spawnbounded-waits-without-a-bound-after-it-kills-a-stalled-pass.md | test-ci: spawnBounded waits without a bound after it kills a stalled pass | plan | archived | on issue-close #2814 |
+| plans/plan-test-design-aggregate-pin-adr-citations-null-and-non-array-critics-as-fail-safe.md | test(design-aggregate): pin adr_citations: null and non-array critics as fail-safe blocked | plan | archived | on issue-close #4076 |
 | plans/plan-test-eval-add-live-eval-fixtures-for-the-six-agent-roles-that-have-none-and-meas.md | test(eval): add live eval fixtures for the six agent roles that have none, and measure their effort | plan | archived | on issue-close #2820 |
 | plans/plan-test-eval-re-record-clean-utility-refactor-against-the-current-reviewer-prompt.md | test(eval): re-record clean-utility-refactor against the current reviewer prompt | plan | archived | on issue-close #2891 |
 | plans/plan-test-eval-the-router-fixture-does-not-notice-a-wrong-body-hash.md | test(eval): the router fixture does not notice a wrong body_hash | plan | archived | on issue-close #2846 |
