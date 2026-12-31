@@ -1,6 +1,7 @@
 import { describe, expect, test } from 'bun:test';
 import * as fs from 'node:fs';
 import * as path from 'node:path';
+import { parseConfigTemplateKeys } from './checks/config-registration.check.ts';
 
 const src = path.join(import.meta.dir, '..', 'src');
 const flat = (rel: string) => fs.readFileSync(path.join(src, rel), 'utf8').replace(/\s+/g, ' ');
@@ -16,6 +17,16 @@ describe('reviewer audit prose', () => {
     const gate = flat('references/audits/12-suggestion-proportionality-gate.md');
     expect(gate).toContain('A finding an audit section or module requires is exempt');
     for (const evidence of ['plan', 'manifest', 'PR body', 'comment', 'companion doc']) expect(gate).toContain(evidence);
+  });
+
+  test('a repo that declares one root ARCHITECTURE.md gets no V-ADA-01 for its package roots', () => {
+    const bullet = flat('references/audit-modules/10-companion-file-audit.md').split('**`ARCHITECTURE.md` presence')[1]?.split('**Decisions index currency')[0] ?? '';
+    expect(bullet).toContain('repo root');
+    expect(bullet).toContain('severity `BLOCK`');
+    expect(bullet).toContain('`docs_governance.architecture_scope` is `"root"`');
+    expect(bullet).toContain('a package root without `ARCHITECTURE.md` is no finding');
+    expect(bullet).toContain('any other value checks package roots too');
+    expect(parseConfigTemplateKeys(fs.readFileSync(path.join(src, 'references/config-template.md'), 'utf8'))).toContain('docs_governance.architecture_scope');
   });
 
   test('a check on the implementer return without that return is recorded as not checked, never as a BLOCK', () => {
