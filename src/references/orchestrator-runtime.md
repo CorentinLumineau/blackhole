@@ -39,9 +39,9 @@ reason `clarify-pending`, `owner-instruction` or `peer-claim`.
 `owner-decisions.json` whose `refs` name the skipped issue or its PR, holds aside, is neither a card answer nor a `resolve: recommended` row
 (`instructionOn`, `scripts/lib/hold-rulings.ts`), and the receipt and `pace-log.jsonl` quote it. For "do #N first", pin #N in
 `user_queue_order` (`clarify-gates.md`) instead of skipping the others. An issue with no work for an unattended worker (only a
-host or attended step left, or a cause searched for and not found) is not a skip: give it a label of
-`decisions.owner_gate.hold_labels` and sync, or, when `campaign-record.ts ask --owner-gated` says `park`, park the question and set
-the issue `blocked` (`decision-parking.md` § The choke point), then plan again. `wave-plan` itself holds as
+host or attended step left, or a cause searched for and not found) is not a skip: while it has no PR, give it a label of
+`decisions.owner_gate.hold_labels` and sync; else, when `campaign-record.ts ask --owner-gated` says `park`, park the question and set
+the issue `blocked` (`decision-parking.md` § The choke point). Then plan again. `wave-plan` itself holds as
 `peer-claim` a unit whose claim ref another holder holds, one a live peer on the same campaign dir claims (a peer record with no
 `campaign_dir` is not read), and a unit this campaign never moved (no PR, phase absent or `handle`, no initiative milestone)
 whose own-lane `in-progress:*` label no record of this session claims (detail: the label; a
@@ -51,7 +51,7 @@ its lease and open to this session. Exit 0 writes
 `.blackhole/wave-receipt.json`, the approved set, into every campaign dir and claims each unit of
 it in this session's registry record (best effort): spawn that set and nothing else; the same call appends the round's `pace-log.jsonl` row (`--no-pace-log` skips it; step 3). Exit 1 prints the
 violated rules (R1 unit not runnable, R2 drain first, R3 Pareto prefix, R4 slots and test slots,
-R5 chain) and the expected plan: spawn that plan, or fix the proposal and check again. Exit 3
+R5 chain) and the expected plan, with the skips it accepts: propose that plan, or fix the proposal, and check again. Exit 3
 cannot check (queue or gate unread) and is never read as clear. A batch never reaches the spawn
 call without a receipt, whoever built it. `check-batch` is the drain-first sub-check that
 `wave-plan.ts check` runs (R2), never a spawn gate of its own: no fan-out spawns without a receipt.

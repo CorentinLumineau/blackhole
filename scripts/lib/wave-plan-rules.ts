@@ -122,26 +122,26 @@ export function checkR2DrainFirst(ctx: ProposalCheckContext): Violation[] {
   return violations;
 }
 
-/** An `owner-instruction` skip no recorded instruction backs: R3 refuses it, and the expected plan keeps its issue. */
-export const isUnbacked = (input: WaveInput, s: { id: string; reason: string }): boolean =>
-  s.reason === 'owner-instruction' && !input.ownerInstructions?.get(s.id);
+/** Why R3 refuses a declared skip: a reason outside the closed set, or an `owner-instruction` no recorded instruction backs. */
+function skipRefusal(input: WaveInput, s: { id: string; reason: string }): string | null {
+  if (!(SKIP_REASONS as readonly string[]).includes(s.reason)) return `skip reason "${s.reason}" for ${s.id} is not one of ${SKIP_REASONS.join(', ')}`;
+  if (s.reason !== 'owner-instruction' || input.ownerInstructions?.get(s.id)) return null;
+  return (
+    `owner-instruction for ${s.id}: owner-decisions.json records no instruction of the owner as the last ruling whose \`refs\` name it or its PR. ` +
+    'An issue with no unattended work left is not a skip: give it a label of decisions.owner_gate.hold_labels while it has no PR, or park it as an owner-gated question'
+  );
+}
+
+/** The declared skips R3 accepts. A refused one takes nothing out of the expected plan. */
+export const acceptedSkips = (input: WaveInput, proposal: Proposal): Array<{ id: string; reason: string }> =>
+  (proposal.skips ?? []).filter((s) => skipRefusal(input, s) === null);
 
 /** R3: units are a Pareto prefix of the plan, short only for declared skips with a closed reason, `owner-instruction` only when it is recorded. */
 export function checkR3ParetoOrder(ctx: ProposalCheckContext): Violation[] {
-  const violations: Violation[] = [];
-  for (const s of ctx.skips) {
-    if (!(SKIP_REASONS as readonly string[]).includes(s.reason)) {
-      violations.push({ rule: 'R3', ids: [s.id], message: `skip reason "${s.reason}" for ${s.id} is not one of ${SKIP_REASONS.join(', ')}` });
-    } else if (isUnbacked(ctx.input, s)) {
-      violations.push({
-        rule: 'R3',
-        ids: [s.id],
-        message:
-          `owner-instruction for ${s.id}: owner-decisions.json records no instruction of the owner as the last ruling whose \`refs\` name it or its PR. ` +
-          'An issue with no unattended work left is not a skip: give it a label of decisions.owner_gate.hold_labels, or park it as an owner-gated question',
-      });
-    }
-  }
+  const violations: Violation[] = ctx.skips.flatMap((s) => {
+    const message = skipRefusal(ctx.input, s);
+    return message ? [{ rule: 'R3' as const, ids: [s.id], message }] : [];
+  });
   const passed = passedOver(ctx.expected, ctx.ids).filter((id) => !ctx.skips.some((s) => s.id === id));
   if (passed.length) {
     violations.push({

@@ -1,6 +1,7 @@
 import { createHash } from 'crypto';
 import { planWave, type WaveInput, type WavePlan } from './pareto-order.ts';
 import {
+  acceptedSkips,
   buildProposalCheckContext,
   checkR1Availability,
   checkR2DrainFirst,
@@ -9,7 +10,6 @@ import {
   checkR5Chains,
   checkR6UnitSizing,
   isProposal,
-  isUnbacked,
   passedOver,
   SKIP_REASONS,
   type Proposal,
@@ -48,8 +48,7 @@ function planFor(input: WaveInput, ids: string[], skips: string[]): WavePlan {
 
 /** Judges a proposed batch against `planWave` (R1-R6); `ok` is false when any rule is violated. */
 export function checkProposal(input: WaveInput, proposal: Proposal, size?: SizeContext): Check {
-  // A skip R3 refuses stays in the plan, so the printed plan can be proposed as it is.
-  const skips = (proposal.skips ?? []).filter((s) => !isUnbacked(input, s));
+  const skips = acceptedSkips(input, proposal);
   const ids = proposal.units.map((u) => u.id);
   const expected = planFor({ ...input, sizing: input.sizing ?? size?.sizing }, ids, skips.map((s) => s.id));
   const ctx = buildProposalCheckContext(input, proposal, expected, size);
@@ -62,6 +61,13 @@ export function checkProposal(input: WaveInput, proposal: Proposal, size?: SizeC
     ...checkR6UnitSizing(ctx),
   ];
   return { ok: violations.length === 0, violations, expected };
+}
+
+/** `expected` as a refusal prints it: with the skips R3 accepts and without their units, so that proposing it again starts no skipped issue. */
+export function expectedProposal(input: WaveInput, proposal: Proposal, expected: WavePlan): WavePlan & Pick<Proposal, 'skips'> {
+  const skips = acceptedSkips(input, proposal);
+  if (!skips.length) return expected;
+  return { ...expected, units: expected.units.filter((u) => !skips.some((s) => s.id === u.id)), skips };
 }
 
 /** The receipt of an accepted proposal (plan § Database/API Schema Changes): `units`, `actions` and `held` are exactly the approved proposal, `slots` is the plan's slot arithmetic. The `ref` of an `owner-instruction` row quotes the recorded instruction, never the proposal. */

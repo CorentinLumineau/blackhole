@@ -1055,6 +1055,26 @@ describe('wave-plan check: owner-instruction skips', () => {
     expect(check(dir, JSON.stringify(expected)).code).toBe(0);
   });
 
+  const three = { issues: { ...queue.issues, '3': { status: 'ready', pareto: p(5, 5) } } };
+  const unitOf = (n: number, steps = chain) => ({ id: `o/a#${n}`, step: 'plan', chain: steps });
+  const skipOf = (n: number, reason: string) => ({ id: `o/a#${n}`, reason });
+
+  test.each<[string, number, object]>([
+    ['next to an unrecorded one', 1, { units: [unitOf(3)], skips: [skipOf(1, 'owner-instruction'), skipOf(2, 'owner-instruction')] }],
+    ['next to an unknown reason', 1, { units: [unitOf(3)], skips: [skipOf(1, 'owner-instruction'), skipOf(2, 'host-only')] }],
+    ['in a batch refused for its chain', 2, { units: [unitOf(2, ['implement'])], skips: [skipOf(1, 'owner-instruction')] }],
+  ])('an accepted skip %s stays in the printed plan, which passes and never starts the reserved issue', (_name, slots, proposal) => {
+    const dir = campaign(three);
+    decide(dir, leave);
+    const checkWith = (next: object) => run('check', '--campaign-dir', dir, '--parallel-max', String(slots), ...GATES, '--proposal', JSON.stringify(next));
+    const refused = checkWith(proposal);
+    expect(refused.code).toBe(1);
+    const expected = JSON.parse(refused.err.split('expected plan: ')[1]);
+    expect(expected.units.map((u: { id: string }) => u.id)).toEqual(['o/a#2']);
+    expect(expected.skips).toEqual([skipOf(1, 'owner-instruction')]);
+    expect(checkWith(expected).code).toBe(0);
+  });
+
   test.each<[string, object]>([
     ['the answer of a card', { date: '2026-12-30', text: 'Merge PR #9? → Approve', refs: [1] }],
     ['the approval of a parked question', { date: '2026-12-30', text: 'PD-1 answered', id: 'PD-1', answer: 'Approve', refs: [1] }],

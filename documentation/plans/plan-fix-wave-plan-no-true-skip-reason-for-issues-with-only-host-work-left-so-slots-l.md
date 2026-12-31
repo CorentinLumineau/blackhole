@@ -164,3 +164,9 @@ Done when `check` refuses `owner-instruction` without a recorded instruction, qu
 | `critical_files_exist` | PASS |
 | `mitigation_concrete` | PASS |
 | `plan_over_budget` | ADVISORY: plan exceeds max_files (17 files counted, mostly tests) |
+
+## Amendments after review
+- **Expected plan**: a refusal now prints the plan with the skips R3 accepts and without their units (`expectedProposal`, `scripts/lib/wave-plan.ts`). Before, the accepted skips were lost, so proposing the printed plan could start an issue the owner had reserved. A skip with an unknown reason word is treated as a refused one, like an unrecorded instruction (`acceptedSkips`, `scripts/lib/wave-plan-rules.ts`, which replaces `isUnbacked`).
+- **V-WAVE-01 row not reworded**: `src/references/blackhole-vcodes.md` is an input of five recorded eval fixtures, and one clause there would mark all five as not re-recorded. The wording waits for the next recording.
+- **Hold label**: the refusal text and `orchestrator-runtime.md` say that it works only while the issue has no PR.
+- **More known limits**: a card answer about another PR also ends an instruction when its `refs` name the issue, for example as a dependent; an instruction on one issue of a shared PR does not back a skip of the other; an `owner-instruction` row for an issue that is already held is refused, and is not needed.

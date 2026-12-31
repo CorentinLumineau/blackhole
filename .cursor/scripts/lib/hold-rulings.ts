@@ -55,8 +55,8 @@ export const stands = (decisions: OwnerDecision[], hold: OwnerDecision, refs: nu
 
 /**
  * The owner's instruction in force on one of `refs`: the last ruling on them, unless it answers a question. PR and BR card
- * answers and `resolve: recommended` rows carry the arrow; a gate answer recorded in plain form cannot be told apart.
- * A hold releases nothing, so it is passed over.
+ * answers and `resolve: recommended` rows carry the arrow; a gate answer recorded in plain form cannot be told apart, and
+ * what the words ask for is not judged. A hold releases nothing, so it is passed over.
  */
 export const instructionOn = (decisions: OwnerDecision[], refs: number[]): OwnerDecision | undefined => {
   const last = decisions.findLast((d) => covers(d, refs) && !saysHold(d));

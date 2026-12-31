@@ -349,7 +349,7 @@ function sizeContext(proposal: Proposal, dirOf: Map<string, string>, configs: Co
 }
 
 async function checkMain(argv: string[]): Promise<void> {
-  const { buildReceipt, checkProposal, isProposal } = await import('./lib/wave-plan.ts');
+  const { buildReceipt, checkProposal, expectedProposal, isProposal } = await import('./lib/wave-plan.ts');
   const { appendPaceLog, buildPaceRecord, isPaceVerdict, isResourceVerdict, isUsageRecordVerdict } = await import('./lib/pace-log.ts');
   const flags = parseFlags(argv);
   const unknown = unknownFlagKeys(flags, [...PLAN_FLAGS.filter((f) => f !== 'write'), 'proposal', 'no-pace-log']);
@@ -368,7 +368,7 @@ async function checkMain(argv: string[]): Promise<void> {
   }
   if (!result.ok) {
     for (const v of result.violations) console.error(`${v.rule}: ${v.message}`);
-    console.error(`expected plan: ${JSON.stringify(result.expected)}`);
+    console.error(`expected plan: ${JSON.stringify(expectedProposal(input, proposal!, result.expected))}`);
     process.exit(1);
   }
   const now = new Date();
