@@ -1075,6 +1075,21 @@ describe('wave-plan check: owner-instruction skips', () => {
     expect(checkWith(expected).code).toBe(0);
   });
 
+  test('the printed plan does not merge the pull request of an issue with an accepted skip', () => {
+    const mergeable = { status: 'in-flight', phase: 'review', pr: 11, route: {}, pr_facts: { state: 'open', verdict: 'LGTM', mergeable: true } };
+    const dir = campaign({ issues: { ...queue.issues, '1': mergeable } });
+    decide(dir, { ...leave, text: 'Leave PR 11 to me', refs: [11] });
+    const expectedAfter = (skips: object[]) => {
+      const refused = check(dir, JSON.stringify({ units: [unitOf(2, ['implement'])], skips }));
+      expect(refused.code).toBe(1);
+      return JSON.parse(refused.err.split('expected plan: ')[1]);
+    };
+    expect(expectedAfter([]).actions.map((a: { id: string }) => a.id)).toEqual(['o/a#1']);
+    const expected = expectedAfter([skipOf(1, 'owner-instruction')]);
+    expect(expected.actions).toEqual([]);
+    expect(check(dir, JSON.stringify(expected)).code).toBe(0);
+  });
+
   test.each<[string, object]>([
     ['the answer of a card', { date: '2026-12-30', text: 'Merge PR #9? → Approve', refs: [1] }],
     ['the approval of a parked question', { date: '2026-12-30', text: 'PD-1 answered', id: 'PD-1', answer: 'Approve', refs: [1] }],

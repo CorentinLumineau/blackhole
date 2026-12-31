@@ -63,11 +63,12 @@ export function checkProposal(input: WaveInput, proposal: Proposal, size?: SizeC
   return { ok: violations.length === 0, violations, expected };
 }
 
-/** `expected` as a refusal prints it: with the skips R3 accepts and without their units, so that proposing it again starts no skipped issue. */
+/** `expected` as a refusal prints it: with the skips R3 accepts and without their units and merges, so that proposing it again touches no skipped issue. */
 export function expectedProposal(input: WaveInput, proposal: Proposal, expected: WavePlan): WavePlan & Pick<Proposal, 'skips'> {
   const skips = acceptedSkips(input, proposal);
   if (!skips.length) return expected;
-  return { ...expected, units: expected.units.filter((u) => !skips.some((s) => s.id === u.id)), skips };
+  const isLeft = ({ id }: { id: string }): boolean => !skips.some((s) => s.id === id);
+  return { ...expected, actions: expected.actions.filter(isLeft), units: expected.units.filter(isLeft), skips };
 }
 
 /** The receipt of an accepted proposal (plan § Database/API Schema Changes): `units`, `actions` and `held` are exactly the approved proposal, `slots` is the plan's slot arithmetic. The `ref` of an `owner-instruction` row quotes the recorded instruction, never the proposal. */
