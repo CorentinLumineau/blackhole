@@ -11,6 +11,7 @@ import {
   wantedState,
   type ForgeContext,
   type ForgeState,
+  type ForgeWrite,
   type HandleResult,
 } from './fake-forge-state.ts';
 
@@ -44,7 +45,8 @@ export const matchPattern = (pattern: string[], subpath: string[]): Record<strin
 };
 
 const findIssueIndex = (state: ForgeState, id: string): number => state.issues.findIndex((i) => i.number === Number(id));
-const hasIssueOrPr = (state: ForgeState, id: string): boolean => findIssueIndex(state, id) >= 0 || state.prs.some((p) => p.number === Number(id));
+const findPrIndex = (state: ForgeState, id: string): number => state.prs.findIndex((p) => p.number === Number(id));
+const hasIssueOrPr = (state: ForgeState, id: string): boolean => findIssueIndex(state, id) >= 0 || findPrIndex(state, id) >= 0;
 
 const listIssues: RouteHandler = ({ state, params }) => {
   const wantLabels = (params.get('labels') ?? '').split(',').filter(Boolean);
@@ -78,22 +80,42 @@ const postIssueComment: RouteHandler = ({ state, input, segments }) => {
   return ok(state, { id: 1, body }, { op: 'comment', number: Number(segments.id), body });
 };
 
-const addIssueLabels: RouteHandler = ({ state, input, segments }) => {
-  const idx = findIssueIndex(state, segments.id);
-  if (idx < 0) return notFound(state);
-  const added = (input().labels as string[] | undefined) ?? [];
-  const labels = [...new Set([...labelNames(state.issues[idx]), ...added])];
-  const issues = state.issues.map((i, n) => (n === idx ? { ...i, labels } : i));
-  return ok({ ...state, issues }, labels.map((n) => ({ name: n })), { op: 'label-add', number: Number(segments.id), labels: added });
+const updateTargetLabels = (
+  state: ForgeState,
+  id: string,
+  transform: (current: string[]) => string[],
+  write: ForgeWrite,
+): HandleResult => {
+  const issueIdx = findIssueIndex(state, id);
+  if (issueIdx >= 0) {
+    const labels = transform(labelNames(state.issues[issueIdx]));
+    const issues = state.issues.map((i, n) => (n === issueIdx ? { ...i, labels } : i));
+    return ok({ ...state, issues }, labels.map((n) => ({ name: n })), write);
+  }
+  const prIdx = findPrIndex(state, id);
+  if (prIdx < 0) return notFound(state);
+  const labels = transform(labelNames(state.prs[prIdx]));
+  const prs = state.prs.map((p, n) => (n === prIdx ? { ...p, labels } : p));
+  return ok({ ...state, prs }, labels.map((n) => ({ name: n })), write);
 };
 
-const removeIssueLabel: RouteHandler = ({ state, segments }) => {
-  const idx = findIssueIndex(state, segments.id);
-  if (idx < 0) return notFound(state);
-  const labels = labelNames(state.issues[idx]).filter((l) => l !== segments.name);
-  const issues = state.issues.map((i, n) => (n === idx ? { ...i, labels } : i));
-  return ok({ ...state, issues }, labels.map((n) => ({ name: n })), { op: 'label-remove', number: Number(segments.id), label: segments.name });
+const addIssueLabels: RouteHandler = ({ state, input, segments }) => {
+  const added = (input().labels as string[] | undefined) ?? [];
+  return updateTargetLabels(
+    state,
+    segments.id,
+    (current) => [...new Set([...current, ...added])],
+    { op: 'label-add', number: Number(segments.id), labels: added },
+  );
 };
+
+const removeIssueLabel: RouteHandler = ({ state, segments }) =>
+  updateTargetLabels(
+    state,
+    segments.id,
+    (current) => current.filter((l) => l !== segments.name),
+    { op: 'label-remove', number: Number(segments.id), label: segments.name },
+  );
 
 const updateIssueAssignees = (mode: 'POST' | 'DELETE'): RouteHandler => ({ state, input, segments }) => {
   const idx = findIssueIndex(state, segments.id);
