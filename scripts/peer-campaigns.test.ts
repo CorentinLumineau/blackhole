@@ -1,5 +1,6 @@
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, spyOn, test } from 'bun:test';
 import { spawn, spawnSync } from 'child_process';
+import { randomUUID } from 'crypto';
 import * as fs from 'fs';
 import * as path from 'path';
 import { makeTempDir } from './lib/fs.ts';
@@ -1218,7 +1219,8 @@ describe('ownSessionsForCampaign', () => {
 describe('resumed session under a new process id (#3377)', () => {
   const T0 = Date.parse('2026-12-25T12:54:00.000Z');
   const T_DETECT = Date.parse('2026-12-25T13:06:00.000Z');
-  const RESUMED = 'resumed-1111-4000-8000-000000000001';
+  // Unique per run: `detect` reads every process of the machine, so a fixed id would match another run's child.
+  const RESUMED = `resumed-${randomUUID()}`;
   const OBSERVER = 'observer-2222-4000-8000-000000000002';
   const reset = () => fs.rmSync(registry, { recursive: true, force: true });
   beforeEach(reset);
