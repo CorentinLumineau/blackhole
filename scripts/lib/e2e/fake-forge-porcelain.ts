@@ -15,7 +15,7 @@ import {
   positionals,
 } from './fake-forge-argv.ts';
 import { ISSUE_FIELDS, PR_FIELDS, jsonFields, prStateWord, project } from './fake-forge-json.ts';
-import { labelNames, prRow, type ForgeContext, type ForgeState, type HandleResult } from './fake-forge-state.ts';
+import { isOpenPr, labelNames, prRow, type ForgeContext, type ForgeState, type HandleResult } from './fake-forge-state.ts';
 
 // Table-driven porcelain `gh` command translation onto the fake forge's REST handlers (or direct state answers).
 
@@ -232,6 +232,21 @@ export const porcelain = (state: ForgeState, argv: string[], ctx: ForgeContext):
   return argv[1] === 'view' && JQ_PATH.test(filter) ? { ...mapped, jq: filter } : null;
 };
 
+/** Removes the single positional selector from a validated porcelain argv, leaving value-taking flags and their values intact. */
+const withoutFirstPositional = (args: string[], spec: Map<string, string>): string[] => {
+  const out: string[] = [];
+  let stripped = false;
+  for (let i = 0; i < args.length; i++) {
+    if (!stripped && !args[i].startsWith('-')) {
+      stripped = true;
+      continue;
+    }
+    out.push(args[i]);
+    if (spec.has(args[i]) && i + 1 < args.length) out.push(args[++i]);
+  }
+  return out;
+};
+
 /** `gh pr view|checks|diff` with no number targets the PR whose head is the current branch, and one given a branch name
  *  targets that branch's PR: the open one, else the newest closed or merged one, as gh resolves it. Either exits 1 when
  *  the branch has none. */
@@ -248,7 +263,8 @@ export const resolveBranchPr = (state: ForgeState, args: string[], ctx: ForgeCon
   const branch = selector?.length === 0 ? ctx.branch : named;
   if (branch === undefined) return args;
   const onBranch = state.prs.map((p) => prRow(p, state.repo)).filter((row) => row.head.ref === branch);
-  const pr = onBranch.find((row) => row.state === 'open') ?? onBranch.sort((a, b) => b.number - a.number)[0];
+  const pr = onBranch.find(isOpenPr) ?? onBranch.sort((a, b) => b.number - a.number)[0];
   if (!pr) return { state, status: 1, stdout: '', stderr: `no pull requests found for branch "${branch}"\n` };
-  return [group, verb, String(pr.number), ...rest.filter((a) => a !== branch)];
+  const remaining = named === undefined ? rest : withoutFirstPositional(rest, spec);
+  return [group, verb, String(pr.number), ...remaining];
 };
