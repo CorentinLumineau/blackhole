@@ -131,9 +131,17 @@ export const acquireLock = (lockPath: string, { now, pidAlive, leaseMs }: LockOp
 
   const seen = readHolder(lockPath);
   if (seen === null) return tryCreate(lockPath, body) ? handle : null;
-  const stale = seen.holder
-    ? !pidAlive(seen.holder.pid) || now() - seen.holder.acquired_at > leaseMs
-    : now() - fs.statSync(lockPath).mtimeMs > leaseMs;
+  let stale: boolean;
+  if (seen.holder) {
+    stale = !pidAlive(seen.holder.pid) || now() - seen.holder.acquired_at > leaseMs;
+  } else {
+    try {
+      stale = now() - fs.statSync(lockPath).mtimeMs > leaseMs;
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw error;
+      return tryCreate(lockPath, body) ? handle : null; // released since it was read
+    }
+  }
   if (!stale) return null;
   return withDirMutex(guard, () => {
     // Another reclaimer may have replaced the stale lock since it was read.
