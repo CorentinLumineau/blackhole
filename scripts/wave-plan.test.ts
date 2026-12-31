@@ -432,6 +432,9 @@ describe('wave-plan check', () => {
     fs.writeFileSync(valid, JSON.stringify({ units: [fixRound] }));
     const rValid = run('check', '--campaign-dir', dir, ...GATES, '--proposal', valid);
     expect(rValid.code).toBe(0);
+
+    const rNulls = run('check', '--campaign-dir', dir, ...GATES, '--proposal', JSON.stringify({ units: [fixRound], actions: null, skips: null }));
+    expect(rNulls.code).toBe(0);
   });
 
   test('a malformed unit, action or skip exits 2 with the usage line, and every id shape `plan` prints is accepted', () => {
