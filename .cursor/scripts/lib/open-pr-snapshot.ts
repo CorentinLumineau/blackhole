@@ -6,8 +6,9 @@ import { gitFailureText, gitSpawnGuard } from './git-network.ts';
 import type { NativeStackRef, StackApiStatus } from './native-stack.ts';
 
 // One bounded read of every open PR in the target repo, shared by all campaign PRs in a turn
-// (stack overlap, ADR-051). Files come from one `git fetch` of the open PRs' `refs/pull/N/head`;
-// REST `prFiles` with a head-sha cache is the fallback. A snapshot that could not be read in full
+// (stack overlap, ADR-051). Files come from one `git fetch` of the open PRs' `refs/pull/N/head`
+// (`fetchOpenPrRefs` says what happens when the remote lacks one); REST `prFiles` with a head-sha
+// cache is the fallback. A snapshot that could not be read in full
 // is `unknown`, never an empty list: "I could not look" must not certify "nothing overlaps".
 
 /** Open PRs above this count make the snapshot unknown; 1000 is the 10-page budget at 100 a page. */
@@ -149,12 +150,50 @@ const filesFromRefs = (io: SnapshotIo, pr: SnapshotPr, byHeadBranch: Map<string,
   return diff.stdout.split('\n').filter(Boolean);
 };
 
-const fetchOpenPrRefs = (io: SnapshotIo, prs: SnapshotPr[], byHeadBranch: Map<string, SnapshotPr>): boolean => {
-  if (prs.length === 0) return true;
-  const refspecs = prs.map((p) => `+refs/pull/${p.number}/head:${prRef(p.number)}`);
-  const bases = new Set(prs.filter((p) => !byHeadBranch.has(p.baseRefName)).map((p) => p.baseRefName));
-  for (const b of [...bases].sort()) refspecs.push(`+refs/heads/${b}:${ORIGIN_REF_PREFIX}${b}`);
-  return io.git(['fetch', '--no-tags', '--quiet', 'origin', ...refspecs]).code === 0;
+const NO_PRS: ReadonlySet<number> = new Set();
+
+/**
+ * Fetches the head and the base of every open PR, and returns the numbers of the PRs whose two sides are now local.
+ * Git fails a whole fetch over one ref the remote does not have, so on a failure the remote is asked which ones it has: a
+ * PR with no `refs/pull/N/head` is then fetched from its branch, never a fork's. A PR left out may still have a local ref
+ * from an earlier fetch, which must not be read.
+ */
+const fetchOpenPrRefs = (io: SnapshotIo, prs: SnapshotPr[], byHeadBranch: Map<string, SnapshotPr>): ReadonlySet<number> => {
+  if (prs.length === 0) return NO_PRS;
+  const pullHead = (p: SnapshotPr) => `refs/pull/${p.number}/head`;
+  const branch = (name: string) => `refs/heads/${name}`;
+  const bases = [...new Set(prs.filter((p) => !byHeadBranch.has(p.baseRefName)).map((p) => p.baseRefName))].sort();
+  const fetchRefs = (heads: Map<number, string>, baseNames: string[]): boolean =>
+    io.git([
+      'fetch',
+      '--no-tags',
+      '--quiet',
+      'origin',
+      ...[...heads].map(([n, ref]) => `+${ref}:${prRef(n)}`),
+      ...baseNames.map((b) => `+${branch(b)}:${ORIGIN_REF_PREFIX}${b}`),
+    ]).code === 0;
+  if (fetchRefs(new Map(prs.map((p) => [p.number, pullHead(p)])), bases)) return new Set(prs.map((p) => p.number));
+
+  const candidates = (p: SnapshotPr) => (p.isFork ? [pullHead(p)] : [pullHead(p), branch(p.headRefName)]);
+  const wanted = new Set([...prs.flatMap(candidates), ...bases.map(branch)]);
+  const listed = io.git(['ls-remote', 'origin', ...wanted]);
+  if (listed.code !== 0) return NO_PRS;
+  const onRemote = new Set(listed.stdout.split('\n').map((line) => line.split('\t')[1]));
+  const heads = new Map<number, string>();
+  for (const p of prs) {
+    const ref = candidates(p).find((r) => onRemote.has(r));
+    if (ref) heads.set(p.number, ref);
+    else console.error(`PR #${p.number} has no head ref on origin: its files come from the forge, and no overlap with it can be decided`);
+  }
+  const heldBases = bases.filter((b) => onRemote.has(branch(b)));
+  // Every ref is there, so the fetch failed for another reason and the same one would fail again.
+  if (prs.every((p) => heads.get(p.number) === pullHead(p)) && heldBases.length === bases.length) return NO_PRS;
+  if (heads.size === 0 || !fetchRefs(heads, heldBases)) return NO_PRS;
+  const baseIsLocal = (p: SnapshotPr): boolean => {
+    const parent = byHeadBranch.get(p.baseRefName);
+    return parent ? heads.has(parent.number) : heldBases.includes(p.baseRefName);
+  };
+  return new Set(prs.filter((p) => heads.has(p.number) && baseIsLocal(p)).map((p) => p.number));
 };
 
 export const buildOpenPrSnapshot = async (io: SnapshotIo): Promise<OpenPrSnapshot> => {
@@ -191,7 +230,7 @@ export const buildOpenPrSnapshot = async (io: SnapshotIo): Promise<OpenPrSnapsho
   let viaRest = 0;
 
   for (const pr of prs) {
-    const local = fetched ? filesFromRefs(io, pr, byHeadBranch) : null;
+    const local = fetched.has(pr.number) ? filesFromRefs(io, pr, byHeadBranch) : null;
     if (local) {
       pr.files = local;
       viaRefs++;

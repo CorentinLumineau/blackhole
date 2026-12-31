@@ -325,7 +325,7 @@ export const pickParent = (meNumber: number, snapshot: OpenPrSnapshot, opts: Pic
 
   const overlapping: SnapshotPr[] = [];
   let unreadable = false;
-  let undecided = false;
+  const undecided: SnapshotPr[] = [];
   for (const other of snapshot.prs) {
     if (other.number === meNumber) continue;
     if (reachesNode(graph, other.number, meNumber) || reachesNode(graph, meNumber, other.number)) continue;
@@ -336,7 +336,7 @@ export const pickParent = (meNumber: number, snapshot: OpenPrSnapshot, opts: Pic
     if (!shares(withoutRegenerated(me.files, REGENERATED_PATHS, opts.buildOutput), withoutRegenerated(other.files, REGENERATED_PATHS, opts.buildOutput))) continue;
     const verdict = opts.conflicts(me, other);
     if (verdict === 'conflict') overlapping.push(other);
-    else if (verdict === 'unknown') undecided = true;
+    else if (verdict === 'unknown') undecided.push(other);
   }
 
   const rootOf = (n: number): number | null => {
@@ -363,7 +363,7 @@ export const pickParent = (meNumber: number, snapshot: OpenPrSnapshot, opts: Pic
 
   const numbersOf = (prs: SnapshotPr[]): number[] => prs.map((p) => p.number).sort((a, b) => a - b);
   if (chosenRoot === undefined) {
-    if (undecided) return { kind: 'unknown', reason: 'merge-tree could not decide a file overlap' };
+    if (undecided.length > 0) return { kind: 'unknown', reason: `merge-tree could not decide a file overlap with PR ${numbersOf(undecided).map((n) => `#${n}`).join(', ')}` };
     if (unreadable) return { kind: 'unknown', reason: 'files of an open PR could not be read' };
     if (parent && overlapping.length > 0) return { kind: 'keep', parent: parent.number, parentBranch: parent.headRefName, alsoOverlaps: numbersOf(overlapping) };
     return { kind: 'none' };
