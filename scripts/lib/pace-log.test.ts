@@ -277,6 +277,14 @@ describe('buildPaceRecord receipt', () => {
     expect(buildPaceRecord(NOW, 2, pace, { ...resource, verdict: 'defer', batch_size: 0 }, null, { ...receipt, slots: { light_only: false } }).receipt?.light_only).toBe(false);
   });
 
+  test('quotes the recorded instruction behind an owner-instruction row', () => {
+    const held = [{ id: 'r#3', reason: 'owner-instruction', ref: '2026-12-30 Leave issue 3' }, { id: 'r#4', reason: 'peer-claim' }];
+    expect(buildPaceRecord(NOW, 2, pace, null, null, { ...receipt, held }).receipt?.held).toEqual([
+      'r#3: owner-instruction (2026-12-30 Leave issue 3)',
+      'r#4: peer-claim',
+    ]);
+  });
+
   test('a record without a receipt carries none, and an old line still parses', () => {
     expect(buildPaceRecord(NOW, 1, pace, null).receipt).toBeUndefined();
     const file = logPath();

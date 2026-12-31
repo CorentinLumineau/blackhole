@@ -164,8 +164,45 @@ describe('checkR3ParetoOrder', () => {
   });
 
   test('accepts a valid Pareto prefix with closed skip reasons', () => {
-    const input = makeInput({ '1': ready({ pareto: p(10, 1) }), '2': ready({ pareto: p(5, 1) }) }, { parallelMax: 1 });
+    const input = makeInput(
+      { '1': ready({ pareto: p(10, 1) }), '2': ready({ pareto: p(5, 1) }) },
+      { parallelMax: 1, ownerInstructions: new Map([['r#1', '2026-12-30 Leave issue 1']]) },
+    );
     expect(checkR3ParetoOrder(ctxFor(input, { units: [unit(2)], skips: [{ id: 'r#1', reason: 'owner-instruction' }] }))).toEqual([]);
+  });
+
+  describe('an owner-instruction skip', () => {
+    const issues = { '1': ready({ pareto: p(10, 1) }), '2': ready({ pareto: p(5, 1) }) };
+    const r3 = (id: unknown, reason: string, ownerInstructions?: ReadonlyMap<string, string>) =>
+      checkR3ParetoOrder(
+        ctxFor(makeInput(issues, { parallelMax: 1, ...(ownerInstructions ? { ownerInstructions } : {}) }), {
+          units: [unit(2)],
+          skips: [{ id: 'r#1', reason: 'peer-claim' }, { id: id as string, reason }],
+        }),
+      );
+
+    test.each<[string, ReadonlyMap<string, string> | undefined]>([
+      ['no recorded instruction at all', undefined],
+      ['an instruction on another issue', new Map([['r#2', '2026-12-30 Leave issue 2']])],
+      ['an instruction on the same number of another repo', new Map([['other#1', '2026-12-30 Leave issue 1']])],
+    ])('is refused once with %s, naming the true exits', (_name, map) => {
+      const vs = r3('r#1', 'owner-instruction', map);
+      expect(vs).toHaveLength(1);
+      expect(vs[0]).toMatchObject({ rule: 'R3', ids: ['r#1'] });
+      expect(vs[0].message).toContain('owner-instruction for r#1');
+      expect(vs[0].message).toContain('decisions.owner_gate.hold_labels');
+      expect(vs[0].message).toContain('owner-gated question');
+      expect(vs[0].message).not.toContain('campaign-record.ts');
+    });
+
+    test('a skip id that is no string is refused, not a crash', () => {
+      expect(r3(1, 'owner-instruction', new Map([['r#1', '2026-12-30 Leave issue 1']]))).toHaveLength(1);
+    });
+
+    test('the other closed reasons need no record', () => {
+      expect(r3('r#1', 'clarify-pending')).toEqual([]);
+      expect(r3('r#1', 'peer-claim')).toEqual([]);
+    });
   });
 });
 

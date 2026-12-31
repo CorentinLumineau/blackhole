@@ -27,7 +27,7 @@ export type UsageRecord = {
 };
 
 /** The slice of `wave-receipt.json` a round records (`wave-plan.ts check`). */
-export type ReceiptInput = { receipt_id: string; units: Array<{ id: string }>; held: Array<{ id: string; reason: string }>; slots: { light_only: boolean } };
+export type ReceiptInput = { receipt_id: string; units: Array<{ id: string }>; held: Array<{ id: string; reason: string; ref?: string }>; slots: { light_only: boolean } };
 
 /** The fields of `scripts/gh-budget.ts`'s stdout the round consumes; a consumer script may omit the rest. */
 export type GhBudgetInput = Pick<GhBudgetVerdict, 'verdict' | 'reset' | 'reason'>;
@@ -72,7 +72,7 @@ export const buildPaceRecord = (
       ? { verdict: usage.verdict, workers: usage.workers, five_hour_pct: usage.five_hour_pct ?? null, weekly_pct: usage.weekly_pct ?? null, wake_at: usage.wake_at }
       : null,
     ...(receipt
-      ? { receipt: { receipt_id: receipt.receipt_id, units: receipt.units.map((u) => u.id), light_only: receipt.slots.light_only, held: receipt.held.map((h) => `${h.id}: ${h.reason}`) } }
+      ? { receipt: { receipt_id: receipt.receipt_id, units: receipt.units.map((u) => u.id), light_only: receipt.slots.light_only, held: receipt.held.map((h) => `${h.id}: ${h.reason}${h.ref ? ` (${h.ref})` : ''}`) } }
       : {}),
     gh_budget: ghBudget ? { verdict: ghBudget.verdict, reset: ghBudget.reset } : null,
     ...(scale ? { scale } : {}),

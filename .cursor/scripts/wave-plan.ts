@@ -6,6 +6,7 @@ import { DONE_STATUSES } from './lib/campaign-status/queue.ts';
 import type { QueueIssue, QueueJson } from './lib/campaign-status/types.ts';
 import { readDecisions, writeJsonAtomic } from './lib/campaign-status/record.ts';
 import { answeredPrHolds, withAnsweredHolds } from './lib/owner-hold.ts';
+import { instructionOn } from './lib/hold-rulings.ts';
 import { currentPauses } from './lib/initiative-pauses.ts';
 import { readJsonFile } from './lib/fs.ts';
 import { withApprovedDesigns } from './lib/design-approval.ts';
@@ -239,6 +240,7 @@ async function loadInput(argv: string[], flags: ReturnType<typeof parseFlags>, n
       return fail(2, `wave-plan: ${error instanceof Error ? error.message : String(error)}`);
     }
   };
+  const ownerInstructions = new Map<string, string>();
   const campaigns: WaveInput['campaigns'] = dirs.map((dir, i) => {
     const config = configs[i];
     const queue = readQueue(dir, noQueueCode);
@@ -251,7 +253,12 @@ async function loadInput(argv: string[], flags: ReturnType<typeof parseFlags>, n
     const held = heldQueue(dir, { ...queue, issues: releaseOwnSessionHolds(issuesOf(queue, config), peer.own) }, noQueueCode);
     const issues = held.issues ?? {};
     // The strict read of the decisions already passed in `heldQueue`.
-    const isHeld = answeredPrHolds(issues, readDecisions(dir));
+    const decisions = readDecisions(dir);
+    const isHeld = answeredPrHolds(issues, decisions);
+    for (const [key, issue] of Object.entries(issues)) {
+      const said = instructionOn(decisions, [Number(key), ...(typeof issue.pr === 'number' ? [issue.pr] : [])]);
+      if (said) ownerInstructions.set(`${repo}#${key}`, `${said.date} ${said.text}`);
+    }
     const mergedPrs = new Set(Object.values(issues).flatMap((i) => (i.status === 'merged' && typeof i.pr === 'number' ? [i.pr] : [])));
     const openAgentPrs = Array.isArray(queue.open_agent_prs)
       ? queue.open_agent_prs
@@ -310,6 +317,7 @@ async function loadInput(argv: string[], flags: ReturnType<typeof parseFlags>, n
   const evaluatorOf = new Map([...dirOf].map(([repo, dir]) => [repo, campaignDispatchEvaluator(dir)]));
   const input: WaveInput = {
     campaigns,
+    ownerInstructions,
     parallelMax,
     scaling,
     ceiling: ceilings.sort((a, b) => a.workers - b.workers)[0] ?? null,

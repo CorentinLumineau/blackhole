@@ -334,6 +334,8 @@ export type WaveInput = {
   verdictFor?: (repo: string, issue: number) => { ok: boolean; reasons: string[] };
   /** Unit ids (`repo#issue`) the orchestrator declares skipped (`checkProposal` R3); they take no part in the fill. */
   skip?: string[];
+  /** Unit id to the date and words of the owner's instruction on it (`instructionOn`); an `owner-instruction` skip of any other id is refused. */
+  ownerInstructions?: ReadonlyMap<string, string>;
   /** The gh-budget verdict: `back-off` caps the wave to one slot, `stop` pauses it; absent or `ok`/`unavailable` changes nothing. */
   ghBudget?: GhBudgetInput | null;
   /** The `pr_sizing` budgets; in effective `milestone` mode related candidates form one unit (`proposeGroups`). */

@@ -302,6 +302,32 @@ describe('buildReceipt', () => {
     expect(new Set([a.receipt_id, b.receipt_id, c.receipt_id]).size).toBe(3);
     expect(buildReceipt(input(wave3()), { units: [unit(1, 'fix-round', ['fix-round'])] }, plan(), '2027-01-01T00:00:00.000Z').receipt_id).toBe(a.receipt_id);
   });
+
+  describe('the recorded instruction behind an owner-instruction skip', () => {
+    const words = '2026-12-30 Leave issue 2 to me';
+    const receiptOf = (skips: Proposal['skips'], ownerInstructions?: ReadonlyMap<string, string>) =>
+      buildReceipt(input(wave3(), ownerInstructions ? { ownerInstructions } : {}), { units: [unit(1, 'fix-round', ['fix-round'])], skips }, plan(), at);
+
+    test('is quoted in the held row and is part of the receipt id, not of the inputs digest', () => {
+      const quoted = receiptOf([{ id: 'r#2', reason: 'owner-instruction' }], new Map([['r#2', words]]));
+      const bare = receiptOf([{ id: 'r#2', reason: 'owner-instruction' }]);
+      expect(quoted.held).toEqual([{ id: 'r#2', reason: 'owner-instruction', ref: words }]);
+      expect(quoted.inputs_digest).toBe(bare.inputs_digest);
+      expect(quoted.receipt_id).not.toBe(bare.receipt_id);
+    });
+
+    test('is never taken from the proposal', () => {
+      const typed = [{ id: 'r#2', reason: 'owner-instruction', ref: 'the owner said so' }];
+      expect(receiptOf(typed).held).toEqual([{ id: 'r#2', reason: 'owner-instruction' }]);
+      expect(receiptOf(typed, new Map([['r#2', words]])).held).toEqual([{ id: 'r#2', reason: 'owner-instruction', ref: words }]);
+    });
+
+    test('is not quoted for another reason, and one on an issue not skipped changes no id', () => {
+      const map = new Map([['r#2', words]]);
+      expect(receiptOf([{ id: 'r#2', reason: 'peer-claim' }], map).held).toEqual([{ id: 'r#2', reason: 'peer-claim' }]);
+      expect(receiptOf([], map).receipt_id).toBe(receiptOf([]).receipt_id);
+    });
+  });
 });
 
 describe('checkProposal R6 oversized unit', () => {

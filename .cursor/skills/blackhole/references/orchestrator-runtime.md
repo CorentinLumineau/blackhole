@@ -34,7 +34,14 @@ proposal and run `bun run "${BLACKHOLE_PLUGIN_ROOT:-.cursor}"/scripts/wave-plan.
 flags (`--pace`, `--usage`, `--resource`, `--gh-budget` when step 1 computed a verdict, and one `--campaign-dir` per campaign). The plan output
 is verbatim passable as the proposal; a unit carries its `chain` (`ROUTE_CHAINS`,
 `scripts/lib/wave-shape.ts`), and a unit left out of the Pareto order needs a `skips` row with the
-reason `clarify-pending`, `owner-instruction` or `peer-claim`. `wave-plan` itself holds as
+reason `clarify-pending`, `owner-instruction` or `peer-claim`.
+`owner-instruction` is only for the owner's own instruction to leave that issue. It passes when the last ruling in
+`owner-decisions.json` whose `refs` name the skipped issue or its PR, holds aside, is neither a card answer nor a `resolve: recommended` row
+(`instructionOn`, `scripts/lib/hold-rulings.ts`), and the receipt and `pace-log.jsonl` quote it. For "do #N first", pin #N in
+`user_queue_order` (`clarify-gates.md`) instead of skipping the others. An issue with no work for an unattended worker (only a
+host or attended step left, or a cause searched for and not found) is not a skip: give it a label of
+`decisions.owner_gate.hold_labels` and sync, or, when `campaign-record.ts ask --owner-gated` says `park`, park the question and set
+the issue `blocked` (`decision-parking.md` § The choke point), then plan again. `wave-plan` itself holds as
 `peer-claim` a unit whose claim ref another holder holds, one a live peer on the same campaign dir claims (a peer record with no
 `campaign_dir` is not read), and a unit this campaign never moved (no PR, phase absent or `handle`, no initiative milestone)
 whose own-lane `in-progress:*` label no record of this session claims (detail: the label; a

@@ -54,6 +54,16 @@ export const stands = (decisions: OwnerDecision[], hold: OwnerDecision, refs: nu
   saysHold(hold) && unreleased(decisions.filter((d) => !saysHold(d) || d === hold), refs, saysHold) === hold;
 
 /**
+ * The owner's instruction in force on one of `refs`: the last ruling on them, unless it answers a question. PR and BR card
+ * answers and `resolve: recommended` rows carry the arrow; a gate answer recorded in plain form cannot be told apart.
+ * A hold releases nothing, so it is passed over.
+ */
+export const instructionOn = (decisions: OwnerDecision[], refs: number[]): OwnerDecision | undefined => {
+  const last = decisions.findLast((d) => covers(d, refs) && !saysHold(d));
+  return last && last.answer === undefined && !last.text.includes(' → ') ? last : undefined;
+};
+
+/**
  * `next` as it is recorded after `decisions`. A hold gets a nonce, so that two holds of the same words stay two rows. A
  * release names every hold that stands on this copy, not only those on its own `refs`: a hold may name the PR and its
  * release the issue, and the reader applies the stamp only where the two meet. One recorded elsewhere stays held.

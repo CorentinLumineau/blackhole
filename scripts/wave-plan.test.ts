@@ -1028,6 +1028,84 @@ describe('wave-plan plan: answered owner holds', () => {
   });
 });
 
+describe('wave-plan check: owner-instruction skips', () => {
+  const queue = { issues: { '1': { status: 'ready', pareto: p(10, 1) }, '2': { status: 'ready', pareto: p(8, 5) } } };
+  const chain = ['plan', 'implement', 'review'];
+  const second = JSON.stringify({ units: [{ id: 'o/a#2', step: 'plan', chain }], skips: [{ id: 'o/a#1', reason: 'owner-instruction' }] });
+  const decide = (dir: string, ...decisions: object[]) => fs.writeFileSync(path.join(dir, 'owner-decisions.json'), JSON.stringify({ decisions }));
+  const check = (dir: string, proposal = second) => run('check', '--campaign-dir', dir, '--parallel-max', '1', ...GATES, '--proposal', proposal);
+  const leave = { date: '2026-12-30', text: 'Leave issue 1 to me', refs: [1] };
+  const quoted = '2026-12-30 Leave issue 1 to me';
+  const paceRows = (dir: string) => fs.readFileSync(path.join(dir, 'pace-log.jsonl'), 'utf-8').trim().split('\n').map((l) => JSON.parse(l));
+
+  const expectRefused = (dir: string, r: ReturnType<typeof run>) => {
+    expect(r.code).toBe(1);
+    expect(r.err).toContain('R3: owner-instruction for o/a#1');
+    expect(r.out).toBe('');
+    expect(fs.existsSync(path.join(dir, 'wave-receipt.json'))).toBe(false);
+    expect(fs.existsSync(path.join(dir, 'pace-log.jsonl'))).toBe(false);
+  };
+
+  test('no recorded instruction: refused, and the printed plan passes when it is proposed', () => {
+    const dir = campaign(queue);
+    const r = check(dir);
+    expectRefused(dir, r);
+    const expected = JSON.parse(r.err.split('expected plan: ')[1]);
+    expect(expected.units.map((u: { id: string }) => u.id)).toEqual(['o/a#1']);
+    expect(check(dir, JSON.stringify(expected)).code).toBe(0);
+  });
+
+  test.each<[string, object]>([
+    ['the answer of a card', { date: '2026-12-30', text: 'Merge PR #9? → Approve', refs: [1] }],
+    ['the approval of a parked question', { date: '2026-12-30', text: 'PD-1 answered', id: 'PD-1', answer: 'Approve', refs: [1] }],
+  ])('%s backs no skip', (_name, decision) => {
+    const dir = campaign(queue);
+    decide(dir, decision);
+    expectRefused(dir, check(dir));
+  });
+
+  test('a recorded instruction passes; the receipt, the pace log and its re-record quote it', () => {
+    const dir = campaign(queue);
+    decide(dir, leave);
+    expect(check(dir).code).toBe(0);
+    const receiptPath = path.join(dir, 'wave-receipt.json');
+    expect(JSON.parse(fs.readFileSync(receiptPath, 'utf-8')).held).toEqual([{ id: 'o/a#1', reason: 'owner-instruction', ref: quoted }]);
+    const held = [`o/a#1: owner-instruction (${quoted})`];
+    expect(paceRows(dir)[0].receipt.held).toEqual(held);
+
+    const again = Bun.spawnSync(
+      ['bun', path.join(import.meta.dir, 'pace-log.ts'), '--receipt', receiptPath, '--pace', GATES[1], '--usage', GATES[3], '--log', path.join(dir, 'pace-log.jsonl')],
+      { stdout: 'pipe', stderr: 'pipe' },
+    );
+    expect(again.exitCode).toBe(0);
+    expect(paceRows(dir)).toHaveLength(1);
+    expect(paceRows(dir)[0].receipt.held).toEqual(held);
+  });
+
+  test('an instruction that names only the pull request of the issue passes', () => {
+    const dir = campaign({ issues: { ...queue.issues, '1': { status: 'in-flight', phase: 'review', pr: 11, route: {}, pr_facts: { state: 'open', verdict: 'NEEDS_CHANGES', mergeable: true } } } });
+    decide(dir, { ...leave, refs: [11] });
+    expect(check(dir).code).toBe(0);
+  });
+
+  test('with two campaign dirs of one repo name, a record in one backs no skip in the other', () => {
+    const [a, b] = [campaign(queue), campaign(queue)];
+    decide(a, leave);
+    const skipIn = (dir: string) =>
+      run('check', '--campaign-dir', a, '--campaign-dir', b, '--parallel-max', '1', ...GATES, '--proposal', JSON.stringify({ units: [], skips: [{ id: `o/a@${dir}#1`, reason: 'owner-instruction' }] }));
+    expect(skipIn(a).code).toBe(0);
+    const refused = skipIn(b);
+    expect(refused.code).toBe(1);
+    expect(refused.err).toContain(`R3: owner-instruction for o/a@${b}#1`);
+  });
+
+  test('an issue under a hold label needs no skip row', () => {
+    const labelled = { issues: { ...queue.issues, '1': { ...queue.issues['1'], labels: ['blocked/host-step'] } } };
+    const dir = campaign(labelled, { repo: 'o/a', docs_governance: { enabled: false }, decisions: { owner_gate: { hold_labels: ['blocked/host-step'] } } });
+    expect(check(dir, JSON.stringify({ units: [{ id: 'o/a#2', step: 'plan', chain }] })).code).toBe(0);
+  });
+});
+
 describe('wave-plan with live peer sessions (ADR-057)', () => {
   const OWN = 'sess_own';
   const PEER = 'sess_peer';

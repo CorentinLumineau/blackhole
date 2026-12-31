@@ -76,6 +76,21 @@ describe('readReceiptFile', () => {
     }
   });
 
+  test('a receipt without a quoted instruction keeps the id it always had', () => {
+    expect(build([unit('acme#1', 'implement', ['implement', 'review'])]).receipt_id).toBe('16a35928c833114503a3fc288c8218ab6b07c5eb5f9fbad5b5dd8f2be1dd948c');
+  });
+
+  test('an edited or removed instruction changes the recomputed id and is refused', () => {
+    const body = { inputs_digest: 'digest', units: [], actions: [], held: [{ id: 'acme#9', reason: 'owner-instruction', ref: '2026-12-30 Leave issue 9' }] };
+    const receipt = { ...body, receipt_id: receiptId(body), slots: { slots: 4, test_slots: 1, light_only: false }, at: '2026-12-30T00:00:00.000Z' };
+    expect(readBack(receipt).ok).toBe(true);
+    for (const ref of ['2026-12-30 Leave issue 9 and 10', undefined]) {
+      const result = readBack({ ...receipt, held: [{ id: 'acme#9', reason: 'owner-instruction', ref }] });
+      expect(result.ok).toBe(false);
+      if (!result.ok) expect(result.reason).toContain('receipt_id does not match');
+    }
+  });
+
   test('an edited approved set or an edited digest changes the recomputed id and is refused', () => {
     const receipt = build([unit('acme#1', 'implement', ['implement'])]);
     for (const edited of [
