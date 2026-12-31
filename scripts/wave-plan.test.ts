@@ -433,6 +433,25 @@ describe('wave-plan check', () => {
     const rValid = run('check', '--campaign-dir', dir, ...GATES, '--proposal', valid);
     expect(rValid.code).toBe(0);
   });
+
+  test('a unit without a `<repo>#<number>` string id exits 2 with the usage line, and every id shape `plan` prints is accepted', () => {
+    const dir = campaign(drain);
+    for (const unit of [{ ...newUnit, id: 4047 }, { ...newUnit, id: 'o/a' }, { step: 'plan' }, 'o/a#2', null]) {
+      const r = run('check', '--campaign-dir', dir, ...GATES, ...proposal([fixRound, unit]));
+      expect(r.code).toBe(2);
+      expect(r.out).toBe('');
+      expect(r.err).toContain('--proposal needs {"units"');
+      expect(r.err).toContain('wave-plan.ts check --proposal');
+    }
+    expect(fs.existsSync(path.join(dir, 'wave-receipt.json'))).toBe(false);
+
+    // A nested GitLab group, a campaign without `config.repo`, and two campaign dirs of one repo: refused by the rules, not as bad usage.
+    for (const id of ['group/sub/repo#1', 'repo#1', 'o/a@/srv/a/.blackhole#1']) {
+      const r = run('check', '--campaign-dir', dir, ...GATES, ...proposal([{ ...newUnit, id }]));
+      expect(r.code).toBe(1);
+      expect(r.err).toContain(`R1: ${id} cannot run now`);
+    }
+  });
 });
 
 describe('wave-plan check R6', () => {

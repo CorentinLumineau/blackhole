@@ -352,7 +352,9 @@ async function checkMain(argv: string[]): Promise<void> {
     fail(2, `--no-pace-log takes no value\n${USAGE}`);
   }
   const proposal = jsonFlag(flags.proposal, 'proposal', 2) as Proposal | null;
-  if (!proposal || !Array.isArray(proposal.units)) fail(2, `--proposal needs {"units":[{"id","step","chain"}],"actions":[],"skips":[]}\n${USAGE}`);
+  // Only the `#<number>` tail is fixed: `loadInput` also names a repo by a nested group, a bare directory or `<repo>@<dir>`.
+  const wellFormed = proposal && Array.isArray(proposal.units) && proposal.units.every((u) => typeof u?.id === 'string' && /^.+#\d+$/.test(u.id));
+  if (!wellFormed) fail(2, `--proposal needs {"units":[{"id","step","chain"}],"actions":[],"skips":[]}\n${USAGE}`);
   const { input, dirs, dirOf, configs } = await loadInput(argv, flags, 3, proposal!.units.map((u) => u.id));
   const result = checkProposal(input, proposal!, sizeContext(proposal!, dirOf, configs));
   if (result.expected.missingGates.length) {
