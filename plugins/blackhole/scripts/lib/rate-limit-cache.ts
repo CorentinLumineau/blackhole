@@ -12,6 +12,9 @@ export type RateLimits = { five_hour?: RateWindow; seven_day?: RateWindow };
 /** The window names the cache carries; the single list every reader iterates. */
 export const RATE_WINDOW_NAMES = ['five_hour', 'seven_day'] as const;
 
+/** Default maximum age of a rate-limit cache reading in seconds (ADR-148 § 5). */
+export const DEFAULT_RATE_LIMIT_MAX_AGE_SECONDS = 600;
+
 /** Cache payload `source` values written by usage probes (as opposed to the statusline). */
 export const PROBE_SOURCES: ReadonlySet<string> = new Set([
   'rate_limit_event',
@@ -48,7 +51,7 @@ export const resolveRateLimitCachePath = (config: Record<string, unknown>, env: 
 
 const failed = (reason: string): RateLimitCacheReading => ({ limits: null, reason, observedAt: null, origin: null });
 
-export const readRateLimits = (cachePath: string, now: number, maxAgeSeconds: number): RateLimitCacheReading => {
+export const readRateLimits = (cachePath: string, now: number, maxAgeSeconds: number = DEFAULT_RATE_LIMIT_MAX_AGE_SECONDS): RateLimitCacheReading => {
   let raw: string;
   let mtimeSeconds: number;
   try {

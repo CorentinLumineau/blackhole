@@ -56,10 +56,12 @@ describe('flagRefusals', () => {
     expect(gives({ scaling: { cap: 0 } }, { parallelMax: 3 })).toEqual(['scaling invalid']);
   });
 
-  test('--stop-workers-at is refused when nothing would stop the workers there', () => {
+  test('--stop-workers-at matches the active five-hour stop line even when sizing is off, and is refused when five_hour is excluded', () => {
     const five_hour = { no_spawn_at: 55, stop_workers_at: 60 };
-    expect(gives({ usage_budget: { enabled: false, five_hour } }, { stopWorkersAt: 60 })).toEqual(['usage_budget.enabled false']);
-    expect(gives({}, { stopWorkersAt: 90 })).toEqual(['usage_budget.enabled false']);
+    expect(gives({ usage_budget: { enabled: false, five_hour } }, { stopWorkersAt: 60 })).toEqual([]);
+    expect(gives({ usage_budget: { enabled: false, five_hour } }, { stopWorkersAt: 70 })).toEqual(['usage_budget.five_hour.stop_workers_at 60']);
+    expect(gives({}, { stopWorkersAt: 90 })).toEqual([]);
+    expect(gives({}, { stopWorkersAt: 70 })).toEqual(['usage_budget.five_hour.stop_workers_at 90']);
     expect(gives({ usage_budget: { enabled: true, windows: ['seven_day'], five_hour } }, { stopWorkersAt: 60 })).toEqual(['usage_budget.windows seven_day']);
     expect(gives({ usage_budget: { enabled: true, windows: ['five_hour'], five_hour } }, { stopWorkersAt: 60 })).toEqual([]);
   });

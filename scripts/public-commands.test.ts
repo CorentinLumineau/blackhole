@@ -400,7 +400,12 @@ describe('public command outputs', () => {
     const hot = JSON.stringify({ five_hour: { used_percentage: 90, resets_at: 1767232800 } });
     const gated = [paced(week(10, 24)), paced(hot), paced(week(99.95, 1))];
     expect(gated.map((o) => o.verdict)).toEqual(['GO', 'STOP-WORKERS', 'PACE-WAIT']);
-    pinned('usage-budget', json('usage-budget.ts', ['--parallel-max', '2', '--usage', USAGE, ...at]), ...gated);
+    pinned(
+      'usage-budget',
+      json('usage-budget.ts', ['--parallel-max', '2', '--cache', 'none.json', ...at]),
+      json('usage-budget.ts', ['--parallel-max', '2', '--usage', USAGE, ...at]),
+      ...gated,
+    );
 
     const floor = (usage: string, ...more: string[]) => json('usage-budget.ts', ['--floor', '50', '--usage', usage, ...more, ...at]);
     const ci = ['--ci-capacity', '{"idle_runners":1,"queued_jobs":0,"busy_runners":1,"queue_allowance":1}'];

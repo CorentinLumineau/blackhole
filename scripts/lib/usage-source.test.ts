@@ -43,7 +43,7 @@ describe('usageSourceFor', () => {
     withTempDir('usage-source', (dir) => {
       const fiveHigh = cfg(writeCache(dir, { ...both, five_hour: { used_percentage: 91, resets_at: NOW + HOUR } }));
       expect(workersAllowed(usageSourceFor('claude', fiveHigh, { historyPath: null }).read(NOW).limits, NOW, resolveUsageBudget(fiveHigh), 4).verdict).toBe('STOP-WORKERS');
-      const weekHigh = cfg(writeCache(dir, { ...both, seven_day: { used_percentage: 80, resets_at: NOW + 90 * HOUR } }));
+      const weekHigh = cfg(writeCache(dir, { ...both, seven_day: { used_percentage: 95, resets_at: NOW + 90 * HOUR } }));
       expect(workersAllowed(usageSourceFor('claude', weekHigh, { historyPath: null }).read(NOW).limits, NOW, resolveUsageBudget(weekHigh), 4).verdict).toBe('STOP-CAMPAIGN');
     });
   });
@@ -54,7 +54,7 @@ describe('usageSourceFor', () => {
       const r = workersAllowed(usageSourceFor('claude', config, { historyPath: null }).read(NOW).limits, NOW, resolveUsageBudget(config), 4);
       expect(r.verdict).toBe('GO');
       expect(r.reasons.some((l) => l.includes('workers fit the five_hour headroom'))).toBe(false);
-      const high = cfg(writeCache(dir, { seven_day: { used_percentage: 79, resets_at: NOW + 90 * HOUR } }));
+      const high = cfg(writeCache(dir, { seven_day: { used_percentage: 93, resets_at: NOW + 90 * HOUR } }));
       expect(workersAllowed(usageSourceFor('claude', high, { historyPath: null }).read(NOW).limits, NOW, resolveUsageBudget(high), 4).verdict).toBe('NO-NEW-STARTS');
     });
   });

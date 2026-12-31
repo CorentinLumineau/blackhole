@@ -2,9 +2,8 @@ import * as fs from 'fs';
 import * as path from 'path';
 import { appendUsageStaleAbort, usageStaleLogPathFor } from './usage-stale-log.ts';
 import { readJsonFile } from './fs.ts';
-import { DEFAULT_PACE_GATE } from './pace-gate.ts';
 import { getHostAdapter, isHost, UNKNOWN_HOST_USAGE } from './host-adapter.ts';
-import { RATE_WINDOW_NAMES, readRateLimits, resolveRateLimitCachePath, type RateLimits } from './rate-limit-cache.ts';
+import { DEFAULT_RATE_LIMIT_MAX_AGE_SECONDS, RATE_WINDOW_NAMES, readRateLimits, resolveRateLimitCachePath, type RateLimits } from './rate-limit-cache.ts';
 import { detectHost, type Host } from './run-context.ts';
 import { UsageFileError, normalizeUsagePayload, type ExtraUsage, type PlanName, type ReportWindow } from './usage-normalize.ts';
 import { resolveUsageWindows, USAGE_WINDOWS, type UsageWindow } from './usage-budget.ts';
@@ -212,7 +211,7 @@ const antigravityProvider = (runner: AgyUsageRunner, agyGroup: string | null): P
  * deliberate `null`. Throws on an invalid `usage_budget.windows`,
  * and a missing or malformed `usageFile` throws UsageFileError when read. */
 export const usageSourceFor = (host: Host, config: Record<string, unknown>, options: { historyPath: string | null; cachePath?: string; usageFile?: string; agyRunner?: AgyUsageRunner; agyGroup?: string; env?: Record<string, string | undefined>; recordHistory?: boolean }): UsageSource => {
-  const maxAge = DEFAULT_PACE_GATE.maxAgeSeconds;
+  const maxAge = DEFAULT_RATE_LIMIT_MAX_AGE_SECONDS;
   const only = resolveUsageWindows(config);
   const cachePath = options.cachePath || resolveRateLimitCachePath(config);
   const usageSpec = getHostAdapter(host)?.usage ?? UNKNOWN_HOST_USAGE;

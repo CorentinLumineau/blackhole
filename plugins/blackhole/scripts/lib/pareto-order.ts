@@ -371,10 +371,13 @@ export type WavePlan = {
 
 const USAGE_PAUSE: UsageVerdictName[] = ['NO-SPAWN', 'STOP-WORKERS', 'PACE-WAIT', 'STOP-CAMPAIGN', 'SKIP'];
 
-/** The tokens term: null when usage was not read, or when its verdict is a stop (`stopReason`) or a stop for new issues only, which `planWave` holds one by one: the 0 they carry is no size to grow from. */
+/** The tokens term: null when usage was not read, or when its verdict is a stop (`stopReason`) or a stop for new issues only, which `planWave` holds one by one: the 0 they carry is no size to grow from. On `unavailable`, a lower pre-CI count (such as a stale cache's 1 worker) still caps the wave even when `fit` is present (ADR-148). */
 const tokensFit = (usage: UsageVerdict | null | undefined, parallelMax: number): number | null => {
   if (!usage || usage.verdict === 'NO-NEW-STARTS' || USAGE_PAUSE.includes(usage.verdict)) return null;
-  if (usage.verdict === 'unavailable') return usage.fit === undefined && usage.workers < parallelMax ? usage.workers : null;
+  if (usage.verdict === 'unavailable') {
+    const count = usage.fit ?? usage.workers;
+    return count < parallelMax ? count : null;
+  }
   return usage.fit ?? usage.workers;
 };
 

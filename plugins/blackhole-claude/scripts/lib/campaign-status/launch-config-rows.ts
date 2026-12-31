@@ -1,7 +1,7 @@
 import { CONFIDENCE_THRESHOLD, NEVER_BYPASS } from '../config-defaults.ts';
 import type { ReleaseDiscovery } from '../release-discovery.ts';
 import { readReleaseContract, type VersionBumpModel } from '../version-bump-model.ts';
-import { DEFAULT_PACE_GATE } from '../pace-gate.ts';
+import { DEFAULT_RATE_LIMIT_MAX_AGE_SECONDS } from '../rate-limit-cache.ts';
 import { DEFAULT_RESOURCE_GATE } from '../resource-gate.ts';
 import { parallelMaxOf, resolveBudgetSettings } from './budget.ts';
 import type { BudgetPanel, GateOption, LaunchRow, LaunchRowKey } from './types.ts';
@@ -81,24 +81,39 @@ const ageText = (seconds: number): string => (seconds < 90 ? `${Math.round(secon
 const readingText = (b: BudgetPanel): string =>
   b.probed ? `reading source ${b.source ?? 'none'}${b.age_seconds === null ? '' : `, ${ageText(b.age_seconds)}`}` : `no reading (${b.reason ?? 'unknown'})`;
 
-/** The Pacing row of a run: whether pacing is off, absent or on, its thresholds, the pace gate and where the reading came from. Display-only. */
+/** The Pacing row of a run: stop lines are always on; shows whether quota sizing is absent, off or on, the lines in force, the max reading age and where the reading came from. Display-only. */
 export function runPacingRow(config: Obj, budget: BudgetPanel): LaunchRow {
-  const maxAge = DEFAULT_PACE_GATE.maxAgeSeconds;
+  const maxAge = DEFAULT_RATE_LIMIT_MAX_AGE_SECONDS;
   const tail = [`pace gate max age ${maxAge} s`, readingText(budget)];
   const resolved = resolveBudgetSettings(config);
   const make = (state: string, consequence: string, ...detail: string[]): LaunchRow =>
     row('pacing', 'Pacing', [state, ...detail, ...tail].join(' · '), consequence);
   if (resolved.invalid !== null) return make('usage_budget invalid', 'usage_budget is invalid and ignored: workers run up to parallel_max whatever the usage.');
   const s = resolved.budget;
-  if (absent(config, 'usage_budget')) return make('usage_budget absent', 'Pacing is off by default: no usage limit applies, workers run up to parallel_max.');
-  if (!s.enabled) return make('usage_budget disabled', 'Pacing is switched off: no usage limit applies, workers run up to parallel_max.');
-  return make(
-    'usage_budget enabled',
-    `Spawns stop at 5h ${s.five_hour.no_spawn_at}%, the campaign at weekly ${s.weekly.stop_campaign_at}%; a reading older than ${maxAge} s is not trusted.`,
+  const detail = [
     `5h ${s.five_hour.no_spawn_at}/${s.five_hour.stop_workers_at}%`,
     `weekly ${s.weekly.no_new_starts_at}/${s.weekly.stop_campaign_at}%`,
     `windows ${s.windows === null ? 'all' : s.windows.join('+')}`,
     `max ${plural(parallelMaxOf(config), 'worker')}`,
+  ];
+  if (absent(config, 'usage_budget')) {
+    return make(
+      'usage_budget absent',
+      `Stop lines active (5h ${s.five_hour.no_spawn_at}/${s.five_hour.stop_workers_at}%, weekly ${s.weekly.no_new_starts_at}/${s.weekly.stop_campaign_at}%); sizing is off, workers keep parallel_max.`,
+      ...detail,
+    );
+  }
+  if (!s.enabled) {
+    return make(
+      'usage_budget disabled',
+      `Stop lines active (5h ${s.five_hour.no_spawn_at}/${s.five_hour.stop_workers_at}%, weekly ${s.weekly.no_new_starts_at}/${s.weekly.stop_campaign_at}%); sizing is off, workers keep parallel_max.`,
+      ...detail,
+    );
+  }
+  return make(
+    'usage_budget enabled',
+    `Spawns stop at 5h ${s.five_hour.no_spawn_at}%, the campaign at weekly ${s.weekly.stop_campaign_at}%; a reading older than ${maxAge} s is not trusted.`,
+    ...detail,
   );
 }
 
@@ -115,10 +130,10 @@ export function autonomyRow(config: Obj): LaunchRow {
   return row('autonomy', 'Autonomy', value, consequence);
 }
 
-/** The Resource policy row: the fixed resource and pace gate thresholds every run applies. Display-only. */
+/** The Resource policy row: the fixed resource and rate-limit cache thresholds every run applies. Display-only. */
 export function resourcePolicyRow(): LaunchRow {
   const gate = DEFAULT_RESOURCE_GATE;
-  const value = [`gate defers below ${gate.deferBelowMemMb} MB`, `pace max age ${DEFAULT_PACE_GATE.maxAgeSeconds} s`].join(' · ');
+  const value = [`gate defers below ${gate.deferBelowMemMb} MB`, `pace max age ${DEFAULT_RATE_LIMIT_MAX_AGE_SECONDS} s`].join(' · ');
   return row('resource_policy', 'Resources', value, `The resource gate defers a batch below ${gate.deferBelowMemMb} MB free memory; the test-lock wrapper is mandatory.`);
 }
 

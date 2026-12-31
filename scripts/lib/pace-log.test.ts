@@ -321,3 +321,92 @@ describe('buildPaceRecord receipt', () => {
     expect(lines[1].gh_budget?.verdict).toBe('ok');
   });
 });
+
+describe('tolerant pace-log readers (rows without pace, ADR-148 step 1)', () => {
+  const rowWithoutPace = (at: number, extra: Record<string, unknown> = {}) => ({
+    at: new Date(at * 1000).toISOString(),
+    planned: 3,
+    resource: { verdict: 'go', batch_size: 3, reasons: [] },
+    usage: { verdict: 'GO', workers: 3, five_hour_pct: 25, weekly_pct: 40, wake_at: null },
+    effective: 2,
+    rate_limit_stop: false,
+    reasons: ['stop lines clear'],
+    ...extra,
+  });
+
+  test('readLatestPaceRecord and formatPaceLine accept rows without a pace field', () => {
+    const p = logPath();
+    const scale = decideScale({ live: 0, ready: 5, parallel_max: 3 });
+    fs.writeFileSync(p, `${JSON.stringify(rowWithoutPace(NOW, { scale }))}\n`);
+    const latest = readLatestPaceRecord(p);
+    expect(latest).not.toBeNull();
+    expect(latest?.usage?.verdict).toBe('GO');
+    expect(latest?.effective).toBe(2);
+    const line = formatPaceLine(latest!);
+    expect(line).toContain('usage GO');
+    expect(line).toContain('resource go');
+    expect(line).toContain('planned 3, effective 2');
+    expect(line).toContain('Workers:');
+  });
+
+  test('formatPaceLine handles a row without pace whose usage has wake_at or is null', () => {
+    const p = logPath();
+    const stopRow = rowWithoutPace(NOW, {
+      usage: { verdict: 'NO-SPAWN', workers: 0, five_hour_pct: 87, weekly_pct: 50, wake_at: NOW + 3600 },
+      effective: 0,
+      rate_limit_stop: true,
+      reasons: ['five_hour 87% >= 85%'],
+    });
+    fs.writeFileSync(p, `${JSON.stringify(stopRow)}\n`);
+    expect(formatPaceLine(readLatestPaceRecord(p)!)).toContain(`usage NO-SPAWN until ${new Date((NOW + 3600) * 1000).toISOString()}`);
+
+    const nullUsageRow = rowWithoutPace(NOW + 60, { usage: null, resource: null, reasons: [] });
+    fs.writeFileSync(p, `${JSON.stringify(nullUsageRow)}\n`);
+    expect(formatPaceLine(readLatestPaceRecord(p)!)).toBe(`Pace: usage none, planned 3, effective 2 @ ${new Date((NOW + 60) * 1000).toISOString()}`);
+  });
+
+  test('readPreviousScale, readLatestScale, readLastServed, and appendPaceLog keep rows without pace', () => {
+    const p = logPath();
+    const scale = decideScale({ live: 0, ready: 5, parallel_max: 4 });
+    const noPace = rowWithoutPace(NOW, {
+      scale,
+      receipt: { receipt_id: 'r1', units: ['o/a#1', 'o/b#2'], light_only: false, held: [] },
+    });
+    fs.writeFileSync(p, `${JSON.stringify(noPace)}\n`);
+    expect(readPreviousScale(p, (NOW + 300) * 1000)).toEqual({ capacity: 4, target: 4, age_minutes: 5 });
+    expect(readLatestScale(p)).toEqual({ ...scale, at: new Date(NOW * 1000).toISOString() });
+    expect(readLastServed([p])).toEqual(new Map([['o/a', NOW * 1000], ['o/b', NOW * 1000]]));
+    appendPaceLog(p, buildPaceRecord(NOW + 60, 1, pace, null));
+    const lines = fs.readFileSync(p, 'utf-8').trim().split('\n').map((l) => JSON.parse(l));
+    expect(lines).toHaveLength(2);
+    expect(lines[0].pace).toBeUndefined();
+    expect(lines[1].pace.verdict).toBe('THROTTLE');
+  });
+
+  test('isRecord rejects rows without pace that lack valid usage, or rows without a string at', () => {
+    const p = logPath();
+    const validIso = new Date(NOW * 1000).toISOString();
+    const badRows = [
+      // Missing usage or malformed usage when pace is absent or null
+      { at: validIso, planned: 1, effective: 1 },
+      { at: validIso, planned: 1, effective: 1, usage: {} },
+      { at: validIso, planned: 1, effective: 1, usage: 'GO' },
+      { at: validIso, planned: 1, pace: null, effective: 1, usage: { verdict: 5 } },
+      // Missing or non-string at (both usage-only and legacy pace rows)
+      { planned: 1, effective: 1, usage: { verdict: 'GO' } },
+      { at: NOW, planned: 1, effective: 1, usage: { verdict: 'GO' } },
+      { at: NOW, planned: 1, effective: 1, pace: { verdict: 'ok' } },
+    ];
+    fs.writeFileSync(p, `${badRows.map((r) => JSON.stringify(r)).join('\n')}\n`);
+    expect(readLatestPaceRecord(p)).toBeNull();
+  });
+
+  test('formatPaceLine tolerates a parsed row whose reasons field is absent', () => {
+    const p = logPath();
+    const { reasons: _reasons, ...withoutReasons } = rowWithoutPace(NOW);
+    fs.writeFileSync(p, `${JSON.stringify(withoutReasons)}\n`);
+    const latest = readLatestPaceRecord(p);
+    expect(latest).not.toBeNull();
+    expect(formatPaceLine(latest!)).toBe(`Pace: usage GO, resource go, planned 3, effective 2 @ ${new Date(NOW * 1000).toISOString()}`);
+  });
+});

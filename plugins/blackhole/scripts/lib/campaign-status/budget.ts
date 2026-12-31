@@ -2,8 +2,7 @@ import * as fs from 'fs';
 import * as os from 'os';
 import * as path from 'path';
 import { floorBudget, workersAtFloor, type CatchupConfig } from '../catchup.ts';
-import { readRateLimits, type RateLimits } from '../rate-limit-cache.ts';
-import { DEFAULT_PACE_GATE } from '../pace-gate.ts';
+import { DEFAULT_RATE_LIMIT_MAX_AGE_SECONDS, readRateLimits, type RateLimits } from '../rate-limit-cache.ts';
 import { capWorkersByRoute, type Host } from '../run-context.ts';
 import { readScaling } from '../scale.ts';
 import { DEFAULT_USAGE_BUDGET, forecastWeekly, resolveUsageBudget, resolveUsageWindows, weeklyPace, workersAllowed, USAGE_WINDOWS, type UsageBudgetConfig, type UsageVerdict, type WeeklyPace, type WeeklyReading } from '../usage-budget.ts';
@@ -12,8 +11,8 @@ import { accountKey } from '../worker-slots.ts';
 import { foreignCacheReason, restrictWindows, usageSourceFor, type UsageSourceName } from '../usage-source.ts';
 import type { BudgetPanel } from './types.ts';
 
-// The status page's usage-budget panel: the rate-limit reading pace-gate.ts and usage-budget.ts
-// read (one cache file, through the host's usage source), the verdict workersAllowed() gives for it,
+// The status page's usage-budget panel: the rate-limit reading usage-budget.ts reads
+// (one cache file, through the host's usage source), the verdict workersAllowed() gives for it,
 // and when the weekly thresholds would be reached. A plan with no five_hour window shows the weekly rows only.
 
 const HOUR = 3600;
@@ -93,7 +92,7 @@ const targetOf = (config: Record<string, unknown>): number | null => resolveBudg
 /** Catchup floor, preset overrides, optional per-invocation worker cap, and pinned-floor flag for `verdictFor`. */
 export type CatchupBudgetInput = { floor: number; preset: CatchupConfig; parallelMax: number | null; pinned?: boolean };
 
-/** The verdict the usage-budget CLI returns for this reading: `unavailable` when the budget is off or its config is invalid. */
+/** The verdict the usage-budget CLI returns for this reading: stop lines stay on even when sizing is off; `unavailable` when config is invalid. */
 function verdictFor(
   limits: RateLimits,
   now: number,
@@ -117,7 +116,7 @@ function verdictFor(
   const settings = override ? { budget: override, invalid: null } : resolveBudgetSettings(config);
   if (settings.invalid !== null) return { verdict: off(`usage_budget config invalid: ${settings.invalid}`), budget: null };
   const { budget } = settings;
-  return { verdict: budget.enabled ? workersAllowed(limits, now, budget, parallelMax) : off('usage_budget disabled'), budget };
+  return { verdict: workersAllowed(limits, now, budget, parallelMax), budget };
 }
 
 /** The last weekly reading of a stale cache, with where the target line (0% at the window start, `target` at the reset) stands at `now`. */
@@ -246,7 +245,7 @@ export function readBudgetPanel(config: Record<string, unknown>, host: Host, now
     const last = readRateLimits(cachePath, now, Number.POSITIVE_INFINITY);
     if (last.limits) {
       ageSeconds = last.observedAt !== null ? Math.max(0, Math.round(now - last.observedAt)) : mtimeAge();
-      if (ageSeconds !== null && ageSeconds > DEFAULT_PACE_GATE.maxAgeSeconds) {
+      if (ageSeconds !== null && ageSeconds > DEFAULT_RATE_LIMIT_MAX_AGE_SECONDS) {
         // Another account's last reading is not this campaign's, stale or not.
         const ours = !foreignCacheReason(last.limits, historyPath, now, account) ? last.limits : null;
         const kept = ours ? restrictWindows(ours, resolveUsageWindows(config)).limits : null;
