@@ -220,7 +220,7 @@ describe('buildOpenPrSnapshot, a head ref the remote does not have', () => {
     expect(errors).toEqual([]);
   });
 
-  test('names a PR with neither ref, and reads neither its old local ref nor one of a PR stacked on it', async () => {
+  test('names a PR with neither ref, drops its old local ref, and reads no PR stacked on it from refs', async () => {
     const r = realRemote(['a', 'b', 'c'], { c: 'b' });
     await buildOpenPrSnapshot(r.io);
     expect(r.localRef(2)).toBe(r.heads.b);
@@ -228,6 +228,7 @@ describe('buildOpenPrSnapshot, a head ref the remote does not have', () => {
     r.drop('refs/heads/b');
     const { result, errors } = await errorsOf(() => buildOpenPrSnapshot(r.io));
     expect(filesOf(result)).toEqual([['a.ts'], ['rest-2.ts'], ['rest-3.ts']]);
+    expect(r.localRef(2)).toBe('');
     expect(errors).toEqual(['PR #2 has no head ref on origin: its files come from the forge, and no overlap with it can be decided']);
   });
 
@@ -242,7 +243,10 @@ describe('buildOpenPrSnapshot, a head ref the remote does not have', () => {
 
   test('reads a PR from the forge when its base branch is gone, and the others from their refs', async () => {
     const r = realRemote(['a', 'b']);
-    r.prs[1].baseRefName = 'deleted';
+    r.prs[1].baseRefName = 'old-base';
+    r.io.git(['push', '--quiet', 'origin', `${r.heads.a}~1:refs/heads/old-base`]);
+    expect(filesOf(await buildOpenPrSnapshot(r.io))).toEqual([['a.ts'], ['b.ts']]);
+    r.drop('refs/heads/old-base');
     const { result } = await errorsOf(() => buildOpenPrSnapshot(r.io));
     expect(filesOf(result)).toEqual([['a.ts'], ['rest-2.ts']]);
   });

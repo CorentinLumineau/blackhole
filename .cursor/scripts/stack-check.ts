@@ -10,7 +10,7 @@ import { readJsonFile } from './lib/fs.ts';
 import { readRecordedStackApi } from './lib/native-stack.ts';
 import { adapterSnapshotIo, buildOpenPrSnapshot, prBaseRevs, PR_REF_PREFIX, type GitResult, type OpenPrSnapshot } from './lib/open-pr-snapshot.ts';
 import { olderOnly } from './lib/stack-lifecycle.ts';
-import { mergeTreeVerdict, pickParent, sharedFiles, type ConflictVerdict } from './lib/stack-overlap.ts';
+import { pickParent, verifiedPrMergeTree, type ConflictVerdict } from './lib/stack-overlap.ts';
 
 // V-STACK-02 gate: a PR that would conflict with another open PR must be stacked on it. Exit codes
 // follow merge-base-guard.ts: 0 proceed, 1 overlapping and not stacked, 2 usage, 3 could not check
@@ -23,14 +23,11 @@ type Conflicts = (
   other: { number: number; headSha: string; files?: readonly string[] | null },
 ) => ConflictVerdict;
 
-/** The `conflicts` callback over the PR refs: the merge-tree verdict narrowed to the files both PRs changed, each PR also measured against its own bases. */
+/** The `conflicts` callback over the PR refs (`verifiedPrMergeTree`). */
 export const gitConflicts =
   (git: (args: string[]) => GitResult, buildOutput: boolean, baseRevsOf: (pr: number) => readonly string[]): Conflicts =>
   (me, other) =>
-    mergeTreeVerdict(git, `${PR_REF_PREFIX}${me.number}`, `${PR_REF_PREFIX}${other.number}`, undefined, undefined, buildOutput, sharedFiles(me, other), [
-      baseRevsOf(me.number),
-      baseRevsOf(other.number),
-    ]);
+    verifiedPrMergeTree(git, PR_REF_PREFIX, me, other, baseRevsOf, buildOutput);
 
 /** Only older open PRs count: a younger overlapping PR is the one that must stack on this one. */
 export const evaluateStackGate = (pr: number, snapshot: OpenPrSnapshot, conflicts: Conflicts, buildOutput = false): GateResult => {

@@ -155,8 +155,8 @@ const NO_PRS: ReadonlySet<number> = new Set();
 /**
  * Fetches the head and the base of every open PR, and returns the numbers of the PRs whose two sides are now local.
  * Git fails a whole fetch over one ref the remote does not have, so on a failure the remote is asked which ones it has: a
- * PR with no `refs/pull/N/head` is then fetched from its branch, never a fork's. A PR left out may still have a local ref
- * from an earlier fetch, which must not be read.
+ * PR with no `refs/pull/N/head` is then fetched from its branch, never a fork's. A PR with neither loses the local ref of an
+ * earlier fetch, so that no later reader takes its old commit for its head.
  */
 const fetchOpenPrRefs = (io: SnapshotIo, prs: SnapshotPr[], byHeadBranch: Map<string, SnapshotPr>): ReadonlySet<number> => {
   if (prs.length === 0) return NO_PRS;
@@ -182,8 +182,12 @@ const fetchOpenPrRefs = (io: SnapshotIo, prs: SnapshotPr[], byHeadBranch: Map<st
   const heads = new Map<number, string>();
   for (const p of prs) {
     const ref = candidates(p).find((r) => onRemote.has(r));
-    if (ref) heads.set(p.number, ref);
-    else console.error(`PR #${p.number} has no head ref on origin: its files come from the forge, and no overlap with it can be decided`);
+    if (ref) {
+      heads.set(p.number, ref);
+      continue;
+    }
+    io.git(['update-ref', '-d', prRef(p.number)]);
+    console.error(`PR #${p.number} has no head ref on origin: its files come from the forge, and no overlap with it can be decided`);
   }
   const heldBases = bases.filter((b) => onRemote.has(branch(b)));
   // Every ref is there, so the fetch failed for another reason and the same one would fail again.
