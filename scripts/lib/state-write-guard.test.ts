@@ -567,6 +567,16 @@ describe('state-write-guard CLI — --check <file> validates an existing state f
     expect(noKey.stderr).toContain('"findings" key');
   });
 
+  test('findings-ledger.json: a routing id held twice is named on stderr with exit 0, and a clean ledger prints nothing', async () => {
+    const ledger = (...ids: string[]) => JSON.stringify({ findings: [], next_routing_id: 3, routing_decisions: ids.map((id) => ({ id })) });
+    const pair = await check('findings-ledger.json', ledger('R-00001', 'R-00001', 'R-00002'));
+    expect(pair.exitCode).toBe(0);
+    expect(pair.stderr).toContain('warning: routing_decisions id R-00001 is held by 2 rows');
+    const clean = await check('findings-ledger.json', ledger('R-00001', 'R-00002'));
+    expect(clean.exitCode).toBe(0);
+    expect(clean.stderr).toBe('');
+  });
+
   test('exit 2 on a file name that is neither queue.json nor findings-ledger.json', async () => {
     const r = await check('other.json', '{}');
     expect(r.exitCode).toBe(2);
@@ -1421,7 +1431,7 @@ describe('validateStateWrite ledger status enum', () => {
 });
 
 describe('validateStateWrite — ledger ids and next_id', () => {
-  type Ledger = { next_id?: number; findings: Array<{ id?: unknown; status?: string }> };
+  type Ledger = { next_id?: number; findings: Array<{ id?: unknown; status?: string }>; next_routing_id?: number; routing_decisions?: Array<{ id?: unknown }> };
   const check = (candidate: Ledger, live: Ledger | null) => {
     const dir = makeTempDir('state-guard-ledger-ids-');
     try {
@@ -1474,6 +1484,24 @@ describe('validateStateWrite — ledger ids and next_id', () => {
 
   test('rows without an id or with a non-numeric id are never refused for next_id', () => {
     expect(check({ next_id: 2, findings: [...rows('F-00001'), { status: 'open' }, ...rows('legacy-x')] }, { next_id: 2, findings: rows('F-00001') })).toEqual({ ok: true });
+  });
+
+  const routed = (...ids: unknown[]): Ledger => ({ next_id: 1, next_routing_id: 9, findings: [], routing_decisions: ids.map((id) => ({ id })) });
+
+  test('a routing decision that reuses a live id is refused, whatever the spelling of the id', () => {
+    for (const reused of ['R-00002', 'R-2', 2]) {
+      const result = check(routed('R-00001', 'R-00002', reused), routed('R-00001', 'R-00002'));
+      expect(result.ok).toBe(false);
+      expect(result.reason).toContain('routing_decisions id R-00002 is held by 2 rows');
+      expect(result.reason).toContain('next_routing_id');
+    }
+  });
+
+  test('a routing decision with its own id passes, and so does a write to a ledger that already holds a pair', () => {
+    expect(check(routed('R-00001', 'R-00002'), routed('R-00001'))).toEqual({ ok: true });
+    expect(check(routed('R-00001', 'R-00001', 'R-00002'), routed('R-00001', 'R-00001'))).toEqual({ ok: true });
+    expect(check(routed('R-00001', 'R-00001', 'R-00001'), routed('R-00001', 'R-00001')).ok).toBe(false);
+    expect(check(routed('R-00001', undefined, undefined), routed('R-00001'))).toEqual({ ok: true });
   });
 });
 

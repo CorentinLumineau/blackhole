@@ -107,7 +107,9 @@ To change only the status or phase of an entry, run `scripts/lifecycle.ts move` 
 
    To validate an existing live file in place (bootstrap, `SKILL.md` Phase 0 step 4), use
    `bun run "${BLACKHOLE_PLUGIN_ROOT:-.agents/skills/blackhole}"/scripts/lib/state-write-guard.ts --check <queue.json|findings-ledger.json>`: same
-   validator, entity key inferred from the file name, exit 1 on invalid.
+   validator, entity key inferred from the file name, exit 1 on invalid. Without a live file to compare with, a
+   `routing_decisions` id held twice is only named on stderr (exit 0): give one of its rows a new id.
+   The highest id of an issue is its live route, so keep the rows of one issue in order.
 
    **Consumer-repo invocation** (issue #796): `scripts/lib/state-write-guard.ts` does not
    resolve from a consumer repo's root — it lives inside the vendored plugin, not the consumer's
@@ -153,6 +155,8 @@ To change only the status or phase of an entry, run `scripts/lifecycle.ts move` 
    - (`findings` only) a ledger row with `status` `wrong`, `intentional` or `not-worth` requires a non-empty single-line
      `reason` (`isOutcomeReasonMissing`, shared with V-LEDGER-01); `resolution` or `notes` alone do not satisfy it. Judged
      only when the row is new or its `status` or `reason` changed against the live row with the same `id`
+   - (`findings` only) an id of `findings` or `routing_decisions` is held by more rows than in the live file. A
+     duplicate the live file already holds passes, so the ledger stays writable
 4. Only on a passing validation, atomically install: `mv <file>.tmp <file>`.
 5. Bump `refreshed_at` on every mutation.
 6. Idempotency: dedup ledger by `(vcode, file, line, issue_ref)` before append.

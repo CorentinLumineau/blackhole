@@ -324,30 +324,35 @@ const ledgerReasonError = (candidate: unknown, live: unknown): string | null => 
   return null;
 };
 
+const rowsOf = (container: unknown, key: string): unknown[] => {
+  const rows = asRecord(container)?.[key];
+  return Array.isArray(rows) ? rows : [];
+};
+
+const countIds = (list: unknown[], keyOf: (row: unknown) => string | undefined): Map<string, number> => {
+  const counts = new Map<string, number>();
+  for (const row of list) {
+    const key = keyOf(row);
+    if (key !== undefined) counts.set(key, (counts.get(key) ?? 0) + 1);
+  }
+  return counts;
+};
+
+/** The first id that more rows hold than in the live ledger, and by how many rows. */
+const addedDuplicate = (counts: Map<string, number>, liveCounts: Map<string, number>): [string, number] | undefined =>
+  [...counts].find(([key, n]) => n > 1 && n > (liveCounts.get(key) ?? 0));
+
 /** Ledger ids a write adds or reuses, as a refusal reason: an id held by more rows than in the live
  *  ledger, or a row the live ledger lacks whose `F-NNNNN` number is not below `next_id`. Rows already
  *  live are never judged, so a legacy ledger with duplicate ids or a lagging `next_id` stays writable. */
 const ledgerIdError = (candidate: unknown, live: unknown): string | null => {
-  const rows = (container: unknown): unknown[] => {
-    const findings = asRecord(container)?.findings;
-    return Array.isArray(findings) ? findings : [];
-  };
   const keyOf = (row: unknown): string | undefined => ledgerIdKey(asRecord(row)?.id);
-  const counts = (list: unknown[]): Map<string, number> => {
-    const m = new Map<string, number>();
-    for (const row of list) {
-      const key = keyOf(row);
-      if (key !== undefined) m.set(key, (m.get(key) ?? 0) + 1);
-    }
-    return m;
-  };
-  const tmpRows = rows(candidate);
-  const liveCounts = counts(rows(live));
+  const tmpRows = rowsOf(candidate, LEDGER_ENTITY_KEY);
+  const liveCounts = countIds(rowsOf(live, LEDGER_ENTITY_KEY), keyOf);
   const maxNum = Math.max(0, ...tmpRows.map((r) => ledgerIdNum(asRecord(r)?.id) ?? 0));
   const remedy = `number new rows from next_id and set next_id to the highest id + 1 (${maxNum + 1})`;
-  for (const [key, n] of counts(tmpRows)) {
-    if (n > (liveCounts.get(key) ?? 0) && n > 1) return `ledger id ${key} is held by ${n} rows — ${remedy}.`;
-  }
+  const duplicate = addedDuplicate(countIds(tmpRows, keyOf), liveCounts);
+  if (duplicate) return `ledger id ${duplicate[0]} is held by ${duplicate[1]} rows — ${remedy}.`;
   const nextId = asRecord(candidate)?.next_id;
   if (typeof nextId !== 'number') return null;
   for (const row of tmpRows) {
@@ -357,6 +362,21 @@ const ledgerIdError = (candidate: unknown, live: unknown): string | null => {
     return `new ledger row ${String(asRecord(row)?.id)} is not below next_id ${nextId} — ${remedy}.`;
   }
   return null;
+};
+
+/** The same duplicate rule for `routing_decisions`. A `live` of null judges every row, which `--check` prints as a warning. */
+const routingIdError = (candidate: unknown, live: unknown): string | null => {
+  const keyOf = (row: unknown): string | undefined => {
+    const id = asRecord(row)?.id;
+    return ledgerIdKey(typeof id === 'string' ? id.trim().replace(/^R-(?=\d+$)/i, '') : id);
+  };
+  const counts = countIds(rowsOf(candidate, 'routing_decisions'), keyOf);
+  const duplicate = addedDuplicate(counts, countIds(rowsOf(live, 'routing_decisions'), keyOf));
+  if (!duplicate) return null;
+  const [key, n] = duplicate;
+  const highest = Math.max(...[...counts.keys()].map((k) => ledgerIdNum(k) ?? 0));
+  const id = ledgerIdNum(key) === null ? key : `R-${key.padStart(5, '0')}`;
+  return `routing_decisions id ${id} is held by ${n} rows — number new rows from next_routing_id and set next_routing_id to the highest id + 1 (${highest + 1}).`;
 };
 
 const asRecord = (value: unknown): Record<string, unknown> | undefined =>
@@ -633,7 +653,7 @@ export const validateStateWrite = ({
     if (modeError) return { ok: false, reason: modeError };
     const reasonError = ledgerReasonError((parsed as Record<string, unknown>)[entityKey], liveRows);
     if (reasonError) return { ok: false, reason: reasonError };
-    const idError = liveExists ? ledgerIdError(parsed, liveParsed) : null;
+    const idError = liveExists ? (ledgerIdError(parsed, liveParsed) ?? routingIdError(parsed, liveParsed)) : null;
     if (idError) return { ok: false, reason: idError };
   }
 
@@ -745,6 +765,10 @@ function main(): number {
     if (result.refusals && live) logRefusals(path.dirname(live), result.refusals);
     console.error(result.reason);
     return 1;
+  }
+  if (entityKey === LEDGER_ENTITY_KEY && !live) {
+    const duplicate = routingIdError(readJsonFile(tmp, tmp), null);
+    if (duplicate) console.error(`warning: ${duplicate}`);
   }
   // The caller installs with a plain `mv` next, which nothing sees: the decisions are logged here.
   if (entityKey === QUEUE_ENTITY_KEY && live && fs.existsSync(live)) logQueueDecisions(path.dirname(live), readJsonFile(live, live) as QueueJson, readJsonFile(tmp, tmp) as QueueJson);
