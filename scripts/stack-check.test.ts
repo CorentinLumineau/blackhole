@@ -198,15 +198,25 @@ describe('gitConflicts (real git)', () => {
     git(repo, 'update-ref', `${PR_REF_PREFIX}9`, git(repo, 'rev-parse', 'fresh'));
     return repo;
   };
-  const me = { number: 9, headSha: 's9', files: ['shared.txt'] };
-  const other = { number: 7, headSha: 's7', files: ['shared.txt', 'trunk.txt'] };
+  const prAt = (repo: string, number: number, branch: string, files: string[]) => ({ number, headSha: git(repo, 'rev-parse', branch), files });
+  const verdictOf = (repo: string, files: { me: string[]; other: string[] }) =>
+    gitConflicts(runner(repo), false, () => ['main'])(prAt(repo, 9, 'fresh', files.me), prAt(repo, 7, 'old', files.other));
+  const files = { me: ['shared.txt'], other: ['shared.txt', 'trunk.txt'] };
 
   test('forwards the shared files: a conflict only on an unrelated file is clean', () => {
-    expect(gitConflicts(runner(fixture(8)), false, () => ['main'])(me, other)).toBe('clean');
+    expect(verdictOf(fixture(8), files)).toBe('clean');
   });
 
   test('a conflict on a file both PRs changed stays a conflict', () => {
-    expect(gitConflicts(runner(fixture(1)), false, () => ['main'])(me, other)).toBe('conflict');
+    expect(verdictOf(fixture(1), files)).toBe('conflict');
+  });
+
+  test('a local ref that is not at the head of its PR decides nothing: the gate exits 3, never 0', () => {
+    const repo = fixture(1);
+    git(repo, 'update-ref', `${PR_REF_PREFIX}7`, git(repo, 'rev-parse', 'main'));
+    expect(verdictOf(repo, files)).toBe('unknown');
+    const prs = [spr(7, files.other, { headSha: git(repo, 'rev-parse', 'old') }), spr(9, files.me, { headSha: git(repo, 'rev-parse', 'fresh') })];
+    expect(evaluateStackGate(9, snap(...prs), gitConflicts(runner(repo), false, () => ['main'])).exit).toBe(3);
   });
 
   test('measures each PR against its own base: removing a row that landed after the older PR forked is a conflict', () => {
@@ -227,7 +237,6 @@ describe('gitConflicts (real git)', () => {
     commit('fresh', 'main', '| 3 |');
     git(repo, 'update-ref', `${PR_REF_PREFIX}7`, git(repo, 'rev-parse', 'old'));
     git(repo, 'update-ref', `${PR_REF_PREFIX}9`, git(repo, 'rev-parse', 'fresh'));
-    const verdict = gitConflicts(runner(repo), false, () => ['main']);
-    expect(verdict({ ...me, files: [log] }, { ...other, files: [log] })).toBe('conflict');
+    expect(verdictOf(repo, { me: [log], other: [log] })).toBe('conflict');
   });
 });
