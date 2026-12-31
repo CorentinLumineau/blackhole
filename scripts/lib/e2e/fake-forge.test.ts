@@ -886,6 +886,12 @@ describe('handle: the gh forms the live mini-campaign uses', () => {
     const edit = handle(state, ['pr', 'edit', '3', '--body', '--help']);
     expect(edit.status).toBe(0);
     expect(edit.write).toMatchObject({ op: 'pr-edit' });
+    expect(handle(state, ['pr', 'view', '3', '-R', '--help'])).toMatchObject({ status: UNSCRIPTED_STATUS });
+    expect(handle(state, ['pr', 'edit', '3', '--', '--help'])).toMatchObject({ status: UNSCRIPTED_STATUS, write: { op: 'unscripted', kind: 'write' } });
+    const switchHelp = handle(state, ['pr', 'merge', '3', '--squash', '--help']);
+    expect(switchHelp.status).toBe(0);
+    expect(switchHelp.stdout).toContain('gh pr merge');
+    expect(switchHelp.write).toBeUndefined();
   });
 });
 
