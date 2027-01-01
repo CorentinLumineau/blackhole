@@ -3,12 +3,12 @@ type: review
 summary: "Review artifact for issue #4079 (LGTM)"
 status: current
 review_trigger: "on file change"
-created: 2026-12-30
-last_updated: 2026-12-30
+created: 2027-01-01
+last_updated: 2027-01-01
 issue: 4079
 ---
 
-# Review: `antigravity/issue-4079` (941a29e)
+# Review: `antigravity/issue-4079` (c0e9a0b)
 
 **Verdict: LGTM** — 0 BLOCK, 0 WARN at merge-readiness.
 
