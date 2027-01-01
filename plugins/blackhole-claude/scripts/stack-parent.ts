@@ -9,7 +9,7 @@ import { readJsonFile } from './lib/fs.ts';
 import { readRecordedStackApi } from './lib/native-stack.ts';
 import { adapterSnapshotIo, buildOpenPrSnapshot, prBaseRevs, PR_REF_PREFIX, type OpenPrSnapshot } from './lib/open-pr-snapshot.ts';
 import { recheckStack, snapshotParentFiles } from './lib/stack-lifecycle.ts';
-import { pureAdditionFiles, verifiedPrMergeTree } from './lib/stack-overlap.ts';
+import { prRefAtHead, pureAdditionFiles, verifiedPrMergeTree } from './lib/stack-overlap.ts';
 import {
   isOwnedQueueBranch,
   pickStackParent,
@@ -37,7 +37,8 @@ const queuePath = requireFlag(flags, 'queue');
 const queue = readJsonFile(queuePath, queuePath) as { issues?: Record<string, StackCandidate> };
 const issues = queue.issues ?? {};
 
-// --parent-files: JSON {"<parent issue>": ["changed/file", ...]}, replaces the snapshot read;
+// --parent-files: JSON {"<parent issue>": ["changed/file", ...]}, replaces the snapshot's file lists; with no
+// snapshot read it gives no append-only exemption (`pureAdditions`);
 // --default-touch-paths: JSON array; default: `default_touch_paths` of the config.json beside the queue.
 const jsonFlag = (name: string): unknown => {
   const v = flags[name];
@@ -112,13 +113,17 @@ const targetBranch = (): string => {
   return typeof value === 'string' && value !== '' ? value : 'main';
 };
 
-/** Per parent issue, the append-only files its PR only adds rows to; read from the PR ref in the repo-root checkout. */
-const pureAdditions = (parentFiles: Record<string, string[]>): Record<string, string[]> => {
+/**
+ * Per parent issue, the append-only files its PR only adds rows to; read from the PR ref in the repo-root checkout.
+ * A parent whose ref is not at the snapshot's head, or that no snapshot was read for, has none: the pick stacks on it.
+ */
+const pureAdditions = (parentFiles: Record<string, string[]>, snapshot: OpenPrSnapshot | null): Record<string, string[]> => {
   const base = `origin/${targetBranch()}`;
+  const openPrs = new Map(snapshot?.status === 'ok' ? snapshot.prs.map((p) => [p.number, p]) : []);
   const out: Record<string, string[]> = {};
   for (const [id, files] of Object.entries(parentFiles)) {
-    const pr = issues[id]?.pr;
-    const pure = pr == null ? [] : pureAdditionFiles(git, base, `${PR_REF_PREFIX}${pr}`, files);
+    const pr = openPrs.get(issues[id]?.pr ?? -1);
+    const pure = pr && prRefAtHead(git, PR_REF_PREFIX, pr) ? pureAdditionFiles(git, base, `${PR_REF_PREFIX}${pr.number}`, files) : [];
     if (pure.length) out[id] = pure;
   }
   return out;
@@ -128,8 +133,9 @@ const dispatch = async (issue: number): Promise<number> => {
   let parentFiles = jsonFlag('parent-files') as Record<string, string[]> | undefined;
   let parentBranches = jsonFlag('parent-branches') as Record<string, string> | undefined;
   const hasSnapshotSource = typeof flags['open-prs'] === 'string' || flags['repo-slug'] !== undefined;
+  let snapshot: OpenPrSnapshot | null = null;
   if (hasSnapshotSource && (parentFiles === undefined || parentBranches === undefined)) {
-    const snapshot = await snapshotForRun();
+    snapshot = await snapshotForRun();
     if (parentFiles === undefined) parentFiles = snapshotParentFiles(issues, snapshot);
     if (parentBranches === undefined) parentBranches = snapshotParentBranches(issues, snapshot);
   }
@@ -140,7 +146,7 @@ const dispatch = async (issue: number): Promise<number> => {
       pickStackParent(planned, issue, {
         parentFiles: parentFiles ?? {},
         parentBranches,
-        pureAdditions: pureAdditions(parentFiles ?? {}),
+        pureAdditions: pureAdditions(parentFiles ?? {}, snapshot),
         defaultTouchPaths: defaultTouchPaths(),
         buildOutput,
       }),
