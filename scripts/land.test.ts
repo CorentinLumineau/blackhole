@@ -1,4 +1,4 @@
-import { afterEach, beforeEach, describe, expect, test } from 'bun:test';
+import { afterEach, beforeEach, describe, expect, spyOn, test } from 'bun:test';
 import * as fs from 'fs';
 import * as path from 'path';
 import type { RestWorkflowRunRow } from './lib/forge-adapter/github-rest.ts';
@@ -6,8 +6,9 @@ import type { ForgeAdapter, ForgeCheck, ForgePr, ForgeType } from './lib/forge-a
 import { makeTempDir } from './lib/fs.ts';
 import { GATE_ORDER } from './lib/land/evaluate.ts';
 import type { TargetHealthReader } from './lib/merge-gate/merge-train-target.ts';
+import type { PrReadiness } from './lib/merge-gate/pr-readiness.ts';
 import type { GitResult, SnapshotIo } from './lib/open-pr-snapshot.ts';
-import { main, runLand, type LandDeps } from './land.ts';
+import { defaultLandDeps, main, runLand, type LandDeps } from './land.ts';
 
 const HEAD = 'a'.repeat(40);
 const OTHER_HEAD = 'b'.repeat(40);
@@ -338,7 +339,7 @@ describe('land command (T5)', () => {
     expect(res.gates.find((g) => g.gate === 'ci')).toMatchObject({ answer: 'wait', code: 'head-moved' });
   });
 
-  test('Gate 8 on GitHub filters concurrency-cancelled duplicate suites and unexpanded matrix placeholders', async () => {
+  test('Gate 8 on GitHub filters concurrency-cancelled duplicate suites and unexpanded matrix placeholders using PR head SHA', async () => {
     seedCampaign('immediate');
     const producer = 'actions:42:pull_request:claude/issue-7:12:main';
     const workflowRuns: RestWorkflowRunRow[] = [
@@ -371,10 +372,17 @@ describe('land command (T5)', () => {
       { name: 'verify', status: 'COMPLETED', conclusion: 'SUCCESS', producer, suiteId: 1002, runId: 502 },
       { name: 'test (ubuntu-latest)', status: 'COMPLETED', conclusion: 'SUCCESS', producer, suiteId: 1002, runId: 503 },
     ];
+    const seenShas: string[] = [];
     const res = await runLand(
       { pr: 12, campaignDir, repoRoot: dir },
-      baseDeps(readOnlyAdapter({ checks }), { listWorkflowRuns: () => workflowRuns }),
+      baseDeps(readOnlyAdapter({ checks }), {
+        listWorkflowRuns: (sha) => {
+          seenShas.push(sha);
+          return workflowRuns;
+        },
+      }),
     );
+    expect(seenShas).toEqual([HEAD]);
     expect(res.answer).toBe('merge');
     expect(res.gates.find((g) => g.gate === 'ci')).toMatchObject({ answer: 'pass' });
   });
@@ -416,12 +424,233 @@ describe('land command (T5)', () => {
       { name: 'optional-e2e', status: 'COMPLETED', conclusion: 'SKIPPED', producer, suiteId: 1002, runId: 502 },
       { name: 'verify', status: 'COMPLETED', conclusion: 'SUCCESS', producer, suiteId: 1002, runId: 503 },
     ];
+    const seenShas: string[] = [];
+    const res = await runLand(
+      { pr: 12, campaignDir, repoRoot: dir },
+      baseDeps(readOnlyAdapter({ checks }), {
+        listWorkflowRuns: (sha) => {
+          seenShas.push(sha);
+          return workflowRuns;
+        },
+      }),
+    );
+    expect(seenShas).toEqual([HEAD]);
+    expect(res.answer).toBe('merge');
+    expect(res.gates.find((g) => g.gate === 'ci')).toMatchObject({ answer: 'pass' });
+  });
+
+  test('Gate 8 keeps a cancelled required check red even with a later skipped run in cancelled_clears_on_later_skip or a prefix-matching green job', async () => {
+    const producer = 'actions:42:pull_request:claude/issue-7:12:main';
+    const workflowRuns: RestWorkflowRunRow[] = [
+      {
+        id: 200,
+        name: 'CI',
+        status: 'completed',
+        conclusion: 'cancelled',
+        check_suite_id: 1001,
+        workflow_id: 42,
+        event: 'pull_request',
+        head_branch: 'claude/issue-7',
+        pull_requests: [{ number: 12, base: { ref: 'main' } }],
+      },
+      {
+        id: 201,
+        name: 'CI',
+        status: 'completed',
+        conclusion: 'success',
+        check_suite_id: 1002,
+        workflow_id: 42,
+        event: 'pull_request',
+        head_branch: 'claude/issue-7',
+        pull_requests: [{ number: 12, base: { ref: 'main' } }],
+      },
+    ];
+
+    seedCampaign('immediate', {}, {
+      merge_ready: {
+        required_checks: ['verify'],
+        cancelled_clears_on_later_skip: ['verify'],
+      },
+    });
+    const skippedRequired = await runLand(
+      { pr: 12, campaignDir, repoRoot: dir },
+      baseDeps(
+        readOnlyAdapter({
+          checks: [
+            { name: 'verify', status: 'COMPLETED', conclusion: 'CANCELLED', producer, suiteId: 1001, runId: 500 },
+            { name: 'verify', status: 'COMPLETED', conclusion: 'SKIPPED', producer, suiteId: 1002, runId: 502 },
+            { name: 'other', status: 'COMPLETED', conclusion: 'SUCCESS', producer, suiteId: 1002, runId: 503 },
+          ],
+        }),
+        { listWorkflowRuns: () => workflowRuns },
+      ),
+    );
+    expect(skippedRequired).toMatchObject({ answer: 'delegate', gate: 'ci' });
+    expect(skippedRequired.gates.find((g) => g.gate === 'ci')).toMatchObject({ answer: 'delegate', code: 'ci-red' });
+
+    // A prefix-matching green job (e.g. "verify (ubuntu)") must not clear a cancelled required check as an unexpanded name.
+    seedCampaign('immediate', {}, { merge_ready: { required_checks: ['verify'] } });
+    const prefixRequired = await runLand(
+      { pr: 12, campaignDir, repoRoot: dir },
+      baseDeps(
+        readOnlyAdapter({
+          checks: [
+            { name: 'verify', status: 'COMPLETED', conclusion: 'CANCELLED', producer, suiteId: 1001, runId: 500 },
+            { name: 'verify (ubuntu)', status: 'COMPLETED', conclusion: 'SUCCESS', producer, suiteId: 1002, runId: 502 },
+          ],
+        }),
+        { listWorkflowRuns: () => workflowRuns },
+      ),
+    );
+    expect(prefixRequired).toMatchObject({ answer: 'delegate', gate: 'ci' });
+    expect(prefixRequired.gates.find((g) => g.gate === 'ci')).toMatchObject({ answer: 'delegate', code: 'ci-red' });
+  });
+
+  test('Gate 8 keeps a cancelled owner-gate workflow check red even with a later skipped run in cancelled_clears_on_later_skip', async () => {
+    seedCampaign('immediate', {}, {
+      decisions: {
+        owner_gate: {
+          pending_label: 'needs-owner',
+          approved_label: 'owner-approved',
+          gate_workflow: 'owner-gate',
+        },
+      },
+      merge_ready: {
+        required_checks: ['verify'],
+        cancelled_clears_on_later_skip: ['owner-gate / check'],
+      },
+    });
+    const producer = 'actions:42:pull_request:claude/issue-7:12:main';
+    const workflowRuns: RestWorkflowRunRow[] = [
+      {
+        id: 200,
+        name: 'owner-gate',
+        status: 'completed',
+        conclusion: 'cancelled',
+        check_suite_id: 1001,
+        workflow_id: 42,
+        event: 'pull_request',
+        head_branch: 'claude/issue-7',
+        pull_requests: [{ number: 12, base: { ref: 'main' } }],
+      },
+      {
+        id: 201,
+        name: 'owner-gate',
+        status: 'completed',
+        conclusion: 'success',
+        check_suite_id: 1002,
+        workflow_id: 42,
+        event: 'pull_request',
+        head_branch: 'claude/issue-7',
+        pull_requests: [{ number: 12, base: { ref: 'main' } }],
+      },
+    ];
+    const greenReadiness: PrReadiness = {
+      pr: 12,
+      head_sha: HEAD,
+      base_ref: 'main',
+      gate_run: 'absent',
+      labels: [],
+      mergeable: true,
+      owner_approved_fresh: null,
+      blocking_reasons: [],
+    };
+    const res = await runLand(
+      { pr: 12, campaignDir, repoRoot: dir },
+      baseDeps(
+        readOnlyAdapter({
+          checks: [
+            { name: 'owner-gate / check', status: 'COMPLETED', conclusion: 'CANCELLED', producer, suiteId: 1001, runId: 500 },
+            { name: 'owner-gate / check', status: 'COMPLETED', conclusion: 'SKIPPED', producer, suiteId: 1002, runId: 502 },
+            { name: 'verify', status: 'COMPLETED', conclusion: 'SUCCESS', producer, suiteId: 1002, runId: 503 },
+          ],
+        }),
+        { listWorkflowRuns: () => workflowRuns, readiness: () => greenReadiness },
+      ),
+    );
+    expect(res).toMatchObject({ answer: 'delegate', gate: 'ci' });
+    expect(res.gates.find((g) => g.gate === 'ci')).toMatchObject({ answer: 'delegate', code: 'ci-red' });
+  });
+
+  test('Gate 8 fails closed (ci-red) when listWorkflowRuns throws instead of dropping cancelled checks', async () => {
+    seedCampaign('immediate');
+    const producer = 'actions:42:pull_request:claude/issue-7:12:main';
+    const checks: ForgeCheck[] = [
+      { name: 'test (${{ matrix.os }})', status: 'COMPLETED', conclusion: 'CANCELLED', producer, suiteId: 1001, runId: 501 },
+      { name: 'verify', status: 'COMPLETED', conclusion: 'SUCCESS', producer, suiteId: 1002, runId: 502 },
+      { name: 'test (ubuntu-latest)', status: 'COMPLETED', conclusion: 'SUCCESS', producer, suiteId: 1002, runId: 503 },
+    ];
+    const errSpy = spyOn(console, 'error').mockImplementation(() => {});
+    try {
+      const res = await runLand(
+        { pr: 12, campaignDir, repoRoot: dir },
+        baseDeps(readOnlyAdapter({ checks }), {
+          listWorkflowRuns: async () => {
+            throw new Error('HTTP 502');
+          },
+        }),
+      );
+      const logged = errSpy.mock.calls.map((args) => String(args[0]));
+      expect(logged.some((line) => line.includes('workflow-runs read failed') && line.includes('HTTP 502'))).toBe(true);
+      expect(res).toMatchObject({ answer: 'delegate', gate: 'ci' });
+      expect(res.gates.find((g) => g.gate === 'ci')).toMatchObject({ answer: 'delegate', code: 'ci-red' });
+    } finally {
+      errSpy.mockRestore();
+    }
+  });
+
+  test('Gate 8 preserves producer-less failing commit statuses while dropping cancelled duplicate checks', async () => {
+    seedCampaign('immediate');
+    const producer = 'actions:42:pull_request:claude/issue-7:12:main';
+    const workflowRuns: RestWorkflowRunRow[] = [
+      {
+        id: 200,
+        name: 'CI',
+        status: 'completed',
+        conclusion: 'cancelled',
+        check_suite_id: 1001,
+        workflow_id: 42,
+        event: 'pull_request',
+        head_branch: 'claude/issue-7',
+        pull_requests: [{ number: 12, base: { ref: 'main' } }],
+      },
+      {
+        id: 201,
+        name: 'CI',
+        status: 'completed',
+        conclusion: 'success',
+        check_suite_id: 1002,
+        workflow_id: 42,
+        event: 'pull_request',
+        head_branch: 'claude/issue-7',
+        pull_requests: [{ number: 12, base: { ref: 'main' } }],
+      },
+    ];
+    const checks: ForgeCheck[] = [
+      { name: 'test (${{ matrix.os }})', status: 'COMPLETED', conclusion: 'CANCELLED', producer, suiteId: 1001, runId: 501 },
+      { name: 'verify', status: 'COMPLETED', conclusion: 'SUCCESS', producer, suiteId: 1002, runId: 502 },
+      { name: 'test (ubuntu-latest)', status: 'COMPLETED', conclusion: 'SUCCESS', producer, suiteId: 1002, runId: 503 },
+      { name: 'legacy/ci-status', status: 'COMPLETED', conclusion: 'FAILURE' },
+    ];
     const res = await runLand(
       { pr: 12, campaignDir, repoRoot: dir },
       baseDeps(readOnlyAdapter({ checks }), { listWorkflowRuns: () => workflowRuns }),
     );
-    expect(res.answer).toBe('merge');
-    expect(res.gates.find((g) => g.gate === 'ci')).toMatchObject({ answer: 'pass' });
+    expect(res).toMatchObject({ answer: 'delegate', gate: 'ci' });
+    const ci = res.gates.find((g) => g.gate === 'ci');
+    expect(ci).toMatchObject({ answer: 'delegate', code: 'ci-red' });
+    expect(ci && 'reason' in ci ? ci.reason : '').toContain('legacy/ci-status');
+    expect(ci && 'reason' in ci ? ci.reason : '').not.toContain('${{ matrix.os }}');
+  });
+
+  test('defaultLandDeps wires listWorkflowRuns on GitHub and leaves it null on non-GitHub forges', () => {
+    seedCampaign('immediate', {}, { forge: 'github' });
+    const ghDeps = defaultLandDeps({ pr: 12, campaignDir, repoRoot: dir });
+    expect(typeof ghDeps.listWorkflowRuns).toBe('function');
+
+    seedCampaign('immediate', {}, { forge: 'gitea' });
+    const giteaDeps = defaultLandDeps({ pr: 12, campaignDir, repoRoot: dir });
+    expect(giteaDeps.listWorkflowRuns).toBeNull();
   });
 
   test('Gate 8 still returns delegate (ci-red) for a cancelled or failed check with no superseding green run', async () => {
@@ -440,6 +669,7 @@ describe('land command (T5)', () => {
         pull_requests: [{ number: 12, base: { ref: 'main' } }],
       },
     ];
+    const seenShas: string[] = [];
     const cancelledOnly = await runLand(
       { pr: 12, campaignDir, repoRoot: dir },
       baseDeps(
@@ -449,12 +679,19 @@ describe('land command (T5)', () => {
             { name: 'lint', status: 'COMPLETED', conclusion: 'CANCELLED', producer, suiteId: 1001, runId: 501 },
           ],
         }),
-        { listWorkflowRuns: () => workflowRuns },
+        {
+          listWorkflowRuns: (sha) => {
+            seenShas.push(sha);
+            return workflowRuns;
+          },
+        },
       ),
     );
+    expect(seenShas).toEqual([HEAD]);
     expect(cancelledOnly).toMatchObject({ answer: 'delegate', gate: 'ci' });
     expect(cancelledOnly.gates.find((g) => g.gate === 'ci')).toMatchObject({ answer: 'delegate', code: 'ci-red' });
 
+    let failedRunCalls = 0;
     const failedCheck = await runLand(
       { pr: 12, campaignDir, repoRoot: dir },
       baseDeps(
@@ -464,11 +701,44 @@ describe('land command (T5)', () => {
             { name: 'lint', status: 'COMPLETED', conclusion: 'FAILURE', producer, suiteId: 1001, runId: 501 },
           ],
         }),
-        { listWorkflowRuns: () => workflowRuns },
+        {
+          listWorkflowRuns: () => {
+            failedRunCalls += 1;
+            return workflowRuns;
+          },
+        },
       ),
     );
+    expect(failedRunCalls).toBe(0);
     expect(failedCheck).toMatchObject({ answer: 'delegate', gate: 'ci' });
     expect(failedCheck.gates.find((g) => g.gate === 'ci')).toMatchObject({ answer: 'delegate', code: 'ci-red' });
+  });
+
+  test('malformed merge_ready settings return wait on the ci gate instead of throwing out of runLand', async () => {
+    seedCampaign('immediate', {}, { merge_ready: { required_checks: 'verify' } });
+    const badRequired = await runLand({ pr: 12, campaignDir, repoRoot: dir }, baseDeps(readOnlyAdapter()));
+    expect(badRequired).toMatchObject({ answer: 'wait', gate: 'ci' });
+    expect(badRequired.gates.find((g) => g.gate === 'ci')).toMatchObject({ answer: 'wait', code: 'unreadable' });
+
+    seedCampaign('immediate', {}, {
+      merge_ready: {
+        required_checks: ['verify'],
+        cancelled_clears_on_later_skip: 'optional-e2e',
+      },
+    });
+    const badClears = await runLand(
+      { pr: 12, campaignDir, repoRoot: dir },
+      baseDeps(
+        readOnlyAdapter({
+          checks: [
+            { name: 'verify', status: 'COMPLETED', conclusion: 'SUCCESS' },
+            { name: 'optional-e2e', status: 'COMPLETED', conclusion: 'CANCELLED' },
+          ],
+        }),
+      ),
+    );
+    expect(badClears).toMatchObject({ answer: 'wait', gate: 'ci' });
+    expect(badClears.gates.find((g) => g.gate === 'ci')).toMatchObject({ answer: 'wait', code: 'unreadable' });
   });
 
   test('Gate 8 on non-GitHub forges uses adapter.prChecks directly without calling listWorkflowRuns', async () => {

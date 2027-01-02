@@ -22,7 +22,7 @@ import { readLaneConfig } from './lib/lane.ts';
 import { evaluateLand, type LandAnswer } from './lib/land/evaluate.ts';
 import { forgeGates } from './lib/land/gates-forge.ts';
 import { localGates, type LocalGateConfig } from './lib/land/gates-local.ts';
-import { gateCheck, withoutCancelledDuplicates } from './lib/merge-gate/check-dedup.ts';
+import { headChecks } from './lib/merge-gate/ci-verdict.ts';
 import { cancelledClearsOnLaterSkipFromConfig, ignoredChecksFromConfig, requiredChecksFromConfig } from './lib/merge-gate/merge-ready-config.ts';
 import type { TargetHealthReader } from './lib/merge-gate/merge-train-target.ts';
 import { githubReadinessReader, prReadiness, type PrReadiness, type ReadinessGate } from './lib/merge-gate/pr-readiness.ts';
@@ -172,6 +172,13 @@ const defaultDeps = (opts: LandOptions, parsed: ReturnType<typeof parseConfig>):
   };
 };
 
+/** Default production dependencies for `runLand` (exported for wiring tests without network I/O). */
+export const defaultLandDeps = (opts: LandOptions): LandDeps => {
+  const campaignDir = path.resolve(opts.campaignDir);
+  const repoRoot = path.resolve(opts.repoRoot);
+  return defaultDeps({ ...opts, campaignDir, repoRoot }, parseConfig(campaignDir));
+};
+
 /** Runs every gate of ADR-147 § 3 on one PR and returns the JSON answer. Read-only. */
 export async function runLand(opts: LandOptions, depsOverride?: Partial<LandDeps>): Promise<LandAnswer> {
   const campaignDir = path.resolve(opts.campaignDir);
@@ -220,22 +227,11 @@ export async function runLand(opts: LandOptions, depsOverride?: Partial<LandDeps
   };
 
   const owner = ownerGateConfig(config);
-  const requiredChecks = requiredChecksFromConfig(config);
-  const clearsOnLaterSkip = cancelledClearsOnLaterSkipFromConfig(config);
-  const gateWorkflows =
-    owner && !('invalid' in owner)
-      ? [...(owner.gate_workflow ? [owner.gate_workflow] : []), ...(owner.gate_workflows ?? [])]
-      : [];
-  const isGate = gateCheck(gateWorkflows);
-  const readinessGate: ReadinessGate | null =
-    owner && !('invalid' in owner) && (owner.gate_workflow || owner.gate_workflows?.[0])
-      ? {
-          ...owner,
-          gate_workflow: (owner.gate_workflow ?? owner.gate_workflows![0])!,
-          ignored_checks: ignoredChecksFromConfig(config),
-          cancelled_clears_on_later_skip: clearsOnLaterSkip,
-        }
-      : null;
+  const validOwner = owner && !('invalid' in owner) ? owner : null;
+  const gateWorkflows = validOwner
+    ? [...(validOwner.gate_workflow ? [validOwner.gate_workflow] : []), ...(validOwner.gate_workflows ?? [])]
+    : [];
+  const hasReadinessGate = Boolean(validOwner && (validOwner.gate_workflow || validOwner.gate_workflows?.[0]));
 
   return evaluateLand({
     pr: opts.pr,
@@ -288,6 +284,8 @@ export async function runLand(opts: LandOptions, depsOverride?: Partial<LandDeps
           if (forge !== 'github' || !deps.listWorkflowRuns || !checks.some((c) => c.conclusion === 'CANCELLED')) {
             return checks;
           }
+          const requiredChecks = requiredChecksFromConfig(config);
+          const clearsOnLaterSkip = cancelledClearsOnLaterSkipFromConfig(config);
           let runs: RestWorkflowRunRow[];
           try {
             runs = await deps.listWorkflowRuns(head);
@@ -297,10 +295,19 @@ export async function runLand(opts: LandOptions, depsOverride?: Partial<LandDeps
             );
             return checks;
           }
-          return withoutCancelledDuplicates(checks, runs, (name) => isGate(name) || requiredChecks.includes(name), clearsOnLaterSkip);
+          return headChecks(checks, { workflow_runs: runs }, { requiredChecks, gateWorkflows, clearsOnLaterSkip });
         },
         recheckPrHead: async () => (await deps.adapter.prView(opts.pr)).headRefOid,
-        readiness: readinessGate && deps.readiness ? () => deps.readiness!(readinessGate) : null,
+        readiness:
+          hasReadinessGate && deps.readiness
+            ? () =>
+                deps.readiness!({
+                  ...validOwner!,
+                  gate_workflow: (validOwner!.gate_workflow ?? validOwner!.gate_workflows![0])!,
+                  ignored_checks: ignoredChecksFromConfig(config),
+                  cancelled_clears_on_later_skip: cancelledClearsOnLaterSkipFromConfig(config),
+                })
+            : null,
         targetHealthReader: deps.targetHealthReader,
       });
       return [...local, ...forgeList];
