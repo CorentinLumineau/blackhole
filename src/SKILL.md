@@ -102,10 +102,10 @@ Direct `/blackhole run` or `/goal` in a single session: act as orchestrator (leg
 5. **Forge sync** — `gh auth status` then [forge-sync.md](references/forge-sync.md). Sandbox: `full_network`. In `run` and `catchup` modes, run backlog hygiene (`bun run scripts/backlog-hygiene.ts run`, `forge-sync.md` § Backlog hygiene) after the sync and before the Pareto re-score.
 6. **Dashboard** — print the text dashboard: open issues/PRs, new since sync, in-flight, LEDGER
    OPEN, ready set
-7. **Status page** — in `run` and `catchup` modes, publish or refresh the campaign's status page before the
+7. **Status page** — in `run` and `catchup` modes, write or refresh the campaign's local static `--html` status page before the
    first spawn ([status-page.md](references/status-page.md) § Refresh procedure), unless
    `status_page.enabled` is `false`. Printing step 6 does not do this: the page is a separate
-   published view.
+   local static HTML file (`.blackhole/.tmp/status.html`).
 
 ---
 

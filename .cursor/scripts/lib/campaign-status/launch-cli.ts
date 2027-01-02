@@ -5,7 +5,7 @@ import { buildBudgetPanel, givenBudgetPanel, readBudgetPanel, resolveBudgetSetti
 import { adjustPacing, applyOverrides, floorBudget, readPacing, resolveCatchup } from '../catchup.ts';
 import { DEFAULT_USAGE_BUDGET } from '../usage-budget.ts';
 import { resolveHost, usageSourceFor } from '../usage-source.ts';
-import { readPublishState, statusPageEnabled } from './staleness.ts';
+import { statusPageEnabled } from './staleness.ts';
 import { releaseContractLine } from './launch-config-rows.ts';
 import type { CatchupInput } from './launch-budget-rows.ts';
 import { buildLaunchSummary, gateCards, renderLaunchSummary } from './launch-summary.ts';
@@ -13,7 +13,7 @@ import { readReleaseDiscovery, type ReleaseDiscovery } from '../release-discover
 import { readReleaseContract } from '../version-bump-model.ts';
 import { PEER_LEASE_MINUTES, type DetectResult } from '../peer-campaigns.ts';
 import { readLaunchPeers } from './launch-peers.ts';
-import type { StatusArtifact, StatusPageInput } from './status-page-row.ts';
+import type { StatusPageInput } from './status-page-row.ts';
 import type { RateLimits } from '../rate-limit-cache.ts';
 import { parseUsage } from '../../usage-budget.ts';
 import { CampaignNotFoundError } from './state.ts';
@@ -26,32 +26,9 @@ import { projectIdentity } from '../../project-identity.ts';
 import { collectStatusReport, PLUGIN_ROOT, readOptionalJson } from './collect.ts';
 import { readLaunchTarget } from './launch-target.ts';
 
-/** The shipped status-page template's `bh-template-version`, or null when it cannot be read. */
-export function readTemplateVersion(pluginRoot: string = PLUGIN_ROOT): number | null {
-  try {
-    const html = fs.readFileSync(path.join(pluginRoot, 'templates', 'status-dashboard', 'index.html'), 'utf-8');
-    const match = /<meta name="bh-template-version" content="(\d+)">/.exec(html);
-    return match ? Number(match[1]) : null;
-  } catch {
-    return null;
-  }
-}
-
-/** The Status page row's inputs: config, host, `status-artifact.json` and the shipped template version. */
-function readStatusPageInput(campaignDir: string, config: Parameters<typeof statusPageEnabled>[0], nowIso: string): StatusPageInput {
-  const artifactRead = readOptionalJson(path.join(campaignDir, 'status-artifact.json'));
-  const artifact =
-    artifactRead.status === 'ok' && artifactRead.value && typeof artifactRead.value === 'object' && !Array.isArray(artifactRead.value)
-      ? (artifactRead.value as StatusArtifact)
-      : null;
-  return {
-    enabled: statusPageEnabled(config),
-    publishExpected: readPublishState(campaignDir).publishExpected,
-    artifact,
-    artifactError: artifactRead.status === 'error' ? artifactRead.error : null,
-    templateVersion: readTemplateVersion(),
-    nowIso,
-  };
+/** The Status page row's inputs: whether static `--html` generation is enabled in config. */
+function readStatusPageInput(config: Parameters<typeof statusPageEnabled>[0]): StatusPageInput {
+  return { enabled: statusPageEnabled(config) };
 }
 
 /**
@@ -201,7 +178,7 @@ export async function printLaunchSummary(
     report: collected.report,
     config,
     budget: catchup?.budget ?? (usage ? givenBudgetPanel(usage, config, nowS) : readBudgetPanel(config, host, nowS, path.join(campaignDir, USAGE_HISTORY_FILE))),
-    statusPage: readStatusPageInput(campaignDir, collected.state.config, nowIso),
+    statusPage: readStatusPageInput(collected.state.config),
     catchup: catchup?.input,
     peers: await readPeers(campaignDir, collected.state.heldQueue, config, skipGh),
     queue: collected.state.heldQueue,

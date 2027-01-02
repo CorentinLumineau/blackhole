@@ -8,7 +8,7 @@ import {
 } from './paths.ts';
 
 /** Template subdirs copied into isolated plugin bundles by `copyTemplatesDir` (V-DRY-01). */
-export const BUNDLED_TEMPLATE_SUBDIRS = ['companion-files', 'status-dashboard'] as const;
+export const BUNDLED_TEMPLATE_SUBDIRS = ['companion-files'] as const;
 
 export type RewriteRelativeLinksOptions = {
   repoRoot?: string;

@@ -52,7 +52,6 @@ Every queue `status` and `phase`, its transition owner and its forge claim label
 | `run-context.json` | What this run can do and the route resolved from it, rewritten at every bootstrap and resume (see `run-context.md`) |
 | `owner-decisions.json` | `{"decisions": [{date, text, refs?}]}` (rows with `refs` may also carry `nonce` or `releases`, see `state-branch.md`) — the owner's answers and scope/priority instructions, appended only by `scripts/campaign-record.ts decision` (gitignored; travels on the state branch; see `status-page.md` § What the orchestrator records) |
 | `pending-decisions.json` | `{"next_id", "decisions": [{id, question, options, recommended, evidence?, blocks, gate?, created_at}]}` — owner questions parked for `/blackhole decide` (by default, `decisions.mode`), written only by `scripts/campaign-record.ts park`/`resolve` through the write guard (entity key `decisions`; gitignored; travels on the state branch; see `decision-parking.md`) |
-| `status-artifact.json` | `{url, kind, created_at, template_version, template_sha256, last_probe?}` of the campaign's one published status page; the optional `last_probe` (`{at, ok, url, reason?}`) is the launch gate's reachability probe, written only by `scripts/status-probe.ts record` (**tracked** — commit it, un-ignore it with `!.blackhole/status-artifact.json` under a `.blackhole/*` ignore, so every session and machine redeploys the same link; see `status-page.md`) |
 | `decide-baseline.json` | `{at, done, weekly_pct}` — when the last `/blackhole decide` round ran, the issues done then and the weekly usage % then; the next round's report measures against it. Written only by `scripts/campaign-record.ts decide` (gitignored; travels on the state branch; see `decision-parking.md` § Decide round) |
 | `.tmp/keep-awake-hold.json` | `{pid, tool, started_at, identity}` of the keep-awake inhibitor a running campaign holds on a local host, written and removed by `scripts/campaign-record.ts keep-awake` (a record at the retired `.tmp/sleep-hold.json` is moved here on first read; gitignored, local only; see `keep-awake.md`) |
 | `.tmp/status.html` | Latest rendered status page, rewritten by `bun run "${BLACKHOLE_PLUGIN_ROOT:-.agents/skills/blackhole}"/scripts/campaign-status.ts --html` (gitignored, local only) |
@@ -73,8 +72,7 @@ also kept on the `blackhole/state` branch: pushed at every turn end and restored
 
 ### Durable vs scratch
 
-- **Durable** (commit when a consumer tracks `.blackhole/`): `config.json`, `status-artifact.json`,
-  `plans/`, `staged/`.
+- **Durable** (commit when a consumer tracks `.blackhole/`): `config.json`, `plans/`, `staged/`.
 - **Scratch** (never commit): `decisions.jsonl`, `archive/`, `hook-events/`, `.tmp/`, `*.tmp`, and the per-machine
   signals listed above. A consumer that commits `.blackhole/` adds `.blackhole/archive/` to its
   `.gitignore`: snapshots copy issue titles verbatim and can be tens of thousands of lines each.

@@ -188,7 +188,7 @@ rulings_revision: 11
   panel directly below the stage board, with an `N decisions` link on each board card (ADR-083
   D7; the owner approved this layout on 2026-12-08). Every visual rule above is unchanged.
 - **Related**: issue #1145; `documentation/decisions/ADR-052-campaign-dashboard-state.md`;
-  `src/references/status-page.md`; `templates/status-dashboard/index.html`
+  `src/references/status-page.md`; `scripts/lib/campaign-status/html.ts`
 
 ## Ruling: mercure-drift-is-announced-at-every-launch
 

@@ -32,7 +32,6 @@ const EXPECTED = path.join(FIXTURES, 'full', 'launch-summary.expected.md');
 const NOW_ISO = '2026-11-13T09:30:00.000Z';
 const NOW = Date.parse(NOW_ISO) / 1000;
 const HOUR = 3600;
-const URL = 'https://claude.ai/code/artifact/abc';
 
 const online = JSON.parse(fs.readFileSync(path.join(FIXTURES, 'full/forge.online.json'), 'utf-8')) as {
   forge: ForgeCounts;
@@ -65,13 +64,7 @@ const reportWith = (runContext?: unknown) =>
 const report = reportWith();
 // run-context.json as run-context.ts writes it when git worktree add is blocked.
 const CAPPED_RUN_CONTEXT = { route: { pattern: 'C', missing: [], warnings: [], worker_cap: 1 } };
-const PAGE: StatusPageInput = {
-  enabled: true,
-  publishExpected: true,
-  artifact: { url: URL, kind: 'data', template_version: 4, last_probe: { at: '2026-11-13T09:25:00.000Z', ok: true, url: URL } },
-  templateVersion: 4,
-  nowIso: NOW_ISO,
-};
+const PAGE: StatusPageInput = { enabled: true };
 const fullRows = (): LaunchRow[] =>
   buildLaunchSummary({ report, config: SAMPLE_CONFIG, budget: panel(SAMPLE_CONFIG, USAGE), statusPage: PAGE, queue: state.queue });
 

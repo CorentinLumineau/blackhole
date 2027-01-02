@@ -4,10 +4,21 @@
     "kind": "run",
     "name": "campaign-status",
     "args": [
-      "--data",
-      ".blackhole/.tmp/status-data"
+      "--json"
     ],
     "exit": 0,
-    "stdout": "<repo>/.blackhole/.tmp/status-data/overview.json\n<repo>/.blackhole/.tmp/status-data/moves.json\n<repo>/.blackhole/.tmp/status-data/blockers.json\n<repo>/.blackhole/.tmp/status-data/board.json\n<repo>/.blackhole/.tmp/status-data/streams.json\n<repo>/.blackhole/.tmp/status-data/scope.json\n<repo>/.blackhole/.tmp/status-data/config.json\n<repo>/.blackhole/.tmp/status-data/decisions.json\n<repo>/.blackhole/.tmp/status-data/links.json\n<repo>/.blackhole/.tmp/status-data/budget.json\n<repo>/.blackhole/.tmp/status-data/run.json\n<repo>/.blackhole/.tmp/status-data/pending.json\n"
+    "stdout": "{\n  \"headline\": {\n    \"text\": \"0 of 1 done; 1 item waits on you, 1 in review.\",\n    \"source\": \"generated\"\n  },\n  \"state.kind\": \"waiting_on_you\",\n  \"forge_checked\": true,\n  \"stage_counts\": {\n    \"done\": 0,\n    \"in_review\": 1,\n    \"blocked\": 0,\n    \"parked\": 0,\n    \"not_started\": 0,\n    \"on_you\": 1,\n    \"total\": 1\n  },\n  \"moves\": [\n    {\n      \"text\": \"Decide on #41: LGTM, CI green: held for you (security, migration)\",\n      \"url\": \"https://github.com/acme/widgets/pull/41\",\n      \"ref\": 41\n    }\n  ],\n  \"board\": [\n    {\n      \"stage\": \"ready\",\n      \"status\": \"LGTM, CI green: held for you (security, migration)\",\n      \"tone\": \"warn\",\n      \"ref\": 41,\n      \"kind\": \"pr\",\n      \"issue\": 31,\n      \"pr\": 41,\n      \"title\": \"Add a health endpoint\",\n      \"url\": \"https://github.com/acme/widgets/pull/41\",\n      \"stream\": \"All work\",\n      \"decisions\": 0\n    }\n  ],\n  \"blockers\": []\n}\n"
+  },
+  {
+    "step": 2,
+    "kind": "run",
+    "name": "campaign-status",
+    "args": [
+      "--html",
+      "--out",
+      ".blackhole/.tmp/status.html"
+    ],
+    "exit": 0,
+    "stdout": "<repo>/.blackhole/.tmp/status.html\n"
   }
 ]

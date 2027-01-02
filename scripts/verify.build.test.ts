@@ -47,11 +47,6 @@ describe('detectBuildOutputDrift', () => {
     expect(detectBuildOutputDrift(porcelain)).toEqual([' M .agents/build/agents/coordinator.md']);
   });
 
-  test('flags dirty assembled templates/status-dashboard/index.html without flagging authoring src/ edits', () => {
-    const porcelain = ' M templates/status-dashboard/index.html\n M templates/status-dashboard/src/styles.css\n';
-    expect(detectBuildOutputDrift(porcelain)).toEqual([' M templates/status-dashboard/index.html']);
-  });
-
   test('flags the dirty assembled workflow, not a changed part', () => {
     const porcelain = ' M workflows/campaign-chains.js\n M workflows/src/campaign-chains/plan.js\n';
     expect(detectBuildOutputDrift(porcelain)).toEqual([' M workflows/campaign-chains.js']);

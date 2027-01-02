@@ -18,9 +18,8 @@ export const STATE_FILES = [
 /** The last-refresh record, per machine and never committed (`.blackhole/*` is ignored). */
 export const REFRESH_RECORD = 'status-refresh.json';
 
-/** The one refresh command the gate prints; the full procedure branches per harness in `status-page.md`. */
-export const REFRESH_COMMAND =
-  `${scriptCommand('campaign-status.ts')} --db-batch .blackhole/.tmp/status-batch --versions .blackhole/.tmp/status-versions`;
+/** The one refresh command the gate prints (`status-page.md`). */
+export const REFRESH_COMMAND = `${scriptCommand('campaign-status.ts')} --html`;
 
 /** `checkStale`'s verdict: whether the page is stale, whether it is disabled in config, the reason line it prints, and the state files newer than the record. */
 export type StaleCheck = { stale: boolean; disabled: boolean; reason: string; newer: string[] };

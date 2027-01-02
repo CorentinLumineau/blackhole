@@ -9,7 +9,7 @@ export const CONCEPT_APPROVAL_GATE = 'concept-approval';
 /** The count line of the "Your move" panel; every renderer prints it from here. */
 export const conceptHeadText = (n: number): string => `awaiting your concept approval: ${n}`;
 
-/** A row's list text, shared by the text view and the Data dashboard. */
+/** A row's list text, shared by the text view and the HTML status page. */
 export const conceptRowText = (r: ConceptApprovalRow): string => (r.title ? `#${r.issue} ${r.title}` : `#${r.issue}`);
 
 const HTTP_URL = /https?:\/\/[^\s<>()"']+/;

@@ -59,7 +59,6 @@ describe('evaluateCursorRuntime', () => {
       expect(errors.some((e) => e.includes('missing runtime script scripts/campaign-resume-signal.ts'))).toBe(true);
       expect(errors.some((e) => e.includes('missing hooks/patterns/file-patterns.json'))).toBe(true);
       expect(errors.some((e) => e.includes('missing bundled template templates/companion-files/README.md'))).toBe(true);
-      expect(errors.some((e) => e.includes('missing bundled template templates/status-dashboard/index.html'))).toBe(true);
       expect(errors.some((e) => e.includes('rules/bad.mdc:1 runs repo-relative scripts/usage.ts'))).toBe(true);
       expect(errors.some((e) => e.includes('rules/bad.mdc:1 cites bare templates/companion-files/journeys.md.template'))).toBe(true);
     });

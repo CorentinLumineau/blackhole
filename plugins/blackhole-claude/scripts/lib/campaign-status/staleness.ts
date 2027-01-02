@@ -36,17 +36,13 @@ type AlertInput = {
   checkpointRefreshedAt: string | null | undefined;
   queueRefreshedAt: string | null | undefined;
   nowIso: string;
-  statusPageEnabled: boolean;
-  artifactPublished: boolean;
-  /** Whether this harness publishes the page as an artifact (Claude Code); elsewhere the marker never exists. */
-  publishExpected: boolean;
   /** State files that exist on disk but failed to parse as JSON. */
   corruptFiles?: CorruptStateFile[];
   /** `queue.json` is missing: no forge sync has run yet. */
   notSynced?: boolean;
 };
 
-/** Loud lines for a campaign whose state stopped being written, whose status page was never published,
+/** Loud lines for a campaign whose state stopped being written, is unsynced,
  * or whose state files failed to parse. Same freshness inputs as the status page banner, so the two can never disagree. */
 export function computeStatusAlerts(i: AlertInput): StatusAlert[] {
   const alerts: StatusAlert[] = [];
@@ -63,19 +59,10 @@ export function computeStatusAlerts(i: AlertInput): StatusAlert[] {
           : `⚠ Campaign state last written ${ageHours}h ago (threshold ${STALE_AFTER_HOURS}h): the checkpoint may have stopped.`,
     });
   }
-  const corruptFiles = i.corruptFiles ?? [];
-  for (const entry of corruptFiles) {
+  for (const entry of i.corruptFiles ?? []) {
     alerts.push({
       kind: 'corrupt_state',
       message: `⚠ Corrupt state file .blackhole/${entry.file}: ${entry.error}`,
-    });
-  }
-  const artifactCorrupt = corruptFiles.some((c) => c.file === 'status-artifact.json');
-  if (i.statusPageEnabled && i.publishExpected && !i.artifactPublished && !artifactCorrupt) {
-    alerts.push({
-      kind: 'page_never_published',
-      message:
-        '⚠ Status page never published: .blackhole/status-artifact.json is absent. Publish the page (status-page.md § Refresh procedure).',
     });
   }
   return alerts;
@@ -84,43 +71,21 @@ export function computeStatusAlerts(i: AlertInput): StatusAlert[] {
 /** `status_page.enabled` defaults to true when the block or key is absent (`config-template.md`). */
 export const statusPageEnabled = (config: ConfigSummaryInput): boolean => config.status_page?.enabled !== false;
 
-const hasValidArtifactUrl = (value: unknown): boolean => {
-  if (value === null || typeof value !== 'object' || Array.isArray(value)) return false;
-  const url = (value as { url?: unknown }).url;
-  return typeof url === 'string' && url.trim().length > 0;
-};
-
-/** Whether the published-page marker exists with a valid `url`, whether this host publishes one at all,
- * and any state files (`run-context.json`, `status-artifact.json`) that exist but fail to parse.
- * The host is the `context.host.value` of `run-context.json`; `claude` is the artifact flow in `status-page.md`. */
+/** State health for alerts: any state file (`run-context.json`) that exists but fails to parse, and whether `queue.json` is absent. */
 export function readPublishState(campaignDir: string): {
-  artifactPublished: boolean;
-  publishExpected: boolean;
   corruptFiles: CorruptStateFile[];
   notSynced?: true;
 } {
   const corruptFiles: CorruptStateFile[] = [];
-  let host: unknown;
   const runContextPath = path.join(campaignDir, 'run-context.json');
   if (fs.existsSync(runContextPath)) {
     try {
-      host = (readJsonFile(runContextPath, runContextPath) as { context?: { host?: { value?: unknown } } } | null)?.context?.host?.value;
+      readJsonFile(runContextPath, runContextPath);
     } catch (error) {
       corruptFiles.push({ file: 'run-context.json', error: error instanceof Error ? error.message : String(error) });
     }
   }
-  let artifactPublished = false;
-  const artifactPath = path.join(campaignDir, 'status-artifact.json');
-  if (fs.existsSync(artifactPath)) {
-    try {
-      artifactPublished = hasValidArtifactUrl(readJsonFile(artifactPath, artifactPath));
-    } catch (error) {
-      corruptFiles.push({ file: 'status-artifact.json', error: error instanceof Error ? error.message : String(error) });
-    }
-  }
   return {
-    artifactPublished,
-    publishExpected: host === 'claude',
     corruptFiles,
     ...(fs.existsSync(path.join(campaignDir, 'queue.json')) ? {} : { notSynced: true }),
   };
@@ -136,7 +101,6 @@ export function readStatusAlerts(
     checkpointRefreshedAt: state.checkpoint.refreshed_at,
     queueRefreshedAt: state.queue.refreshed_at,
     nowIso,
-    statusPageEnabled: statusPageEnabled(state.config),
     ...readPublishState(campaignDir),
   });
 }

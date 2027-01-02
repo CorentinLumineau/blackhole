@@ -440,7 +440,7 @@ describe('renderStatusHtml — class rows', () => {
   });
 });
 
-describe('renderStatusHtml — the Page layout sections the Data dashboard also shows', () => {
+describe('renderStatusHtml — the Page layout sections', () => {
   const issues: QueueJson['issues'] = {
     '1': { title: 'gate', status: 'blocked', phase: 'plan', notes: 'awaiting-plan-approval' },
     '2': { title: 'motion', status: 'in-flight', phase: 'review', pr: 9 },
@@ -644,5 +644,85 @@ describe('renderStatusHtml — the Decisions panel below the stage board', () =>
       expect(html).toContain('usage GO');
       expect(html).not.toContain('Pace: no record yet');
     });
+  });
+
+  test('the Decisions footnote points to scripts/decision-journal.ts --include-archives and --kind route, not --json', () => {
+    const panel = panelOf(renderStatusHtml(fixtureReport()));
+    expect(panel).toContain('scripts/decision-journal.ts --include-archives');
+    expect(panel).toContain('--kind route');
+    expect(panel).toContain('--since');
+    expect(panel).not.toContain('full journal');
+    expect(panel).not.toContain('campaign-status.ts --json');
+  });
+});
+
+describe('renderStatusHtml — R-006 layout, visual rules, and snapshot freshness', () => {
+  const html = renderStatusHtml(fixtureReport());
+  const style = html.slice(html.indexOf('<style>'), html.indexOf('</style>'));
+
+  test('header carries one progress bar with done/total width, fill rule, count colours, and render timestamp', () => {
+    const header = html.slice(html.indexOf('<header'), html.indexOf('</header>'));
+    expect(header.match(/class="progress"/g)).toHaveLength(1);
+    expect(html.match(/class="progress"/g)).toHaveLength(1);
+    // FIXTURE_QUEUE has 1 merged out of 10 items = 10%.
+    expect(header).toContain('class="progress-fill" style="width:10%"');
+    expect(style).toMatch(/\.progress-fill\s*\{[^}]*display:\s*block[^}]*height:\s*100%[^}]*background:\s*var\(--ok\)/);
+    expect(style).toMatch(/\.counts\s+b\.t-ok\s*\{\s*color:\s*var\(--ok\);?\s*\}/);
+    expect(style).toMatch(/\.counts\s+b\.t-info\s*\{\s*color:\s*var\(--info\);?\s*\}/);
+    expect(style).toMatch(/\.counts\s+b\.t-warn\s*\{\s*color:\s*var\(--warn\);?\s*\}/);
+    expect(header).toContain('<b class="t-ok">');
+    expect(header).toContain('<b class="t-info">');
+    expect(header).toContain('<b class="t-warn">');
+    expect(header).toContain('Rendered: 2026-11-11 12:00 UTC (stale after 2h)');
+    const emptyHeader = renderStatusHtml(report({ issues: {} })).match(/<header[\s\S]*?<\/header>/)?.[0] ?? '';
+    expect(emptyHeader).toContain('class="progress-fill" style="width:0%"');
+  });
+
+  test('Your move sits beside Blocking the run in a two-column container and sections are pale panels', () => {
+    const twoColStart = html.indexOf('<div class="two-col">');
+    const twoColEnd = html.indexOf('</div>', twoColStart);
+    expect(twoColStart).toBeGreaterThan(0);
+    const twoCol = html.slice(twoColStart, twoColEnd);
+    expect(twoCol).toContain('<section class="panel-move"><h2>Your move');
+    expect(twoCol).toContain('<section><h2>Blocking the run');
+    expect(style).toContain('.two-col { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr))');
+    expect(style).toMatch(/(?:^|\n)\s*section\s*\{[^}]*background:\s*var\(--panel\)[^}]*border:\s*1px solid var\(--border\)[^}]*border-radius:\s*8px/);
+    expect(style).toMatch(/\.panel-move\s*\{\s*background:\s*var\(--move-bg\);?\s*\}/);
+  });
+
+  test('stage board uses a five-column grid, pale panel columns, and plain bordered cards', () => {
+    expect(style).toContain('.board { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr))');
+    expect(style).toMatch(/\.col \{[^}]*background: var\(--panel\)[^}]*border: 1px solid var\(--border\)[^}]*border-radius: 8px/);
+    expect(style).toMatch(/\.cards > li \{[^}]*background: var\(--card\)[^}]*border: 1px solid var\(--border\)[^}]*border-radius: 6px/);
+    expect(html.match(/class="col col-/g)).toHaveLength(5);
+  });
+
+  test('enforces R-006 bans: no coloured borders on any edge, pill radii, uppercase letter-spacing, dashed outlines, gradients, shadows, emoji, or status-coloured links', () => {
+    // Every border declaration (shorthand or single edge) may only be the neutral 1px var(--border) line or 0.
+    const borders = [...style.matchAll(/(?<![-\w])border(?:-(?:top|right|bottom|left))?(?:-(?:color|width|style))?\s*:\s*([^;}]+)/g)]
+      .map((m) => m[1].trim());
+    expect(borders.length).toBeGreaterThan(0);
+    expect(borders.filter((b) => b !== '1px solid var(--border)' && b !== '0')).toEqual([]);
+    expect(style).not.toContain('border-left');
+
+    // Small radii only (<= 8px): refuse pill radii (999px, 9999px, 50%, 9px+).
+    expect(style).not.toMatch(/border-radius\s*:\s*(?:999\d*|50%)/);
+    const radii = [...style.matchAll(/border-radius\s*:\s*([^;}]+)/g)].map((m) => m[1].trim());
+    expect(radii.length).toBeGreaterThan(0);
+    expect(radii.filter((r) => !/^(?:0|[1-8]px)$/.test(r))).toEqual([]);
+
+    // Status colours sit on numbers and status words only, never on links or generic next-step lines.
+    expect(style).toMatch(/(?:^|\n)\s*a\s*\{[^}]*color:\s*inherit/);
+    expect(style).not.toMatch(/(?:^|\n)\s*a\s*\{[^}]*color:\s*var\(--info\)/);
+    expect(style).not.toMatch(/\.next\s*\{[^}]*color:\s*var\(--info\)/);
+
+    expect(style).not.toContain('text-transform');
+    expect(style).not.toContain('letter-spacing');
+    expect(style).not.toContain('dashed');
+    expect(style).not.toContain('gradient');
+    expect(style).not.toContain('box-shadow');
+    expect(style).not.toContain('text-shadow');
+    expect(html).not.toMatch(/\p{Emoji_Presentation}/u);
+    expect(html).not.toContain('⚠');
   });
 });

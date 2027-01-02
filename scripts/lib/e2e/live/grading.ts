@@ -4,7 +4,6 @@ import { spawnSync } from 'node:child_process';
 import { readJsonFile } from '../../fs.ts';
 import { cleanGitEnv } from '../../git-env-guard.ts';
 import { closedIssues } from '../../campaign-status/merged.ts';
-import { STATUS_DATASET_IDS } from '../../campaign-status/data.ts';
 import type { QueueJson } from '../../campaign-status/types.ts';
 import type { ExpectedDeny } from './stream.ts';
 
@@ -71,13 +70,14 @@ export function queueDrained(workDir: string, issues: number[]): boolean {
 const STATUS_TIMEOUT_MS = 2 * 60 * 1000;
 
 /**
- * ADR-053's rendered status page: the plugin's own `campaign-status --data`, offline (`--no-gh`), builds
- * every `STATUS_DATASET_IDS` file as a JSON array of rows from the campaign state the run left in `workDir`.
+ * ADR-053's rendered status page: the plugin's own `campaign-status --html`, offline (`--no-gh`),
+ * builds a self-contained HTML page from the campaign state the run left in `workDir`.
  */
 export function statusPageRenders(opts: { workDir: string; pluginDir: string; outDir: string; env: NodeJS.ProcessEnv }): boolean {
   const queue = queuePath(opts.workDir);
   if (!fs.existsSync(queue)) return false;
   const script = path.join(opts.pluginDir, 'scripts', 'campaign-status.ts');
-  const res = spawnSync('bun', ['run', script, '--data', opts.outDir, '--campaign-dir', path.dirname(queue), '--no-gh'], { cwd: opts.workDir, env: opts.env, encoding: 'utf8', timeout: STATUS_TIMEOUT_MS });
-  return res.status === 0 && STATUS_DATASET_IDS.every((id) => Array.isArray(jsonOrUndefined(path.join(opts.outDir, `${id}.json`))));
+  const outHtml = path.join(opts.outDir, 'status.html');
+  const res = spawnSync('bun', ['run', script, '--html', '--out', outHtml, '--campaign-dir', path.dirname(queue), '--no-gh'], { cwd: opts.workDir, env: opts.env, encoding: 'utf8', timeout: STATUS_TIMEOUT_MS });
+  return res.status === 0 && fs.existsSync(outHtml) && fs.readFileSync(outHtml, 'utf8').startsWith('<!doctype html>');
 }

@@ -8,7 +8,6 @@ import { buildDecisionJournal } from '../decision-journal.ts';
 import { collectStatusReport } from './collect.ts';
 import { formatDashboard } from './dashboard.ts';
 import { formatScopeLabel } from './scope-label.ts';
-import { buildStatusData } from './data.ts';
 import { fakeForge, prRow } from './forge-fake.ts';
 import { hermeticEnv, restoreHostEnv, type SavedHostEnv, stripHostEnv } from './test-host-env.ts';
 import { renderStatusHtml } from './html.ts';
@@ -107,12 +106,16 @@ describe('a campaign with every record written, forge reachable', () => {
     });
   });
 
-  test('the data rows carry the same counts as the report (one source)', () => {
-    const data = buildStatusData(r);
-    expect(data.overview[0]).toMatchObject({ ...r.stage_counts, headline: r.headline.text, title: 'acme/widgets', forge_checked: true });
-    expect(data.board).toHaveLength(r.board.length);
-    expect(data.scope.map((s) => s.kind)).toEqual(['In', 'In', 'Parked', 'Deferred', 'Blocked upstream', 'Out']);
-    expect(data.scope[2]).toEqual({ kind: 'Parked', text: 'Theme editor (#111)', reason: 'owned by another team', date: '2026-11-12' });
+  test('the HTML page carries the same counts, headline, board and scope as the report (one source)', () => {
+    const html = renderStatusHtml(r);
+    expect(r.campaign.repo).toBe('acme/widgets');
+    expect(r.scope_record.entries[2]).toEqual({ kind: 'parked', text: 'Theme editor', refs: [111], reason: 'owned by another team', set_at: '2026-11-12' });
+    expect(html).toContain('acme/widgets');
+    expect(html).toContain(r.headline.text);
+    expect(html).toContain('Theme editor');
+    expect(html).toContain('owned by another team');
+    expect(html).toContain('2026-11-12');
+    for (const card of r.board) expect(html).toContain(`#${card.ref}`);
   });
 });
 
@@ -143,12 +146,14 @@ describe('a campaign with nothing recorded', () => {
     expect(r.streams).toEqual([{ stream: 'All work', done: 1, in_review: 0, left: 2, next: '#2 waits for #1' }]);
   });
 
-  test('every dataset the page reads is present, empty ones as empty arrays', () => {
-    const data = buildStatusData(r);
-    expect(data.scope).toEqual([{ kind: 'Filter', text: 'all open issues', reason: null, date: null }]);
-    expect(data.decisions).toEqual([]);
-    expect(data.moves).toEqual([]);
-    expect(data.overview[0].headline_source).toBe('generated');
+  test('empty fallbacks stay structured on StatusReport and render in --html', () => {
+    expect(formatScopeLabel(r.campaign.scope, 'plain')).toBe('all open issues');
+    expect(r.decisions).toEqual([]);
+    expect(r.moves).toEqual([]);
+    expect(r.headline.source).toBe('generated');
+    const html = renderStatusHtml(r);
+    expect(html).toContain('all open issues');
+    expect(html).toContain(r.headline.text);
   });
 });
 
@@ -183,7 +188,6 @@ describe('--json, --html and the text dashboard show the same facts', () => {
         };
         expect(section(text, '### Scope', '\n### ')).toContain(label);
         expect(section(html, '<h2>Scope', '<h2>', )).toContain(label);
-        expect(buildStatusData(r).scope[0].text).toBe(label);
       }
       expect(html.indexOf('<h2>Scope')).toBeLessThan(html.indexOf('<h2>In progress'));
     });

@@ -2,7 +2,7 @@ import { buildStatusReport } from './report.ts';
 import type { DecisionJournal, DecisionRecord } from '../decision-journal.ts';
 import type { QueueJson, StatusReport } from './types.ts';
 
-/** A populated report: every dataset of the status data has at least one row, every board stage but parked a card. */
+/** A populated report: every status-page section has at least one row, every board stage but parked a card. */
 export const FIXTURE_QUEUE: QueueJson = {
   refreshed_at: '2026-11-11T11:00:00.000Z',
   issues: {

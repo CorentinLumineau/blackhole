@@ -292,7 +292,7 @@ export function paceValue(p: WeeklyPace): string {
   return `${p.verdict.toUpperCase()} — ${p.recent_pct_per_hour.toFixed(1)}%/h now vs ${p.required_pct_per_hour.toFixed(1)}%/h needed; ${line}`;
 }
 
-/** The panel as key/value rows: the text dashboard, `--html` and the `budget` dataset all print these. */
+/** The panel as key/value rows: the text dashboard and `--html` both print these. */
 export function budgetRows(b: BudgetPanel): Array<{ key: string; value: string }> {
   const target = [
     ...(b.target_at_reset === null ? [] : [{ key: 'Weekly target', value: `${b.target_at_reset}% at the weekly reset` }]),

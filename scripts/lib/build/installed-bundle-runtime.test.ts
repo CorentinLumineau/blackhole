@@ -75,7 +75,7 @@ describe('printed follow-up commands', () => {
     });
   });
 
-  test('#3020 status page data holds no path to the bundled scripts', () => {
+  test('#3020 status page HTML holds no path to the bundled scripts', () => {
     withTempDir('bh-bundle-page', (tmp) => {
       const bundle = path.join(tmp, 'bundle');
       buildClaude(bundle);
@@ -84,15 +84,12 @@ describe('printed follow-up commands', () => {
       fs.writeFileSync(path.join(consumer, '.blackhole', 'queue.json'), JSON.stringify({ issues: {} }));
       fs.writeFileSync(path.join(consumer, '.blackhole', 'config.json'), JSON.stringify({ repo: 'o/r' }));
       fs.writeFileSync(path.join(consumer, '.blackhole', 'findings-ledger.json'), JSON.stringify({ findings: [] }));
-      const out = path.join(tmp, 'data');
-      const r = runInConsumer(consumer, [path.join(bundle, 'scripts', 'campaign-status.ts'), '--data', out, '--no-gh']);
+      const out = path.join(tmp, 'status.html');
+      const r = runInConsumer(consumer, [path.join(bundle, 'scripts', 'campaign-status.ts'), '--html', '--out', out, '--no-gh']);
       expect(r.status).toBe(0);
-      const data = fs.readdirSync(out, { recursive: true, encoding: 'utf-8' })
-        .filter((f) => fs.statSync(path.join(out, f)).isFile())
-        .map((f) => fs.readFileSync(path.join(out, f), 'utf-8'))
-        .join('');
-      expect(data).toContain('run-context.ts');
-      expect(data).not.toContain(path.join(fs.realpathSync(bundle), 'scripts'));
+      const html = fs.readFileSync(out, 'utf-8');
+      expect(html).toContain('run-context.ts');
+      expect(html).not.toContain(path.join(fs.realpathSync(bundle), 'scripts'));
     });
   });
 

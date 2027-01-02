@@ -2,8 +2,6 @@
 //   config-summary [--campaign-dir <dir>]  print the resolved campaign config
 //   --json   StatusReport JSON on stdout
 //   --html [--out <path>]   self-contained page
-//   --data <dir>   row files for the data dashboard
-//   --db-batch <dir> [--versions <dir>]   the one batch of writes for the data dashboard
 //   --stale-check   exit 1 and print the refresh command when state is newer than the last refresh
 //   --record-refresh <file>   record the file mtime as the last refresh
 //   --summary [--mode run|catchup] [--usage <json>] [--now <epoch s>] [--json] [--unattended] [--usage-file <path>] [--floor <pct>] [--weekly-target <pct>] [--five-hour-target <pct>] [--no-spawn-at <pct>] [--lane <name>] [--stop-workers-at <pct>] [--parallel-max <n>] [--merge-mode <immediate|gated-batch|leave-open>] [--scope-milestone <name>] [--scope-labels <a,b>] [--usage-budget <on|off>] [--kaizen <on|off>] [--staging <on|off>]   the launch summary
@@ -172,7 +170,7 @@ async function main() {
     console.error(`status: ${error instanceof Error ? error.message : String(error)}`);
     process.exit(2);
   }
-  const { mode, campaignDir, skipGh, includeSecurityText, outPath, dataDir, dbBatchDir, versionsDir, usage, now, summaryJson, catchup, unattended, launchFlags } = args;
+  const { mode, campaignDir, skipGh, includeSecurityText, outPath, usage, now, summaryJson, catchup, unattended, launchFlags } = args;
 
   // Both modes answer from the filesystem alone: no forge call, no report build.
   if (mode === 'stale-check') {
@@ -236,26 +234,11 @@ async function main() {
   }
   const { report, state, host, crossRepoBlockers } = collected;
 
-  if (mode === 'json' || mode === 'html' || mode === 'data' || mode === 'db-batch') {
-    // stdout carries the JSON, the page path or the row files, so the loud lines go to stderr.
+  if (mode === 'json' || mode === 'html') {
+    // stdout carries the JSON or the page path, so the loud lines go to stderr.
     if (mode !== 'json') for (const alert of report.alerts) console.error(alert.message);
     if (mode === 'json') {
       console.log(JSON.stringify(report, null, 2));
-      return;
-    }
-    if (mode === 'data') {
-      const { writeStatusData } = await import('./lib/campaign-status/data.ts');
-      for (const file of writeStatusData(dataDir as string, report)) console.log(file);
-      return;
-    }
-    if (mode === 'db-batch') {
-      const { loadVersions, writeDbBatch } = await import('./lib/campaign-status/data.ts');
-      try {
-        console.log(writeDbBatch(dbBatchDir as string, report, versionsDir ? loadVersions(versionsDir) : { docs: {} }));
-      } catch (error) {
-        console.error(`status: ${error instanceof Error ? error.message : String(error)}`);
-        process.exit(1);
-      }
       return;
     }
     const { renderStatusHtml } = await import('./lib/campaign-status/html.ts');

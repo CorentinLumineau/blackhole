@@ -4,10 +4,21 @@
     "kind": "run",
     "name": "campaign-status",
     "args": [
-      "--data",
-      ".blackhole/.tmp/status-data"
+      "--json"
     ],
     "exit": 0,
-    "stdout": "<repo>/.blackhole/.tmp/status-data/overview.json\n<repo>/.blackhole/.tmp/status-data/moves.json\n<repo>/.blackhole/.tmp/status-data/blockers.json\n<repo>/.blackhole/.tmp/status-data/board.json\n<repo>/.blackhole/.tmp/status-data/streams.json\n<repo>/.blackhole/.tmp/status-data/scope.json\n<repo>/.blackhole/.tmp/status-data/config.json\n<repo>/.blackhole/.tmp/status-data/decisions.json\n<repo>/.blackhole/.tmp/status-data/links.json\n<repo>/.blackhole/.tmp/status-data/budget.json\n<repo>/.blackhole/.tmp/status-data/run.json\n<repo>/.blackhole/.tmp/status-data/pending.json\n"
+    "stdout": "{\n  \"headline\": {\n    \"text\": \"2 of 7 done; 1 item waits on you, 2 in review, 2 blocked, 1 not started.\",\n    \"source\": \"generated\"\n  },\n  \"state.kind\": \"running\",\n  \"forge_checked\": true,\n  \"stage_counts\": {\n    \"done\": 2,\n    \"in_review\": 2,\n    \"blocked\": 2,\n    \"parked\": 0,\n    \"not_started\": 1,\n    \"on_you\": 1,\n    \"total\": 7\n  },\n  \"moves\": [\n    {\n      \"text\": \"Merge #21: Retry a failed sync once\",\n      \"url\": \"https://github.com/acme/widgets/pull/21\",\n      \"ref\": 21\n    }\n  ],\n  \"board\": [\n    {\n      \"stage\": \"ready\",\n      \"status\": \"LGTM, CI green: merge\",\n      \"tone\": \"ok\",\n      \"ref\": 21,\n      \"kind\": \"pr\",\n      \"issue\": 11,\n      \"pr\": 21,\n      \"title\": \"Retry a failed sync once\",\n      \"url\": \"https://github.com/acme/widgets/pull/21\",\n      \"stream\": \"All work\",\n      \"decisions\": 0\n    },\n    {\n      \"stage\": \"review\",\n      \"status\": \"waiting for review\",\n      \"tone\": \"\",\n      \"ref\": 23,\n      \"kind\": \"pr\",\n      \"issue\": null,\n      \"pr\": 23,\n      \"title\": \"Pin the runner image\",\n      \"url\": \"https://github.com/acme/widgets/pull/23\",\n      \"stream\": \"All work\",\n      \"decisions\": 0\n    },\n    {\n      \"stage\": \"blocked\",\n      \"status\": \"CI failing: build\",\n      \"tone\": \"bad\",\n      \"ref\": 22,\n      \"kind\": \"pr\",\n      \"issue\": 12,\n      \"pr\": 22,\n      \"title\": \"Handle an empty queue file\",\n      \"url\": \"https://github.com/acme/widgets/pull/22\",\n      \"stream\": \"All work\",\n      \"decisions\": 0\n    },\n    {\n      \"stage\": \"blocked\",\n      \"status\": \"unknown queue status \\\"in-review\\\"\",\n      \"tone\": \"bad\",\n      \"ref\": 13,\n      \"kind\": \"issue\",\n      \"issue\": 13,\n      \"pr\": null,\n      \"title\": \"Bump the lockfile\",\n      \"url\": \"https://github.com/acme/widgets/issues/13\",\n      \"stream\": \"All work\",\n      \"decisions\": 0\n    },\n    {\n      \"stage\": \"todo\",\n      \"status\": \"\",\n      \"tone\": \"\",\n      \"ref\": 14,\n      \"kind\": \"issue\",\n      \"issue\": 14,\n      \"pr\": null,\n      \"title\": \"Add a csv export\",\n      \"url\": \"https://github.com/acme/widgets/issues/14\",\n      \"stream\": \"All work\",\n      \"decisions\": 0\n    },\n    {\n      \"stage\": \"done\",\n      \"status\": \"\",\n      \"tone\": \"ok\",\n      \"ref\": 25,\n      \"kind\": \"pr\",\n      \"issue\": 15,\n      \"pr\": 25,\n      \"title\": \"Clear a stale lock\",\n      \"url\": \"https://github.com/acme/widgets/pull/25\",\n      \"stream\": \"All work\",\n      \"decisions\": 0\n    },\n    {\n      \"stage\": \"done\",\n      \"status\": \"\",\n      \"tone\": \"ok\",\n      \"ref\": 24,\n      \"kind\": \"pr\",\n      \"issue\": null,\n      \"pr\": 24,\n      \"title\": \"Correct a typo on trunk\",\n      \"url\": \"https://github.com/acme/widgets/pull/24\",\n      \"stream\": \"All work\",\n      \"decisions\": 0\n    }\n  ],\n  \"blockers\": [\n    {\n      \"text\": \"#22 CI failing: build\",\n      \"tone\": \"bad\",\n      \"source\": \"generated\"\n    },\n    {\n      \"text\": \"#13 unknown queue status \\\"in-review\\\"\",\n      \"tone\": \"bad\",\n      \"source\": \"generated\"\n    }\n  ]\n}\n"
+  },
+  {
+    "step": 2,
+    "kind": "run",
+    "name": "campaign-status",
+    "args": [
+      "--html",
+      "--out",
+      ".blackhole/.tmp/status.html"
+    ],
+    "exit": 0,
+    "stdout": "<repo>/.blackhole/.tmp/status.html\n"
   }
 ]

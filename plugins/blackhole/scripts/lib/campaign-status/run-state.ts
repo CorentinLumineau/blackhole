@@ -217,7 +217,7 @@ function docLifecycleValue(p: RunPanel): string {
   return parts.join(' · ');
 }
 
-/** The panel as key/value rows: the text dashboard, `--html` and the `run` dataset all print these. */
+/** The panel as key/value rows: the text dashboard and `--html` both print these. */
 export function runRows(p: RunPanel): Array<{ key: string; value: string }> {
   const parked =
     p.parked === null ? `parked decisions unreadable: ${p.parked_error}` : p.parked ? `${p.parked} waiting — ${DECIDE_HINT}` : 'none waiting';

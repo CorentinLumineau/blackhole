@@ -4,7 +4,6 @@ import { CLAUDE_RULES_LIST, RULES_LIST } from './facts.ts';
 import { root, srcDir, templatesDir, ROLE_PROMPTS_DIR, STANDALONE_SKILLS_DIR, listStandaloneSkillNames } from './paths.ts';
 import { compileFolder, processFile } from './content.ts';
 import { BUNDLED_TEMPLATE_SUBDIRS } from './links.ts';
-import { assembleStatusDashboard, STATUS_DASHBOARD_SRC_SUBDIR } from './status-dashboard.ts';
 import { allowedToolEntries, isUnrestrictedBash } from './allowed-tools.ts';
 import type { Target } from './facts.ts';
 import { walkFilesAbs } from '../fs.ts';
@@ -31,28 +30,15 @@ export const copySchemasDir = (destRoot: string, repoRoot: string = root) => {
   if (fs.existsSync(src)) fs.cpSync(src, path.join(destRoot, 'schemas'), { recursive: true });
 };
 
-/** Copies templates/companion-files/ and assembles templates/status-dashboard/index.html (repo root,
- * not src/) into destRoot's own templates/ subtree so all isolated plugin bundles (Antigravity,
- * Claude and Cursor) ship the single self-contained dashboard artifact without authoring source parts.
+/** Copies bundled templates (`templates/companion-files/`, repo root, not src/) into destRoot's own
+ * templates/ subtree for isolated plugin bundles (Antigravity, Claude and Cursor).
  * The schemas travel with them: every bundle root that carries templates also carries `schemas/`. */
 export const copyTemplatesDir = (destRoot: string, repoRoot: string = root) => {
   const sourceTemplatesDir = repoRoot === root ? templatesDir : path.join(repoRoot, 'templates');
   for (const name of BUNDLED_TEMPLATE_SUBDIRS) {
     const src = path.join(sourceTemplatesDir, name);
     if (!fs.existsSync(src)) continue;
-    const dest = path.join(destRoot, 'templates', name);
-    if (name === 'status-dashboard') {
-      const partsDir = path.join(src, STATUS_DASHBOARD_SRC_SUBDIR);
-      fs.mkdirSync(dest, { recursive: true });
-      if (fs.existsSync(partsDir)) {
-        fs.writeFileSync(path.join(dest, 'index.html'), assembleStatusDashboard(partsDir), 'utf-8');
-      } else {
-        const indexFile = path.join(src, 'index.html');
-        if (fs.existsSync(indexFile)) fs.copyFileSync(indexFile, path.join(dest, 'index.html'));
-      }
-    } else {
-      fs.cpSync(src, dest, { recursive: true });
-    }
+    fs.cpSync(src, path.join(destRoot, 'templates', name), { recursive: true });
   }
   copySchemasDir(destRoot, repoRoot);
 };

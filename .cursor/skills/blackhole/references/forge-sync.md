@@ -66,7 +66,7 @@ writes `queue.json` through the state write guard (`blackhole-state.md` § Write
   #N`, as `reconcileMerged`), `closed` when the forge closed it; a forge-open issue stays open.
 
 It never removes an entry. On a fresh checkout holding only `config.json` it also writes an empty
-`findings-ledger.json`, so `bun run "${BLACKHOLE_PLUGIN_ROOT:-.cursor}"/scripts/campaign-status.ts` can publish the page right after. A failed forge read
+`findings-ledger.json`, so `bun run "${BLACKHOLE_PLUGIN_ROOT:-.cursor}"/scripts/campaign-status.ts --html` can write the local static status page right after. A failed forge read
 writes nothing (exit 1); `--dry-run` prints the queue.
 The orchestrator stays the single writer: run it in the orchestrator's turn or when none runs; the
 queue is re-read just before the write and the sync re-applied to that copy. Write-back (§ 6.5),

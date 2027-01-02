@@ -26,7 +26,7 @@ import { CHECKOUT_ROOT, SCENARIOS_DIR, listScenarios } from './scenarios.ts';
 
 export type { ForgeEventStep, GitCommitStep };
 
-type RunStep = { run: string; args?: string[]; expect_exit?: number };
+type RunStep = { run: string; args?: string[]; expect_exit?: number; stdout_pick?: string[] };
 
 /** A run step's args may carry `REPO_PLACEHOLDER`, for scripts that refuse a relative path. */
 export type Step = RunStep | ForgeEventStep | GitCommitStep;
@@ -152,6 +152,14 @@ type StepExecutionContext = {
   lenient: boolean;
 };
 
+const pickPath = (root: unknown, dotted: string): unknown =>
+  dotted.split('.').reduce<unknown>((cur, seg) => (cur !== null && typeof cur === 'object' ? (cur as Record<string, unknown>)[seg] : undefined), root);
+
+const pickJsonStdout = (raw: string, paths: string[]): string => {
+  const parsed = JSON.parse(raw) as unknown;
+  return `${JSON.stringify(Object.fromEntries(paths.map((p) => [p, pickPath(parsed, p)])), null, 2)}\n`;
+};
+
 const executeRunStep = (scenario: Scenario, step: RunStep, index: number, exec: StepExecutionContext): TraceEntry => {
   const args = step.args ?? [];
   const expectedExit = step.expect_exit ?? 0;
@@ -174,7 +182,8 @@ const executeRunStep = (scenario: Scenario, step: RunStep, index: number, exec: 
     if (exit !== expectedExit) throw failure(scenario, index, exit, ran.stderr, exec.logPath);
     assertNoUnscripted(scenario, index, exec.logPath);
   }
-  return { step: index, kind: 'run', name: step.run, args, exit, stdout: ran.stdout, ...(exit === 0 ? {} : { stderr: ran.stderr }) };
+  const stdout = exit === 0 && step.stdout_pick ? pickJsonStdout(ran.stdout, step.stdout_pick) : ran.stdout;
+  return { step: index, kind: 'run', name: step.run, args, exit, stdout, ...(exit === 0 ? {} : { stderr: ran.stderr }) };
 };
 
 const executeStep = (scenario: Scenario, step: Step, index: number, exec: StepExecutionContext): TraceEntry => {

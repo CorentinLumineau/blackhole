@@ -12,7 +12,6 @@ import { collectStatusReport, readDocCarry, readDocLifecycle } from './lib/campa
 import { renderConfigSummary } from './lib/campaign-status/config-summary.ts';
 import { fetchForgeCounts } from './lib/campaign-status/forge.ts';
 import type { Route } from './lib/campaign-status/types.ts';
-import { readTemplateVersion } from './lib/campaign-status/launch-cli.ts';
 import { BUNDLED_DOC_CONTRACT } from './lib/doc-contract.ts';
 import { formatDashboard, formatScopeLabel, renderViewSection } from './lib/campaign-status/dashboard.ts';
 import { fakeForge, prRow } from './lib/campaign-status/forge-fake.ts';
@@ -877,7 +876,7 @@ describe('parseStatusArgs', () => {
   test('--stale-check and --record-refresh select their modes and exclude every other output mode', () => {
     expect(parseStatusArgs(['--stale-check']).mode).toBe('stale-check');
     expect(parseStatusArgs(['--record-refresh', 'w.json']).mode).toBe('record-refresh');
-    for (const other of [['--json'], ['--html'], ['--data', 'x'], ['--db-batch', 'x'], ['--record-refresh', 'f']]) {
+    for (const other of [['--json'], ['--html'], ['--record-refresh', 'f']]) {
       expect(() => parseStatusArgs(['--stale-check', ...other])).toThrow(/only one of/);
     }
     expect(() => parseStatusArgs(['--record-refresh'])).toThrow(/requires a file/);
@@ -889,7 +888,7 @@ describe('parseStatusArgs', () => {
       for (const name of ['queue.json', 'findings-ledger.json', 'owner-decisions.json']) fs.writeFileSync(path.join(dir, name), '{}');
       const run = (...args: string[]) =>
         childProcess.spawnSync('bun', ['run', path.join(root, 'scripts/campaign-status.ts'), ...args, '--campaign-dir', dir], { encoding: 'utf-8', env: hermeticEnv() });
-      const command = `bun run "${path.resolve(import.meta.dir, 'campaign-status.ts')}" --db-batch .blackhole/.tmp/status-batch --versions .blackhole/.tmp/status-versions`;
+      const command = `bun run "${path.resolve(import.meta.dir, 'campaign-status.ts')}" --html`;
       const missing = run('--record-refresh', path.join(dir, 'absent.json'));
       expect(missing.status).toBe(2);
       expect(fs.existsSync(path.join(dir, 'status-refresh.json'))).toBe(false);
@@ -1233,9 +1232,8 @@ describe('status --summary (the launch summary)', () => {
     expect(() => parseStatusArgs(['--summary', ...args.slice(-1)])).toThrow('Unknown argument');
   });
 
-  test('--summary combined with --html or --data throws', () => {
+  test('--summary combined with --html throws', () => {
     expect(() => parseStatusArgs(['--summary', '--html'])).toThrow(/--summary/);
-    expect(() => parseStatusArgs(['--summary', '--data', 'd'])).toThrow(/--summary/);
   });
 
   test('--usage or --now without --summary throws', () => {
@@ -1626,44 +1624,15 @@ describe('status --summary (the launch summary)', () => {
     }
   });
 
-  test('--data reads a recorded worker-context.json into the overview, and omits worker columns without one', () => {
-    const overviewOf = (dir: string) => {
-      const out = path.join(dir, 'data-out');
-      const proc = Bun.spawnSync({ cmd: ['bun', 'run', 'scripts/campaign-status.ts', '--no-gh', '--campaign-dir', dir, '--data', out], cwd: root, env: hermeticEnv() });
+  test('--json includes recorded worker-context.json and returns null without one', () => {
+    const jsonOf = (dir: string) => {
+      const proc = Bun.spawnSync({ cmd: ['bun', 'run', 'scripts/campaign-status.ts', '--no-gh', '--campaign-dir', dir, '--json'], cwd: root, env: hermeticEnv() });
       expect(proc.exitCode).toBe(0);
-      return JSON.parse(fs.readFileSync(path.join(out, 'overview.json'), 'utf-8'))[0] as Record<string, unknown>;
+      return JSON.parse(proc.stdout.toString()) as { worker_context: Record<string, unknown> | null };
     };
-    const none = overviewOf(tempCampaign({}));
-    expect(Object.keys(none).filter((k) => k.startsWith('worker_'))).toEqual([]);
+    expect(jsonOf(tempCampaign({})).worker_context).toBeNull();
     const record = { recorded_at: '2026-11-11T11:30:00.000Z', workers: 9, unattributed: 1, median_first_turn_tokens: 110_228, roles: {}, merged_prs: 2, spawns_per_merged_pr: 3.5, respawns: { total: 4, warm: 1, cold: 3 } };
-    expect(overviewOf(tempCampaign({}, { 'worker-context.json': record }))).toMatchObject({ worker_median_first_turn_tokens: 110_228, worker_respawns_cold: 3 });
-  });
-
-  test('--db-batch prints writes.json whose file_path entries all exist, with an if_version only for a doc in --versions', () => {
-    const dir = tempCampaign({});
-    const out = path.join(dir, 'batch-out');
-    const versions = path.join(dir, 'versions');
-    fs.mkdirSync(path.join(versions, 'data/team/status-rows'), { recursive: true });
-    fs.writeFileSync(path.join(versions, 'data/team/status-rows/overview.json'), JSON.stringify({ version: 3, data: {} }));
-    const proc = Bun.spawnSync({ cmd: ['bun', 'run', 'scripts/campaign-status.ts', '--no-gh', '--campaign-dir', dir, '--db-batch', out, '--versions', versions], cwd: root, env: hermeticEnv() });
-    expect(proc.exitCode).toBe(0);
-    expect(proc.stdout.toString().trim()).toBe(path.join(out, 'writes.json'));
-    const writes = JSON.parse(fs.readFileSync(path.join(out, 'writes.json'), 'utf8')) as { collection: string; doc_id: string; file_path: string; if_version?: number }[];
-    expect(writes.length).toBeLessThanOrEqual(50);
-    for (const w of writes) expect(fs.existsSync(w.file_path)).toBe(true);
-    expect(writes.find((w) => w.doc_id === 'overview' && w.collection === 'data/team/status-rows')?.if_version).toBe(3);
-    expect(writes.filter((w) => w.if_version !== undefined)).toHaveLength(1);
-  });
-
-  test('--db-batch exits 1 with a status: line on stderr when the versions listing is malformed', () => {
-    const dir = tempCampaign({});
-    const versions = path.join(dir, 'versions');
-    fs.mkdirSync(path.join(versions, 'data/team/status-rows'), { recursive: true });
-    fs.writeFileSync(path.join(versions, 'data/team/status-rows/overview.json'), '{ not json');
-    const proc = Bun.spawnSync({ cmd: ['bun', 'run', 'scripts/campaign-status.ts', '--no-gh', '--campaign-dir', dir, '--db-batch', path.join(dir, 'batch-out'), '--versions', versions], cwd: root, env: hermeticEnv(), stdout: 'pipe', stderr: 'pipe' });
-    expect(proc.exitCode).toBe(1);
-    expect(proc.stderr.toString()).toMatch(/^status: /m);
-    expect(proc.stdout.toString()).toBe('');
+    expect(jsonOf(tempCampaign({}, { 'worker-context.json': record })).worker_context).toMatchObject({ median_first_turn_tokens: 110_228, respawns: { total: 4, warm: 1, cold: 3 } });
   });
 
   test('a valid --usage changes the Budget row', () => {
@@ -1701,12 +1670,9 @@ describe('status --summary (the launch summary)', () => {
     expect(budget.value).toContain('unavailable');
   });
 
-  test('a page built on an older template offers refresh template', () => {
-    const dir = tempCampaign({}, {
-      'run-context.json': runContext('claude', 'ask-user-question'),
-      'status-artifact.json': { url: 'https://claude.ai/code/artifact/abc', kind: 'data', template_version: 1 },
-    });
-    expect(row(summaryJson(dir), 'status_page').value).toContain('refresh template to v');
+  test('status_page row reports static HTML enabled or disabled from config', () => {
+    expect(row(summaryJson(tempCampaign({})), 'status_page').value).toContain('static HTML');
+    expect(row(summaryJson(tempCampaign({ status_page: { enabled: false } })), 'status_page').value).toBe('off (status_page.enabled is false)');
   });
 
   test('corrupt run-context.json keeps --summary --json valid JSON and surfaces a warning', () => {
@@ -1719,23 +1685,6 @@ describe('status --summary (the launch summary)', () => {
     expect(proc.stderr.toString()).toContain('run-context.json');
   });
 
-  test('corrupt status-artifact.json renders unreadable in --summary --json instead of never published', () => {
-    const dir = tempCampaign({}, { 'run-context.json': runContext('claude', 'ask-user-question') });
-    fs.writeFileSync(path.join(dir, 'status-artifact.json'), '{not valid json');
-    const out = summaryJson(dir);
-    const statusPage = row(out, 'status_page');
-    expect(statusPage.value).toContain('unreadable');
-    expect(statusPage.value).not.toBe('never published');
-  });
-
-  test('valid JSON status-artifact.json without a string url renders never published in --summary --json', () => {
-    const dir = tempCampaign({}, {
-      'run-context.json': runContext('claude', 'ask-user-question'),
-      'status-artifact.json': { url: 123 },
-    });
-    expect(row(summaryJson(dir), 'status_page').value).toBe('never published');
-  });
-
   test('collectStatusReport counts the issues the merged pull requests of the last days close', async () => {
     const merged = (n: number, body: string) => prRow(n, { state: 'MERGED', mergedAt: '2026-11-12T08:00:00Z', body });
     const forge = fakeForge({ issues: [], prs: { open: [], all: [merged(1, 'Closes #7, closes #8'), merged(2, 'Part of #7'), merged(3, 'Closes #9')] } });
@@ -1744,17 +1693,15 @@ describe('status --summary (the launch summary)', () => {
     expect(renderViewSection(report, 'all').join('\n')).toContain('**Issues per merged pull request (7 days):** 1.00 (target 2): 3 issues in 3 merged pull requests');
   });
 
-  test('collectStatusReport surfaces corrupt_state alerts for corrupt run-context.json and status-artifact.json', async () => {
+  test('collectStatusReport surfaces corrupt_state alerts for corrupt run-context.json', async () => {
     const dir = tempCampaign({});
     fs.writeFileSync(path.join(dir, 'run-context.json'), '{bad');
-    fs.writeFileSync(path.join(dir, 'status-artifact.json'), '{bad');
     const errSpy = spyOn(console, 'error').mockImplementation(() => {});
     try {
       const { report } = await collectStatusReport(dir, true, '2026-11-12T12:00:00.000Z');
       const corruptAlerts = report.alerts.filter((a) => a.kind === 'corrupt_state');
-      expect(corruptAlerts.length).toBe(2);
+      expect(corruptAlerts.length).toBe(1);
       expect(corruptAlerts.some((a) => a.message.includes('run-context.json'))).toBe(true);
-      expect(corruptAlerts.some((a) => a.message.includes('status-artifact.json'))).toBe(true);
       expect(errSpy).toHaveBeenCalled();
     } finally {
       errSpy.mockRestore();
@@ -2445,18 +2392,6 @@ describe('unreadable status inputs', () => {
       else process.env.BLACKHOLE_SLOTS_DIR = saved;
       fs.rmSync(dir, { recursive: true, force: true });
     }
-  });
-
-  test('readTemplateVersion reads the meta tag, and null when there is none or no template', () => {
-    withTempDir('status-template-', (dir) => {
-      expect(readTemplateVersion(dir)).toBeNull();
-      const folder = path.join(dir, 'templates', 'status-dashboard');
-      fs.mkdirSync(folder, { recursive: true });
-      fs.writeFileSync(path.join(folder, 'index.html'), '<html></html>');
-      expect(readTemplateVersion(dir)).toBeNull();
-      fs.writeFileSync(path.join(folder, 'index.html'), '<meta name="bh-template-version" content="12">');
-      expect(readTemplateVersion(dir)).toBe(12);
-    });
   });
 
   test('readDocCarry and readDocLifecycle report a read that throws as an error', () => {

@@ -30,7 +30,6 @@ import type { BudgetPanel, ForgeCounts, LaunchRowKey, PrSignal } from './types.t
 
 const FIXTURES = path.resolve(import.meta.dir, '../../../fixtures/campaign-status');
 const NOW_ISO = '2026-11-13T09:30:00.000Z';
-const URL = 'https://claude.ai/code/artifact/abc';
 
 const OVERRIDE_TEXT = `parallel_max raised by explicit owner instruction. ${'Conditions at the raise: plenty of free memory and a quiet host. '.repeat(10)}`;
 const MERGE_NOTE = 'Owner note: auto-merge at LGTM with CI green, high-risk paths held.';
@@ -86,7 +85,7 @@ const rowsOf = (config: Record<string, unknown>) =>
     report: buildStatusReport({ ...state, config, forge: online.forge, prSignals: online.pr_signals, paceLine: null, hostNotes: [], generatedAt: NOW_ISO, pluginVersion: '9.9.9' }),
     config,
     budget: probed(),
-    statusPage: { enabled: true, publishExpected: true, artifact: { url: URL, kind: 'data', template_version: 4, last_probe: { at: NOW_ISO, ok: true, url: URL } }, templateVersion: 4, nowIso: NOW_ISO },
+    statusPage: { enabled: true },
     release: DISCOVERY,
   });
 const shown = (rows: ReturnType<typeof rowsOf>, key: LaunchRowKey): string => {

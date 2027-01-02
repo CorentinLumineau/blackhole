@@ -91,7 +91,7 @@ describe('single-source classifier (V-DRY)', () => {
   });
 
   test('the classifier and its rules are defined in blocked-classes.ts only', () => {
-    for (const f of ['report.ts', 'dashboard.ts', 'html.ts', 'data.ts']) {
+    for (const f of ['report.ts', 'dashboard.ts', 'html.ts']) {
       const src = readFileSync(new URL(`./${f}`, import.meta.url), 'utf8');
       expect(src).not.toMatch(/function classifyBlocked\(|tracking issue|OWN_LANES/);
     }

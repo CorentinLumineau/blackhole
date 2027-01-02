@@ -129,7 +129,7 @@ Edit `src/` only:
   - Add `| Sleep mode | Display only: sleep mode on or off; while on the whole gate is print-only |` to the Adjust rows table (rows then match the eight `LAUNCH_ROW_KEYS`; the `Order` and `Peers` rows keep their wording).
   - Bootstrap order step 1: after "Resolve the run context", say a `warn:` line about an older plugin version is part of the run-context output and must be restated verbatim, never dropped.
   - § The summary: say the summary carries the same version warning as a `> ` line under the heading, in every mode including print-only, and that it does not become a question.
-  - Keep every marker in `LAUNCH_GATE_REQUIRED_MARKERS` (`status --summary`, `Accept / Adjust`, `status-probe.ts record`, `last_probe`, `Print-only mode`, `never waits`).
+  - Keep every marker in `LAUNCH_GATE_REQUIRED_MARKERS` (`campaign-status.ts --summary`, `Accept / Adjust`, `Print-only mode`, `never waits`, `catchup`, `Pacing`).
 - `src/references/run-context.md`: add the plugin-version `warn:` line and the `plugin` record key next to the existing usage-probe and sleep notes (one sentence each, no restated rationale).
 - `src/references/coordinator-dashboard.md` § Launch summary: add the warning line and the `--json` `warnings` key to the flag list.
 - Then `bun run build`.

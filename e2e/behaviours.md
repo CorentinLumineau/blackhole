@@ -68,11 +68,11 @@ golden. An empty golden proves nothing, and:
 | review.missing-criterion-detach | when a review finds a member's criterion unmet, `record-group --split` takes that member out of the group and back to planning, and the lead keeps the PR (a criterion with no verdict re-dispatches the reviewer instead) |
 | stacking.child-replay-after-parent-merge | once its parent squash-merges, `stack-repair repair` retargets a stacked child to main and pushes the replay merge |
 | epic.milestone-stacked-prs | an epic becomes milestone PRs stacked in order |
-| status.page-github-forge-read | the status page datasets read a GitHub forge: a PR's review label, check runs and merged PRs become board cards |
+| status.page-github-forge-read | the status report reads a GitHub forge: a PR's review label, check runs and merged PRs become board cards |
 | status.page-gitea-ci-signals | on a Gitea forge a PR's combined commit status reads as failing, running or green on the board |
 | status.untracked-and-unclassified | an open PR no queue entry names, and an entry with an undocumented status, are listed instead of dropped |
 | status.held-pr-waiting-on-you | a PR held with `needs-chef` is a move for the owner and the campaign reports `waiting_on_you` |
-| status.stale-state | the status page reports `state_kind` stale when no state write is recent, even while an item waits on you |
+| status.stale-state | the status report sets `state.kind` stale when no state write is recent, even while an item waits on you |
 | worker-return.per-role-validation | every worker role return is validated and malformed decision records are rejected |
 | forge-sync.large-repo | forge-sync ingests a repo whose forge API payload exceeds 1 MiB without buffer truncation |
 | ci.red-ci-trunk-red | red CI job logs are fingerprinted and shared unowned failures across PRs classify as trunk-red |

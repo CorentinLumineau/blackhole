@@ -5,7 +5,7 @@ export interface ScopeLike {
 
 /**
  * The one formatter of the campaign issue filter, shared by the text dashboard, `--summary`, the
- * HTML page and the `--data` Scope panel so no surface words the same scope differently.
+ * HTML page and the Scope panel so no surface words the same scope differently.
  * `markdown` is the text-dashboard shape (bold milestone, backticked labels).
  */
 export function formatScopeLabel(scope?: ScopeLike | null, style: 'plain' | 'markdown' = 'plain'): string {

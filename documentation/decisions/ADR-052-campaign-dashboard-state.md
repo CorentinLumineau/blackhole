@@ -1,10 +1,10 @@
 ---
 type: adr
-summary: "The campaign dashboard is generated on every refresh from campaign state with no hand-kept file: the scope lives in config.json campaign_scope, the owner's decisions in owner-decisions.json (both written only by scripts/campaign-record.ts), the headline and the blockers in the checkpoint's ## Headline and ## Blocking the run sections with a generated fallback, workstreams in status_page.streams, and everything else (stage board, moves, links, config rows) is derived from the one StatusReport; the Data page reads nine datasets and a contract test ties it to the generator"
+summary: "The campaign dashboard is generated on every refresh from campaign state with no hand-kept file: the scope lives in config.json campaign_scope, the owner's decisions in owner-decisions.json (both written only by scripts/campaign-record.ts), the headline and the blockers in the checkpoint's ## Headline and ## Blocking the run sections with a generated fallback, workstreams in status_page.streams, and everything else (stage board, moves, links, config rows) is derived from the one StatusReport rendered by --html, --json, and the text dashboard (hosted ArtifactData publication retired 2026-12-29)"
 status: accepted
 review_trigger: "on a new fact the status page must show, or on a change to who answers owner gates"
 created: 2026-11-13
-last_updated: 2026-11-13
+last_updated: 2026-12-29
 related:
   - documentation/decisions/ADR-048-github-rest-forge-channel.md
   - documentation/decisions/ADR-049-branch-state-store.md
@@ -61,3 +61,37 @@ most 15 open PRs over GitHub REST; offline it says "not checked" instead of gues
   dataset documents are created, the old ones deleted with the page rewrite, and hand edits to
   the stored page are carried over (`status-page.md` § Refresh procedure).
 - A refresh online costs three REST reads per open PR, capped at 15 PRs.
+
+## Post-acceptance amendments
+
+### 2026-12-29 — Retire hosted `ArtifactData` publication (#4048 Q2, #4064)
+
+Per #4048 (Q2, `documentation/audits/analysis-over-engineering.md` finding #10), decided by the
+agents from R-006 and ADR-052, and issue #4064, the hosted status-page publication layer is
+retired:
+
+- **Removed**: `--db-batch` and `--data` CLI modes, `scripts/lib/campaign-status/data.ts`,
+  `scripts/status-probe.ts`, `templates/status-dashboard/` (`index.html` and `src/`),
+  `scripts/lib/build/status-dashboard.ts`, `.blackhole/status-artifact.json` probe/tracking
+  plumbing, and the hosted publication procedure in `src/references/status-page.md`.
+- **Kept unchanged**: the single-source `StatusReport` state homes in § Decision
+  (`config.json` → `campaign_scope.entries`, `owner-decisions.json`, checkpoint `## Headline` /
+  `## Blocking the run`, `status_page.streams`, `status_page.links`, `status_page.enabled`),
+  all writers in `scripts/campaign-record.ts`, and the static `--html`
+  (`scripts/lib/campaign-status/html.ts`), `--json`, and text dashboard renderers.
+- **R-006 alignment on `--html`**: `scripts/lib/campaign-status/html.ts` (with
+  `html-styles.ts` and `html-details.ts`) was brought into full compliance with ruling **R-006**
+  (`campaign-dashboard-at-a-glance`): one progress bar in the header, "Your move" beside "Blocking
+  the run", a five-column stage board at desktop widths, pale panels with a small radius and plain
+  bordered cards, and status colours on numbers and status words only (no coloured left border,
+  status pills, uppercase letter-spaced labels, dashed outlines, gradients, shadows, emoji, or
+  second accent block).
+- **Accepted tradeoffs of retiring hosted publication**:
+  - *Live in-browser staleness*: the static page cannot flip to `STALE` in the browser after it is
+    written; mitigated by printing the UTC render timestamp and `STALE_AFTER_HOURS` threshold
+    directly in the header beside last activity so a stale file cannot look live.
+  - *Cross-machine access*: `.blackhole/.tmp/status.html` is a local file rather than a hosted URL
+    openable from another machine.
+  - *Interactive workstream filter*: the static board shows all streams together (Workstreams table
+    still summarizes per stream).
+  - *Cursor canvas / hosted artifact embedding*: retired along with the hosted publication path.

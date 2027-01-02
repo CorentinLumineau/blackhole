@@ -8,7 +8,7 @@
 | Merge | leave-open · you merge | Every PR is driven to LGTM and left open for you to review and merge. |
 | Pacing | usage_budget enabled · 5h 85/90% · weekly 92/95% · windows all · max 3 workers · pace gate max age 600 s · reading source rate-limit-cache, 0 s old | Spawns stop at 5h 85%, the campaign at weekly 95%; a reading older than 600 s is not trusted. |
 | Budget | GO · 5h 40% (resets Fri 13 Nov 13:30 UTC) · weekly 50% (resets Mon 16 Nov 09:30 UTC) · 1 worker allowed · stops 5h 85/90%, weekly 92/95% · forecast 0.52%/h, weekly stop not before the reset | 1 worker starts now; spawning stops at 5h 85%, the campaign at weekly 95%. |
-| Status page | https://claude.ai/code/artifact/abc · reachable (probed 5 min ago) · template v4 | The stored page opens from this account and is refreshed at every checkpoint. |
+| Status page | on (static HTML · .blackhole/.tmp/status.html) | Regenerated at launch and every checkpoint write (campaign-status.ts --html). |
 | Kaizen and staging | kaizen off · staging carry on | No improvement hunts run; staged docs carry into each PR. |
 | Autonomy | mode full · confidence threshold 80 · design autonomy on · 3 never-bypass triggers | Split sign-offs, plan waivers and BLOCK remedies are decided without asking you; a design or concept approval still asks you. |
 | Resource policy | gate defers below 2500 MB · pace max age 600 s | The resource gate defers a batch below 2500 MB free memory; the test-lock wrapper is mandatory. |
