@@ -529,7 +529,7 @@ function markReplacedSessions(campaignDir: string, session: string, pid: number,
     const file = path.join(clone.registry, `${replaced}.json`);
     // One record that cannot be rewritten (released meanwhile, read-only) does not stop the others.
     bestEffort(() => {
-      writeJsonAtomic(file, { ...(JSON.parse(fs.readFileSync(file, 'utf-8')) as object), replaced_by: session });
+      writeJsonAtomic(file, { ...(readJsonFile(file, file) as object), replaced_by: session });
       return true;
     });
   }
