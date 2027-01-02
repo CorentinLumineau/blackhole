@@ -28,6 +28,19 @@ describe('readiness readers (REST)', () => {
     expect(endpoints).toEqual(['repos/o/r/commits/abc/check-runs?per_page=100&page=1']);
   });
 
+  test('listCheckRunsSnapshot reads a head that carries more than 1000 check runs to its last row', () => {
+    const total = 1175;
+    mockApi((endpoint) => {
+      const first = (Number(/&page=(\d+)/.exec(endpoint)![1]) - 1) * 100;
+      const length = Math.max(0, Math.min(100, total - first));
+      return { total_count: total, check_runs: Array.from({ length }, (_, i) => ({ name: `c${first + i}`, status: 'completed', conclusion: 'success' })) };
+    });
+    const snap = listCheckRunsSnapshot('o/r', 'abc');
+    expect(snap.check_runs_total_count).toBe(total);
+    expect(snap.check_runs.at(-1)?.name).toBe('c1174');
+    expect(endpoints).toHaveLength(12);
+  });
+
   test('listWorkflowRunsForSha keeps name, status, conclusion and the producer fields of the head runs', () => {
     mockApi(() => ({ workflow_runs: [{ name: 'pr-fast-gate', status: 'completed', conclusion: 'failure', id: 9 }] }));
     expect(listWorkflowRunsForSha('o/r', 'abc')).toEqual([{ name: 'pr-fast-gate', status: 'completed', conclusion: 'failure', id: 9 }]);

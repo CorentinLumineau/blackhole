@@ -268,8 +268,8 @@ const updateBranchResult = (result: GhSpawnResult): PrUpdateBranchResult => {
 export const updatePrBranch = (repo: string, number: number, expectedHeadSha: string): PrUpdateBranchResult =>
   updateBranchResult(runGhApi('PUT', updateBranchPath(repo, number), { expected_head_sha: expectedHeadSha }));
 
-/** At most 1000 rows (10 pages of 100) are read per list; a read still short of its total at the cap is refused, never returned partial. */
-const CHECK_PAGES_MAX = 10;
+/** At most 5000 rows (50 pages of 100) are read per list, as a busy default-branch tip carries well over 1000 check runs; a read still short of its total at the cap is refused, never returned partial. */
+const CHECK_PAGES_MAX = 50;
 
 type CommitPagesSpec = {
   label: string;
