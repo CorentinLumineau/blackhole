@@ -80,7 +80,7 @@ track: standard
     `executed: <command> → <result>` or `reasoned: <why>`. A plan-time `executed:` row is a
     baseline run of the affected consumers on the plan base (their tests, a typecheck, a
     build), through `with-test-lock`; the post-change proof `V-INT-05` requires is the
-    implementer's (`gates/13-verification-evidence-gate.md` § Blast-radius closure). Below 3 affected
+    implementer's (`implementer.md` § Verification Evidence Gate, Blast-radius closure). Below 3 affected
     consumers, omit the section entirely — no `## Dependency Blast-Radius` heading, no
     placeholder — same conditional-omission discipline as Threat Model and Performance Budget
     above.
