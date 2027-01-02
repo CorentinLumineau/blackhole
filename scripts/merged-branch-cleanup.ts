@@ -14,7 +14,7 @@ import {
 import type { QueueJson } from './lib/campaign-status/types.ts';
 import type { ForgeAdapter } from './lib/forge-adapter/types.ts';
 import { readJsonFile } from './lib/fs.ts';
-import { claimsOf, peerClaims } from './lib/peer-campaigns.ts';
+import { claimsOf, peerClaims, peersUndetermined } from './lib/peer-campaigns.ts';
 import { sweepStaleWorktrees } from './lib/worktree-removal.ts';
 import { detectForCampaign, realDeps } from './peer-campaigns.ts';
 import { mainWorktreeTop, resolveWorktreeRoot } from './worktree-path.ts';
@@ -68,7 +68,7 @@ export async function runMergedBranchCleanup(
   const targetBranch = typeof extra.target_branch === 'string' && extra.target_branch ? extra.target_branch : 'main';
   const detected = detectForCampaign(campaignDir);
   const peers = peerClaims(detected?.peers ?? []);
-  const peersUnreadable = (detected?.unreadable ?? 0) > 0;
+  const peersUnreadable = peersUndetermined(detected);
 
   const worktreeBranches = (): string[] =>
     branch

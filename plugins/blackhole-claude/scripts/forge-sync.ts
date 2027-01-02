@@ -38,7 +38,7 @@ import { worktreeActivity } from './lib/worktree-activity.ts';
 import { prRowFetcher, readPrLanding, type PrLanding } from './lib/forge-adapter/pr-landing.ts';
 import { addPendingDecision, noteShownIdsLocked, readPendingDecisions, withDecisionsLock, writePendingDecisions, type PendingFile } from './lib/campaign-status/pending-decisions.ts';
 import { ISSUE_LIMIT } from './lib/pareto-score.ts';
-import { peerClaims, type DetectResult } from './lib/peer-campaigns.ts';
+import { peerClaims, peersUndetermined, type DetectResult } from './lib/peer-campaigns.ts';
 import { detectForCampaign, ownerGoneForCampaign, sameCampaignDir, sessionIdentity } from './peer-campaigns.ts';
 import { refreshDailySignals } from './lib/daily-signals.ts';
 import { reconcileLedgerFromQueue, type LedgerFinding, type QueueReconcileSummary } from './triage-deferred-findings.ts';
@@ -448,7 +448,7 @@ export async function runForgeSync(
   const otherPeers = (detected?.peers ?? []).filter((p) => !sameCampaignDir(p, campaignDir));
   const peers = {
     peerClaims: peerClaims(otherPeers),
-    peersUnreadable: (detected?.unreadable ?? 0) > 0,
+    peersUnreadable: peersUndetermined(detected),
     selfSession: sessionIdentity(campaignDir).session ?? undefined,
     livePeerSessions: otherPeers.map((p) => p.session),
   };

@@ -632,6 +632,14 @@ describe('Peers row with peer detection', () => {
     expect(askedPeers(row)?.options.map((o) => o.label)).toEqual(['Stop', 'Take over after drain']);
   });
 
+  test('sessions that could not be checked read unknown with no unreadable file, and the gate asks', () => {
+    const row = rowFor({ verdict: 'unknown', reach: 'clone', unreadable: 0, unreadable_files: [], peers: [], unverified_sessions: ['s-one', 's-two'] });
+    expect(row.value).toBe('unknown (2 unchecked sessions: s-one, s-two)');
+    expect(row.consequence).toContain('process list');
+    expect(row.consequence.length).toBeLessThanOrEqual(MAX_CONSEQUENCE_CHARS);
+    expect(askedPeers(row)?.options.map((o) => o.label)).toEqual(['Stop', 'Take over after drain']);
+  });
+
   test('unreadable records beside a live peer are named after it', () => {
     const row = rowFor({ verdict: 'peers', reach: 'clone', unreadable: 1, unreadable_files: ['x.json'], peers: [peer()] });
     expect(row.value).toBe('1 live peer in this clone: other (turn 12, heartbeat 5m ago); 1 unreadable: x.json');

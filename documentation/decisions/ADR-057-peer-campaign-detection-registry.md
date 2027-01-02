@@ -4,7 +4,7 @@ summary: "A live peer campaign on the same clone is detected at bootstrap throug
 status: accepted
 review_trigger: "on a change to bootstrap peer detection, the campaign registry format, or the ready-set hold notes"
 created: 2026-11-18
-last_updated: 2026-12-29
+last_updated: 2027-01-02
 related:
   - documentation/decisions/ADR-054-catchup-mode-quota-pacing.md
   - documentation/reference/product-principles.md
@@ -279,3 +279,12 @@ Disclosures:
   - **Residuals**: losing the registry dir drops every claim until the next capture; a unit no
     per-issue script touches stays unclaimed, so attribution is exact only where a capture point
     ran.
+- 2027-01-02 (issue #4154): a process scan that fails, times out or is truncated is **unknown**,
+  a value of its own. Before, it read as an empty listing, that is "no such process": `detect`
+  could print `solo` and `heartbeat` could delete a live peer's record.
+  - One helper (`runPs`) runs every `ps` call, with a 64 MiB output limit (`PS_MAX_BUFFER`).
+  - Unknown never makes a record gone, superseded or deleted. A lapsed same-host record that could
+    not be checked gives the verdict `unknown` and is named in `unverified_sessions`. It also keeps
+    its units.
+  - Cost: where `ps` never works, such a record stays until somebody removes it. Windows has no
+    `ps` and keeps pure lease behaviour.

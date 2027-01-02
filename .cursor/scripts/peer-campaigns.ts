@@ -20,7 +20,9 @@ import {
   livePeers,
   liveProcessesFromPs,
   liveResumedSessionsFromPs,
+  pidUnverifiedSessions,
   pidVerifiedSessions,
+  SCAN_UNKNOWN,
   sessionClaims,
   withForgeLeg,
   type ForgePeer,
@@ -37,6 +39,7 @@ import {
   type PeerRecord,
   type PeerRole,
   type RegistryEntry,
+  type ScanUnknown,
   type SelfIdentity,
 } from './lib/peer-campaigns.ts';
 
@@ -88,62 +91,82 @@ export type RegistryDeps = {
   /** True while a process with this id exists on this host. */
   pidAlive: (pid: number) => boolean;
   /** True while a live process on this host is running this session id (e.g. a resumed session whose record still holds its old pid). */
-  sessionAlive?: (session: string) => boolean;
-  /** Live process metadata (start time, command line, zombie flag) for a same-host pid, or null when dead/unreadable. */
-  processInfo?: (pid: number) => LiveProcessInfo | null;
+  sessionAlive?: (session: string) => boolean | ScanUnknown;
+  /** Live process metadata (start time, command line, zombie flag) for a same-host pid; null when there is no such process. */
+  processInfo?: (pid: number) => LiveProcessInfo | null | ScanUnknown;
+  /** The `ps` call behind the default `sessionAlive` and `processInfo` (`runPs`). */
+  ps?: (args: string[]) => string | ScanUnknown;
 };
 
-function scanLiveResumedSessions(): Set<string> {
-  if (process.platform === 'win32') return new Set();
-  const r = spawnSync('ps', ['-ww', '-eo', 'pid=,stat=,args='], { encoding: 'utf-8', timeout: 2000 });
-  if (r.status !== 0 || !r.stdout) return new Set();
-  return liveResumedSessionsFromPs(r.stdout, process.pid);
-}
+/** The most `ps` output read; a busy host's full listing exceeds the default spawn buffer. */
+export const PS_MAX_BUFFER = 64 * 1024 * 1024;
 
-function defaultSessionAlive(session: string): boolean {
-  return scanLiveResumedSessions().has(session);
-}
-
-function scanLiveProcesses(): Map<number, LiveProcessInfo> {
-  if (process.platform === 'win32') return new Map();
+/**
+ * One `ps` call: its output, or `SCAN_UNKNOWN` when it failed, timed out or was truncated. `''` is
+ * the answer of `ps -p` for a pid that is gone (exit 1 with no output at all).
+ */
+export function runPs(args: string[], command = 'ps'): string | ScanUnknown {
   // Pin TZ=UTC and LC_ALL=C (as in keep-awake.ts identifyWith) so `lstart` parses identically across local timezones.
-  const r = spawnSync('ps', ['-ww', '-eo', 'pid=,stat=,lstart=,args='], {
+  const r = spawnSync(command, args, {
     encoding: 'utf-8',
     timeout: 2000,
+    maxBuffer: PS_MAX_BUFFER,
     env: { ...process.env, TZ: 'UTC', LC_ALL: 'C' },
   });
-  if (r.status !== 0 || !r.stdout) return new Map();
-  return liveProcessesFromPs(r.stdout);
+  if (r.error || r.status === null) return SCAN_UNKNOWN;
+  if (r.status === 0) return r.stdout;
+  return r.status === 1 && !r.stdout && !r.stderr ? '' : SCAN_UNKNOWN;
 }
 
-function defaultProcessInfo(pid: number): LiveProcessInfo | null {
+type Ps = NonNullable<RegistryDeps['ps']>;
+
+/** A full listing always holds `ps` itself, so an empty one is a failed scan. Windows has no `ps`: nothing is found there. */
+function scanLiveResumedSessions(ps: Ps = runPs): Set<string> | ScanUnknown {
+  if (process.platform === 'win32') return new Set();
+  const out = ps(['-ww', '-eo', 'pid=,stat=,args=']);
+  return out === SCAN_UNKNOWN || !out ? SCAN_UNKNOWN : liveResumedSessionsFromPs(out, process.pid);
+}
+
+function defaultSessionAlive(session: string): boolean | ScanUnknown {
+  const live = scanLiveResumedSessions();
+  return live === SCAN_UNKNOWN ? SCAN_UNKNOWN : live.has(session);
+}
+
+function scanLiveProcesses(ps: Ps = runPs): Map<number, LiveProcessInfo> | ScanUnknown {
+  if (process.platform === 'win32') return new Map();
+  const out = ps(['-ww', '-eo', 'pid=,stat=,lstart=,args=']);
+  return out === SCAN_UNKNOWN || !out ? SCAN_UNKNOWN : liveProcessesFromPs(out);
+}
+
+function defaultProcessInfo(pid: number, ps: Ps = runPs): LiveProcessInfo | null | ScanUnknown {
   if (process.platform === 'win32') return null;
-  const r = spawnSync('ps', ['-ww', '-p', String(pid), '-o', 'pid=,stat=,lstart=,args='], {
-    encoding: 'utf-8',
-    timeout: 2000,
-    env: { ...process.env, TZ: 'UTC', LC_ALL: 'C' },
-  });
-  if (r.status !== 0 || !r.stdout) return null;
-  return liveProcessesFromPs(r.stdout).get(pid) ?? null;
+  const out = ps(['-ww', '-p', String(pid), '-o', 'pid=,stat=,lstart=,args=']);
+  return out === SCAN_UNKNOWN ? SCAN_UNKNOWN : (liveProcessesFromPs(out).get(pid) ?? null);
+}
+
+/** The process `pid` through `deps`, without listing the whole host. */
+function processAt(pid: number, deps: RegistryDeps): LiveProcessInfo | null | ScanUnknown {
+  if (deps.processInfo === defaultProcessInfo) return defaultProcessInfo(pid, deps.ps);
+  return deps.processInfo?.(pid) ?? null;
 }
 
 /** Memoizes the default process scan per registry pass; never spawns `ps` unless an expired record with a live pid is actually checked. */
-function processInfoFor(deps: RegistryDeps): (pid: number) => LiveProcessInfo | null {
+function processInfoFor(deps: RegistryDeps): NonNullable<RegistryDeps['processInfo']> {
   const fn = deps.processInfo;
   if (!fn) return () => null;
   if (fn !== defaultProcessInfo) return fn;
-  let cached: Map<number, LiveProcessInfo> | null = null;
+  let cached: Map<number, LiveProcessInfo> | ScanUnknown | null = null;
   return (pid) => {
-    cached ??= scanLiveProcesses();
-    return cached.get(pid) ?? null;
+    cached ??= scanLiveProcesses(deps.ps);
+    return cached === SCAN_UNKNOWN ? SCAN_UNKNOWN : (cached.get(pid) ?? null);
   };
 }
 
 /** Extracts optional `host_pid_started_at` and `host_pid_cmd` fields for a live same-host pid. */
 function hostPidIdentityFields(pid: number | null, deps: RegistryDeps): Pick<PeerRecord, 'host_pid_started_at' | 'host_pid_cmd'> {
   if (pid === null) return {};
-  const info = deps.processInfo?.(pid) ?? null;
-  if (!info || info.zombie) return {};
+  const info = processAt(pid, deps);
+  if (info === null || info === SCAN_UNKNOWN || info.zombie) return {};
   const cmd = commandOfArgs(info.args);
   return {
     ...(info.startedAtMs !== null ? { host_pid_started_at: new Date(info.startedAtMs).toISOString() } : {}),
@@ -152,14 +175,14 @@ function hostPidIdentityFields(pid: number | null, deps: RegistryDeps): Pick<Pee
 }
 
 /** Memoizes the default process scan per registry pass; never spawns `ps` unless a dead pid is actually checked. */
-function sessionAliveFor(deps: RegistryDeps): (session: string) => boolean {
+function sessionAliveFor(deps: RegistryDeps): NonNullable<RegistryDeps['sessionAlive']> {
   const fn = deps.sessionAlive;
   if (!fn) return () => false;
   if (fn !== defaultSessionAlive) return fn;
-  let cached: Set<string> | null = null;
+  let cached: Set<string> | ScanUnknown | null = null;
   return (session) => {
-    cached ??= scanLiveResumedSessions();
-    return cached.has(session);
+    cached ??= scanLiveResumedSessions(deps.ps);
+    return cached === SCAN_UNKNOWN ? SCAN_UNKNOWN : cached.has(session);
   };
 }
 
@@ -188,6 +211,7 @@ export const realDeps: RegistryDeps = {
   },
   sessionAlive: defaultSessionAlive,
   processInfo: defaultProcessInfo,
+  ps: runPs,
 };
 
 type Clone = { worktree: string; registry: string };
@@ -268,7 +292,7 @@ function predecessors(
   hostScoped: boolean,
   records: PeerRecord[],
   deps: RegistryDeps,
-  sessionAlive: (session: string) => boolean,
+  sessionAlive: NonNullable<RegistryDeps['sessionAlive']>,
 ): string[] {
   const own = records.find((r) => r.session === session);
   return supersededSessions(
@@ -355,6 +379,7 @@ function selfIdentity(campaignDir: string, clone: Clone, entries: RegistryEntry[
     superseded: predecessors(campaignDir, clone, session, id.hostScoped, records, deps, sessionAlive),
     gone: goneSessions(records, host, session, deps.pidAlive, sessionAlive),
     pid_verified: pidVerifiedSessions(records, host, session, nowMs, deps.pidAlive, processInfo, sessionAlive),
+    pid_unverified: pidUnverifiedSessions(records, host, session, nowMs, deps.pidAlive, processInfo, sessionAlive),
   };
 }
 
@@ -564,7 +589,10 @@ function heartbeat(campaignDir: string, clone: Clone, turn: number, hostSession:
           inherited,
           captured,
           // A token-mode session keeps a unit an older peer also claims, as `claimsOf` does.
-          liveRecords: id.hostScoped ? livePeers(records, self, nowMs) : [],
+          // An unchecked lapsed record keeps its units too: it may still be running them.
+          liveRecords: id.hostScoped
+            ? livePeers(records, { ...self, pid_verified: [...(self.pid_verified ?? []), ...pidUnverifiedSessions(records, host, session, nowMs, deps.pidAlive, processInfo, sessionAlive)] }, nowMs)
+            : [],
           self: { session, started_at: startedAt },
         })
       : claimsOf(queue);

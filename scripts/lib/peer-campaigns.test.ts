@@ -12,7 +12,9 @@ import {
   liveResumedSessionsFromPs,
   ownerGoneAt,
   parseRecord,
+  pidUnverifiedSessions,
   pidVerifiedSessions,
+  peersUndetermined,
   supersededSessions,
   goneSessions,
   withForgeLeg,
@@ -676,5 +678,51 @@ describe('ownerGoneAt', () => {
     expect(ownerGoneAt([r], 'box', () => false, () => false)(at)).toBe(true);
     const otherDead = ran({ session: 'actually-dead', host_pid: 12 });
     expect(ownerGoneAt([r, otherDead], 'box', () => false, (s) => s === 'resumed-owner')(at)).toBe(false);
+  });
+});
+
+describe('a process scan that is unknown', () => {
+  const there = (over: Partial<PeerRecord> = {}) => record({ host: self.host, host_pid: 300, ...over });
+  const dead = () => false;
+  const alive = () => true;
+  const unknown = () => 'unknown' as const;
+  const lapsed = there({ heartbeat_at: minutesAgo(90) });
+
+  test('never makes a record gone, superseded or its owner gone', () => {
+    const me = { session: self.session, worktree: lapsed.worktree, host: self.host, hostScoped: true, pid: 100, lastSession: null, startedAtMs: null };
+    expect(goneSessions([lapsed], self.host, self.session, dead, unknown)).toEqual([]);
+    expect(supersededSessions([lapsed], me, dead, unknown)).toEqual([]);
+    expect(ownerGoneAt([lapsed], self.host, dead, unknown)(Date.parse(lapsed.heartbeat_at))).toBe(false);
+  });
+
+  test('a lapsed record is unverified, not verified, when its process or its session could not be checked', () => {
+    const run = (pidAlive: () => boolean, info: () => null | 'unknown', session: () => boolean | 'unknown') => ({
+      verified: pidVerifiedSessions([lapsed], self.host, self.session, NOW, pidAlive, info, session),
+      unverified: pidUnverifiedSessions([lapsed], self.host, self.session, NOW, pidAlive, info, session),
+    });
+    const named = { verified: [], unverified: [lapsed.session] };
+    expect(run(alive, unknown, () => false)).toEqual(named);
+    expect(run(dead, () => null, unknown)).toEqual(named);
+    expect(run(dead, unknown, () => false)).toEqual({ verified: [], unverified: [] });
+    expect(run(alive, unknown, () => true)).toEqual({ verified: [lapsed.session], unverified: [] });
+  });
+
+  test('a record within its lease or without a process id is never unverified', () => {
+    for (const r of [there(), there({ heartbeat_at: minutesAgo(90), host_pid: null })]) {
+      expect(pidUnverifiedSessions([r], self.host, self.session, NOW, alive, unknown, unknown)).toEqual([]);
+    }
+  });
+
+  test('detectPeers reads unknown, names the sessions, and a live peer wins', () => {
+    const only = detectPeers([entry(lapsed)], { ...self, pid_unverified: [lapsed.session] }, NOW);
+    expect(only).toMatchObject({ verdict: 'unknown', unreadable: 0, unverified_sessions: [lapsed.session] });
+    expect(peersUndetermined(only)).toBe(true);
+    const fresh = there({ session: 'b0000000-0000-4000-8000-000000000002' });
+    const both = detectPeers([entry(lapsed), entry(fresh)], { ...self, pid_unverified: [lapsed.session] }, NOW);
+    expect(both).toMatchObject({ verdict: 'peers', unverified_sessions: [lapsed.session] });
+    const clean = detectPeers([], self, NOW);
+    expect(clean.unverified_sessions).toBeUndefined();
+    expect(peersUndetermined(clean)).toBe(false);
+    expect(peersUndetermined(null)).toBe(false);
   });
 });

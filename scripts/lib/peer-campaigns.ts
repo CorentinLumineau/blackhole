@@ -17,6 +17,13 @@ export const PEER_LEASE_MINUTES = 40;
 /** `PEER_LEASE_MINUTES` in milliseconds; also how far into the future a heartbeat may be dated (clock skew) and still be trusted. */
 export const PEER_LEASE_MS = PEER_LEASE_MINUTES * 60_000;
 
+/**
+ * A process scan that failed, timed out or was truncated. It proves nothing either way: a record it
+ * could not check is never treated as gone, superseded or verified.
+ */
+export const SCAN_UNKNOWN = 'unknown';
+export type ScanUnknown = typeof SCAN_UNKNOWN;
+
 /** The `usage_budget.coordination.role` values a record may carry. */
 export const PEER_ROLES = ['solo', 'manager', 'peer'] as const;
 export type PeerRole = (typeof PEER_ROLES)[number];
@@ -62,6 +69,8 @@ export type SelfIdentity = {
   gone?: string[];
   /** Same-host records past their lease whose recorded host process is alive and verified to be the recorded session (`pidVerifiedSessions`). Absent reads as none. */
   pid_verified?: string[];
+  /** Same-host records past their lease that the process scan could not check (`pidUnverifiedSessions`). Absent reads as none. */
+  pid_unverified?: string[];
 };
 
 /** How a detected peer's liveness was established: within its heartbeat lease, or past its lease with its same-host process verified. */
@@ -81,8 +90,9 @@ export type DetectedPeer = Pick<
 };
 
 /**
- * `unknown`: no readable live peer, but `unreadable` fresh entries might be one; the gate treats it
- * like a live peer. `unreadable_files` names them (sorted) so the owner can remove them.
+ * `unknown`: no readable live peer, but `unreadable` fresh entries or `unverified_sessions` might be
+ * one; the gate treats it like a live peer. `unreadable_files` names the entries (sorted) so the
+ * owner can remove them.
  */
 export type DetectResult = {
   verdict: 'solo' | 'peers' | 'unknown';
@@ -91,6 +101,8 @@ export type DetectResult = {
   unreadable: number;
   unreadable_files: string[];
   peers: DetectedPeer[];
+  /** Lapsed same-host sessions the process scan could not check (sorted); present only when there are some. */
+  unverified_sessions?: string[];
   /** Present only after the forge leg ran (`detect --issue`): the issues another lane holds on the forge. */
   forge_peers?: ForgePeer[];
   /** Present after the forge leg: every issue it probed, and the subset whose forge read failed. */
@@ -110,6 +122,10 @@ export function withForgeLeg(result: DetectResult, leg: { checked: number[]; pee
   const verdict = result.verdict !== 'solo' ? result.verdict : leg.peers.length ? 'peers' : leg.failed.length ? 'unknown' : 'solo';
   return { ...result, verdict, reach: 'clone+forge', forge_peers: leg.peers, forge_checked: leg.checked, forge_failed: leg.failed };
 }
+
+/** True when some record may be a live peer that `peers` does not list: an unreadable entry or an unchecked session. */
+export const peersUndetermined = (d: Pick<DetectResult, 'unreadable' | 'unverified_sessions'> | null | undefined): boolean =>
+  (d?.unreadable ?? 0) > 0 || (d?.unverified_sessions?.length ?? 0) > 0;
 
 /** Stands for the registry dir itself in `unreadable_files` when it cannot be listed. */
 export const REGISTRY_DIR_UNREADABLE = '(registry dir)';
@@ -205,6 +221,9 @@ export type SuccessorView = {
   startedAtMs: number | null;
 };
 
+/** Whether a live process on this host is running this session id. */
+type SessionProbe = (session: string) => boolean | ScanUnknown;
+
 /**
  * Whether `r`'s recorded host process is proven gone on `host`: its pid no longer exists and no
  * live process on this host is running `r.session` (a resumed session keeps its session id under a
@@ -215,8 +234,8 @@ const isRecordHostGone = (
   r: Pick<PeerRecord, 'host' | 'host_pid'> & { session?: string },
   host: string,
   pidAlive: (pid: number) => boolean,
-  sessionAlive: (session: string) => boolean,
-): boolean => r.host === host && r.host_pid !== null && !pidAlive(r.host_pid) && !(r.session !== undefined && sessionAlive(r.session));
+  sessionAlive: SessionProbe,
+): boolean => r.host === host && r.host_pid !== null && !pidAlive(r.host_pid) && (r.session === undefined || sessionAlive(r.session) === false);
 
 const PS_LINE = /^\s*(\d+)\s+(\S+)\s+(.*)$/;
 const PS_LSTART_LINE = /^\s*(\d+)\s+(\S+)\s+([A-Z][a-z]{2}\s+[A-Z][a-z]{2}\s+\d{1,2}\s+\d{2}:\d{2}:\d{2}\s+\d{4})\s+(.*)$/;
@@ -376,13 +395,13 @@ export function supersededSessions(
   records: PeerRecord[],
   me: SuccessorView,
   pidAlive: (pid: number) => boolean,
-  sessionAlive: (session: string) => boolean = () => false,
+  sessionAlive: SessionProbe = () => false,
 ): string[] {
   return records
     .filter((r) => r.session !== me.session && r.worktree === me.worktree && r.host === me.host)
     .filter((r) =>
       r.host_pid !== null
-        ? r.host_pid === me.pid || (!pidAlive(r.host_pid) && !sessionAlive(r.session))
+        ? r.host_pid === me.pid || (!pidAlive(r.host_pid) && sessionAlive(r.session) === false)
         : !me.hostScoped || (r.session === me.lastSession && (me.startedAtMs === null || Date.parse(r.heartbeat_at) <= me.startedAtMs)),
     )
     .map((r) => r.session);
@@ -399,10 +418,43 @@ export function goneSessions(
   host: string,
   selfSession: string,
   pidAlive: (pid: number) => boolean,
-  sessionAlive: (session: string) => boolean = () => false,
+  sessionAlive: SessionProbe = () => false,
 ): string[] {
   return records.filter((r) => r.session !== selfSession && isRecordHostGone(r, host, pidAlive, sessionAlive)).map((r) => r.session);
 }
+
+type LapsedProbes = {
+  nowMs: number;
+  pidAlive: (pid: number) => boolean;
+  processInfo: (pid: number) => LiveProcessInfo | null | ScanUnknown;
+  sessionAlive: SessionProbe;
+  leaseMs: number;
+};
+
+/**
+ * Same-host records of other sessions past their lease, sorted by what their processes show: true
+ * when the recorded host process or another process running the session is found, `SCAN_UNKNOWN`
+ * when neither is found and a scan that could have found it did not run. Others are left out.
+ */
+function lapsedChecks(records: PeerRecord[], host: string, selfSession: string, p: LapsedProbes): Map<string, true | ScanUnknown> {
+  const out = new Map<string, true | ScanUnknown>();
+  for (const r of records) {
+    if (r.session === selfSession || r.host !== host || r.host_pid === null) continue;
+    if (tooFuture(r, p.nowMs) || p.nowMs - Date.parse(r.heartbeat_at) <= p.leaseMs) continue;
+    const info = p.pidAlive(r.host_pid) ? p.processInfo(r.host_pid) : null;
+    if (info !== SCAN_UNKNOWN && isHostProcessVerified(r, info)) {
+      out.set(r.session, true);
+      continue;
+    }
+    const running = p.sessionAlive(r.session);
+    if (running === true) out.set(r.session, true);
+    else if (info === SCAN_UNKNOWN || running === SCAN_UNKNOWN) out.set(r.session, SCAN_UNKNOWN);
+  }
+  return out;
+}
+
+const sessionsWith = (checks: Map<string, true | ScanUnknown>, wanted: true | ScanUnknown): string[] =>
+  [...checks].filter(([, found]) => found === wanted).map(([session]) => session);
 
 /**
  * Same-host records past their lease whose recorded host process is still alive and verified to be
@@ -416,21 +468,25 @@ export function pidVerifiedSessions(
   selfSession: string,
   nowMs: number,
   pidAlive: (pid: number) => boolean,
-  processInfo: (pid: number) => LiveProcessInfo | null,
-  sessionAlive: (session: string) => boolean = () => false,
+  processInfo: LapsedProbes['processInfo'],
+  sessionAlive: SessionProbe = () => false,
   leaseMs = PEER_LEASE_MS,
 ): string[] {
-  return records
-    .filter(
-      (r) =>
-        r.session !== selfSession &&
-        r.host === host &&
-        r.host_pid !== null &&
-        !tooFuture(r, nowMs) &&
-        nowMs - Date.parse(r.heartbeat_at) > leaseMs &&
-        ((pidAlive(r.host_pid) && isHostProcessVerified(r, processInfo(r.host_pid))) || sessionAlive(r.session)),
-    )
-    .map((r) => r.session);
+  return sessionsWith(lapsedChecks(records, host, selfSession, { nowMs, pidAlive, processInfo, sessionAlive, leaseMs }), true);
+}
+
+/** The records `pidVerifiedSessions` could neither verify nor rule out because a process scan is `SCAN_UNKNOWN`. */
+export function pidUnverifiedSessions(
+  records: PeerRecord[],
+  host: string,
+  selfSession: string,
+  nowMs: number,
+  pidAlive: (pid: number) => boolean,
+  processInfo: LapsedProbes['processInfo'],
+  sessionAlive: SessionProbe = () => false,
+  leaseMs = PEER_LEASE_MS,
+): string[] {
+  return sessionsWith(lapsedChecks(records, host, selfSession, { nowMs, pidAlive, processInfo, sessionAlive, leaseMs }), SCAN_UNKNOWN);
 }
 
 /** A heartbeat dated more than one lease ahead is not trusted (capped at now + lease). */
@@ -457,7 +513,7 @@ export function ownerGoneAt(
   records: (Pick<PeerRecord, 'started_at' | 'heartbeat_at' | 'host' | 'host_pid'> & { session?: string })[],
   host: string,
   pidAlive: (pid: number) => boolean,
-  sessionAlive: (session: string) => boolean = () => false,
+  sessionAlive: SessionProbe = () => false,
 ): (at: number) => boolean {
   return (at) => {
     const running = records.filter((r) => Date.parse(r.started_at) <= at && at - Date.parse(r.heartbeat_at) <= PEER_LEASE_MS);
@@ -592,7 +648,18 @@ export function detectPeers(entries: RegistryEntry[], self: SelfIdentity, nowMs:
       coordinated: names_me || joined || sibling,
     };
   });
-  return { verdict: peers.length ? 'peers' : unreadable ? 'unknown' : 'solo', reach: 'clone', unreadable, unreadable_files, peers };
+  const unverified = read.records
+    .filter((r) => !isSelf(r, self) && !self.gone?.includes(r.session) && self.pid_unverified?.includes(r.session))
+    .map((r) => r.session)
+    .sort();
+  return {
+    verdict: peers.length ? 'peers' : unreadable || unverified.length ? 'unknown' : 'solo',
+    reach: 'clone',
+    unreadable,
+    unreadable_files,
+    peers,
+    ...(unverified.length ? { unverified_sessions: unverified } : {}),
+  };
 }
 
 /**

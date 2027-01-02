@@ -37,7 +37,7 @@ import { executeStaleAgentPrHygiene, readOwnerApprovedLabels, supersededPrBody }
 import { ISSUE_LIMIT } from './lib/pareto-score.ts';
 import { prHolds } from './lib/pr-drain.ts';
 import { isSupersededAndQuiet, liveEntriesOf, supersededBy, type PrView } from './lib/pr-state.ts';
-import { peerClaims, type DetectResult } from './lib/peer-campaigns.ts';
+import { peerClaims, peersUndetermined, type DetectResult } from './lib/peer-campaigns.ts';
 import { detectForCampaign } from './peer-campaigns.ts';
 import { resolveCampaignDir, UsageError } from './lib/claim-cli.ts';
 
@@ -100,7 +100,7 @@ function loadContext(
     lane: opts.lane ?? laneConfig.lane,
     leaseHours: laneConfig.leaseHours,
     peers: peerClaims(detected?.peers ?? []),
-    peersUnreadable: (detected?.unreadable ?? 0) > 0,
+    peersUnreadable: peersUndetermined(detected),
     trusted: readTrustedAuthors(config),
   };
 }

@@ -192,6 +192,13 @@ its turn kept when it has one), so a session that skipped `heartbeat` is still v
 released and stays live for the 40-minute lease, or longer on the same host while its recorded
 host process is verified alive (`liveness: "pid-verified"`).
 
+The process checks read `ps`. A `ps` call that fails, times out or is cut short is unknown, not an empty result:
+no record is then read as gone or as an earlier session, none is deleted for it, and the units of a lapsed record that
+could not be checked stay with it. `detect` names those lapsed same-host sessions in `unverified_sessions` (the field is
+absent otherwise) and its verdict is `unknown`, never `solo`; a live peer still gives `peers`. Where `ps` never works
+(a container without it), remove the record of a session that has ended by hand: `<session>.json` in the registry.
+Windows has no `ps`: its records live on the lease alone.
+
 `detect` prints `{verdict, reach: "clone", unreadable, unreadable_files, peers[]}`. It is read-only and only reaches
 this clone: a campaign in another clone or on another machine is not seen. `detect --issue <N>` adds a forge leg
 for that one issue: it runs the claim guard's probe (`scripts/claim.ts` `probeIssue`, no write), and an open PR

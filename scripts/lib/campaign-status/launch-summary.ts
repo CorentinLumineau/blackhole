@@ -127,8 +127,9 @@ const peerJoin = (hostSession: string): GateOption => ({
   label: 'Join as peer',
   description: `Write usage_budget.coordination role peer, manager_session ${hostSession}, and share its usage budget.`,
 });
-/** How many unreadable registry files the Peers row names before it only counts. */
+/** How many unreadable registry files or unchecked sessions the Peers row names before it only counts. */
 const MAX_NAMED_UNREADABLE = 3;
+const firstNames = (names: string[]): string => `${names.slice(0, MAX_NAMED_UNREADABLE).join(', ')}${names.length > MAX_NAMED_UNREADABLE ? ', …' : ''}`;
 const peerName = (p: DetectedPeer): string => p.worktree.split('/').filter(Boolean).pop() ?? p.worktree;
 
 /** The configured coordination role, before peer detection. */
@@ -152,21 +153,26 @@ function peersRow(config: Record<string, unknown>, detected: DetectResult | unde
   if (!detected) return row;
   const open = detected.peers.filter((p) => !p.coordinated);
   const { unreadable } = detected;
-  if (open.length || unreadable) {
+  const unverified = detected.unverified_sessions ?? [];
+  if (open.length || unreadable || unverified.length) {
     // Only an uncoordinated peer can be joined: a coordinated one already shares this budget, and
     // its `manager_session` may be this session's own id. A session that peers already name as
     // their manager never joins another: their slot requests would go unanswered.
     const join = detected.peers.some((p) => p.names_me) ? null : joinTarget(open);
     const list = open.map((p) => `${peerName(p)} (turn ${p.turn}, heartbeat ${p.heartbeat_age_minutes}m ago)`).join(', ');
-    const names = detected.unreadable_files;
-    const unread = `${unreadable} unreadable: ${names.slice(0, MAX_NAMED_UNREADABLE).join(', ')}${names.length > MAX_NAMED_UNREADABLE ? ', …' : ''}`;
-    const value = !open.length ? `unknown (${unread})` : `${plural(open.length, 'live peer')} in this clone: ${list}${unreadable ? `; ${unread}` : ''}`;
+    const unread = [
+      ...(unreadable ? [`${unreadable} unreadable: ${firstNames(detected.unreadable_files)}`] : []),
+      ...(unverified.length ? [`${plural(unverified.length, 'unchecked session')}: ${firstNames(unverified)}`] : []),
+    ].join('; ');
+    const value = !open.length ? `unknown (${unread})` : `${plural(open.length, 'live peer')} in this clone: ${list}${unread ? `; ${unread}` : ''}`;
     return {
       ...row,
       value,
       consequence: open.length
         ? 'Another campaign runs in this clone: stop, join it, or take over after it drains; this session never starts as solo.'
-        : 'Unreadable peer records may be a live campaign: stop, or take over once they clear; never starts as solo.',
+        : unverified.length
+          ? 'The process list could not be read, so a campaign may be live: stop, or take over once it reads; never solo.'
+          : 'Unreadable peer records may be a live campaign: stop, or take over once they clear; never starts as solo.',
       adjustable: true,
       options: join ? [PEER_STOP, peerJoin(join), PEER_TAKE_OVER] : [PEER_STOP, PEER_TAKE_OVER],
     };
