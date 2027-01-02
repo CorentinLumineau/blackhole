@@ -226,6 +226,196 @@ describe('forgeGates (gates 4 to 9)', () => {
     expect(foldedChildNoTip).toMatchObject({ answer: 'wait', gate: 'children' });
   });
 
+  test('gate 6 (children): catches open stacked_on_pr children when effectiveParent misses open members', async () => {
+    // Closed lower-numbered sibling shadows open member for effectiveParent -> must still catch child #10.
+    const shadowedByClosed = await evalForge({
+      queue: () => ({
+        issues: {
+          '7': { status: 'closed', pr: 20 },
+          '8': { status: 'in-flight', pr: 20 },
+          '10': { status: 'in-flight', pr: 22, stacked_on: null, stacked_on_pr: 20, parent_tip_sha: null },
+        },
+      }),
+      fetchPrRow: () => null,
+    });
+    expect(shadowedByClosed).toMatchObject({ answer: 'wait', gate: 'children' });
+    expect(shadowedByClosed.gates.find((g) => g.gate === 'children')).toMatchObject({
+      answer: 'wait',
+      code: 'child-tip-missing',
+    });
+
+    // Folded-only parent (pr: null, folded_into: 20) -> effectiveParent returns null, must still catch child #10.
+    const foldedOnlyParent = await evalForge({
+      queue: () => ({
+        issues: {
+          '7': { status: 'in-flight', pr: null, folded_into: 20 },
+          '10': { status: 'in-flight', pr: 22, stacked_on: null, stacked_on_pr: 20, parent_tip_sha: 'abc' },
+        },
+      }),
+      mergeSettings: () => null,
+    });
+    expect(foldedOnlyParent).toMatchObject({ answer: 'wait', gate: 'children' });
+    expect(foldedOnlyParent.gates.find((g) => g.gate === 'children')).toMatchObject({
+      answer: 'wait',
+      code: 'merge-settings-unreadable',
+    });
+
+    // Child whose stacked_on points to a closed issue of PR 20 and stacked_on_pr === 20 is still caught.
+    const closedStackedOn = await evalForge({
+      queue: () => ({
+        issues: {
+          '7': { status: 'closed', pr: 20 },
+          '8': { status: 'in-flight', pr: 20 },
+          '10': { status: 'in-flight', pr: 22, stacked_on: 7, stacked_on_pr: 20, parent_tip_sha: null },
+        },
+      }),
+      fetchPrRow: () => null,
+    });
+    expect(closedStackedOn.gates.find((g) => g.gate === 'children')).toMatchObject({
+      answer: 'wait',
+      code: 'child-tip-missing',
+    });
+
+    // Child whose stacked_on points to a DIFFERENT open parent PR is not pulled into PR 20.
+    const differentOpenParent = await evalForge({
+      queue: () => ({
+        issues: {
+          '5': { status: 'in-flight', pr: 99 },
+          '7': { status: 'in-flight', pr: 20 },
+          '10': { status: 'in-flight', pr: 22, stacked_on: 5, stacked_on_pr: 20, parent_tip_sha: null },
+        },
+      }),
+      fetchPrRow: () => null,
+    });
+    expect(differentOpenParent.answer).toBe('merge');
+
+    // Deduplication: a child found by BOTH findStackedChildren and stacked_on_pr === 20 is processed once.
+    let fetchCalls = 0;
+    const dedup = await evalForge({
+      queue: () => ({
+        issues: {
+          '7': { status: 'in-flight', pr: 20 },
+          '10': { status: 'in-flight', pr: 22, stacked_on: 7, stacked_on_pr: 20, parent_tip_sha: null },
+        },
+      }),
+      fetchPrRow: () => {
+        fetchCalls += 1;
+        return { head: { sha: HEAD, ref: 'claude/issue-7' } };
+      },
+    });
+    expect(dedup.answer).toBe('merge');
+    expect(fetchCalls).toBe(1);
+
+    // Closed/merged children with stacked_on_pr === 20 are ignored (PASS).
+    const doneChildren = await evalForge({
+      queue: () => ({
+        issues: {
+          '7': { status: 'in-flight', pr: 20 },
+          '10': { status: 'closed', pr: 22, stacked_on: null, stacked_on_pr: 20, parent_tip_sha: null },
+          '11': { status: 'merged', pr: 23, stacked_on: null, stacked_on_pr: 20, parent_tip_sha: null },
+        },
+      }),
+      fetchPrRow: () => null,
+      mergeSettings: () => null,
+    });
+    expect(doneChildren.answer).toBe('merge');
+  });
+
+  test('gate 6 (children): second pass derives parent tip via default fetcher for shadowed closed-sibling child', async () => {
+    const res = await evalForge({
+      queue: () => ({
+        issues: {
+          '7': { status: 'closed', pr: 20 },
+          '8': { status: 'in-flight', pr: 20 },
+          '10': { status: 'in-flight', pr: 22, stacked_on: null, stacked_on_pr: 20, parent_tip_sha: null },
+        },
+      }),
+    });
+    expect(res.answer).toBe('merge');
+    expect(res.gates.find((g) => g.gate === 'children')).toEqual({ gate: 'children', answer: 'pass' });
+  });
+
+  test('gate 6 (children): second pass ignores cross-repo key with stacked_on_pr matching PR', async () => {
+    const res = await evalForge({
+      queue: () => ({
+        issues: {
+          '7': { status: 'closed', pr: 20 },
+          '8': { status: 'in-flight', pr: 20 },
+          'other/repo#10': { status: 'in-flight', pr: 22, stacked_on: null, stacked_on_pr: 20, parent_tip_sha: 'abc' },
+        },
+      }),
+      mergeSettings: () => null,
+    });
+    expect(res.answer).toBe('merge');
+    expect(res.gates.find((g) => g.gate === 'children')).toEqual({ gate: 'children', answer: 'pass' });
+  });
+
+  test('gate 6 (children): second pass skips folded landed issue even when stacked_on_pr matches PR with no open member', async () => {
+    const res = await evalForge({
+      queue: () => ({
+        issues: {
+          '9': { status: 'in-flight', pr: null, folded_into: 20, stacked_on: null, stacked_on_pr: 20, parent_tip_sha: null },
+        },
+      }),
+      fetchPrRow: () => null,
+      mergeSettings: () => null,
+    });
+    expect(res.answer).toBe('merge');
+    expect(res.gates.find((g) => g.gate === 'children')).toEqual({ gate: 'children', answer: 'pass' });
+  });
+
+  test('gate 6 (children): second pass catches child whose stacked_on names a done issue on another PR', async () => {
+    const res = await evalForge({
+      queue: () => ({
+        issues: {
+          '5': { status: 'merged', pr: 99 },
+          '7': { status: 'in-flight', pr: 20 },
+          '10': { status: 'in-flight', pr: 22, stacked_on: 5, stacked_on_pr: 20, parent_tip_sha: null },
+        },
+      }),
+      fetchPrRow: () => null,
+    });
+    expect(res).toMatchObject({ answer: 'wait', gate: 'children' });
+    expect(res.gates.find((g) => g.gate === 'children')).toMatchObject({
+      answer: 'wait',
+      code: 'child-tip-missing',
+    });
+  });
+
+  test('gate 6 (children): second pass skips child whose stacked_on names an open issue folded into another PR', async () => {
+    const res = await evalForge({
+      queue: () => ({
+        issues: {
+          '5': { status: 'in-flight', pr: null, folded_into: 99 },
+          '7': { status: 'in-flight', pr: 20 },
+          '10': { status: 'in-flight', pr: 22, stacked_on: 5, stacked_on_pr: 20, parent_tip_sha: null },
+        },
+      }),
+      fetchPrRow: () => null,
+      mergeSettings: () => null,
+    });
+    expect(res.answer).toBe('merge');
+    expect(res.gates.find((g) => g.gate === 'children')).toEqual({ gate: 'children', answer: 'pass' });
+  });
+
+  test('gate 6 (children): second pass catches child whose stacked_on names an open issue with neither pr nor folded_into', async () => {
+    const res = await evalForge({
+      queue: () => ({
+        issues: {
+          '5': { status: 'in-flight', pr: null },
+          '7': { status: 'in-flight', pr: 20 },
+          '10': { status: 'in-flight', pr: 22, stacked_on: 5, stacked_on_pr: 20, parent_tip_sha: null },
+        },
+      }),
+      fetchPrRow: () => null,
+    });
+    expect(res).toMatchObject({ answer: 'wait', gate: 'children' });
+    expect(res.gates.find((g) => g.gate === 'children')).toMatchObject({
+      answer: 'wait',
+      code: 'child-tip-missing',
+    });
+  });
+
   test('gate 7 (base): wrong base -> refuse; stackedInto matching base -> pass; non-bottom native stack -> refuse; unknown snapshot -> wait', async () => {
     const wrongBase = await evalForge({ pr: prRow({ baseRefName: 'claude/issue-5' }) });
     expect(wrongBase).toMatchObject({ answer: 'refuse', gate: 'base' });
