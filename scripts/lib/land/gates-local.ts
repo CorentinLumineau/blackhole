@@ -269,9 +269,10 @@ const reviewGate = (input: LocalGateInput): Outcome => {
   const findings = findingsOf(input.ledger());
   const { last_review: review } = prReviewOf(members.map((n) => issues[String(n)]!));
 
+  const landed = landedBy(all);
   if (review?.status === 'rethink') return { answer: 'hold', code: 'rethink', reason: 'the review asks to rethink the change' };
   if (review?.status === 'changes_requested') return { answer: 'delegate', code: 'changes-requested', reason: 'the review requests changes' };
-  const blocking = blockingRows(findings, pr.number, landedBy(all));
+  const blocking = blockingRows(findings, pr.number, landed);
   if (blocking.length) return { answer: 'delegate', code: 'open-block', reason: `open BLOCK findings: ${blocking.map((f) => f.id).join(', ')}` };
 
   if (review?.status !== 'approved') return { answer: 'wait', code: 'no-review', reason: 'no recorded review' };
@@ -281,7 +282,7 @@ const reviewGate = (input: LocalGateInput): Outcome => {
   if (!reviewed) return { answer: 'wait', code: 'stale-review', reason: 'the review names no head' };
   const gap = reviewed === head ? null : input.headGap(reviewed, head);
   if (gap !== null) return { answer: 'wait', code: 'stale-review', reason: `the review is of another head: ${gap}` };
-  const unchecked = findAuthorClosedWithoutRecheck(findings, pr.number, reviewed);
+  const unchecked = findAuthorClosedWithoutRecheck(findings, pr.number, reviewed, landed);
   return unchecked.length ? { answer: 'wait', code: 'recheck-missing', reason: `closed by the author with no independent recheck: ${unchecked.map((f) => f.id).join(', ')}` } : PASS;
 };
 
