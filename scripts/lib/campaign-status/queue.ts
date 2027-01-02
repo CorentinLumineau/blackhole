@@ -67,10 +67,19 @@ export const openIssuesOfPr = (issues: Record<string, QueueIssue>, pr: number): 
 export const otherPrReason = (issue: number, entry: QueueIssue, pr: number): string | null =>
   typeof entry.pr === 'number' && entry.pr !== pr ? `issue #${issue} is linked to PR #${entry.pr}, not #${pr}: run the forge sync first; when the old link stays, record PR #${pr} with \`record-adoption.ts adopt\`` : null;
 
-/** The review state of one pull request, read off its entries: the newest verdict and the highest round count. An unreadable date is the oldest. */
+/**
+ * The review state of one pull request, read off its entries: the newest verdict and the highest round count.
+ * An unreadable date is the oldest; equal-timestamp ties fail closed (`rethink` > `changes_requested` > other non-approved > `approved`).
+ */
 export const prReviewOf = (entries: QueueIssue[]): { last_review?: LastReview; review_iteration: number } => {
   const time = (review: LastReview): number => Date.parse(review.at) || 0;
-  const [newest] = entries.flatMap((e) => e.last_review ?? []).sort((a, b) => time(b) - time(a));
+  const severity = (review: LastReview): number => {
+    if (review.status === 'rethink') return 3;
+    if (review.status === 'changes_requested') return 2;
+    if (review.status === 'approved') return 0;
+    return 1;
+  };
+  const [newest] = entries.flatMap((e) => e.last_review ?? []).sort((a, b) => time(b) - time(a) || severity(b) - severity(a));
   return { ...(newest ? { last_review: newest } : {}), review_iteration: Math.max(0, ...entries.map((e) => Number(e.review_iteration) || 0)) };
 };
 
