@@ -3,17 +3,24 @@ import * as fs from 'fs';
 import * as path from 'path';
 import { execFileSync } from 'child_process';
 import {
+  activeSubfolderIndexes,
   buildDocIndexRows,
+  buildSubfolderIndexRows,
   docIndexRow,
   diffDocIndex,
   diffDocIndexRows,
+  GENERATED_DOC_INDEX_PATHS,
   hasRootIndexTitleBlock,
   isArchivedDocPath,
   isRegenerableRootIndex,
+  PLANS_DOC_INDEX_PATH,
   renderDocIndexTable,
   renderFullIndexFile,
   renderRootIndexFile,
+  renderSubfolderIndexFile,
+  REVIEWS_DOC_INDEX_PATH,
   setIndexStatusCell,
+  SUBFOLDER_DOC_INDEXES,
   rootIndexRowFor,
   ROOT_DOC_INDEX_PATH,
 } from './doc-index-generate.ts';
@@ -596,5 +603,55 @@ describe('non-string frontmatter scalars (#3527)', () => {
   test('a quoted scalar that looks like a non-string still decodes to its string', () => {
     expect(rowFor('summary', '"null"').summary).toBe('null');
     expect(rowFor('review_trigger', '"say \\"hi\\": now"').reviewTrigger).toBe('say "hi": now');
+  });
+});
+
+describe('per-folder generated indexes (#4047)', () => {
+  const fm = (type: string, summary: string) =>
+    doc({ type, summary: JSON.stringify(summary), status: 'current', review_trigger: JSON.stringify('on release') });
+
+  test('exports canonical paths for root, plans, and reviews indexes', () => {
+    expect(PLANS_DOC_INDEX_PATH).toBe('documentation/plans/INDEX.md');
+    expect(REVIEWS_DOC_INDEX_PATH).toBe('documentation/reviews/INDEX.md');
+    expect(GENERATED_DOC_INDEX_PATHS).toEqual([
+      'documentation/INDEX.md',
+      'documentation/plans/INDEX.md',
+      'documentation/reviews/INDEX.md',
+    ]);
+    expect(SUBFOLDER_DOC_INDEXES.map((s) => s.folder)).toEqual(['plans', 'reviews']);
+  });
+
+  test('without subfolder INDEX.md files, buildDocIndexRows keeps plans/ and reviews/ in root (generic consumer repo)', () => {
+    withFixtureDir((dir) => {
+      write(dir, 'audits/a.md', fm('audit', 'Audit A'));
+      write(dir, 'plans/plan-a.md', fm('plan', 'Plan A'));
+      write(dir, 'reviews/review-a.md', fm('review', 'Review A'));
+      expect(activeSubfolderIndexes(dir)).toEqual([]);
+      expect(buildDocIndexRows(dir).map((r) => r.path)).toEqual(['audits/a.md', 'plans/plan-a.md', 'reviews/review-a.md']);
+    });
+  });
+
+  test('when plans/INDEX.md and reviews/INDEX.md exist, root lists pointer rows and subfolder rows use folder-relative paths', () => {
+    withFixtureDir((dir) => {
+      write(dir, 'audits/a.md', fm('audit', 'Audit A'));
+      write(dir, 'plans/plan-z.md', fm('plan', 'Plan Z'));
+      write(dir, 'plans/plan-a.md', fm('plan', 'Plan A'));
+      write(dir, 'plans/_archive/old.md', fm('plan', 'Archived Plan'));
+      write(dir, 'reviews/review-a.md', fm('review', 'Review A'));
+      const [plansSpec, reviewsSpec] = SUBFOLDER_DOC_INDEXES;
+      write(dir, plansSpec!.relPath, renderSubfolderIndexFile(null, dir, plansSpec!));
+      write(dir, reviewsSpec!.relPath, renderSubfolderIndexFile(null, dir, reviewsSpec!));
+
+      expect(activeSubfolderIndexes(dir).map((s) => s.folder)).toEqual(['plans', 'reviews']);
+      expect(buildDocIndexRows(dir).map((r) => r.path)).toEqual(['audits/a.md', 'plans/INDEX.md', 'reviews/INDEX.md']);
+      expect(buildSubfolderIndexRows(dir, 'plans').map((r) => r.path)).toEqual(['plan-a.md', 'plan-z.md']);
+      expect(buildSubfolderIndexRows(dir, 'reviews').map((r) => r.path)).toEqual(['review-a.md']);
+
+      const plansFile = renderSubfolderIndexFile(null, dir, plansSpec!);
+      expect(plansFile.startsWith('# Plans Index\n\n| path | summary | type | status | review_trigger |\n')).toBe(true);
+      expect(plansFile).toContain('| plan-a.md | Plan A | plan | current | on release |');
+      expect(plansFile).not.toContain('old.md');
+      expect(isRegenerableRootIndex(plansFile)).toBe(true);
+    });
   });
 });

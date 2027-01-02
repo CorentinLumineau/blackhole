@@ -41,6 +41,64 @@ const decodeYamlScalar = (raw: string): string => {
 // importers keep one seam.
 export { isArchivedDocPath };
 
+/** Repo-relative path of the root index this module generates. */
+export const ROOT_DOC_INDEX_PATH = 'documentation/INDEX.md';
+
+/** Repo-relative path of the per-folder plans index (ADR-031 amendment, #4047). */
+export const PLANS_DOC_INDEX_PATH = 'documentation/plans/INDEX.md';
+
+/** Repo-relative path of the per-folder reviews index (ADR-031 amendment, #4047). */
+export const REVIEWS_DOC_INDEX_PATH = 'documentation/reviews/INDEX.md';
+
+export type SubfolderDocIndex = {
+  /** Folder name under `documentation/`, e.g. `'plans'`. */
+  readonly folder: string;
+  /** Path relative to `documentation/`, e.g. `'plans/INDEX.md'`. */
+  readonly relPath: string;
+  /** Repo-relative path, e.g. `'documentation/plans/INDEX.md'`. */
+  readonly repoPath: string;
+  /** Default heading when the file is created or lacks a title block. */
+  readonly defaultTitle: string;
+  /** Static summary for the pointer row in the root `documentation/INDEX.md`. */
+  readonly summary: string;
+};
+
+/** Per-folder generated indexes split out of the root index when present on disk (#4047). */
+export const SUBFOLDER_DOC_INDEXES: readonly SubfolderDocIndex[] = [
+  {
+    folder: 'plans',
+    relPath: 'plans/INDEX.md',
+    repoPath: PLANS_DOC_INDEX_PATH,
+    defaultTitle: '# Plans Index',
+    summary: 'Per-folder index of durable implementation plans',
+  },
+  {
+    folder: 'reviews',
+    relPath: 'reviews/INDEX.md',
+    repoPath: REVIEWS_DOC_INDEX_PATH,
+    defaultTitle: '# Reviews Index',
+    summary: 'Per-folder index of promoted PR review artifacts',
+  },
+];
+
+/** Every generated documentation index path owned by this module (root + per-folder splits). */
+export const GENERATED_DOC_INDEX_PATHS: readonly string[] = [
+  ROOT_DOC_INDEX_PATH,
+  ...SUBFOLDER_DOC_INDEXES.map((s) => s.repoPath),
+];
+
+/** Per-folder indexes currently active (committed on disk) under `docsDir`. */
+export const activeSubfolderIndexes = (docsDir: string): SubfolderDocIndex[] =>
+  SUBFOLDER_DOC_INDEXES.filter((spec) => fs.existsSync(path.join(docsDir, spec.relPath)));
+
+/** Owning active per-folder index for a path relative to `documentation/`, or null when root owns it. */
+export const subfolderIndexForRelPath = (docsDir: string, relPath: string): SubfolderDocIndex | null =>
+  activeSubfolderIndexes(docsDir).find((spec) => relPath.startsWith(`${spec.folder}/`)) ?? null;
+
+/** Looks up a per-folder index spec by its repo-relative path (`documentation/<folder>/INDEX.md`). */
+export const subfolderIndexSpecByRepoPath = (repoPath: string): SubfolderDocIndex | undefined =>
+  SUBFOLDER_DOC_INDEXES.find((spec) => spec.repoPath === repoPath);
+
 const isExcludedPath = (relPath: string, rule?: ArchiveRule): boolean =>
   relPath === 'INDEX.md' || relPath.startsWith('decisions/') || isArchivedDocPath(relPath, rule);
 
@@ -51,13 +109,43 @@ const h1Fallback = (body: string): string => {
   return h1.replace(/\|/g, '/').replace(/\s+/g, ' ').trim();
 };
 
-// Walks `docsDir`, excluding decisions/**, archived docs (_archive/** at any depth, legacy milestones/_archived/**), and INDEX.md itself
-// (Touch-Paths scope), and builds one RootIndexRow per remaining doc from its frontmatter.
+// Walks `docsDir`, excluding decisions/**, archived docs (_archive/** at any depth, legacy
+// milestones/_archived/**), INDEX.md itself, and any folder whose own per-folder INDEX.md exists
+// on disk (replaced by one pointer row to `<folder>/INDEX.md`), and builds one RootIndexRow per
+// remaining doc from its frontmatter.
 export const buildDocIndexRows = (docsDir: string, rule?: ArchiveRule): RootIndexRow[] => {
+  const active = activeSubfolderIndexes(docsDir);
+  const activeFolders = new Set(active.map((s) => s.folder));
   const rows: RootIndexRow[] = walkMdFilesAbs(docsDir)
     .map((abs) => path.relative(docsDir, abs).split(path.sep).join('/'))
-    .filter((relPath) => !isExcludedPath(relPath, rule))
+    .filter((relPath) => !isExcludedPath(relPath, rule) && !activeFolders.has(relPath.split('/')[0]!))
     .map((relPath) => docIndexRow(relPath, fs.readFileSync(path.join(docsDir, relPath), 'utf-8')));
+
+  for (const spec of active) {
+    rows.push({
+      path: spec.relPath,
+      summary: spec.summary,
+      type: 'reference',
+      status: 'current',
+      reviewTrigger: 'on file change',
+    });
+  }
+
+  return rows.sort(byPathByteOrder);
+};
+
+/**
+ * Walks `path.join(docsDir, folder)`, excluding `INDEX.md` itself and archived docs, and builds
+ * folder-relative `RootIndexRow`s (same bare-filename convention as `decisions/INDEX.md`), sorted
+ * by `byPathByteOrder`.
+ */
+export const buildSubfolderIndexRows = (docsDir: string, folder: string, rule?: ArchiveRule): RootIndexRow[] => {
+  const folderDir = path.join(docsDir, folder);
+  if (!fs.existsSync(folderDir)) return [];
+  const rows: RootIndexRow[] = walkMdFilesAbs(folderDir)
+    .map((abs) => path.relative(folderDir, abs).split(path.sep).join('/'))
+    .filter((subRel) => subRel !== 'INDEX.md' && !isArchivedDocPath(`${folder}/${subRel}`, rule))
+    .map((subRel) => docIndexRow(subRel, fs.readFileSync(path.join(folderDir, subRel), 'utf-8')));
 
   return rows.sort(byPathByteOrder);
 };
@@ -98,8 +186,8 @@ const INDEX_TABLE_HEADER =
 export const renderFullIndexFile = (docsDir: string, rule?: ArchiveRule): string =>
   `${INDEX_TABLE_HEADER}\n${renderDocIndexTable(buildDocIndexRows(docsDir, rule))}\n`;
 
-/** Repo-relative path of the root index this module generates. */
-export const ROOT_DOC_INDEX_PATH = 'documentation/INDEX.md';
+export const renderFullSubfolderIndexFile = (docsDir: string, folder: string, rule?: ArchiveRule): string =>
+  `${INDEX_TABLE_HEADER}\n${renderDocIndexTable(buildSubfolderIndexRows(docsDir, folder, rule))}\n`;
 
 const DEFAULT_TITLE_BLOCK = '# Documentation Index\n\n';
 
@@ -115,21 +203,35 @@ export const hasRootIndexTitleBlock = (content: string): boolean => {
   return isMarkdownHeading(lines[0]!) && lines[1]!.trim() === '';
 };
 
+const renderIndexFileWithTitle = (existing: string | null, defaultTitleBlock: string, fullTable: string): string => {
+  const lines = existing === null ? [] : existing.split('\n');
+  const keepHeading =
+    existing !== null &&
+    (hasRootIndexTitleBlock(existing) ||
+      (isMarkdownHeading(lines[0] ?? '') && (lines[1] ?? '').trimStart().startsWith('|')));
+  const titleBlock = keepHeading ? `${lines[0]!.trimEnd()}\n\n` : defaultTitleBlock;
+  return `${titleBlock}${fullTable}`;
+};
+
 /**
  * The whole root index file: the existing file's two-line title block (heading + blank line) when
  * it has one (or its leading heading with a blank line restored when the table immediately follows
  * it), or the default title block otherwise, followed by the generated table. Writes nothing; each
  * caller owns its own file write.
  */
-export const renderRootIndexFile = (existing: string | null, docsDir: string, rule?: ArchiveRule): string => {
-  const lines = existing === null ? [] : existing.split('\n');
-  const keepHeading =
-    existing !== null &&
-    (hasRootIndexTitleBlock(existing) ||
-      (isMarkdownHeading(lines[0] ?? '') && (lines[1] ?? '').trimStart().startsWith('|')));
-  const titleBlock = keepHeading ? `${lines[0]!.trimEnd()}\n\n` : DEFAULT_TITLE_BLOCK;
-  return `${titleBlock}${renderFullIndexFile(docsDir, rule)}`;
-};
+export const renderRootIndexFile = (existing: string | null, docsDir: string, rule?: ArchiveRule): string =>
+  renderIndexFileWithTitle(existing, DEFAULT_TITLE_BLOCK, renderFullIndexFile(docsDir, rule));
+
+/**
+ * The whole per-folder index file (e.g. `documentation/plans/INDEX.md`): preserves any existing
+ * leading heading or falls back to `spec.defaultTitle`, followed by the generated folder table.
+ */
+export const renderSubfolderIndexFile = (
+  existing: string | null,
+  docsDir: string,
+  spec: SubfolderDocIndex,
+  rule?: ArchiveRule,
+): string => renderIndexFileWithTitle(existing, `${spec.defaultTitle}\n\n`, renderFullSubfolderIndexFile(docsDir, spec.folder, rule));
 
 // Informational detail for a foreign root INDEX; doc-health-signal.ts excludes it from the doc_debt decision.
 export const FOREIGN_INDEX_NOTE = 'foreign root INDEX, row ceiling not evaluated';

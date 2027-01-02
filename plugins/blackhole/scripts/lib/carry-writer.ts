@@ -3,7 +3,15 @@ import * as path from 'path';
 import { realPathRefusal } from './carry-staged-artifacts.path-guard.ts';
 import { normalizeCarryTargetPath } from './carry-target-allowlist.ts';
 import type { ArchiveRule } from './doc-contract.ts';
-import { ROOT_DOC_INDEX_PATH, isRegenerableRootIndex, renderRootIndexFile } from './doc-index-generate.ts';
+import {
+  ROOT_DOC_INDEX_PATH,
+  SUBFOLDER_DOC_INDEXES,
+  isRegenerableRootIndex,
+  renderRootIndexFile,
+  renderSubfolderIndexFile,
+  subfolderIndexForRelPath,
+  subfolderIndexSpecByRepoPath,
+} from './doc-index-generate.ts';
 
 // Disk write pass and post-carry `documentation/INDEX.md` regeneration for `carryManifest`.
 // Strictly acyclic (`carry-staged-artifacts.ts` -> here -> `carry-staged-artifacts.path-guard.ts`).
@@ -84,23 +92,24 @@ const hasBlackholeTableHeader = (content: string): boolean =>
     .some((line) => line.trimStart().startsWith('|') && pipeRowCells(line).join(',') === BLACKHOLE_INDEX_HEADER_CELLS);
 
 /**
- * Auto-regenerates `documentation/INDEX.md` once after the per-entry write pass, preserving
- * whatever leading title block the existing file has and refusing regeneration if the file has
- * merge conflict markers, is not a regenerable blackhole index, or fails the symlink/protected-
- * tree gate. A consumer's own index (foreign header / custom layout without conflict markers) is
- * a lasting, correct state and is returned as a note; conflict markers or a damaged blackhole
- * index (blackhole's table header with non-regenerable content) are recorded as skipped entries
- * so the caller surfaces them as findings rather than silently ignoring them.
+ * Auto-regenerates one generated documentation index (`documentation/INDEX.md`,
+ * `documentation/plans/INDEX.md`, or `documentation/reviews/INDEX.md`), preserving its leading
+ * title block and refusing regeneration if the file has merge conflict markers, is not a
+ * regenerable blackhole index, or fails the symlink/protected-tree gate. A consumer's own index
+ * (foreign header / custom layout without conflict markers) is a lasting, correct state and is
+ * returned as a note; conflict markers or a damaged blackhole index are recorded as skipped
+ * entries so the caller surfaces them as findings rather than silently ignoring them.
  */
-export const regenerateRootDocIndex = (
+const regenerateDocIndexFile = (
   repoRoot: string,
   packageRoot: string | undefined,
-  archiveRule: ArchiveRule,
+  indexRepoPath: string,
+  render: (existing: string | null) => string,
   carriedPaths: string[],
   skipped: Array<{ index: number; reason: string }>,
 ): string | null => {
-  const indexAbs = path.join(repoRoot, ROOT_DOC_INDEX_PATH);
-  const indexRefusal = realPathRefusal(indexAbs, ROOT_DOC_INDEX_PATH, repoRoot, packageRoot);
+  const indexAbs = path.join(repoRoot, indexRepoPath);
+  const indexRefusal = realPathRefusal(indexAbs, indexRepoPath, repoRoot, packageRoot);
   if (indexRefusal !== null) {
     skipped.push({ index: -1, reason: indexRefusal });
     return null;
@@ -111,14 +120,14 @@ export const regenerateRootDocIndex = (
       existing = fs.readFileSync(indexAbs, 'utf-8');
     } catch (error) {
       const message = error instanceof Error ? error.message : String(error);
-      skipped.push({ index: -1, reason: `read failed for target_path "${ROOT_DOC_INDEX_PATH}": ${message}` });
+      skipped.push({ index: -1, reason: `read failed for target_path "${indexRepoPath}": ${message}` });
       return null;
     }
   }
   if (existing !== null && hasConflictMarker(existing)) {
     skipped.push({
       index: -1,
-      reason: `${ROOT_DOC_INDEX_PATH} contains merge conflict markers; regeneration skipped`,
+      reason: `${indexRepoPath} contains merge conflict markers; regeneration skipped`,
     });
     return null;
   }
@@ -126,25 +135,45 @@ export const regenerateRootDocIndex = (
     if (existing !== null && hasBlackholeTableHeader(existing)) {
       skipped.push({
         index: -1,
-        reason: `${ROOT_DOC_INDEX_PATH} has blackhole's table header but damaged or non-regenerable content; regeneration skipped`,
+        reason: `${indexRepoPath} has blackhole's table header but damaged or non-regenerable content; regeneration skipped`,
       });
       return null;
     }
-    return `${ROOT_DOC_INDEX_PATH} is not a blackhole-generated index (foreign header or custom layout); left as it is`;
+    return `${indexRepoPath} is not a blackhole-generated index (foreign header or custom layout); left as it is`;
   }
-  const written = writeCarryTarget(indexAbs, renderRootIndexFile(existing, path.join(repoRoot, 'documentation'), archiveRule));
+  const written = writeCarryTarget(indexAbs, render(existing));
   if (written.ok) {
-    carriedPaths.push(ROOT_DOC_INDEX_PATH);
+    carriedPaths.push(indexRepoPath);
   } else {
-    skipped.push({ index: -1, reason: `write failed for target_path "${ROOT_DOC_INDEX_PATH}": ${written.message}` });
+    skipped.push({ index: -1, reason: `write failed for target_path "${indexRepoPath}": ${written.message}` });
   }
   return null;
 };
 
 /**
+ * Auto-regenerates `documentation/INDEX.md` once after the per-entry write pass.
+ */
+export const regenerateRootDocIndex = (
+  repoRoot: string,
+  packageRoot: string | undefined,
+  archiveRule: ArchiveRule,
+  carriedPaths: string[],
+  skipped: Array<{ index: number; reason: string }>,
+): string | null =>
+  regenerateDocIndexFile(
+    repoRoot,
+    packageRoot,
+    ROOT_DOC_INDEX_PATH,
+    (existing) => renderRootIndexFile(existing, path.join(repoRoot, 'documentation'), archiveRule),
+    carriedPaths,
+    skipped,
+  );
+
+/**
  * Executes a planned carry batch: each unique target path is written once with its final chained
- * content, write-step FS errors remain entry-scoped (issue #784 AC2/AC3), and root
- * `documentation/INDEX.md` is regenerated once at the end when triggered.
+ * content, write-step FS errors remain entry-scoped (issue #784 AC2/AC3), and each owning
+ * generated documentation index (`documentation/plans/INDEX.md`, `documentation/reviews/INDEX.md`,
+ * or root `documentation/INDEX.md`) is regenerated once at the end when triggered.
  */
 export const executeCarryPlan = (
   planned: PlannedCarryEntry[],
@@ -154,7 +183,8 @@ export const executeCarryPlan = (
   const carriedPaths: string[] = [];
   const skippedEntries: Array<{ index: number; reason: string }> = [];
   const writeOutcomes = new Map<string, WriteCarryResult>();
-  let regenerateRootIndex = false;
+  const indexesToRegenerate = new Set<string>();
+  const docsDir = path.join(ctx.repoRoot, 'documentation');
 
   for (const entry of planned) {
     let written = writeOutcomes.get(entry.targetAbs);
@@ -167,10 +197,31 @@ export const executeCarryPlan = (
       continue;
     }
     carriedPaths.push(entry.target_path);
-    if (shouldRegenerateRootIndex(entry)) regenerateRootIndex = true;
+    if (shouldRegenerateRootIndex(entry)) {
+      const relUnderDocs = normalizeCarryTargetPath(entry.target_path).slice('documentation/'.length);
+      const sub = subfolderIndexForRelPath(docsDir, relUnderDocs);
+      indexesToRegenerate.add(sub ? sub.repoPath : ROOT_DOC_INDEX_PATH);
+    }
   }
 
-  const note = regenerateRootIndex ? regenerateRootDocIndex(ctx.repoRoot, ctx.packageRoot, ctx.archiveRule, carriedPaths, skippedEntries) : null;
+  const notes: string[] = [];
+  const orderedTargets = [...SUBFOLDER_DOC_INDEXES.map((s) => s.repoPath), ROOT_DOC_INDEX_PATH].filter((p) =>
+    indexesToRegenerate.has(p),
+  );
+  for (const indexRepoPath of orderedTargets) {
+    const sub = subfolderIndexSpecByRepoPath(indexRepoPath);
+    const note = sub
+      ? regenerateDocIndexFile(
+          ctx.repoRoot,
+          ctx.packageRoot,
+          sub.repoPath,
+          (existing) => renderSubfolderIndexFile(existing, docsDir, sub, ctx.archiveRule),
+          carriedPaths,
+          skippedEntries,
+        )
+      : regenerateRootDocIndex(ctx.repoRoot, ctx.packageRoot, ctx.archiveRule, carriedPaths, skippedEntries);
+    if (note !== null) notes.push(note);
+  }
 
-  return { carriedPaths, skippedEntries, notes: note === null ? [] : [note] };
+  return { carriedPaths, skippedEntries, notes };
 };

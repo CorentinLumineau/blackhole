@@ -9,6 +9,9 @@ import {
   isArchivedDocPath,
   isRegenerableRootIndex,
   renderRootIndexFile,
+  renderSubfolderIndexFile,
+  subfolderIndexForRelPath,
+  subfolderIndexSpecByRepoPath,
 } from './doc-index-generate.ts';
 
 export type ArchivableDoc = {
@@ -358,22 +361,36 @@ export const applyArchive = (
     if (rewritten !== raw) fs.writeFileSync(abs, rewritten, 'utf-8');
   }
 
-  const indexAbs = path.join(repoRoot, ROOT_DOC_INDEX_PATH);
-  let indexRegenerated = false;
-  let indexDeltas: IndexDelta[] = [];
+  const itemsByIndex = new Map<string, ArchivableDoc[]>();
+  for (const item of movedItems) {
+    const sub = subfolderIndexForRelPath(docsDir, item.path);
+    const key = sub ? sub.repoPath : ROOT_DOC_INDEX_PATH;
+    itemsByIndex.set(key, [...(itemsByIndex.get(key) ?? []), item]);
+  }
 
-  if (fs.existsSync(indexAbs)) {
+  let indexRegenerated = false;
+  const indexDeltas: IndexDelta[] = [];
+
+  for (const [indexRepoPath, group] of itemsByIndex) {
+    const indexAbs = path.join(repoRoot, indexRepoPath);
+    if (!fs.existsSync(indexAbs)) continue;
     const existingIndex = fs.readFileSync(indexAbs, 'utf-8');
     if (isRegenerableRootIndex(existingIndex)) {
-      fs.writeFileSync(indexAbs, renderRootIndexFile(existingIndex, docsDir, rule), 'utf-8');
+      const sub = subfolderIndexSpecByRepoPath(indexRepoPath);
+      const rendered = sub
+        ? renderSubfolderIndexFile(existingIndex, docsDir, sub, rule)
+        : renderRootIndexFile(existingIndex, docsDir, rule);
+      fs.writeFileSync(indexAbs, rendered, 'utf-8');
       indexRegenerated = true;
     } else {
-      indexDeltas = movedItems.map((item) => ({
-        action: 'remove',
-        path: item.path,
-        from: item.from,
-        to: item.to,
-      }));
+      indexDeltas.push(
+        ...group.map((item): IndexDelta => ({
+          action: 'remove',
+          path: item.path,
+          from: item.from,
+          to: item.to,
+        })),
+      );
     }
   }
 

@@ -2,9 +2,13 @@ import * as fs from 'fs';
 import * as path from 'path';
 import { runGhApiRestJson } from './forge-adapter/cli.ts';
 import {
+  activeSubfolderIndexes,
   isRegenerableRootIndex,
   renderRootIndexFile,
+  renderSubfolderIndexFile,
   setIndexStatusCell,
+  subfolderIndexForRelPath,
+  type SubfolderDocIndex,
 } from './doc-index-generate.ts';
 import { resolveDocContract } from './doc-contract.ts';
 import { sweepDocLifecycle, type StaleCurrentEntry } from './doc-lifecycle-sweep.ts';
@@ -110,30 +114,57 @@ export const applyLifecycle = (
     return next === raw ? [] : [{ entry, outcome, file, next }];
   });
 
-  const indexFile = path.join(docsDir, 'INDEX.md');
-  const indexRaw = fs.existsSync(indexFile) ? fs.readFileSync(indexFile, 'utf-8') : null;
-  const index: ApplyIndexResult = { mode: 'absent', changed: false };
+  const docsByIndex = new Map<string, { file: string; spec: SubfolderDocIndex | null; entries: typeof docs }>();
+  const rootFile = path.join(docsDir, 'INDEX.md');
+  if (fs.existsSync(rootFile)) {
+    docsByIndex.set('INDEX.md', { file: rootFile, spec: null, entries: [] });
+  }
+  for (const spec of activeSubfolderIndexes(docsDir)) {
+    docsByIndex.set(spec.relPath, { file: path.join(docsDir, spec.relPath), spec, entries: [] });
+  }
+  for (const docItem of docs) {
+    const sub = subfolderIndexForRelPath(docsDir, docItem.entry.path);
+    const key = sub ? sub.relPath : 'INDEX.md';
+    docsByIndex.get(key)?.entries.push(docItem);
+  }
 
-  if (indexRaw !== null && !isRegenerableRootIndex(indexRaw)) {
-    index.mode = 'foreign';
-    let content = indexRaw;
-    for (const { entry } of docs) content = setIndexStatusCell(content, entry.path, 'archived').content;
-    if (content !== indexRaw) {
-      writeAtomic(indexFile, content);
-      index.changed = true;
+  const index: ApplyIndexResult = { mode: 'absent', changed: false };
+  const rawByKey = new Map<string, string>();
+  const foreignKeys = new Set<string>();
+
+  for (const [key, group] of docsByIndex) {
+    const raw = fs.readFileSync(group.file, 'utf-8');
+    rawByKey.set(key, raw);
+    if (!isRegenerableRootIndex(raw)) {
+      foreignKeys.add(key);
+      if (index.mode === 'absent') index.mode = 'foreign';
+      let content = raw;
+      for (const { entry } of group.entries) {
+        const subPath = group.spec ? entry.path.slice(group.spec.folder.length + 1) : entry.path;
+        const updated = setIndexStatusCell(content, subPath, 'archived');
+        content = updated.changed || !group.spec ? updated.content : setIndexStatusCell(content, entry.path, 'archived').content;
+      }
+      if (content !== raw) {
+        writeAtomic(group.file, content);
+        index.changed = true;
+      }
     }
   }
 
   for (const { file, next } of docs) writeAtomic(file, next);
 
-  if (indexRaw !== null && index.mode !== 'foreign') {
+  const archiveRule = docs.length > 0 ? resolveDocContract(repoRoot).contract.archive : undefined;
+  for (const [key, group] of docsByIndex) {
+    if (foreignKeys.has(key)) continue;
     index.mode = 'regenerated';
-    if (docs.length > 0) {
-      const regenerated = renderRootIndexFile(indexRaw, docsDir, resolveDocContract(repoRoot).contract.archive);
-      if (regenerated !== indexRaw) {
-        writeAtomic(indexFile, regenerated);
-        index.changed = true;
-      }
+    if (group.entries.length === 0) continue;
+    const raw = rawByKey.get(key)!;
+    const regenerated = group.spec
+      ? renderSubfolderIndexFile(raw, docsDir, group.spec, archiveRule)
+      : renderRootIndexFile(raw, docsDir, archiveRule);
+    if (regenerated !== raw) {
+      writeAtomic(group.file, regenerated);
+      index.changed = true;
     }
   }
 

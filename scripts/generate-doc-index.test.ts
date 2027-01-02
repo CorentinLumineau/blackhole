@@ -1,7 +1,7 @@
 import { describe, expect, test } from 'bun:test';
 import * as fs from 'fs';
 import * as path from 'path';
-import { checkDocIndexContent, parseCliMode } from './generate-doc-index.ts';
+import { checkAllDocIndexes, checkDocIndexContent, parseCliMode, writeAllDocIndexes } from './generate-doc-index.ts';
 import { MERCURE_CONTRACT_RELATIVE_PATH, defaultMercureContractPaths } from './lib/doc-contract.ts';
 import { withTempDir } from './lib/test-fixtures.ts';
 
@@ -156,5 +156,65 @@ describe('generate-doc-index CLI — exit 2 on invalid flags (#3671)', () => {
     expect(run.exitCode).toBe(0);
     expect(run.stderr.toString()).toBe('');
     expect(run.stdout.toString()).toContain('| path | summary | type | status | review_trigger |');
+  });
+});
+
+describe('writeAllDocIndexes & checkAllDocIndexes (#4047)', () => {
+  const writeDoc = (dir: string, rel: string, type: string, summary: string) => {
+    const abs = path.join(dir, rel);
+    fs.mkdirSync(path.dirname(abs), { recursive: true });
+    fs.writeFileSync(
+      abs,
+      `---\ntype: ${type}\nsummary: ${JSON.stringify(summary)}\nstatus: current\nreview_trigger: "on release"\n---\n\n# Doc\n`,
+    );
+  };
+
+  test('writes root, plans/INDEX.md, and reviews/INDEX.md and passes check when synchronized', () => {
+    withTempDir('generate-doc-index-split', (docsDir) => {
+      writeDoc(docsDir, 'audits/a.md', 'audit', 'Audit A');
+      writeDoc(docsDir, 'plans/plan-a.md', 'plan', 'Plan A');
+      writeDoc(docsDir, 'reviews/review-a.md', 'review', 'Review A');
+
+      const written = writeAllDocIndexes(docsDir);
+      expect(written).toEqual(['documentation/plans/INDEX.md', 'documentation/reviews/INDEX.md', 'documentation/INDEX.md']);
+      expect(checkAllDocIndexes(docsDir)).toEqual({
+        ok: true,
+        checked: ['documentation/INDEX.md', 'documentation/plans/INDEX.md', 'documentation/reviews/INDEX.md'],
+      });
+      expect(fs.readFileSync(path.join(docsDir, 'INDEX.md'), 'utf-8')).toContain('| plans/INDEX.md |');
+      expect(fs.readFileSync(path.join(docsDir, 'INDEX.md'), 'utf-8')).not.toContain('plan-a.md');
+    });
+  });
+
+  test('fails check naming the exact stale subfolder index when a plan or review changes', () => {
+    withTempDir('generate-doc-index-stale', (docsDir) => {
+      writeDoc(docsDir, 'audits/a.md', 'audit', 'Audit A');
+      writeDoc(docsDir, 'plans/plan-a.md', 'plan', 'Plan A');
+      writeDoc(docsDir, 'reviews/review-a.md', 'review', 'Review A');
+      writeAllDocIndexes(docsDir);
+
+      writeDoc(docsDir, 'plans/plan-b.md', 'plan', 'Plan B');
+      const planFail = checkAllDocIndexes(docsDir);
+      expect(planFail.ok).toBe(false);
+      if (!planFail.ok) expect(planFail.failures.map((f) => f.repoPath)).toEqual(['documentation/plans/INDEX.md']);
+
+      writeAllDocIndexes(docsDir);
+      writeDoc(docsDir, 'reviews/review-a.md', 'review', 'Updated Review A');
+      const reviewFail = checkAllDocIndexes(docsDir);
+      expect(reviewFail.ok).toBe(false);
+      if (!reviewFail.ok) expect(reviewFail.failures.map((f) => f.repoPath)).toEqual(['documentation/reviews/INDEX.md']);
+    });
+  });
+
+  test('deleting plans/INDEX.md fails check on documentation/INDEX.md (no blind spot)', () => {
+    withTempDir('generate-doc-index-deleted-sub', (docsDir) => {
+      writeDoc(docsDir, 'plans/plan-a.md', 'plan', 'Plan A');
+      writeAllDocIndexes(docsDir);
+      fs.unlinkSync(path.join(docsDir, 'plans/INDEX.md'));
+
+      const fail = checkAllDocIndexes(docsDir);
+      expect(fail.ok).toBe(false);
+      if (!fail.ok) expect(fail.failures.map((f) => f.repoPath)).toEqual(['documentation/INDEX.md']);
+    });
   });
 });

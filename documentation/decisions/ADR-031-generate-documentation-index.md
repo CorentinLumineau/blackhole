@@ -4,7 +4,7 @@ summary: "Generate `documentation/INDEX.md` from a tree walk + frontmatter `summ
 status: accepted
 review_trigger: "on protocol change"
 created: 2026-09-04
-last_updated: 2026-09-04
+last_updated: 2027-01-02
 ---
 
 # ADR-031: Generate `documentation/INDEX.md` from a tree walk + frontmatter
@@ -138,3 +138,21 @@ Implementation must re-measure the live summary-migration count at dispatch time
 trusting this ADR's or the issue's own cited figures (both were already stale by the time this
 design was scored — 77 → 108 in one campaign). Full task breakdown, TDD test list, and the 6-row
 Assumption Audit: `.blackhole/plans/issue-811-design.md`.
+
+## Post-acceptance amendments
+
+- **2027-01-02 — per-folder generated indexes for `plans/` and `reviews/` (#4047).** This ADR
+  originally rejected Option C (per-folder split) because hand-edited rows would still collide on
+  `reviews/INDEX.md` on every PR. Two facts have since changed: (1) every row is now generated
+  deterministically from frontmatter by `scripts/generate-doc-index.ts` (resolved mechanically on
+  conflict, never hand-merged) and exempt from `V-STACK-02` stacking via `REGENERATED_PATHS`
+  (ADR-055); (2) a review file per PR is no longer required (owner ruling 2026-12-28). Meanwhile
+  `documentation/INDEX.md` grew to ~1,180 rows (~594 plans, ~457 reviews, ~129 other docs) against
+  its 200-row ceiling. Amending Option C: `plans/` and `reviews/` each receive a generated
+  per-folder index (`documentation/plans/INDEX.md`, `documentation/reviews/INDEX.md`) using
+  folder-relative paths (matching `documentation/decisions/INDEX.md`), linked by static pointer
+  rows (`plans/INDEX.md`, `reviews/INDEX.md`) from the root `documentation/INDEX.md` so the root
+  index stays well under the 200-row ceiling. `scripts/generate-doc-index.ts` (`--write` /
+  `--check`) and `V-DOCHEALTH-01`/`-02`/`-04` validate the root index and every active per-folder
+  index against its own directory, while consumer repos without per-folder index files continue
+  using a single root `documentation/INDEX.md` unchanged.

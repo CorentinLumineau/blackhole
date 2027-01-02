@@ -8,6 +8,7 @@ import {
   chainDepth,
   chainTip,
   mergeTreeVerdict,
+  REGENERATED_PATHS,
   sharedFiles,
   withoutRegenerated,
   onlyAddsLines,
@@ -123,6 +124,26 @@ describe('pickParent', () => {
   test('#1303 a real source conflict still stacks when documentation/INDEX.md is also shared', () => {
     const snap = snapshot(spr(7, ['a.ts', 'documentation/INDEX.md']), spr(9, ['a.ts', 'documentation/INDEX.md']));
     expect(pickParent(9, snap, { conflicts: always('conflict') })).toMatchObject({ kind: 'stack', parent: 7 });
+  });
+
+  test('#4047 regenerated per-folder plans/INDEX.md and reviews/INDEX.md are in REGENERATED_PATHS and do not stack', () => {
+    expect(REGENERATED_PATHS.has('documentation/INDEX.md')).toBe(true);
+    expect(REGENERATED_PATHS.has('documentation/plans/INDEX.md')).toBe(true);
+    expect(REGENERATED_PATHS.has('documentation/reviews/INDEX.md')).toBe(true);
+
+    for (const indexPath of ['documentation/plans/INDEX.md', 'documentation/reviews/INDEX.md']) {
+      const asked: number[] = [];
+      const snap = snapshot(spr(7, [indexPath, 'x.ts']), spr(9, [indexPath, 'y.ts']));
+      const result = pickParent(9, snap, {
+        conflicts: (_me, other) => {
+          asked.push(other.number);
+          return 'conflict';
+        },
+      });
+      expect(result).toEqual({ kind: 'none' });
+      expect(asked).toEqual([]);
+      expect(withoutRegenerated([indexPath, 'a.ts'])).toEqual(['a.ts']);
+    }
   });
 
   test('an undecidable merge-tree is unknown, never none, and names the other PRs', () => {

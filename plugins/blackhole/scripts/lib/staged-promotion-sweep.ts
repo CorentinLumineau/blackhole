@@ -3,7 +3,7 @@ import * as path from 'path';
 import { isCarryTargetAllowed, normalizeCarryTargetPath } from './carry-target-allowlist.ts';
 import { DONE_STATUSES } from './campaign-status/queue.ts';
 import { appendConstraintBulletIfAbsent, appendPipeTableRowIfAbsent } from './carry-staged-artifacts.ts';
-import { ROOT_DOC_INDEX_PATH } from './doc-index-generate.ts';
+import { GENERATED_DOC_INDEX_PATHS } from './doc-index-generate.ts';
 import { readJsonFile } from './fs.ts';
 import { planBody } from './stage-document.ts';
 import { waiverReasonOf } from './stage-manifest.ts';
@@ -196,7 +196,7 @@ export function sweepStaged(input: SweepInput): SweepRow[] {
       } else if (input.targetExists(e.target_path)) {
         const normalizedTarget = normalizeCarryTargetPath(e.target_path);
         const verify =
-          e.target_kind === 'append_row' && normalizedTarget !== ROOT_DOC_INDEX_PATH && input.readTarget && input.readStaged;
+          e.target_kind === 'append_row' && !GENERATED_DOC_INDEX_PATHS.includes(normalizedTarget) && input.readTarget && input.readStaged;
         if (!verify) {
           const [staged, landed] =
             e.route === 'plan' && e.target_kind === 'new_file' && !isMerged(status) ? [input.readStaged?.(e.staged_path), input.readTarget?.(e.target_path)] : [];

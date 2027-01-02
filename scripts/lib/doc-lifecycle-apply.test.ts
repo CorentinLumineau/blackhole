@@ -2,7 +2,7 @@ import { afterEach, describe, expect, test } from 'bun:test';
 import * as fs from 'fs';
 import * as path from 'path';
 import { applyLifecycle, CLOSED_ISSUES_MAX_PAGES, confirmClosedIssues, type ClosedIssuePager, type ClosedIssueRow } from './doc-lifecycle-apply.ts';
-import { renderRootIndexFile } from './doc-index-generate.ts';
+import { renderRootIndexFile, renderSubfolderIndexFile, SUBFOLDER_DOC_INDEXES } from './doc-index-generate.ts';
 import { makeTempDir } from './fs.ts';
 
 const dirs: string[] = [];
@@ -260,5 +260,19 @@ describe('applyLifecycle', () => {
     write(repo, 'documentation/INDEX.md', index);
     applyLifecycle(repo, { pager: pagerOf([]) });
     expect(read(repo, 'documentation/INDEX.md')).toBe(index);
+  });
+
+  test('regenerates documentation/plans/INDEX.md when present (#4047)', () => {
+    const repo = fixture();
+    const docsDir = path.join(repo, 'documentation');
+    const plansSpec = SUBFOLDER_DOC_INDEXES[0]!;
+    write(repo, plansSpec.repoPath, renderSubfolderIndexFile(null, docsDir, plansSpec));
+    write(repo, 'documentation/INDEX.md', renderRootIndexFile(null, docsDir));
+    const rootBefore = read(repo, 'documentation/INDEX.md');
+
+    const result = applyLifecycle(repo, { pager: pagerOf(forge) });
+    expect(result.index).toEqual({ mode: 'regenerated', changed: true });
+    expect(read(repo, 'documentation/plans/INDEX.md')).toMatch(/\| a\.md \|[^\n]*\| archived \|/);
+    expect(read(repo, 'documentation/INDEX.md')).toBe(rootBefore);
   });
 });

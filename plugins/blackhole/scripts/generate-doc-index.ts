@@ -2,17 +2,21 @@
 import * as fs from 'fs';
 import * as path from 'path';
 import {
+  activeSubfolderIndexes,
   buildDocIndexRows,
+  buildSubfolderIndexRows,
   hasRootIndexTitleBlock,
   isRegenerableRootIndex,
   renderDocIndexTable,
   renderFullIndexFile,
   renderRootIndexFile,
+  renderSubfolderIndexFile,
   ROOT_DOC_INDEX_PATH,
+  SUBFOLDER_DOC_INDEXES,
 } from './lib/doc-index-generate.ts';
 import { root } from './checks/check-utils.ts';
 import { booleanFlag, parseFlags, unknownFlagKeys, validateFlagShape } from './lib/argv-flags.ts';
-import { resolveDocContract } from './lib/doc-contract.ts';
+import { resolveDocContract, type ArchiveRule } from './lib/doc-contract.ts';
 
 // Issue #811 (ADR-031 Phase 1, Task 6) — thin CLI wrapper over doc-index-generate.ts. Default
 // invocation prints the full generated markdown table (header + separator + rendered rows) to
@@ -26,19 +30,39 @@ import { resolveDocContract } from './lib/doc-contract.ts';
 // mechanical resolution for a conflict on that file (merge-conflict-protocol.md).
 
 const DOCS_DIR = path.join(root, 'documentation');
-const INDEX_PATH = path.join(root, ROOT_DOC_INDEX_PATH);
 // Own tree only: the same candidates as doc-health.check.ts, or `--write` could emit an index `verify` rejects.
 const ARCHIVE_RULE = resolveDocContract(root, { mercureContractPaths: [] }).contract.archive;
 
+/**
+ * Regenerates per-folder indexes for any existing `SUBFOLDER_DOC_INDEXES` directories under
+ * `docsDir`, then regenerates the root `INDEX.md`. Returns the repo-relative paths written.
+ */
+export const writeAllDocIndexes = (docsDir: string, rule?: ArchiveRule): string[] => {
+  const written: string[] = [];
+  for (const spec of SUBFOLDER_DOC_INDEXES) {
+    const folderDir = path.join(docsDir, spec.folder);
+    if (!fs.existsSync(folderDir) || !fs.statSync(folderDir).isDirectory()) continue;
+    const subPath = path.join(docsDir, spec.relPath);
+    const existing = fs.existsSync(subPath) ? fs.readFileSync(subPath, 'utf-8') : null;
+    fs.writeFileSync(subPath, renderSubfolderIndexFile(existing, docsDir, spec, rule));
+    written.push(spec.repoPath);
+  }
+  const rootIndexPath = path.join(docsDir, 'INDEX.md');
+  const existingRoot = fs.existsSync(rootIndexPath) ? fs.readFileSync(rootIndexPath, 'utf-8') : null;
+  fs.writeFileSync(rootIndexPath, renderRootIndexFile(existingRoot, docsDir, rule));
+  written.push(ROOT_DOC_INDEX_PATH);
+  return written;
+};
+
 function runWrite(): number {
-  const existing = fs.existsSync(INDEX_PATH) ? fs.readFileSync(INDEX_PATH, 'utf-8') : null;
+  let written: string[];
   try {
-    fs.writeFileSync(INDEX_PATH, renderRootIndexFile(existing, DOCS_DIR, ARCHIVE_RULE));
+    written = writeAllDocIndexes(DOCS_DIR, ARCHIVE_RULE);
   } catch (err) {
-    process.stderr.write(`generate-doc-index --write: cannot write ${ROOT_DOC_INDEX_PATH}: ${(err as Error).message}\n`);
+    process.stderr.write(`generate-doc-index --write: cannot write doc indexes: ${(err as Error).message}\n`);
     return 1;
   }
-  process.stdout.write(`generate-doc-index --write: regenerated ${ROOT_DOC_INDEX_PATH}\n`);
+  process.stdout.write(`generate-doc-index --write: regenerated ${written.join(', ')}\n`);
   return 0;
 }
 
@@ -46,6 +70,15 @@ export type CheckDocIndexResult =
   | { ok: true }
   | { ok: false; reason: 'missing-title' }
   | { ok: false; reason: 'row-mismatch'; committedRowBlock: string; generated: string };
+
+export type DocIndexCheckFailure = {
+  repoPath: string;
+  result: Exclude<CheckDocIndexResult, { ok: true }>;
+};
+
+export type CheckAllDocIndexesResult =
+  | { ok: true; checked: string[] }
+  | { ok: false; failures: DocIndexCheckFailure[] };
 
 /**
  * Compares the committed root index against its generated row block. When the index is one
@@ -75,28 +108,51 @@ export const checkDocIndexContent = (committed: string, generated: string): Chec
   return { ok: true };
 };
 
-function runCheck(): number {
-  const generated = renderDocIndexTable(buildDocIndexRows(DOCS_DIR, ARCHIVE_RULE));
-  const committed = fs.readFileSync(INDEX_PATH, 'utf-8');
-  const result = checkDocIndexContent(committed, generated);
+/** Checks root `INDEX.md` and every active per-folder index under `docsDir`. */
+export const checkAllDocIndexes = (docsDir: string, rule?: ArchiveRule): CheckAllDocIndexesResult => {
+  const targets: Array<{ repoPath: string; filePath: string; generated: string }> = [
+    {
+      repoPath: ROOT_DOC_INDEX_PATH,
+      filePath: path.join(docsDir, 'INDEX.md'),
+      generated: renderDocIndexTable(buildDocIndexRows(docsDir, rule)),
+    },
+    ...activeSubfolderIndexes(docsDir).map((spec) => ({
+      repoPath: spec.repoPath,
+      filePath: path.join(docsDir, spec.relPath),
+      generated: renderDocIndexTable(buildSubfolderIndexRows(docsDir, spec.folder, rule)),
+    })),
+  ];
 
-  if (result.ok) {
+  const failures: DocIndexCheckFailure[] = [];
+  for (const target of targets) {
+    const committed = fs.existsSync(target.filePath) ? fs.readFileSync(target.filePath, 'utf-8') : '';
+    const result = checkDocIndexContent(committed, target.generated);
+    if (!result.ok) failures.push({ repoPath: target.repoPath, result });
+  }
+  return failures.length === 0 ? { ok: true, checked: targets.map((t) => t.repoPath) } : { ok: false, failures };
+};
+
+function runCheck(): number {
+  const check = checkAllDocIndexes(DOCS_DIR, ARCHIVE_RULE);
+
+  if (check.ok) {
     process.stdout.write('generate-doc-index --check: OK — generated output matches committed documentation/INDEX.md\n');
     return 0;
   }
 
-  if (result.reason === 'missing-title') {
-    process.stdout.write(
-      `generate-doc-index --check: MISMATCH — ${ROOT_DOC_INDEX_PATH} is missing its title block (heading + blank line); run bun scripts/generate-doc-index.ts --write\n`
-    );
-    return 1;
+  for (const { repoPath, result } of check.failures) {
+    if (result.reason === 'missing-title') {
+      process.stdout.write(
+        `generate-doc-index --check: MISMATCH — ${repoPath} is missing its title block (heading + blank line); run bun scripts/generate-doc-index.ts --write\n`,
+      );
+      continue;
+    }
+    process.stdout.write(`generate-doc-index --check: MISMATCH (${repoPath})\n`);
+    process.stdout.write('--- committed ---\n');
+    process.stdout.write(`${result.committedRowBlock}\n`);
+    process.stdout.write('--- generated ---\n');
+    process.stdout.write(`${result.generated}\n`);
   }
-
-  process.stdout.write('generate-doc-index --check: MISMATCH\n');
-  process.stdout.write('--- committed ---\n');
-  process.stdout.write(`${result.committedRowBlock}\n`);
-  process.stdout.write('--- generated ---\n');
-  process.stdout.write(`${result.generated}\n`);
   return 1;
 }
 

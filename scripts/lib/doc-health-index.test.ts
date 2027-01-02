@@ -11,6 +11,12 @@ import {
   findStaleIndexRows,
   parseRootIndexRows,
 } from './doc-health-index.ts';
+import {
+  renderRootIndexFile,
+  renderSubfolderIndexFile,
+  SUBFOLDER_DOC_INDEXES,
+} from './doc-index-generate.ts';
+import { evaluateDocTreeHealth } from './doc-health-tree.ts';
 import { withTempDir } from './test-fixtures.ts';
 
 const write = (dir: string, relPath: string, content: string): void => {
@@ -250,6 +256,89 @@ describe('evaluateIndexDangling / evaluateOrphanFiles retarget regression (issue
       const result = evaluateOrphanFiles(dir);
       expect(result.ok).toBe(false);
       expect(result.detail).toContain('audits/unindexed.md');
+    });
+  });
+});
+
+describe('V-DOCHEALTH-01/02/03/04 with per-folder plans/ and reviews/ indexes (#4047)', () => {
+  const docFm = (type: string, summary: string) =>
+    FM({ type, status: 'current', summary: JSON.stringify(summary), review_trigger: JSON.stringify('on release') });
+
+  const seedSplit = (dir: string) => {
+    write(dir, 'audits/a.md', docFm('audit', 'Audit A'));
+    write(dir, 'plans/plan-a.md', docFm('plan', 'Plan A'));
+    write(dir, 'reviews/review-a.md', docFm('review', 'Review A'));
+    for (const spec of SUBFOLDER_DOC_INDEXES) {
+      write(dir, spec.relPath, renderSubfolderIndexFile(null, dir, spec));
+    }
+    write(dir, 'INDEX.md', renderRootIndexFile(null, dir));
+  };
+
+  test('clean split tree passes V-DOCHEALTH-01, -02, -04 and keeps root index under ceiling', () => {
+    withTempDir('doc-health-split-clean', (dir) => {
+      seedSplit(dir);
+      expect(evaluateIndexDangling(dir)).toEqual({ id: 'V-DOCHEALTH-01', ok: true });
+      expect(evaluateOrphanFiles(dir)).toEqual({ id: 'V-DOCHEALTH-02', ok: true });
+      expect(evaluateStaleIndexContent(dir)).toEqual({ id: 'V-DOCHEALTH-04', ok: true });
+    });
+  });
+
+  test('V-DOCHEALTH-02 catches an unlisted plan or review in its subfolder index', () => {
+    withTempDir('doc-health-split-orphan', (dir) => {
+      seedSplit(dir);
+      write(dir, 'plans/unlisted.md', docFm('plan', 'Unlisted plan'));
+      write(dir, 'reviews/unlisted.md', docFm('review', 'Unlisted review'));
+      const result = evaluateOrphanFiles(dir);
+      expect(result.ok).toBe(false);
+      expect(result.detail).toContain('plans/unlisted.md');
+      expect(result.detail).toContain('reviews/unlisted.md');
+    });
+  });
+
+  test('V-DOCHEALTH-01 catches a dangling row in plans/INDEX.md or reviews/INDEX.md', () => {
+    withTempDir('doc-health-split-dangling', (dir) => {
+      seedSplit(dir);
+      fs.unlinkSync(path.join(dir, 'plans/plan-a.md'));
+      fs.unlinkSync(path.join(dir, 'reviews/review-a.md'));
+      const result = evaluateIndexDangling(dir);
+      expect(result.ok).toBe(false);
+      expect(result.detail).toContain('plans/plan-a.md');
+      expect(result.detail).toContain('reviews/review-a.md');
+    });
+  });
+
+  test('V-DOCHEALTH-04 catches stale frontmatter and misordered rows in subfolder indexes', () => {
+    withTempDir('doc-health-split-stale', (dir) => {
+      seedSplit(dir);
+      write(dir, 'plans/plan-a.md', docFm('plan', 'Changed Plan A'));
+      const stale = evaluateStaleIndexContent(dir);
+      expect(stale.ok).toBe(false);
+      expect(stale.detail).toContain('plans/plan-a.md');
+    });
+  });
+
+  test('V-DOCHEALTH-03 evaluates root INDEX.md row ceiling independently of plans/INDEX.md row count', () => {
+    withTempDir('doc-health-split-ceiling', (dir) => {
+      for (let i = 0; i < 205; i++) {
+        write(
+          dir,
+          `plans/plan-${String(i).padStart(3, '0')}.md`,
+          FM({
+            type: 'plan',
+            status: 'archived',
+            summary: JSON.stringify(`Plan ${i}`),
+            review_trigger: JSON.stringify('on release'),
+            created: '2026-01-01',
+            last_updated: '2026-01-01',
+          }),
+        );
+      }
+      const plansSpec = SUBFOLDER_DOC_INDEXES[0]!;
+      write(dir, plansSpec.relPath, renderSubfolderIndexFile(null, dir, plansSpec));
+      write(dir, 'INDEX.md', renderRootIndexFile(null, dir));
+
+      const health = evaluateDocTreeHealth(dir);
+      expect(health.detail ?? '').not.toContain('INDEX.md row count');
     });
   });
 });
