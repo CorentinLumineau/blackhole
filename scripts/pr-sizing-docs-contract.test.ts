@@ -33,6 +33,13 @@ describe('config-template registers every pr_sizing key the reader defaults', ()
   });
 });
 
+describe('planner keeps a protected group member in the plan', () => {
+  test('both solo findings are returned, not fixed', () => {
+    const row = read('src/agents/planner.md').split('\n').find((line) => line.includes('**Group plan (`## Issues` present)**'));
+    for (const finding of ['solo-path', 'solo-label']) expect(row?.split('except').at(1)).toContain(finding);
+  });
+});
+
 describe('merge-gate documents batched verification', () => {
   const body = section(ref('merge-gate.md'), '## 9. Batched verification');
 

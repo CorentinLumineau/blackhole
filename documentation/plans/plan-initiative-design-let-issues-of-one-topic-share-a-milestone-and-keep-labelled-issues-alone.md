@@ -19,10 +19,11 @@ A backlog of small unrelated issues can share milestones by topic, and a label c
 - The test files beside them, and `scripts/lib/initiative-design.test.ts`
 - `src/references/config-template.md`, `src/references/queue-dag.md`, `src/references/phase-handle.md`, `src/references/phase-plan.md`
 - `documentation/decisions/ADR-085-initiatives-in-queue-state.md`
+- `src/agents/planner.md`, `fixtures/evals/fixtures.lock.json`, `scripts/pr-sizing-docs-contract.test.ts`
 - Generated mirrors
 
 ## Documentation Impact
-`config-template.md` registers both keys. `phase-handle.md` and `queue-dag.md` say what they change. ADR-085 gains § Topic join and an amendment. `phase-plan.md` names the new `solo-label` finding, and the finding itself says to return it.
+`config-template.md` registers both keys. `phase-handle.md` and `queue-dag.md` say what they change. ADR-085 gains § Topic join and an amendment. `phase-plan.md` names the new `solo-label` finding, and the finding itself says to return it. `planner.md` returns it instead of fixing it.
 
 ## Design
 - The topic join is a second pass of `groupBySurface`. It moves whole units, so the surface result is never split and two existing milestones never merge.

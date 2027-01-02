@@ -169,9 +169,9 @@
         "modelId": "claude-haiku-5-5",
         "recordedOn": "2026-12-28"
       },
-      "inputHash": "sha256:90cad33cdd24e850fa5f5a42ecc438fa8d11db2395eb702c722bb9bd9108a230",
+      "inputHash": "sha256:fae42a938dc781a8a58d1bb20e00f5a4f22d409600bc751f7c3b62c8d4aec9f8",
       "inputs": {
-        "composed:src/agents/planner.md": "sha256:5f04cc934510fdb54bdfca5c2f70012bf0bb2f5fd2c7dee57ad99e2817cc786e",
+        "composed:src/agents/planner.md": "sha256:420761032bfda9590b7565e20c7084d4c499ef830823fa47ed59dd4c9c75105e",
         "fixtures/evals/workers/planner-low-roi-gate/fixture.json": "sha256:25bb41b7aad413745a43f1c829c168772e25a886478b165d7b822f947d0881bf",
         "vcode:V-PARETO-03": "sha256:f41fd5767746de236a34943e6ab0b07f3ec39c3052ffb9e8f9316f68e88cde5f"
       }
