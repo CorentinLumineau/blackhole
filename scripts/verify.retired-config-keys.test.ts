@@ -35,6 +35,31 @@ describe('findRetiredKeyConsumers', () => {
     );
     expect(hits).toEqual([]);
   });
+  test('matches on identifier boundaries so a longer snake_case identifier like agent_wait_ms or x_agent_wait is not flagged for agent_wait', () => {
+    const hits = findRetiredKeyConsumers(
+      ['agent_wait'],
+      [
+        { path: 'scripts/lib/agent-wait.ts', text: 'const ms = reading.agent_wait_ms;\nconst x = config.x_agent_wait;\n' },
+        { path: 'scripts/lib/agent-wait-regression.ts', text: 'const cfg = config.agent_wait;\n' },
+      ],
+    );
+    expect(hits).toEqual([{ key: 'agent_wait', path: 'scripts/lib/agent-wait-regression.ts', line: 1 }]);
+  });
+
+  test('escapes regex metacharacters in dotted retired keys so a literal dot is required', () => {
+    const hits = findRetiredKeyConsumers(
+      ['agent_wait.window_days'],
+      [
+        { path: 'scripts/lib/other.ts', text: 'const s = "agent_waitXwindow_days";\n// mentions agent_wait.window_days in a comment? no, separate line\n' },
+        { path: 'scripts/lib/false-match.ts', text: 'const s = "agent_waitXwindow_days";\n' },
+        { path: 'scripts/lib/real-match.ts', text: 'const d = config.agent_wait.window_days;\n' },
+      ],
+    );
+    expect(hits).toEqual([
+      { key: 'agent_wait.window_days', path: 'scripts/lib/other.ts', line: 2 },
+      { key: 'agent_wait.window_days', path: 'scripts/lib/real-match.ts', line: 1 },
+    ]);
+  });
 });
 
 describe('allowedHit', () => {
@@ -132,6 +157,9 @@ describe('evaluateRetiredConfigKeys top-level and parent coverage', () => {
 
 const RETIRED_KEYS_SNAPSHOT = [
   'adaptive_routing',
+  'agent_wait',
+  'agent_wait.regression_pct',
+  'agent_wait.window_days',
   'auto_sync',
   'autonomy.analyze_routing',
   'autonomy.brainstorm_routing',

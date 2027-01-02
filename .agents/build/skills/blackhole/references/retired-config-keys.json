@@ -1,6 +1,9 @@
 {
   "keys": [
     "adaptive_routing",
+    "agent_wait",
+    "agent_wait.regression_pct",
+    "agent_wait.window_days",
     "auto_sync",
     "autonomy.analyze_routing",
     "autonomy.brainstorm_routing",
@@ -114,7 +117,9 @@
     "router_confidence_thresholds.plan_mode": 70,
     "router_confidence_thresholds.security": 70,
     "router_confidence_thresholds.split": 70,
-    "router_confidence_thresholds.ui": 70
+    "router_confidence_thresholds.ui": 70,
+    "agent_wait.regression_pct": 25,
+    "agent_wait.window_days": 7
   },
   "added": {
     "wave_scheduling.pr_sizing": {
@@ -181,6 +186,26 @@
       "key": "sleep_mode",
       "path": "scripts/lib/campaign-status/launch-config-rows.ts",
       "reason": "Handled behaviour, not a gate: names the leftover sleep_mode block the launch summary warns about and ignores (ADR-059 amendment)"
+    },
+    {
+      "key": "agent_wait",
+      "path": "scripts/lib/campaign-status/dashboard.ts",
+      "reason": "StatusReport.agent_wait output field (ADR-143), not the retired config.json key"
+    },
+    {
+      "key": "agent_wait",
+      "path": "scripts/lib/campaign-status/report.ts",
+      "reason": "StatusReport.agent_wait output field (ADR-143), not the retired config.json key"
+    },
+    {
+      "key": "agent_wait",
+      "path": "scripts/lib/campaign-status/types.ts",
+      "reason": "StatusReport.agent_wait output field (ADR-143), not the retired config.json key"
+    },
+    {
+      "key": "agent_wait",
+      "path": "src/references/coordinator-dashboard.md",
+      "reason": "Documents StatusReport.agent_wait --json output field (ADR-143), not the retired config.json key"
     }
   ]
 }

@@ -7,8 +7,8 @@ import { adapterForCampaign } from './forge-adapter/for-campaign.ts';
 import { readJsonFile } from './fs.ts';
 import { formatParetoLine } from './pareto.ts';
 
-// Compares the median CI wait of the last window with the window before it, and files one P1 issue
-// when it rose by more than the campaign allows.
+// Compares the median CI wait of the last 7 days with the 7 days before it, and files one P1 issue
+// when it rose by more than 25 %.
 
 export type RegressionRule = { regression_pct: number; window_days: number };
 export const DEFAULT_RULE: RegressionRule = { regression_pct: 25, window_days: 7 };
@@ -23,26 +23,13 @@ const TITLE = /^\[Kaizen\] agent wait regressed, seen (\d{4}-\d{2}-\d{2})/;
 
 export const regressionTitle = (now: string): string => `[Kaizen] agent wait regressed, seen ${now.slice(0, 10)}`;
 
-/** The rule of the optional `agent_wait` config block. Throws on a value it cannot use, so that a typo does not switch the rule off. */
-export function readRule(config: Record<string, unknown>): RegressionRule {
-  const block = config.agent_wait ?? {};
-  if (typeof block !== 'object' || Array.isArray(block)) throw new Error('agent_wait: expected an object');
-  const rule = { ...DEFAULT_RULE };
-  for (const [key, value] of Object.entries(block)) {
-    if (!Object.hasOwn(DEFAULT_RULE, key)) throw new Error(`agent_wait.${key}: unknown key`);
-    if (typeof value !== 'number' || !Number.isFinite(value) || value <= 0) throw new Error(`agent_wait.${key}: expected a positive number, got ${JSON.stringify(value)}`);
-    rule[key as keyof RegressionRule] = value;
-  }
-  return rule;
-}
-
 type Window = { median_ms: number; numbers: number };
 export type Comparison = { verdict: 'too_few' | 'steady' | 'regressed'; recent: Window; before: Window };
 
 /** Readings of one source only: a second source would look like a change of the wait. */
 const comparable = (readings: AgentWaitReading[]): AgentWaitReading[] => readings.filter((r) => r.source === AGENT_WAIT_SOURCE);
 
-export function compareWait(readings: AgentWaitReading[], now: string, rule: RegressionRule): Comparison {
+export function compareWait(readings: AgentWaitReading[], now: string, rule: RegressionRule = DEFAULT_RULE): Comparison {
   const length = rule.window_days * DAY_MS;
   const boundary = Date.parse(now) - length;
   const windowOf = (rows: AgentWaitReading[], end: string): Window => {
@@ -101,7 +88,7 @@ export async function fileRegression(
   readings: AgentWaitReading[],
   { now, config, openAdapter }: { now: string; config: PromotionConfig; openAdapter: () => PromotionAdapter },
 ): Promise<string> {
-  const rule = readRule(config as Record<string, unknown>);
+  const rule = DEFAULT_RULE;
   const comparison = compareWait(readings, now, rule);
   const { verdict, recent, before } = comparison;
   if (verdict === 'too_few') {

@@ -184,6 +184,19 @@ describe('the shipped registry', () => {
     expect(first.config).not.toHaveProperty('backlog_hygiene');
     expect(migrateConfig(first.config, registry).lines).toEqual([]);
   });
+
+  test('migrates retired agent_wait keys cleanly at defaults and records non-default owner values', () => {
+    const atDefaults = migrateConfig({ ...BASE, agent_wait: { regression_pct: 25, window_days: 7 } }, registry);
+    expect(atDefaults.lines).toContain('config migrated: removed agent_wait.regression_pct');
+    expect(atDefaults.lines).toContain('config migrated: removed agent_wait.window_days');
+    expect(atDefaults.config).not.toHaveProperty('agent_wait');
+    expect(migrateConfig(atDefaults.config, registry).lines).toEqual([]);
+
+    const custom = migrateConfig({ ...BASE, agent_wait: { regression_pct: 40, window_days: 14 } }, registry);
+    expect(custom.lines).toContain('config migrated: removed agent_wait.regression_pct (was 40)');
+    expect(custom.lines).toContain('config migrated: removed agent_wait.window_days (was 14)');
+    expect(custom.config).not.toHaveProperty('agent_wait');
+  });
 });
 
 describe('parseRetiredKeysFile optional migration fields', () => {

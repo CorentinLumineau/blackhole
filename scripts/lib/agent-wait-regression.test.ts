@@ -2,7 +2,7 @@ import { describe, expect, test } from 'bun:test';
 import * as fs from 'fs';
 import * as path from 'path';
 import { AGENT_WAIT_FILE, AGENT_WAIT_SOURCE, type AgentWaitReading } from './agent-wait.ts';
-import { compareWait, DEFAULT_RULE, fileRegression, readRule, regressionTitle } from './agent-wait-regression.ts';
+import { compareWait, DEFAULT_RULE, fileRegression, regressionTitle } from './agent-wait-regression.ts';
 import type { ForgeIssue, IssueCreateParams, IssueListFilter } from './forge-adapter/types.ts';
 import { withTempDir } from './test-fixtures.ts';
 
@@ -47,11 +47,11 @@ describe('compareWait', () => {
     expect(compareWait(waits(10, 12.5), NOW, DEFAULT_RULE).verdict).toBe('steady');
   });
 
-  test('both limits move with the config', () => {
-    expect(compareWait(waits(10, 13), NOW, readRule({ agent_wait: { regression_pct: 40 } })).verdict).toBe('steady');
+  test('both limits follow the rule passed to compareWait', () => {
+    expect(compareWait(waits(10, 13), NOW, { ...DEFAULT_RULE, regression_pct: 40 }).verdict).toBe('steady');
     const days = [...week(10, 3), ...week(13, 1)];
     expect(compareWait(days, NOW, DEFAULT_RULE).verdict).toBe('too_few');
-    expect(compareWait(days, NOW, readRule({ agent_wait: { window_days: 2 } })).verdict).toBe('regressed');
+    expect(compareWait(days, NOW, { ...DEFAULT_RULE, window_days: 2 }).verdict).toBe('regressed');
   });
 
   test('two issues of one pull request count once', () => {
@@ -69,23 +69,14 @@ describe('compareWait', () => {
   });
 });
 
-describe('readRule', () => {
-  test('an absent block is the default rule', () => {
-    expect(readRule({})).toEqual({ regression_pct: 25, window_days: 7 });
-  });
-
-  test.each([
-    [{ regression_pct: 0 }, 'agent_wait.regression_pct'],
-    [{ window_days: '7' }, 'agent_wait.window_days'],
-    [{ window: 7 }, 'agent_wait.window: unknown key'],
-    [{ toString: 3 }, 'agent_wait.toString: unknown key'],
-    [[], 'expected an object'],
-  ])('refuses %j', (agent_wait, message) => {
-    expect(() => readRule({ agent_wait })).toThrow(message);
-  });
-});
-
 describe('fileRegression', () => {
+  test('ignores a legacy agent_wait config block and applies fixed DEFAULT_RULE (25% / 7 days)', async () => {
+    for (const agent_wait of [{ regression_pct: 90, window_days: 2 }, { regression_pct: 0, unknown: true }, 'legacy']) {
+      const { created, line } = await run(waits(10, 13), { config: { agent_wait } });
+      expect(created).toHaveLength(1);
+      expect(line).toStartWith('Agent wait regression filed as #42');
+    }
+  });
   test('files one P1 issue that names both medians and the slowest pull requests', async () => {
     const readings = waits(10, 13);
     const slow = reading(30, 1);
@@ -142,9 +133,9 @@ describe('command', () => {
     return { code: p.exitCode, out: p.stdout.toString(), err: p.stderr.toString() };
   };
 
-  test('says that there is nothing to compare without a record, and stops on a broken one', () => {
+  test('says that there is nothing to compare without a record, ignores legacy agent_wait config, and stops on a broken record', () => {
     withTempDir('agent-wait-regression', (dir) => {
-      fs.writeFileSync(path.join(dir, 'config.json'), JSON.stringify({ repo: 'owner/consumer', forge: 'github' }));
+      fs.writeFileSync(path.join(dir, 'config.json'), JSON.stringify({ repo: 'owner/consumer', forge: 'github', agent_wait: { regression_pct: 0 } }));
       expect(command(['--campaign-dir', dir])).toMatchObject({ code: 0, out: expect.stringContaining('Agent wait not compared: 0 pull requests') });
       fs.writeFileSync(path.join(dir, AGENT_WAIT_FILE), '{}');
       expect(command(['--campaign-dir', dir])).toMatchObject({ code: 1, err: expect.stringContaining('no readings array') });

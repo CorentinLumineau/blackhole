@@ -1,6 +1,7 @@
 import * as fs from 'fs';
 import * as path from 'path';
 import { read, root, type CheckResult } from './check-utils.ts';
+import { escapeRegExp } from '../lib/check-common.ts';
 import { parseConfigTemplateKeys } from './config-registration.check.ts';
 import { readJsonFile } from '../lib/fs.ts';
 import { parseRegistryExtras, type RetiredRegistry } from '../lib/retired-config-registry.ts';
@@ -24,6 +25,9 @@ export const allowedHit = (hit: RetiredHit, allowlist: RetiredAllow[] = []): boo
 
 export const isTestFile = (rel: string): boolean => /\.test\.ts$/.test(rel) || /\/[^/]+\.test\.ts$/.test(rel);
 
+const keyPattern = (key: string): RegExp =>
+  new RegExp(`(?<![a-zA-Z0-9_])${escapeRegExp(key)}(?![a-zA-Z0-9_])`);
+
 export const findRetiredKeyConsumers = (
   removed: string[],
   files: { path: string; text: string }[],
@@ -31,11 +35,12 @@ export const findRetiredKeyConsumers = (
 ): RetiredHit[] => {
   const hits: RetiredHit[] = [];
   for (const key of removed) {
+    const pattern = keyPattern(key);
     for (const file of files) {
       if (isTestFile(file.path)) continue;
       if (!file.text.includes(key)) continue;
       for (const [i, line] of file.text.split('\n').entries()) {
-        if (!line.includes(key)) continue;
+        if (!pattern.test(line)) continue;
         const hit = { key, path: file.path, line: i + 1 };
         if (!allowedHit(hit, allowlist)) hits.push(hit);
       }
