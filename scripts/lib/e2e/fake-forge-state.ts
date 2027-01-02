@@ -31,6 +31,8 @@ export type FakeMergeAsyncEntry = {
   pollCount?: number;
   status?: 'enqueued' | 'pending' | 'merged' | 'failed' | 'refused';
   message?: string;
+  /** Runtime failure recorded when a poll rejects a non-open PR; cleared on re-enqueue so it does not poison reopened PRs. */
+  pollFailureMessage?: string;
 };
 
 export type FakeComment = { id: number; body: string; created_at?: string | null; author_association?: string | null };
