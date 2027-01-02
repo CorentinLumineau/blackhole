@@ -315,14 +315,22 @@ instead of the same anchor line. Since ADR filenames are zero-padded to a fixed 
 path order and ADR-sequence order coincide for the decisions index — no separate ordering rule
 is needed for that file.
 
-**Foreign root index (issue #1388)**: the carry step regenerates the root
-`documentation/INDEX.md` only when it is absent or a blackhole-generated index (`isRegenerableRootIndex`,
-`scripts/lib/doc-index-generate.ts`). When the consumer's file has a foreign header, link-style
-path cells, prose, or a second table, the carry step leaves it byte-identical and prints one
-`note:` line, rather than overwriting the consumer's own index (§ Repo Convention Precedence).
-It emits no V-code and is not a skipped entry: the consumer's index is a lasting, correct state.
+**Foreign root index (issue #1388, #4032)**: the carry step regenerates the root
+`documentation/INDEX.md` only when it is absent or a blackhole-generated index without merge
+conflict markers (`isRegenerableRootIndex`, `scripts/lib/doc-index-generate.ts`). Otherwise it
+leaves the file byte-identical and classifies the outcome in three ways:
+
+- **Foreign header or custom layout, no conflict markers**: prints one `note:` line rather than
+  overwriting the consumer's own index (§ Repo Convention Precedence). It emits no V-code and is
+  not a skipped entry: the consumer's index is a lasting, correct state.
+- **Merge conflict markers**: recorded as a skipped entry (never silently overwritten or
+  reported as a consumer note).
+- **Blackhole's table header with content that cannot be regenerated** (such as link-style path
+  cells, prose, or a second table): recorded as a skipped entry rather than a consumer note.
+
 A repo that keeps its own index on purpose sets `docs_governance.root_index: "own"`
-(`config-template.md`): the carry step then leaves the file alone and prints nothing.
+(`config-template.md`): the carry step then neither reads nor writes the file and reports nothing
+about it.
 
 Owning agent: **`implementer`** — no new agent is minted for this obligation; it reuses
 `implementer`'s existing ADR-021 D2 carry-step role (the mechanism that already writes

@@ -59,12 +59,39 @@ export const shouldRegenerateRootIndex = (entry: { target_kind: string; target_p
   );
 };
 
+const UNAMBIGUOUS_CONFLICT_MARKER_LINE = /^(?:<{7,}|>{7,}|\|{7,})(?:[ \t].*)?$/;
+const CONFLICT_SEPARATOR_LINE = /^={7,}$/;
+
+const BLACKHOLE_INDEX_HEADER_CELLS = 'path,summary,type,status,review_trigger';
+
+const isNonSetextPredecessor = (prev: string | undefined): boolean => {
+  if (prev === undefined) return true;
+  const trimmed = prev.trim();
+  return trimmed === '' || trimmed.startsWith('|') || /^#{1,6}(?:[ \t]|$)/.test(trimmed);
+};
+
+const hasConflictMarker = (content: string): boolean => {
+  const lines = content.split(/\r?\n/);
+  if (lines.some((line) => UNAMBIGUOUS_CONFLICT_MARKER_LINE.test(line))) return true;
+  return lines.some((line, i) => CONFLICT_SEPARATOR_LINE.test(line) && isNonSetextPredecessor(lines[i - 1]));
+};
+
+const pipeRowCells = (line: string): string[] =>
+  line.trim().replace(/^\|/, '').replace(/\|$/, '').split('|').map((c) => c.trim());
+
+const hasBlackholeTableHeader = (content: string): boolean =>
+  content
+    .split(/\r?\n/)
+    .some((line) => line.trimStart().startsWith('|') && pipeRowCells(line).join(',') === BLACKHOLE_INDEX_HEADER_CELLS);
+
 /**
  * Auto-regenerates `documentation/INDEX.md` once after the per-entry write pass, preserving
- * whatever leading title block the existing file has and skipping regeneration if the file is
- * not a blackhole-generated index or fails the symlink/protected-tree gate. A consumer's own
- * index is a lasting, correct state: it is returned as a note, because the caller logs every
- * skipped entry as a finding.
+ * whatever leading title block the existing file has and refusing regeneration if the file has
+ * merge conflict markers, is not a regenerable blackhole index, or fails the symlink/protected-
+ * tree gate. A consumer's own index (foreign header / custom layout without conflict markers) is
+ * a lasting, correct state and is returned as a note; conflict markers or a damaged blackhole
+ * index (blackhole's table header with non-regenerable content) are recorded as skipped entries
+ * so the caller surfaces them as findings rather than silently ignoring them.
  */
 export const regenerateRootDocIndex = (
   repoRoot: string,
@@ -89,8 +116,22 @@ export const regenerateRootDocIndex = (
       return null;
     }
   }
+  if (existing !== null && hasConflictMarker(existing)) {
+    skipped.push({
+      index: -1,
+      reason: `${ROOT_DOC_INDEX_PATH} contains merge conflict markers; regeneration skipped`,
+    });
+    return null;
+  }
   if (!isRegenerableRootIndex(existing)) {
-    return `${ROOT_DOC_INDEX_PATH} is not a blackhole-generated index (foreign header, link-style path cells, prose, or a second table); left as it is`;
+    if (existing !== null && hasBlackholeTableHeader(existing)) {
+      skipped.push({
+        index: -1,
+        reason: `${ROOT_DOC_INDEX_PATH} has blackhole's table header but damaged or non-regenerable content; regeneration skipped`,
+      });
+      return null;
+    }
+    return `${ROOT_DOC_INDEX_PATH} is not a blackhole-generated index (foreign header or custom layout); left as it is`;
   }
   const written = writeCarryTarget(indexAbs, renderRootIndexFile(existing, path.join(repoRoot, 'documentation'), archiveRule));
   if (written.ok) {
