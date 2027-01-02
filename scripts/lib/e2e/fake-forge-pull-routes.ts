@@ -149,8 +149,12 @@ const enqueueMergeAsync: RouteHandler = ({ state, input, segments }) => {
   const idx = findPrIndex(state, segments.id);
   if (idx < 0) return notFound(state);
   const body = input();
+  const current = prRow(state.prs[idx], state.repo);
+  if (!isOpenPr(current)) {
+    return { state, status: 1, stdout: '', stderr: 'gh: Pull Request is not mergeable (HTTP 405)\n' };
+  }
   // Stricter than the synchronous merge: a request that does not name the reviewed head is a bug of the caller.
-  if (body.sha !== prRow(state.prs[idx], state.repo).head.sha) {
+  if (body.sha !== current.head.sha) {
     return { state, status: 1, stdout: '', stderr: 'gh: Head branch was modified (HTTP 409)\n' };
   }
   const mergeMethod = String(body.merge_method ?? 'squash');
@@ -158,15 +162,18 @@ const enqueueMergeAsync: RouteHandler = ({ state, input, segments }) => {
   if (configured?.status === 'refused') return { state, status: 1, stdout: '', stderr: 'gh: Pull request cannot be merged (HTTP 409)\n' };
   const uuid = configured?.uuid ?? `merge-async-${segments.id}`;
   const write = { op: 'pr-merge-async', number: Number(segments.id), merge_method: mergeMethod, uuid };
-  if (configured?.status === 'failed') {
+  if (configured?.status === 'failed' && !configured.pollFailureMessage) {
     return ok(state, { status: 'failed', details: { uuid, message: configured.message ?? 'merge-async failed' } }, write);
   }
-  if (!configured || configured.status === 'merged' || configured.pollsUntilMerged === 0) {
-    return ok(markPrMerged(state, idx), { status: 'merged', details: { uuid, message: configured?.message ?? 'Pull request was merged.' } }, write);
+  const baseEntry = configured ? (({ pollFailureMessage: _cleared, ...rest }) => rest)(configured) : undefined;
+  if (!baseEntry || baseEntry.status === 'merged' || (baseEntry.pollsUntilMerged !== undefined && baseEntry.pollsUntilMerged <= 0)) {
+    const entry: FakeMergeAsyncEntry = { ...baseEntry, uuid, status: 'merged' };
+    const next = { ...markPrMerged(state, idx), mergeAsync: { ...state.mergeAsync, [segments.id]: entry } };
+    return ok(next, { status: 'merged', details: { uuid, message: baseEntry?.message ?? 'Pull request was merged.' } }, write);
   }
-  const entry: FakeMergeAsyncEntry = { ...configured, uuid, pollCount: 0, status: 'enqueued' };
+  const entry: FakeMergeAsyncEntry = { ...baseEntry, uuid, pollCount: 0, status: 'enqueued' };
   const next = { ...state, mergeAsync: { ...state.mergeAsync, [segments.id]: entry } };
-  return ok(next, { status: 'enqueued', details: { uuid, message: configured.message ?? 'Merge enqueued.' } }, write);
+  return ok(next, { status: 'enqueued', details: { uuid, message: baseEntry.message ?? 'Merge enqueued.' } }, write);
 };
 
 const pollMergeAsync: RouteHandler = ({ state, segments }) => {
@@ -175,9 +182,19 @@ const pollMergeAsync: RouteHandler = ({ state, segments }) => {
   const entry = state.mergeAsync?.[segments.id];
   if (!entry || entry.uuid !== segments.name) return notFound(state);
   const pollCount = (entry.pollCount ?? 0) + 1;
-  const polled = (status = entry.status): ForgeState => ({ ...state, mergeAsync: { ...state.mergeAsync, [segments.id]: { ...entry, pollCount, status } } });
+  const polled = (status = entry.status, pollFailureMessage = entry.pollFailureMessage): ForgeState => ({
+    ...state,
+    mergeAsync: {
+      ...state.mergeAsync,
+      [segments.id]: { ...entry, pollCount, status, ...(pollFailureMessage === undefined ? {} : { pollFailureMessage }) },
+    },
+  });
   if (entry.status === 'failed') {
-    return ok(polled(), { status: 'failed', details: { uuid: segments.name, message: entry.message ?? 'merge-async failed' } });
+    return ok(polled(), { status: 'failed', details: { uuid: segments.name, message: entry.pollFailureMessage ?? entry.message ?? 'merge-async failed' } });
+  }
+  if (entry.status !== 'merged' && !isOpenPr(prRow(state.prs[idx], state.repo))) {
+    const message = 'Pull Request is not mergeable';
+    return ok(polled('failed', message), { status: 'failed', details: { uuid: segments.name, message } });
   }
   if (entry.status === 'merged' || (entry.pollsUntilMerged !== undefined && pollCount >= entry.pollsUntilMerged)) {
     return ok(markPrMerged(polled('merged'), idx), { status: 'merged', details: { uuid: segments.name, message: entry.message ?? 'Pull request was merged.' } });
