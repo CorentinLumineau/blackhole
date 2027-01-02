@@ -940,9 +940,11 @@ describe('topic join (pr_sizing.topic_issues) and solo_labels', () => {
 
   test('--extend leaves a started milestone and one of two topics alone', () => {
     const issues = queue({ 1: apart(1), 2: apart(2, api), 3: apart(3), 4: apart(4) });
-    const p = designExtension('a', issues, joined(5), [ms('M1', [1], { status: 'in-flight' }), ms('M2', [2, 3])]);
-    expect(p.extended).toEqual([]);
-    expect(p.milestones.map((m) => m.issues)).toEqual([[4]]);
+    for (const both of [[2, 3], [3, 2]]) {
+      const p = designExtension('a', issues, joined(5), [ms('M1', [1], { status: 'in-flight' }), ms('M2', both)]);
+      expect(p.extended).toEqual([]);
+      expect(p.milestones.map((m) => m.issues)).toEqual([[4]]);
+    }
   });
 
   test('the same input gives the same proposal', () => {
