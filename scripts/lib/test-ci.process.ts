@@ -4,6 +4,7 @@ import { spawn as spawnChild, spawnSync } from 'node:child_process';
 import * as fs from 'node:fs';
 import * as os from 'node:os';
 import * as path from 'node:path';
+import { attachIdleWatchdog, type IdleWatchdog, type OutputSink } from './test-ci.watchdog.ts';
 
 /** Exit code of a pass killed by `PASS_TIMEOUT_MS`, the `timeout(1)` convention. */
 export const PASS_TIMEOUT_EXIT = 124;
@@ -141,6 +142,14 @@ export interface SpawnBoundedOptions {
   graceMs?: number;
   pollMs?: number;
   lostGraceMs?: number;
+  /** Kill the pass if it produces no stdout or stderr output for this many ms. Omit to inherit stdio without an idle watchdog. */
+  idleTimeoutMs?: number;
+  /** Destination for forwarded stdout chunks when `idleTimeoutMs` is set (defaults to sync writes on fd 1). */
+  stdout?: OutputSink;
+  /** Destination for forwarded stderr chunks when `idleTimeoutMs` is set (defaults to sync writes on fd 2). */
+  stderr?: OutputSink;
+  /** Fixed maximum post-exit drain deadline (ms) when `idleTimeoutMs` is set. */
+  drainTimeoutMs?: number;
 }
 
 /**
@@ -169,14 +178,30 @@ const runBounded = async (
   record: string,
   timeoutMs: number,
   error: (line: string) => void,
-  { start = spawnChild, graceMs = KILL_GRACE_MS, pollMs = EXIT_POLL_MS, lostGraceMs = LOST_EXIT_GRACE_MS }: SpawnBoundedOptions,
+  {
+    start = spawnChild,
+    graceMs = KILL_GRACE_MS,
+    pollMs = EXIT_POLL_MS,
+    lostGraceMs = LOST_EXIT_GRACE_MS,
+    idleTimeoutMs,
+    stdout,
+    stderr,
+    drainTimeoutMs,
+  }: SpawnBoundedOptions,
 ): Promise<number> => {
   // A command that does not exist is started bare, so that it fails to start instead of failing inside the shell.
   const wrapped = process.platform !== 'win32' && Bun.which(cmd[0]) !== null;
   const [file, ...args] = wrapped ? wrapCommand(cmd, record) : cmd;
-  const child = start(file, args, { stdio: 'inherit', detached: true });
+  const child = start(file, args, {
+    stdio: idleTimeoutMs === undefined ? 'inherit' : ['inherit', 'pipe', 'pipe'],
+    detached: true,
+  });
+  let watchdog: IdleWatchdog | undefined;
   const failed = new Promise<number>((resolve) =>
     child.once('error', (err) => {
+      watchdog?.destroy();
+      child.stdout?.destroy();
+      child.stderr?.destroy();
       error(`[test-ci] could not run ${cmd.join(' ')}: ${err.message}`);
       resolve(1);
     }),
@@ -198,6 +223,11 @@ const runBounded = async (
   const stalled = new Promise<'stalled'>((resolve) => {
     timer = setTimeout(() => resolve('stalled'), timeoutMs);
   });
+  watchdog =
+    idleTimeoutMs === undefined
+      ? undefined
+      : attachIdleWatchdog(child, { idleTimeoutMs, maxDurationMs: timeoutMs, stdout, stderr, error, drainTimeoutMs });
+  const idle = watchdog?.idle ?? new Promise<never>(() => {});
   const exited = new Promise<number>((resolve) => child.once('exit', (code) => resolve(code ?? 1)));
   const recorded = (): number | undefined => (fs.existsSync(record) ? readRecordedExit(fs.readFileSync(record, 'utf8')) : undefined);
   let poll: ReturnType<typeof setTimeout> | undefined;
@@ -208,28 +238,39 @@ const runBounded = async (
     };
     poll = setTimeout(check, pollMs);
   });
-  const outcome = await Promise.race([exited, failed, ended, stalled]);
+  const outcome = await Promise.race([exited, failed, ended, stalled, idle]);
+  watchdog?.stop();
   clearTimeout(timer);
   clearTimeout(poll);
   process.off('SIGINT', onInt);
   process.off('SIGTERM', onTerm);
+  const timedOut = outcome === 'stalled' || outcome === 'idle';
   const code = recorded();
   // Without a record the wrapper died before its command did, so the command may still run.
-  if (wrapped && code === undefined && outcome !== 'stalled') killOrphans(pgid, error);
-  if (typeof outcome === 'number') return outcome;
+  if (wrapped && code === undefined && !timedOut) killOrphans(pgid, error);
+  if (typeof outcome === 'number') {
+    await watchdog?.drain();
+    return outcome;
+  }
   if (code !== undefined || outcome === 'ended') {
+    watchdog?.destroy();
     child.unref();
     const result = code === undefined ? 'no exit code was recorded, so its result is unknown and it fails' : `its recorded exit code is ${code}`;
     error(`[test-ci] the pass ended but its exit event was lost (pid ${pgid}): ${result}`);
     return code ?? 1;
   }
-  error(`[test-ci] pass still running after ${timeoutMs} ms, killing it: ${cmd.join(' ')}`);
+  error(
+    outcome === 'idle'
+      ? `[test-ci] pass produced no output for ${idleTimeoutMs} ms, killing it: ${cmd.join(' ')}`
+      : `[test-ci] pass still running after ${timeoutMs} ms, killing it: ${cmd.join(' ')}`,
+  );
   const stall = describeStall(pgid);
   error(stall.report);
   killTree(pgid, 'SIGKILL', stall.pids);
   let grace: ReturnType<typeof setTimeout> | undefined;
   const gone = await Promise.race([exited.then(() => true), new Promise<false>((resolve) => (grace = setTimeout(() => resolve(false), graceMs)))]);
   clearTimeout(grace);
+  watchdog?.destroy();
   if (!gone) {
     child.unref();
     error(`[test-ci] no exit event ${graceMs} ms after the kill, giving up on pid ${pgid}`);
