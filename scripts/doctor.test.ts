@@ -1313,6 +1313,32 @@ describe('checkout mode and multi-harness drift integration', () => {
     }
   });
 
+  test('the doctor CLI reads the Claude install under CLAUDE_CONFIG_DIR', () => {
+    withTempDir('doctor-cli-profile-', (dir) => {
+      const write = (file: string, body: unknown) => {
+        fs.mkdirSync(path.dirname(file), { recursive: true });
+        fs.writeFileSync(file, JSON.stringify(body));
+      };
+      const install = (configDir: string, version: string) =>
+        write(path.join(configDir, 'plugins', 'installed_plugins.json'), {
+          plugins: { 'blackhole@blackhole-marketplace': [{ scope: 'user', version }] },
+        });
+      write(path.join(dir, 'repo', 'vendor', 'blackhole', 'package.json'), { version: '1.8.1' });
+      install(path.join(dir, '.claude'), '1.0.0');
+      install(path.join(dir, 'profile'), '1.8.1');
+
+      const res = spawnSync('bun', ['run', path.join(import.meta.dir, 'doctor.ts')], {
+        cwd: path.join(dir, 'repo'),
+        encoding: 'utf-8',
+        env: { ...cleanGitEnv(), HOME: dir, CLAUDE_CONFIG_DIR: path.join(dir, 'profile'), GIT_CEILING_DIRECTORIES: dir },
+      });
+
+      const claude = res.stdout.split('\n').find((line) => line.includes('D-DRIFT-CLAUDE'));
+      expect(claude).toContain('1.8.1');
+      expect(claude).not.toContain('1.0.0');
+    });
+  });
+
   test.skipIf(!supportsSymlinks())(
     'runDoctorChecks and checkPluginVersionDriftChecks emit WARN (not skip) when ~/.gemini/config/plugins/blackhole is a broken symlink',
     () => {

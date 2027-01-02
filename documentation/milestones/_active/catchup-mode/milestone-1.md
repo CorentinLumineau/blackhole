@@ -4,7 +4,7 @@ summary: "Catchup-mode M1 plan: warn once when the running blackhole plugin is o
 status: current
 review_trigger: "on milestone completion"
 created: 2026-11-17
-last_updated: 2026-11-17
+last_updated: 2027-01-02
 plan_base_commit: 13d217f5
 related:
   - documentation/milestones/_active/catchup-mode/README.md

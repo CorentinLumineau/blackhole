@@ -8,6 +8,7 @@ created: 2027-01-02
 last_updated: 2027-01-02
 issue: "#4151"
 track: quick
+task_type: bugfix
 ---
 
 # Plan - Issue #4151
@@ -32,7 +33,7 @@ One doc line states the old path: assumptions A2 and A3 in the catchup-mode mile
 The source types take an optional `claudeConfigDir`. One helper, `claudePluginsDir`, turns it into the plugins directory and falls back to `<homeDir>/.claude`. The readers never read the environment. Each entry point passes the directory it resolved. A caller that was given a test home passes none.
 
 ## Task Breakdown
-1. Red first: one spec for each reader and one for each entry point (doctor check, run context, plugin update signal, launch summary).
+1. Red first: one spec for each reader and one for each entry point (doctor check, run context, plugin update signal, launch summary), plus one that runs the doctor CLI.
    **AC**: each new spec fails before the change.
 2. Add `claudePluginsDir` and the optional field; pass the directory from the callers.
    **AC**: the new specs pass with `CLAUDE_CONFIG_DIR` set and unset on the host.
