@@ -814,24 +814,26 @@ describe('checkStateProtection (D-SANDBOX-01)', () => {
     const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'doctor-sandbox-profile-'));
     try {
       const repo = path.join(dir, 'repo');
+      const home = path.join(dir, 'home');
       const profile = path.join(dir, 'profile');
       fs.mkdirSync(path.join(repo, '.blackhole'), { recursive: true });
       fs.writeFileSync(path.join(repo, '.blackhole', 'queue.json'), '{}\n');
       const realQueue = path.join(fs.realpathSync(path.join(repo, '.blackhole')), 'queue.json');
-      fs.mkdirSync(profile);
+      fs.mkdirSync(path.join(home, '.claude'), { recursive: true });
       fs.writeFileSync(
-        path.join(profile, 'settings.json'),
+        path.join(home, '.claude', 'settings.json'),
         JSON.stringify({
           sandbox: { enabled: true, allowUnsandboxedCommands: false, filesystem: { denyWrite: [realQueue] } },
           permissions: { deny: [`Edit(/${realQueue})`] },
         }),
       );
-      const ok = (env: NodeJS.ProcessEnv): boolean =>
-        checkStateProtection(repo, { homeDir: path.join(dir, 'home'), env, platform: 'darwin', peerWorktrees: [] }).ok;
+      fs.mkdirSync(profile);
+      fs.writeFileSync(path.join(profile, 'settings.json'), '{}');
+      const ok = (env: NodeJS.ProcessEnv): boolean => checkStateProtection(repo, { homeDir: home, env, platform: 'darwin', peerWorktrees: [] }).ok;
 
-      expect(ok({ CLAUDE_CONFIG_DIR: profile })).toBe(true);
-      expect(ok({ CLAUDE_CONFIG_DIR: '' })).toBe(false);
-      expect(ok({})).toBe(false);
+      expect(ok({ CLAUDE_CONFIG_DIR: profile })).toBe(false);
+      expect(ok({ CLAUDE_CONFIG_DIR: '' })).toBe(true);
+      expect(ok({})).toBe(true);
     } finally {
       fs.rmSync(dir, { recursive: true, force: true });
     }
