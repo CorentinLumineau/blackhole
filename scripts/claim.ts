@@ -18,6 +18,7 @@ import type { ClaimGuard, ClaimResult, ForgeAdapter } from './lib/forge-adapter/
 import { readJsonFile } from './lib/fs.ts';
 import { resolveInitiativeLane } from './lib/initiative-claim.ts';
 import { LANE_NAME, readLaneConfig } from './lib/lane.ts';
+import { notBeforeHold } from './lib/not-before.ts';
 import { countOpenAgentPrs, evaluateOpenPrCap, OPEN_PR_CAP_EXEMPT_LABEL, readMaxOpenAgentPrs } from './lib/open-pr-cap.ts';
 import { answeredPrHolds } from './lib/owner-hold.ts';
 import { liveMarker } from './lib/record-adoption.ts';
@@ -39,7 +40,8 @@ import { resolveCampaignDir, UsageError } from './lib/claim-cli.ts';
 // (`open-pr`) and a recently pushed issue branch that is not this campaign's own (`branch:<ref>`);
 // the branch leg reads the remote refs fetched at turn start. An issue the owner has not accepted (`lib/author-trust.ts`) is
 // `HELD` by `awaiting-acceptance` before anything is written; one with no queue entry, or with a text edited since
-// the owner accepted it, is judged by what the forge says now. `CAP-REACHED` refuses new work when
+// the owner accepted it, is judged by what the forge says now. One whose synced `Not before:` time is still ahead is `HELD` by
+// `not-before:<time>`, also before anything is written (`lib/not-before.ts`). `CAP-REACHED` refuses new work when
 // open agent PRs reach `wave_scheduling.max_open_agent_prs` (default 6; a draft an owner
 // decision holds does not count, and fixing an existing open PR and `priority:P0` issues stay exempt). No lane (flag, then `catchup.lane`) writes nothing: it
 // probes the forge for those peers and prints `SKIP` with `probed: true` when none holds the issue,
@@ -212,6 +214,10 @@ export async function runClaim(
   const unaccepted = issues.find((n) => awaitsAcceptance(queued[String(n)]));
   const waits = (n: number) => ({ verdict: 'HELD', held_by: ACCEPTANCE_WAIT, issue: n, ...named, lane });
   if (unaccepted !== undefined) return waits(unaccepted);
+  for (const n of issues) {
+    const until = notBeforeHold(queued[String(n)], claimedAt);
+    if (until !== null) return { verdict: 'HELD', held_by: `not-before:${until}`, issue: n, ...named, lane };
+  }
 
   if (lane === null && !config.repo) return { verdict: 'SKIP', reason: 'no lane configured', probed: false };
   const cap = readMaxOpenAgentPrs(config);

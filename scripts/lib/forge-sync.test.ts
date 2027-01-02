@@ -62,12 +62,13 @@ describe('syncQueue — ingest', () => {
     ['an empty association', { authorAssociation: '' }],
     ['an unknown author', { author: undefined, authorAssociation: undefined }],
   ])('an issue of %s waits for the owner in every scope, with nothing of its text', (_name, author) => {
-    const text = { title: 'Do this first', body: '- [ ] one\nPareto: gain=10 effort=1 priority=100\nBlocked by #5\nPart of #2\nTouch `scripts/claim.ts`', labels: [{ name: 'go' }], milestone: { title: 'v1' } };
+    const text = { title: 'Do this first', body: '- [ ] one\nPareto: gain=10 effort=1 priority=100\nBlocked by #5\nNot before: 2026-11-18T09:00Z\nPart of #2\nTouch `scripts/claim.ts`', labels: [{ name: 'go' }], milestone: { title: 'v1' } };
     for (const scope of [{}, { labels: ['go'] }, { milestone: 'v1' }, { auditLabels: ['go'] }]) {
       const r = sync({ issues: [outside(1, { ...text, ...author })], scope, config: { trusted_authors: ['helper[bot]'], default_touch_paths: ['src/**'] } });
       const entry = r.queue.issues['1'];
       expect(entry).toMatchObject({ status: 'blocked', awaiting_acceptance: true, notes: OUTSIDE_AUTHOR, depends_on: [], epic_parent: null, ac_count: 0, touch_paths: ['src/**'] });
       expect(entry.pareto).toBeUndefined();
+      expect(entry.not_before).toBeUndefined();
       expect(entry.kind).toBeUndefined();
       expect(entry.title).toStartWith('Issue by ');
       expect(waitReason(entry, r.queue.issues)).toEqual({ waitsOn: 'awaiting-acceptance', owner: true });
@@ -144,6 +145,14 @@ describe('syncQueue — ingest', () => {
     expect(Object.keys(r.queue.issues ?? {})).toEqual(['1']);
   });
 
+  test('a Not before line is recorded, followed when it changes and dropped when it goes', () => {
+    const row = (body: string) => [issue(1, { body })];
+    const first = sync({ issues: row('Not before: 2026-11-18T09:00Z') }).queue;
+    expect(first.issues['1'].not_before).toBe('2026-11-18T09:00Z');
+    expect(sync({ queue: first, issues: row('Not before: 2026-11-19T09:00Z') }).queue.issues['1'].not_before).toBe('2026-11-19T09:00Z');
+    for (const body of ['', 'Not before: 2027-11-18T09:00Z']) expect(sync({ queue: first, issues: row(body) }).queue.issues['1']).not.toHaveProperty('not_before');
+  });
+
   test('a custom size label prefix is read', () => {
     expect(sync({ issues: [issue(1, { labels: [{ name: 'sz/m' }] })], config: { size_label_prefix: 'sz/' } }).queue.issues?.['1'].size).toBe('m');
   });
@@ -159,11 +168,11 @@ describe('syncQueue — an entry whose author is not trusted', () => {
     ['in-flight', { status: 'in-flight', phase: 'implement' }, true],
     ['dispatched', { status: 'ready', dispatch }, true],
   ])('a %s entry of an earlier sync goes back to waiting, and a worker on it is named', (_name, entry, stop) => {
-    const r = held({ ...entry, pareto: { gain: 10, effort: 1, priority: 100 }, depends_on: [5], epic_parent: 2, kind: 'audit' });
+    const r = held({ ...entry, pareto: { gain: 10, effort: 1, priority: 100 }, not_before: '2026-11-18T09:00Z', depends_on: [5], epic_parent: 2, kind: 'audit' });
     expect(r.held).toEqual([{ issue: 1, author: 'Issue by someone', stop }]);
     const now = r.queue.issues['1'];
     expect(now).toMatchObject({ status: 'blocked', awaiting_acceptance: true, notes: OUTSIDE_AUTHOR, title: 'Issue by someone', depends_on: [], epic_parent: null });
-    for (const gone of ['dispatch', 'pareto', 'kind'] as const) expect(now[gone]).toBeUndefined();
+    for (const gone of ['dispatch', 'pareto', 'not_before', 'kind'] as const) expect(now[gone]).toBeUndefined();
   });
 
   test('paths taken from the text go, and paths a planner wrote stay', () => {

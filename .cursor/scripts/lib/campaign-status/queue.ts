@@ -34,6 +34,9 @@ export const isActiveHoldNote = (notes: unknown): boolean => typeof notes === 's
 
 const isDone = (issue: QueueIssue) => DONE_STATUSES.includes(issue.status ?? '');
 
+/** Someone already works the issue: a hold that arrived since does not take it back. */
+export const isWorked = ({ status, dispatch, pr }: QueueIssue): boolean => status === 'in-flight' || dispatch !== undefined || typeof pr === 'number';
+
 /**
  * The `depends_on` numbers `issue` still waits on. A dependency the queue lists is met when its entry is finished; one it
  * does not list is met only when the forge sync read it as closed or merged (`landed_deps`), so an unread one stays unmet.

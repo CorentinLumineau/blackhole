@@ -35,6 +35,28 @@ const noGit: GitRunner = () => null;
 const refsGit = (...lines: string[]): GitRunner => (_cwd, a) => (a[0] === 'for-each-ref' ? lines.join('\n') : null);
 
 describe('runClaim', () => {
+  test('an issue whose Not before time is ahead is HELD, alone or in a group, with no ref or label, and free once it has passed', async () => {
+    writeConfig({ catchup: { lane: 'acct-a' } });
+    writeQueue({ '11': { status: 'ready' }, '12': { status: 'ready', not_before: '2027-01-01T09:00Z' } });
+    const claim = async (asked: string, now: string) => {
+      const f = fakeAdapter();
+      const { store, refs } = memoryStore();
+      const out = await runClaim(args('--claim', asked, '--now', String(Date.parse(now))), { adapter: f.adapter, git: noGit, store });
+      return { out, labels: f.calls.length, refs: [...refs.keys()] };
+    };
+    for (const asked of ['12', '11,12']) {
+      expect(await claim(asked, '2027-01-01T08:59:00Z')).toMatchObject({ out: { verdict: 'HELD', held_by: 'not-before:2027-01-01T09:00Z', issue: 12 }, labels: 0, refs: [] });
+    }
+    expect(await claim('12', '2027-01-01T09:00:00Z')).toMatchObject({ out: { verdict: 'CLAIMED', issue: 12 }, labels: 1, refs: [12] });
+  });
+
+  test('a Not before time does not stop the claim of an issue that already has a pull request', async () => {
+    writeConfig({ catchup: { lane: 'acct-a' } });
+    writeQueue({ '12': { status: 'in-flight', pr: 9, not_before: '2027-01-01T09:00Z' } });
+    const f = fakeAdapter();
+    expect(await runClaim(args('--claim', '12', '--now', String(Date.parse('2027-01-01T08:00:00Z'))), { adapter: f.adapter, git: noGit })).toMatchObject({ verdict: 'CLAIMED' });
+  });
+
   test('an issue the owner has not accepted is HELD, alone or in a group, with or without a lane, and nothing is asked or written', async () => {
     writeQueue({ '11': { status: 'ready' }, '12': { status: 'blocked', awaiting_acceptance: true } });
     for (const config of [{}, { repo: undefined }, { catchup: { lane: 'acct-a' } }]) {

@@ -1234,6 +1234,27 @@ describe('releaseOwnSessionHolds', () => {
   });
 });
 
+describe('planWave not-before hold', () => {
+  const at = '2027-01-01T09:00Z';
+  const wave = (issue: QueueIssue, now: string) => planWave({ campaigns: [{ repo: 'r', issues: { '5': issue, '6': ready({ pareto: p(8, 2) }) } }], parallelMax: 4, nowMs: Date.parse(now) });
+
+  test.each([['new', {}], ['continuing', { phase: 'plan', route: { task_type: 'feature' } }]] as Array<[string, QueueIssue]>)(
+    'a %s issue is held with its time until then, and planned from that minute on with the same entry',
+    (_name, over) => {
+      const entry = ready({ pareto: p(9, 2), not_before: at, ...over });
+      const before = wave(entry, '2027-01-01T08:59:00Z');
+      expect(before.held).toContainEqual({ id: 'r#5', issue: 5, reason: 'not-before', detail: [at] });
+      expect(before.units.map((u) => u.issue)).toEqual([6]);
+      expect(wave(entry, '2027-01-01T09:00:00Z').units.map((u) => u.issue).sort()).toEqual([5, 6]);
+    },
+  );
+
+  test('an open pull request is still worked on and merged', () => {
+    const open = { status: 'in-flight', pr: 9, route: {}, pr_facts: { state: 'open', verdict: 'LGTM', mergeable: true }, not_before: at } as QueueIssue;
+    expect(wave(open, '2027-01-01T08:00:00Z').actions.map((a) => a.issue)).toEqual([5]);
+  });
+});
+
 describe('planWave peer-claim hold', () => {
   const issues = (): Record<string, QueueIssue> => ({ '5': ready({ pareto: p(9, 2) }), '6': ready({ pareto: p(8, 2) }) });
   const plan = (peerClaims?: Record<string, string>, skip?: string[]) =>

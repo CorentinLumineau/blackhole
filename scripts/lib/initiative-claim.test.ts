@@ -71,6 +71,13 @@ describe('re-check', () => {
     expect(applied.issues['1']).toEqual(issues[1]);
     expect(applied.initiatives.x.milestones[0]).toEqual({ id: 'M1', issues: [1, 2, 3], status: 'in-flight' });
   });
+  test('an issue whose Not before time is ahead is held and stays in the milestone; one whose time has passed, or that is worked, is claimed', async () => {
+    const at = (ms: number): string => `${new Date(Date.now() + ms).toISOString().slice(0, 16)}Z`;
+    const f = fake();
+    const issues = { 1: entry({ not_before: at(7_200_000) }), 2: entry({ not_before: at(-7_200_000) }), 3: entry({ status: 'in-flight', not_before: at(7_200_000) }) };
+    expect(await claimMilestone(f.deps, base(issues))).toEqual({ claimed: [2, 3], dropped: [], unsynced: [], held: [1] });
+    expect(f.calls.map((c) => c[0])).toEqual([2, 3]);
+  });
   test('a hold label only the forge shows labels nothing, and the claim ref won for it is released', async () => {
     const released: number[][] = [];
     const refs: ClaimDeps['refs'] = { me: { holder: 'me', lane: 'claude', campaign_dir: 'd' }, acquire: (issues) => ({ lost: [], won: issues, before: new Map() }), release: (issues) => void released.push(issues) };

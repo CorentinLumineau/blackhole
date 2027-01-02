@@ -3,6 +3,7 @@ import { BEING_RESOLVED, DEFAULT_OWNER_GATE_LABEL, holdingLabelOf, type HoldLabe
 import { DONE_STATUSES, isHandOverNote, isSameRepoKey, openIssuesOfPr, unmetDependencies } from './campaign-status/queue.ts';
 import type { Initiative, QueueIssue } from './campaign-status/types.ts';
 import { mergeNextOrder, trunkFixIssues, trunkFixOf } from './merge-next.ts';
+import { notBeforeHold } from './not-before.ts';
 import type { PaceGateVerdict } from './pace-gate.ts';
 import type { GhBudgetInput } from './pace-log.ts';
 import { ROUTER_ATTEMPT_LIMIT } from './record-route.ts';
@@ -338,6 +339,8 @@ export type WaveInput = {
   ghBudget?: GhBudgetInput | null;
   /** The `pr_sizing` budgets; in effective `milestone` mode related candidates form one unit (`proposeGroups`). */
   sizing?: PrSizing;
+  /** Epoch ms the `not_before` times are compared with (`notBeforeHold`); the clock when absent. */
+  nowMs?: number;
 };
 type Ref = { id: string; repo: string; issue: number };
 export type WaveUnit = Ref & { kind: 'drain' | 'continue' | 'new'; step: DrainWorkerStep | ChainStep; weight: 'light' | 'heavy'; chain: Array<DrainWorkerStep | ChainStep>;
@@ -361,7 +364,7 @@ export type WavePlan = {
   idle: boolean;
   /**
    * Set when nothing runs and nothing can start: `wait-ci` while an own reviewed pull request waits for its CI (`pipeline.ci_mode: async`), `wait-foreign` while another lane or session holds work here (plan again
-   * later), `parked` when what is left waits for a person or another issue, `empty` when nothing is left.
+   * later), `parked` when what is left waits for a person, another issue or its `not_before` time, `empty` when nothing is left.
    */
   rest?: 'wait-ci' | 'wait-foreign' | 'parked' | 'empty';
   /** Listed issues that left an initiative milestone this wave; absent when none did (`wave-group.ts` `milestoneUnits`). */
@@ -398,6 +401,7 @@ const stopReason = ({ pace, usage, ghBudget }: WaveInput): string | null => {
  */
 export function planWave(input: WaveInput): WavePlan {
   const { campaigns, parallelMax, pace, usage, resource, ghBudget, verdictFor } = input;
+  const nowMs = input.nowMs ?? Date.now();
   const skipped = new Set(input.skip ?? []);
   const holdsStamp = (i: QueueIssue): boolean => Boolean(i.dispatch) && !isDone(i);
   const liveIn = (c: WaveInput['campaigns'][number]): number => Object.entries(c.issues).filter(([key, i]) => holdsStamp(i) && !c.otherHolders?.includes(key)).length;
@@ -426,9 +430,11 @@ export function planWave(input: WaveInput): WavePlan {
       const issue = c.issues[String(n)];
       const step = drainStep(issue);
       const carrier = prCarrier(c.issues, n);
+      const until = notBeforeHold(issue, nowMs);
       if (carrier !== null) hold(n, 'grouped', [ref(carrier).id]);
       else if (step?.kind === 'action') actions.push({ ...ref(n), action: step.action });
       else if (step?.kind === 'worker') cands.push({ unit: { ...ref(n), kind: 'drain', step: step.step, weight: step.weight, chain: [step.step] }, issue, hot: c.hotFiles ?? [] });
+      else if (until !== null) hold(n, 'not-before', [until]);
       else if (unmetDependencies(issue, c.issues).length) hold(n, 'unmet-dependency', unmetDependencies(issue, c.issues).map((d) => ref(d).id));
       else {
         const chain = chainFor(issue.route, issue.kind, issue.design_approved);

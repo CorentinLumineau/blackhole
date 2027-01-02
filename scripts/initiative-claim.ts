@@ -28,7 +28,7 @@ import { installStateFile } from './lib/state-write-guard.ts';
 // (`lib/claim-ref.ts`; `warning` in the output when the forge takes none), labels the survivors
 // `in-progress:<lane>` under the host lane (`--lane`, `catchup.lane`, else `claude`, treating the host lane's
 // own `agent:*`/`in-progress:*` labels as own), logs each drop and prints one JSON line
-// `{initiative, milestone, claimed, dropped, unsynced, unaccepted?, held?, reuse, brief?}`, `unaccepted` being the issues that wait for the owner to accept them, `held` those that wait for the owner otherwise (a note, an answered owner hold, a label of `ownerHoldLabelsOf`, or `ownerGateLabelOf` on a blocked entry) and `brief` the text for its workers' prompts. `--release` gives the milestone back: it removes that
+// `{initiative, milestone, claimed, dropped, unsynced, unaccepted?, held?, reuse, brief?}`, `unaccepted` being the issues that wait for the owner to accept them, `held` those that wait for the owner otherwise (a note, an answered owner hold, a label of `ownerHoldLabelsOf`, or `ownerGateLabelOf` on a blocked entry) or for their `not_before` time, and `brief` the text for its workers' prompts. `--release` gives the milestone back: it removes that
 // `in-progress:<lane>` label from the entries nobody works on, clears their claim fields and sets the milestone `pending` (`releaseMilestone`);
 // an issue with a worker or an open pull request is listed under `kept` and holds the milestone.
 // Both read the per-session claim markers (`lib/claim-marker.ts`) as `--session`, else the harness session id from the env:

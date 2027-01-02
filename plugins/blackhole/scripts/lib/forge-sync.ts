@@ -12,6 +12,7 @@ import { latestClosingPrActivity } from './forge-adapter/claim.ts';
 import { STALE_PR_HOURS, supersededBy } from './pr-state.ts';
 import type { ClaimView } from './claim-sync.ts';
 import { DEFAULT_CLAIM_LEASE_HOURS, isClaimStale, LANE_LABEL_PREFIX, laneLabel, laneOfLabel } from './lane.ts';
+import { parseNotBefore } from './not-before.ts';
 import { parseParetoLine } from './pareto.ts';
 import { liveMarker } from './record-adoption.ts';
 import { ciLimitOf, DONE_STATUSES, isActiveHoldNote, isSameRepoKey, NEEDS_CHEF_LABEL, openIssuesOfPr, prReviewOf, roundsPrOf, takenBy, unmetDependencies, withoutPrReview } from './campaign-status/queue.ts';
@@ -321,6 +322,7 @@ function ingest(row: ForgeIssue, input: SyncInput, sizePrefix: string, byLabel: 
   const f = forgeFields(i, sizePrefix);
   const accepted = !acceptance.held && acceptance.accepted_text ? { accepted_text: acceptance.accepted_text } : null;
   const pareto = accepted ? null : parseParetoLine(i.body ?? '');
+  const notBefore = parseNotBefore(i.body ?? '', Date.parse(input.now));
   const text = `${i.title}\n${i.body ?? ''}`;
   const touchPaths = stampTouchPaths(f.labels, input.config, byLabel, text);
   return {
@@ -339,6 +341,7 @@ function ingest(row: ForgeIssue, input: SyncInput, sizePrefix: string, byLabel: 
     milestone: f.milestone,
     epic_parent: f.epic_parent,
     ...(pareto ? { pareto } : {}),
+    ...(notBefore ? { not_before: notBefore } : {}),
     ...(!acceptance.held && isAuditIssue(i, input.scope) ? { kind: 'audit' as const } : {}),
     ac_count: parseAcCount(i.body ?? ''),
     ...accepted,
@@ -359,14 +362,15 @@ function reconcileHeld(entry: SyncedEntry, row: ForgeIssue, input: SyncInput, si
   if (DONE_STATUSES.includes(entry.status ?? '')) return kept;
   const waiting: SyncedEntry = { ...kept, status: entry.status === 'in-flight' ? 'ready' : entry.status };
   if (entry.accepted_text !== undefined || row.associationUnread || row.state !== 'OPEN') return waiting;
-  const { pareto: _priority, kind: _kind, ...bare } = waiting;
+  const { pareto: _priority, not_before: _time, kind: _kind, ...bare } = waiting;
   const stamped = JSON.stringify(entry.touch_paths) === JSON.stringify(entry.touch_paths_stamp ?? stampTouchPaths(entry.labels ?? [], input.config, byLabel, `${row.title}\n${row.body ?? ''}`));
   const touchPaths = stampTouchPaths(f.labels, input.config, byLabel);
   return { ...bare, title: f.title, depends_on: [], epic_parent: null, ac_count: 0, ...(stamped ? { touch_paths: touchPaths, touch_paths_stamp: touchPaths } : {}) };
 }
 
-function reconcile(judged: SyncedEntry, i: ForgeIssue, { accepted_text: accepted }: Extract<Acceptance, { held: false }>, sizePrefix: string, scope: CampaignScope, config: SyncInput['config'], byLabel: Record<string, string[]>): SyncedEntry {
-  const { accepted_text: _before, ...entry } = judged;
+function reconcile(judged: SyncedEntry, i: ForgeIssue, { accepted_text: accepted }: Extract<Acceptance, { held: false }>, sizePrefix: string, { scope, config, now }: Pick<SyncInput, 'scope' | 'config' | 'now'>, byLabel: Record<string, string[]>): SyncedEntry {
+  const { accepted_text: _before, not_before: _time, ...entry } = judged;
+  const notBefore = parseNotBefore(i.body ?? '', Date.parse(now));
   const f = forgeFields(i, sizePrefix);
   const text = `${i.title}\n${i.body ?? ''}`;
   // Re-stamp only an entry holding the stamp this sync last wrote (`touch_paths_stamp`, so a body edit is followed), the stamp its previous labels/text produced, or `default_touch_paths` (a legacy ingest); any other value is a planner's and is kept.
@@ -387,7 +391,7 @@ function reconcile(judged: SyncedEntry, i: ForgeIssue, { accepted_text: accepted
   // The author of an accepted text wrote its line too, so only a score the campaign gave counts.
   const own = stored?.scored_at ? stored : undefined;
   const pareto = accepted ? own : followed;
-  return { ...rest, ...(accepted ? { accepted_text: accepted } : {}), ...touchPaths, ...(pareto ? { pareto } : {}), ...(isAuditIssue(i, scope) ? { kind: 'audit' as const } : {}), title: f.title, labels: f.labels, milestone: f.milestone, size: f.size ?? entry.size ?? null, ac_count: parseAcCount(i.body ?? ''), depends_on: deps, ...(f.epic_parent !== null ? { epic_parent: f.epic_parent } : {}) };
+  return { ...rest, ...(accepted ? { accepted_text: accepted } : {}), ...touchPaths, ...(pareto ? { pareto } : {}), ...(notBefore ? { not_before: notBefore } : {}), ...(isAuditIssue(i, scope) ? { kind: 'audit' as const } : {}), title: f.title, labels: f.labels, milestone: f.milestone, size: f.size ?? entry.size ?? null, ac_count: parseAcCount(i.body ?? ''), depends_on: deps, ...(f.epic_parent !== null ? { epic_parent: f.epic_parent } : {}) };
 }
 
 /**
@@ -628,7 +632,7 @@ export function syncQueue(input: SyncInput): SyncResult {
           held.push({ issue: i.number, author: withoutText(i).title, stop: entry.status === 'in-flight' || entry.dispatch !== undefined });
         }
         issues[key] = reconcileHeld(entry, i, input, sizePrefix, byLabel);
-      } else issues[key] = reconcile(entry, i, accepted, sizePrefix, input.scope, input.config, byLabel);
+      } else issues[key] = reconcile(entry, i, accepted, sizePrefix, input, byLabel);
     } else if (i.state === 'OPEN' && issueMatchesScope(i, input.scope) && (accepted.held || !isDuplicateAudit(i))) {
       issues[key] = ingest(i, input, sizePrefix, byLabel, accepted);
       added.push(i.number);

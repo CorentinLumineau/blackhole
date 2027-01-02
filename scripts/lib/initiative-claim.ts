@@ -2,13 +2,14 @@ import * as fs from 'fs';
 import * as path from 'path';
 import { awaitsAcceptance } from './author-trust.ts';
 import { DEFAULT_OWNER_GATE_LABEL, waitReason } from './campaign-status/blocked-classes.ts';
-import { DONE_STATUSES } from './campaign-status/queue.ts';
+import { DONE_STATUSES, isWorked } from './campaign-status/queue.ts';
 import type { Initiative, QueueIssue } from './campaign-status/types.ts';
 import { branchNamesIssue } from './claim-release.ts';
 import { standingOf, type AcquireOutcome, type ClaimHolder } from './claim-ref.ts';
 import { guardAfterClaim, isInheritedBranch } from './claim-sync.ts';
 import type { ClaimLease, ClaimResult } from './forge-adapter/types.ts';
 import { DEFAULT_CLAIM_LEASE_HOURS, ownLanes } from './lane.ts';
+import { notBeforeHold } from './not-before.ts';
 import { hasOwnerHold } from './pareto-order.ts';
 import { landedPlan } from './stage-document.ts';
 import { applyMilestoneDrops, droppedSets, movedAway, openParents, type MilestoneDropReason } from './wave-group.ts';
@@ -39,7 +40,7 @@ export type ClaimOutcome = {
   unsynced: number[];
   /** Listed issues that wait for the owner to accept them: not claimed, and still part of the milestone. */
   unaccepted?: number[];
-  /** Listed issues that wait for the owner otherwise (`hasOwnerHold`, an owner wait of a blocked entry, or a hold label on the forge): not claimed now, and still part of the milestone. A claim taken earlier is kept. */
+  /** Listed issues that wait for the owner otherwise (`hasOwnerHold`, an owner wait of a blocked entry, or a hold label on the forge) or for their time (`notBeforeHold`): not claimed now, and still part of the milestone. A claim taken earlier is kept. */
   held?: number[];
   warning?: string;
 };
@@ -65,8 +66,6 @@ export async function claimMilestone(deps: ClaimDeps, args: ClaimArgs): Promise<
   const { permanent, held: heldElsewhere } = droppedSets(m.dropped);
   const holdLabels = args.holdLabels ?? [];
   const blockedHoldLabels = [...new Set([...holdLabels, args.ownerGateLabel ?? DEFAULT_OWNER_GATE_LABEL])];
-  // Someone already works it: a hold that arrived since does not take it back.
-  const isWorked = ({ status, dispatch, pr }: QueueIssue): boolean => status === 'in-flight' || dispatch !== undefined || typeof pr === 'number';
   const waitsForOwner = (view: QueueIssue): boolean => hasOwnerHold(view, holdLabels) || (view.status === 'blocked' && waitReason(view, issues, blockedHoldLabels).owner);
   const claimLane = resolveInitiativeLane(args.hostLane);
   const lease: ClaimLease = { leaseHours: DEFAULT_CLAIM_LEASE_HOURS, guard: { ownLanes: [...ownLanes(args.hostLane)], ...(args.trusted?.size ? { trusted: args.trusted } : {}) } };
@@ -79,7 +78,7 @@ export async function claimMilestone(deps: ClaimDeps, args: ClaimArgs): Promise<
     else if (DONE_STATUSES.includes(entry.status ?? '')) out.dropped.push({ issue: n, reason: 'closed' });
     else if (movedAway(entry, initiative, milestone)) out.dropped.push({ issue: n, reason: 'moved' });
     else if (awaitsAcceptance(entry) || (await deps.waits?.(n, entry))) (out.unaccepted ??= []).push(n);
-    else if (!isWorked(entry) && waitsForOwner(args.judged?.[String(n)] ?? entry)) (out.held ??= []).push(n);
+    else if (notBeforeHold(entry, Date.now()) !== null || (!isWorked(entry) && waitsForOwner(args.judged?.[String(n)] ?? entry))) (out.held ??= []).push(n);
     else open.push(n);
   }
   if (!open.length) return out;

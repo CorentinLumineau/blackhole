@@ -367,7 +367,7 @@ const asRecord = (value: unknown): Record<string, unknown> | undefined =>
 const ADVANCE_KEYS = ['pr', 'phase', 'pr_facts', 'last_review', 'review_iteration', 'ci_watch'];
 // Fields the forge sync derives from the issue on every pass (`syncQueue`, `reconcile` in scripts/lib/forge-sync.ts).
 // One missing here refuses every sync that changes it together with an advance.
-const RECONCILE_KEYS = ['title', 'labels', 'milestone', 'size', 'ac_count', 'depends_on', 'landed_deps', 'pareto', 'touch_paths', 'touch_paths_stamp', 'epic_parent', 'kind', 'accepted_text'];
+const RECONCILE_KEYS = ['title', 'labels', 'milestone', 'size', 'ac_count', 'depends_on', 'landed_deps', 'pareto', 'not_before', 'touch_paths', 'touch_paths_stamp', 'epic_parent', 'kind', 'accepted_text'];
 const FORGE_SYNC_EXEMPT_KEYS = [...ADVANCE_KEYS, ...RECONCILE_KEYS];
 
 /** A pure forge-sync advance: an in-flight entry moving implement to review with its own `pr` (and the `pr_facts` and review state of that PR) while the sync may refresh forge metadata and set or clear its bare `needs-chef` note. Any other changed field makes it a bound transition. */

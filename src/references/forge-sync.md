@@ -42,7 +42,7 @@ from the open list, and by number each live entry on neither list, § 5) and the
 writes `queue.json` through the state write guard (`blackhole-state.md` § Write protocol). It:
 
 - ingests in-scope open issues (never touching `user_queue_order`, which holds only owner pins); refreshes title, labels,
-  milestone, size and `depends_on` (body lines join the queue's own edges, never replace them); parses the body's `Pareto:` line into `pareto` (dropped when the line is gone or invalid);
+  milestone, size and `depends_on` (body lines join the queue's own edges, never replace them); parses the body's `Pareto:` line into `pareto` (dropped when the line is gone or invalid) and its `Not before:` line into `not_before` (§ Not before line);
 - queues an issue as `ready` only when its author is trusted; any other waits for the owner ([trusted-authors.md](trusted-authors.md));
 - blocks an entry whose claim ref another campaign holds (`another lane: in-progress:<lane>@<holder>`; one in flight here loses its stamp and is named as `claim lost`). With `state_store: branch` the queue is shared, so no claim-ref note is written and another holder's status and stamp stay (`wave-plan` holds the issue from the refs); only a holder that was taken over loses its own stamp and reports `claim lost`. A worker another holder holds is not freed here and takes none of this holder's slots; while the refs cannot be read, a shared queue frees no worker. The sync also renews the refs behind running work, frees those of finished issues, and blocks a `ready` entry held elsewhere (an `agent:*` / `in-progress:*` label naming a lane other
   than the own one, or an open PR closing it from another lane while its own linked PR is not open) with `another lane: <label|branch>`
@@ -465,6 +465,20 @@ does the same through the adapter: GitHub and GitLab create a missing label on f
 Gitea adapter's `labelAdd` lists the repo's labels first and creates (`POST repos/{owner}/{repo}/labels` through `gt api`) only a name that is missing, because Gitea accepts a duplicate label name instead of rejecting it; a name already duplicated resolves to its lowest id.
 The `pareto:P4` label means backlog only; it does not change the
 `V-PARETO-03` filing gate or the bug-severity-floor override.
+
+### Not before line
+
+An issue that only waits for a later run or deploy says so in its body, alone on a line:
+
+```
+Not before: 2027-01-01T09:00Z
+```
+
+The time is UTC, with no seconds and no offset. Several lines: the latest valid time at most 14 days ahead
+wins. A malformed line, an impossible date or a time further ahead has no effect, so a typo cannot park an
+issue for good. The sync stores the time as `not_before` (`scripts/lib/not-before.ts`) and the readers
+compare it with the clock, so the issue is free once the time has passed, with no edit. A line added
+or changed since the last sync counts from the next one.
 
 ### Score on ingest and re-score (V-PARETO-02)
 

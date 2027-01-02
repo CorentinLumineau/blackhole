@@ -124,6 +124,8 @@ export type QueueIssue = {
   milestone_id?: string;
   /** Parsed from the forge body's `Pareto:` line by the forge sync (`scripts/lib/pareto.ts`); absent when unscored. `scored_at`/`rationale`/`basis` are written by `scripts/pareto-score.ts apply` and kept by the sync while the forge line is unchanged. */
   pareto?: { gain: number; effort: number; priority: number; scored_at?: string; rationale?: string; basis?: ScoreBasis };
+  /** The time (`YYYY-MM-DDTHH:MMZ`) of the forge body's `Not before:` line, written by the forge sync; the issue is not started before it (`notBeforeHold`). */
+  not_before?: string;
 };
 
 /** The exit condition of a drain milestone (`pr-drain.ts`); at least one field. */

@@ -1695,7 +1695,7 @@ describe('validateStateWrite — wave receipt binding (V-WAVE-02)', () => {
     const live = { '42': { ...queued.issues['42'], ...flying['42'], notes: null } };
     const edited = issue({
       title: 'new',
-      body: 'Edit src/b.ts\n\n- [ ] works\n\nDepends on #41\nPart of #40\n\nPareto: gain=5 effort=2 priority=45',
+      body: 'Edit src/b.ts\n\n- [ ] works\n\nDepends on #41\nPart of #40\n\nNot before: 2026-12-05T09:00Z\n\nPareto: gain=5 effort=2 priority=45',
       labels: [{ name: 'audit' }, { name: 'size:s' }],
       milestone: { title: 'v1' },
     });
@@ -1705,7 +1705,7 @@ describe('validateStateWrite — wave receipt binding (V-WAVE-02)', () => {
     const [before, after] = [live['42'], candidate['42']] as Record<string, unknown>[];
     const changed = Object.keys(after).filter((key) => !Bun.deepEquals(after[key], before[key]));
     expect(changed.sort()).toEqual(
-      ['ac_count', 'depends_on', 'epic_parent', 'kind', 'labels', 'landed_deps', 'milestone', 'notes', 'pareto', 'phase', 'pr', 'pr_facts', 'size', 'title', 'touch_paths', 'touch_paths_stamp'],
+      ['ac_count', 'depends_on', 'epic_parent', 'kind', 'labels', 'landed_deps', 'milestone', 'not_before', 'notes', 'pareto', 'phase', 'pr', 'pr_facts', 'size', 'title', 'touch_paths', 'touch_paths_stamp'],
     );
     expect(verdict({ live, candidate, receipt: receiptOf([REVIEW_77]) })).toEqual({ ok: true });
   });
