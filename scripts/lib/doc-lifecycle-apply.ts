@@ -7,6 +7,7 @@ import {
   renderRootIndexFile,
   renderSubfolderIndexFile,
   setIndexStatusCell,
+  SUBFOLDER_DOC_INDEXES,
   subfolderIndexForRelPath,
   type SubfolderDocIndex,
 } from './doc-index-generate.ts';
@@ -75,6 +76,17 @@ const writeAtomic = (file: string, content: string): void => {
 const describeReason = (reason: string | null | undefined, listed: boolean): string =>
   listed ? `forge close reason: ${reason ?? 'none'}` : `not found in the forge closed-issue list (at most ${CLOSED_ISSUES_MAX_PAGES} pages read)`;
 
+const isRegularSubfolderIndexFile = (docsDir: string, spec: SubfolderDocIndex): boolean => {
+  try {
+    return (
+      fs.lstatSync(path.join(docsDir, spec.folder)).isDirectory() &&
+      fs.lstatSync(path.join(docsDir, spec.relPath)).isFile()
+    );
+  } catch {
+    return false;
+  }
+};
+
 /**
  * Archives, in place, the stale `current` docs whose single issue the forge confirms closed, sets
  * `outcome` from the close reason and updates each doc's INDEX Status cell. The forge is read
@@ -119,13 +131,24 @@ export const applyLifecycle = (
   if (fs.existsSync(rootFile)) {
     docsByIndex.set('INDEX.md', { file: rootFile, spec: null, entries: [] });
   }
-  for (const spec of activeSubfolderIndexes(docsDir)) {
-    docsByIndex.set(spec.relPath, { file: path.join(docsDir, spec.relPath), spec, entries: [] });
+  const activeSubs = activeSubfolderIndexes(docsDir);
+  const activeRelPaths = new Set(activeSubs.map((s) => s.relPath));
+  for (const spec of SUBFOLDER_DOC_INDEXES) {
+    if (activeRelPaths.has(spec.relPath) || isRegularSubfolderIndexFile(docsDir, spec)) {
+      docsByIndex.set(spec.relPath, { file: path.join(docsDir, spec.relPath), spec, entries: [] });
+    }
   }
   for (const docItem of docs) {
     const sub = subfolderIndexForRelPath(docsDir, docItem.entry.path);
-    const key = sub ? sub.relPath : 'INDEX.md';
-    docsByIndex.get(key)?.entries.push(docItem);
+    if (sub) {
+      docsByIndex.get(sub.relPath)?.entries.push(docItem);
+    } else {
+      docsByIndex.get('INDEX.md')?.entries.push(docItem);
+      const foreignSpec = SUBFOLDER_DOC_INDEXES.find(
+        (s) => !activeRelPaths.has(s.relPath) && docItem.entry.path.startsWith(`${s.folder}/`),
+      );
+      if (foreignSpec) docsByIndex.get(foreignSpec.relPath)?.entries.push(docItem);
+    }
   }
 
   const index: ApplyIndexResult = { mode: 'absent', changed: false };
@@ -135,7 +158,8 @@ export const applyLifecycle = (
   for (const [key, group] of docsByIndex) {
     const raw = fs.readFileSync(group.file, 'utf-8');
     rawByKey.set(key, raw);
-    if (!isRegenerableRootIndex(raw)) {
+    const regenerable = group.spec ? activeRelPaths.has(key) : isRegenerableRootIndex(raw);
+    if (!regenerable) {
       foreignKeys.add(key);
       if (index.mode === 'absent') index.mode = 'foreign';
       let content = raw;

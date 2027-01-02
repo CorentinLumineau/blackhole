@@ -71,11 +71,13 @@ export type CheckDocIndexResult =
   | { ok: false; reason: 'missing-title' }
   | { ok: false; reason: 'row-mismatch'; committedRowBlock: string; generated: string };
 
+/** One failing index reported by `checkAllDocIndexes`, pairing its repo-relative path with the mismatch reason. */
 export type DocIndexCheckFailure = {
   repoPath: string;
   result: Exclude<CheckDocIndexResult, { ok: true }>;
 };
 
+/** Aggregate outcome of `checkAllDocIndexes` across root `documentation/INDEX.md` and active per-folder indexes. */
 export type CheckAllDocIndexesResult =
   | { ok: true; checked: string[] }
   | { ok: false; failures: DocIndexCheckFailure[] };

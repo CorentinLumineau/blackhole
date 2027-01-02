@@ -182,6 +182,18 @@ describe('sweepStaged', () => {
       expect(run('./documentation/INDEX.md', `${HEADER}${ROW_A}\n`, ROW_B)).toEqual(['carried']);
     });
 
+    test('retired per-folder generated index append_rows skip row verification when the target exists (#4047)', () => {
+      for (const target of [
+        'documentation/plans/INDEX.md',
+        './documentation/plans/INDEX.md',
+        'documentation/reviews/INDEX.md',
+        './documentation/reviews/INDEX.md',
+      ]) {
+        expect(run(target, `${HEADER}${ROW_A}\n`, ROW_B, 'merged')).toEqual(['carried']);
+        expect(run(target, `${HEADER}${ROW_A}\n`, ROW_B, 'in-flight')).toEqual(['carried']);
+      }
+    });
+
     test('target present but staged fragment unreadable is staged_path_missing, never carried', () => {
       expect(run(DEC, `${HEADER}${ROW_A}\n`, null)).toEqual(['staged_path_missing']);
     });

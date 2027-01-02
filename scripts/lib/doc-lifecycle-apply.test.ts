@@ -275,4 +275,53 @@ describe('applyLifecycle', () => {
     expect(read(repo, 'documentation/plans/INDEX.md')).toMatch(/\| a\.md \|[^\n]*\| archived \|/);
     expect(read(repo, 'documentation/INDEX.md')).toBe(rootBefore);
   });
+
+  test('updates status cells in a foreign plans/INDEX.md using folder-relative path and entry.path fallback (#4047)', () => {
+    const repo = fixture();
+    const foreignPlans = [
+      '# Custom Plans',
+      '',
+      '| Title | Status | Path |',
+      '|-------|--------|------|',
+      '| A | current | [a.md](a.md) |',
+      '| B | current | plans/b.md |',
+      '| C | current | c.md |',
+      '',
+    ].join('\n');
+    write(repo, 'documentation/plans/INDEX.md', foreignPlans);
+
+    const result = applyLifecycle(repo, { pager: pagerOf(forge) });
+    expect(result.index).toEqual({ mode: 'foreign', changed: true });
+    const after = read(repo, 'documentation/plans/INDEX.md').split('\n');
+    const orig = foreignPlans.split('\n');
+    expect(orig.flatMap((l, i) => (l === after[i] ? [] : [i]))).toEqual([4, 5]);
+    expect(after[4]).toBe('| A | archived | [a.md](a.md) |');
+    expect(after[5]).toBe('| B | archived | plans/b.md |');
+    expect(after[6]).toBe('| C | current | c.md |');
+  });
+
+  test('when plans/INDEX.md is foreign alongside a generated root INDEX.md, root retains plans/* and foreign updates only status cells (#4047)', () => {
+    const repo = fixture();
+    const docsDir = path.join(repo, 'documentation');
+    const foreignPlans = [
+      '# Custom Plans',
+      '',
+      '| Title | Status | Path |',
+      '|-------|--------|------|',
+      '| A | current | a.md |',
+      '| B | current | plans/b.md |',
+      '',
+    ].join('\n');
+    write(repo, 'documentation/plans/INDEX.md', foreignPlans);
+    write(repo, 'documentation/INDEX.md', renderRootIndexFile(null, docsDir));
+
+    const result = applyLifecycle(repo, { pager: pagerOf(forge) });
+    expect(result.index).toEqual({ mode: 'regenerated', changed: true });
+    expect(read(repo, 'documentation/plans/INDEX.md')).toBe(
+      foreignPlans.replace('| A | current |', '| A | archived |').replace('| B | current |', '| B | archived |'),
+    );
+    const rootAfter = read(repo, 'documentation/INDEX.md');
+    expect(rootAfter).toMatch(/\| plans\/a\.md \|[^\n]*\| archived \|/);
+    expect(rootAfter).toMatch(/\| plans\/b\.md \|[^\n]*\| archived \|/);
+  });
 });
