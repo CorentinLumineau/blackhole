@@ -288,14 +288,13 @@ describe.skipIf(IS_WINDOWS)('install-hook.sh', () => {
         repo,
         hook,
         [
-          'mkdir -p agents plugins/blackhole plugins/blackhole-claude .agents/build workflows templates/status-dashboard .claude/skills/custom',
+          'mkdir -p agents plugins/blackhole plugins/blackhole-claude .agents/build workflows .claude/skills/custom',
           'echo "# skill" > SKILL.md',
           'echo "# agent" > agents/a.md',
           'echo "{}" > plugins/blackhole/plugin.json',
           'echo "{}" > plugins/blackhole-claude/plugin.json',
           'echo "# gemini" > .agents/build/SKILL.md',
           'echo "// chain" > workflows/campaign-chains.js',
-          'echo "<html></html>" > templates/status-dashboard/index.html',
           'echo "# custom" > .claude/skills/custom/SKILL.md',
         ].join('\n'),
       );
@@ -309,7 +308,6 @@ describe.skipIf(IS_WINDOWS)('install-hook.sh', () => {
         'agents/a.md',
         'plugins/blackhole-claude/plugin.json',
         'plugins/blackhole/plugin.json',
-        'templates/status-dashboard/index.html',
         'workflows/campaign-chains.js',
       ]);
     });
@@ -360,10 +358,10 @@ describe.skipIf(IS_WINDOWS)('install-hook.sh', () => {
     });
   });
 
-  test('installed hook stages every path in GENERATED_BUILD_PATHS plus templates/status-dashboard/index.html', () => {
+  test('installed hook stages every path in GENERATED_BUILD_PATHS', () => {
     withRepo(({ repo, git }) => {
       const hook = installHookIn(repo, git);
-      const expectedPaths = [...GENERATED_BUILD_PATHS, 'templates/status-dashboard/index.html'];
+      const expectedPaths = [...GENERATED_BUILD_PATHS];
 
       // Register any standalone skills represented under `.claude/skills/<name>/` in `src/skills/<name>/`.
       for (const entry of GENERATED_BUILD_PATHS) {
@@ -421,26 +419,26 @@ describe.skipIf(IS_WINDOWS)('install-hook.sh', () => {
       expect(untrackedRes.stderr).toContain('src/draft.md');
       fs.rmSync(path.join(repo, 'src', 'draft.md'));
 
-      // (d) Unstaged edit to generated templates/status-dashboard/index.html is allowed,
-      // while an unstaged edit to its authoring source under templates/status-dashboard/src/ is refused.
-      fs.mkdirSync(path.join(repo, 'templates', 'status-dashboard', 'src'), { recursive: true });
-      fs.writeFileSync(path.join(repo, 'templates', 'status-dashboard', 'src', 'meta.html'), '<meta>\n');
-      fs.writeFileSync(path.join(repo, 'templates', 'status-dashboard', 'index.html'), '<html>v1</html>\n');
-      git('add', 'templates/status-dashboard/src/meta.html', 'templates/status-dashboard/index.html');
-      git('commit', '--no-verify', '-q', '-m', 'seed dashboard template');
+      // (d) Unstaged edit to generated workflows/campaign-chains.js is allowed,
+      // while an unstaged edit to a non-excluded authoring input under workflows/ is refused.
+      fs.mkdirSync(path.join(repo, 'workflows'), { recursive: true });
+      fs.writeFileSync(path.join(repo, 'workflows', 'source.js'), '// v1\n');
+      fs.writeFileSync(path.join(repo, 'workflows', 'campaign-chains.js'), '// built v1\n');
+      git('add', 'workflows/source.js', 'workflows/campaign-chains.js');
+      git('commit', '--no-verify', '-q', '-m', 'seed workflow files');
 
-      fs.writeFileSync(path.join(repo, 'templates', 'status-dashboard', 'index.html'), '<html>v2-dirty</html>\n');
+      fs.writeFileSync(path.join(repo, 'workflows', 'campaign-chains.js'), '// built v2-dirty\n');
       const dirtyOutputRes = runHookWithStubBun(
         repo,
         hook,
-        'echo "<html>v2-rebuilt</html>" > templates/status-dashboard/index.html',
+        'echo "// built v2-rebuilt" > workflows/campaign-chains.js',
       );
       expect(dirtyOutputRes.status).toBe(0);
 
-      fs.writeFileSync(path.join(repo, 'templates', 'status-dashboard', 'src', 'meta.html'), '<meta v2>\n');
+      fs.writeFileSync(path.join(repo, 'workflows', 'source.js'), '// v2\n');
       const dirtyInputRes = runHookWithStubBun(repo, hook, ':');
       expect(dirtyInputRes.status).toBe(1);
-      expect(dirtyInputRes.stderr).toContain('templates/status-dashboard/src/meta.html');
+      expect(dirtyInputRes.stderr).toContain('workflows/source.js');
     });
   });
 

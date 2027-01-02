@@ -430,19 +430,27 @@ dropped.
 ## Foreign, non-adopted PRs (`V-AUTO-03`)
 
 `V-AUTO-03` (`reviewer.md` § Staged Artifact Carry Audit) is checked against the authoring lane's
-campaign state and skipped only for a PR demonstrably authored by another lane that the reviewing
-lane has not adopted. A PR belongs to another lane when a concrete forge/queue ownership signal
-identifies a lane other than the reviewing campaign's own lane (`catchup.lane`): a foreign
-`in-progress:<lane>` or `agent:<lane>` claim label on the linked issue, a foreign `<lane>/` PR
-head branch prefix, or a queue entry held with an `another lane:` note from `forge-sync.ts`; it
-is non-adopted when the reviewing lane's `queue.json` carries no live `adopted` record matching
-that PR. Fail closed: when lane ownership cannot be determined from these signals, treat the PR as
-own-lane and apply `V-AUTO-03`. When the PR is foreign and non-adopted, skip `route-artifacts.ts
---phase pr`, emit no `V-AUTO-03` finding, and record why in `verification_legs[]`
-(`mode: "reasoned"`, citing the foreign non-adopted status and ownership signal). Once the
-reviewing lane adopts the PR (`phase-catchup.md` § Adopting another lane's PR, ADR-084),
-`V-AUTO-03` applies unwaived as usual. For own-lane PRs, `V-AUTO-03` remains unwaivable — an
-absent route routes through `phase-review.md` § Own-lane PR with no recorded route.
+campaign state, so the reviewing lane skips it for a PR of another lane that it has not adopted.
+
+**Whose PR it is** takes the linked issue's entry in the reviewing lane's `queue.json`, as
+`forge-sync.ts` wrote it, and the PR's head branch. Labels are no evidence: `forge-sync.ts` already
+weighed them against leases and claim refs.
+
+1. The entry has a live `adopted` record (`adopted.pr` is this PR): adopted, whatever its notes say.
+2. The head is an own campaign branch: own-lane, even when the entry is held. The hold is about the
+   issue, and another lane's leftover label is enough to set it. Own means the
+   prefix `<lane>/` of the configured lane (`catchup.lane`, or the `--lane` the dispatch names), and
+   `claude/` or `blackhole/` when none is configured.
+3. The entry is `blocked` with a note that starts with `another lane:` or `open PR:`: foreign and
+   non-adopted.
+4. Anything else, a missing entry, an empty note or a hold for another reason included: own-lane.
+   This fails closed: in doubt the check runs.
+
+**Foreign and non-adopted**: skip `route-artifacts.ts --phase pr`, emit no `V-AUTO-03` finding, and
+record why in `verification_legs[]` (`mode: "reasoned"`, quoting the note and the missing
+adoption). **Adopted** (`phase-catchup.md` § Adopting another lane's PR, ADR-084): `V-AUTO-03`
+applies unwaived, whatever the labels say. **Own-lane**: `V-AUTO-03` remains unwaivable; an absent
+route goes through `phase-review.md` § Own-lane PR with no recorded route.
 
 ## Revisit condition
 

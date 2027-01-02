@@ -58,7 +58,6 @@ BUILD_INPUTS=(
   src/
   scripts/
   templates/
-  ':(exclude)templates/status-dashboard/index.html'
   vendor/
   schemas/
   workflows/
@@ -83,8 +82,7 @@ fi
 
 bun run build
 
-# Read generated paths from scripts/lib/build/paths.ts (single source of truth),
-# plus templates/status-dashboard/index.html (syncStatusDashboardTemplate in scripts/build.ts).
+# Read generated paths from scripts/lib/build/paths.ts (single source of truth).
 GENERATED_LIST="$(
   bun -e "import { GENERATED_BUILD_PATHS } from './scripts/lib/build/paths.ts'; for (const p of GENERATED_BUILD_PATHS) console.log(p);"
 )"
@@ -92,7 +90,6 @@ BUILD_PATHS=()
 while IFS= read -r p; do
   [ -n "$p" ] && BUILD_PATHS+=("$p")
 done <<< "$GENERATED_LIST"
-BUILD_PATHS+=("templates/status-dashboard/index.html")
 
 tracked_paths=()
 disk_paths=()

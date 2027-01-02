@@ -62,15 +62,15 @@ vcodes: [V-AUTO-02, V-AUTO-03]
 *   **Foreign, non-adopted PRs**: skip `V-AUTO-03` (do not run `route-artifacts.ts --phase pr`,
     emit no `V-AUTO-03` finding, and record why in `verification_legs[]` with `mode: "reasoned"`)
     for a foreign, non-adopted PR — see `review-core.md` § Foreign, non-adopted PRs (`V-AUTO-03`)
-    for the concrete lane-ownership signals, fail-closed rule, and own/adopted PR semantics.
-*   **Check**: on own-lane and adopted PRs (or when lane ownership cannot be determined), run
+    for what decides it. A PR on an own campaign branch, or without a recorded hold of another lane,
+    counts as own-lane.
+*   **Check**: on own-lane and adopted PRs, run
     `bun run scripts/route-artifacts.ts --issue <N> --campaign-dir <abs .blackhole>
     --phase pr --diff-file <file of `gh pr diff <P> --name-only`>` (consumer repos pin Bun's `--cwd` to the plugin root),
     after `git fetch origin`; add `--base-ref origin/<base branch>` when the PR targets another branch than `target_branch`.
     The route comes from the ledger's latest `routing_decisions` row, else the queue entry; `plan`
     is always promised, plus `design`/`analyze`/`investigate`/`research` per the `needs_*` flags.
-*   **Finding**: on own-lane and adopted PRs (and fail-closed when lane ownership cannot be
-    determined), exit 1 — a promised route with no staged entry, an absent route or manifest, or a
+*   **Finding**: on own-lane and adopted PRs, exit 1 — a promised route with no staged entry, an absent route or manifest, or a
     staged `new_file` target missing from the diff that the base does not hold with the staged text either,
     or holds as an ADR still `proposed` while the staged copy is not — is `V-AUTO-03`, severity `BLOCK`, citing the
     stderr gap lines (for a foreign, non-adopted PR, apply the exception above and `review-core.md`

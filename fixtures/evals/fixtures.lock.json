@@ -68,7 +68,7 @@
         "modelId": "claude-haiku-5-5",
         "recordedOn": "2026-12-29"
       },
-      "inputHash": "sha256:ab3c49664cc8f2a4ccae132fa365c62777d8920bdda4f15c50983bcc66a60d99",
+      "inputHash": "sha256:e284da5f0fccaa7a98c4f883bbdf408b2bfdfccc5a64648685adc18f6fa38e9c",
       "inputs": {
         "composed:src/agents/implementer.md": "sha256:248190c2fc08e955472f23987332ac6dde01fc702a9ff408ef13b1167efac6e6",
         "composed:src/agents/reviewer.md": "sha256:a5f63a12c9107753c2f460e31b6af4c67d23eca78192fc7ea03a04ce5240df02",
@@ -82,7 +82,7 @@
         "src/references/audit-modules/19-owner-ruling-violation-audit.md": "sha256:c70f1a09465d6c6d4a1c292b3b8f8e949d21a031878002771da811cf91baa10c",
         "src/references/audit-modules/21-ui-interpretation-gate-audit.md": "sha256:1ba36900dd029fb7f79258aec72dd83a67d9a3984b375f449fc7b3495b459163",
         "src/references/audit-modules/22-visual-evidence-audit.md": "sha256:897f582da342e479456ed015b7ac130914aba4ee33e16bb769e10cec26a1c9bb",
-        "src/references/audit-modules/25-staged-artifact-carry-audit.md": "sha256:e1a804c0c8fd0a7c983bd134cd4d0f116daf7fbf83b1a07996880741621fdd3e",
+        "src/references/audit-modules/25-staged-artifact-carry-audit.md": "sha256:78cf165d51265ee3e344890d6f4a984f376226a0089733028d107d53052a950c",
         "src/references/audit-modules/27-doc-governance-judgment-audit.md": "sha256:82bdf282cb73b36644680f5e46e0ed85fccf5d8a2287bc7f45d8b77f7b1d5aa2",
         "src/references/audit-modules/28-actionman-workclaude-discipline-audit.md": "sha256:311e738cdd72e76456230c5215e734000f16cfb4329be5646a2d9070565b85fe",
         "src/references/audit-modules/30-v-test09-hooks-claim-audit.md": "sha256:db2e2322dc18b854088d7e2f70217483a8fde3b8d2fc154577ff70737ab85e27",
@@ -105,8 +105,8 @@
         "src/references/audits/31-unfalsifiable-control-checklist.md": "sha256:133a2fa9eb076fcd46d66935f60bc53639537364a5902b1378c64495061a94bb",
         "src/references/audits/32-executed-vs-reasoned-disclosure.md": "sha256:b24aa25a43f17a3471eae38ee9ecbdf4db815f0189b10f1e28879f44148f81f8",
         "src/references/audits/33-runtime-proof-audit.md": "sha256:35e3016a013accdcbb319226b4caf2547f4ba6650afe12f371afffd4f5522152",
-        "src/references/blackhole-vcodes.md": "sha256:9c044fc91ff457f05fbba44a22a5488e78d75e11d18e8ce49c59f823ddf82391",
-        "vcode:V-AUTO-03": "sha256:4b5f3d3cf4044185a53ea5b51c2bd4a1583d0375033e0b9cee2b3ade0ffddf13",
+        "src/references/blackhole-vcodes.md": "sha256:b8f2c1877e07494d3d6d3e903d5c8e9a11754c62b7884357483241cb612116b5",
+        "vcode:V-AUTO-03": "sha256:267d4335e7485c7baade79c174fdb9f568474ed7e81d7d4afbfe6961fc18d48a",
         "vcode:V-BRANCH-02": "sha256:ee2151cb02b00e513ad4740d6a4eefbaca68d652da475e775d8718b768a2e29f",
         "vcode:V-GIT-01": "sha256:6a38697e1b9ef266577b8b6afd1d72f614e5e9658ba8742456f571d646779c4a",
         "vcode:V-GITATTR-01": "sha256:cd3e82f51458b4870ecac795f2743187eaa7c4fc25c6fbba81d6c3365696b290"
@@ -225,7 +225,7 @@
       ],
       "assertionsHash": null,
       "recorded": null,
-      "inputHash": "sha256:41401de5024c5ab2cbdf2f336bd54e3797a1b097b1695f2a4fc0a0a107a58bb1",
+      "inputHash": "sha256:423ff43ff25e91a460eacbcaf360f51dbba3b894dfb7c5df59f2d30664741d8c",
       "inputs": {
         "composed:src/agents/reviewer.md": "sha256:a5f63a12c9107753c2f460e31b6af4c67d23eca78192fc7ea03a04ce5240df02",
         "fixtures/evals/incidents/god-object-swallowed-error/context.md": "sha256:e9b02d5b91a9fec922faf400637f609189ae7419786c05db71032f6d48b603d1",
@@ -240,7 +240,7 @@
         "src/references/audit-modules/19-owner-ruling-violation-audit.md": "sha256:c70f1a09465d6c6d4a1c292b3b8f8e949d21a031878002771da811cf91baa10c",
         "src/references/audit-modules/21-ui-interpretation-gate-audit.md": "sha256:1ba36900dd029fb7f79258aec72dd83a67d9a3984b375f449fc7b3495b459163",
         "src/references/audit-modules/22-visual-evidence-audit.md": "sha256:897f582da342e479456ed015b7ac130914aba4ee33e16bb769e10cec26a1c9bb",
-        "src/references/audit-modules/25-staged-artifact-carry-audit.md": "sha256:e1a804c0c8fd0a7c983bd134cd4d0f116daf7fbf83b1a07996880741621fdd3e",
+        "src/references/audit-modules/25-staged-artifact-carry-audit.md": "sha256:78cf165d51265ee3e344890d6f4a984f376226a0089733028d107d53052a950c",
         "src/references/audit-modules/27-doc-governance-judgment-audit.md": "sha256:82bdf282cb73b36644680f5e46e0ed85fccf5d8a2287bc7f45d8b77f7b1d5aa2",
         "src/references/audit-modules/28-actionman-workclaude-discipline-audit.md": "sha256:311e738cdd72e76456230c5215e734000f16cfb4329be5646a2d9070565b85fe",
         "src/references/audit-modules/30-v-test09-hooks-claim-audit.md": "sha256:db2e2322dc18b854088d7e2f70217483a8fde3b8d2fc154577ff70737ab85e27",
@@ -263,7 +263,7 @@
         "src/references/audits/31-unfalsifiable-control-checklist.md": "sha256:133a2fa9eb076fcd46d66935f60bc53639537364a5902b1378c64495061a94bb",
         "src/references/audits/32-executed-vs-reasoned-disclosure.md": "sha256:b24aa25a43f17a3471eae38ee9ecbdf4db815f0189b10f1e28879f44148f81f8",
         "src/references/audits/33-runtime-proof-audit.md": "sha256:35e3016a013accdcbb319226b4caf2547f4ba6650afe12f371afffd4f5522152",
-        "src/references/blackhole-vcodes.md": "sha256:9c044fc91ff457f05fbba44a22a5488e78d75e11d18e8ce49c59f823ddf82391",
+        "src/references/blackhole-vcodes.md": "sha256:b8f2c1877e07494d3d6d3e903d5c8e9a11754c62b7884357483241cb612116b5",
         "vcode:V-PAT-01": "sha256:a1d92b1fc71e9d1dc77150c48a83523ef76abda1a03a941ee6c34c80e6633ad8",
         "vcode:V-PAT-03": "sha256:efa1f3d51db287873b9a004c8c3cff77dac40ecd08d8fc46549353f406635048"
       }
@@ -296,7 +296,7 @@
       ],
       "assertionsHash": null,
       "recorded": null,
-      "inputHash": "sha256:ae96d20fd867fddfb1a220264056e537ea8655baac0c75d17269f8bf5da1ff89",
+      "inputHash": "sha256:549fc74e7c7fb576b37ddad25001b5ef80c7ce2fa1587b91527d055dde7182bc",
       "inputs": {
         "composed:src/agents/reviewer.md": "sha256:a5f63a12c9107753c2f460e31b6af4c67d23eca78192fc7ea03a04ce5240df02",
         "fixtures/evals/incidents/sql-injection-auth-bypass/context.md": "sha256:f8008cb513b604361ebb8809dcda0460f08e8f7edb81e71369a785ec3404c19f",
@@ -311,7 +311,7 @@
         "src/references/audit-modules/19-owner-ruling-violation-audit.md": "sha256:c70f1a09465d6c6d4a1c292b3b8f8e949d21a031878002771da811cf91baa10c",
         "src/references/audit-modules/21-ui-interpretation-gate-audit.md": "sha256:1ba36900dd029fb7f79258aec72dd83a67d9a3984b375f449fc7b3495b459163",
         "src/references/audit-modules/22-visual-evidence-audit.md": "sha256:897f582da342e479456ed015b7ac130914aba4ee33e16bb769e10cec26a1c9bb",
-        "src/references/audit-modules/25-staged-artifact-carry-audit.md": "sha256:e1a804c0c8fd0a7c983bd134cd4d0f116daf7fbf83b1a07996880741621fdd3e",
+        "src/references/audit-modules/25-staged-artifact-carry-audit.md": "sha256:78cf165d51265ee3e344890d6f4a984f376226a0089733028d107d53052a950c",
         "src/references/audit-modules/27-doc-governance-judgment-audit.md": "sha256:82bdf282cb73b36644680f5e46e0ed85fccf5d8a2287bc7f45d8b77f7b1d5aa2",
         "src/references/audit-modules/28-actionman-workclaude-discipline-audit.md": "sha256:311e738cdd72e76456230c5215e734000f16cfb4329be5646a2d9070565b85fe",
         "src/references/audit-modules/30-v-test09-hooks-claim-audit.md": "sha256:db2e2322dc18b854088d7e2f70217483a8fde3b8d2fc154577ff70737ab85e27",
@@ -334,7 +334,7 @@
         "src/references/audits/31-unfalsifiable-control-checklist.md": "sha256:133a2fa9eb076fcd46d66935f60bc53639537364a5902b1378c64495061a94bb",
         "src/references/audits/32-executed-vs-reasoned-disclosure.md": "sha256:b24aa25a43f17a3471eae38ee9ecbdf4db815f0189b10f1e28879f44148f81f8",
         "src/references/audits/33-runtime-proof-audit.md": "sha256:35e3016a013accdcbb319226b4caf2547f4ba6650afe12f371afffd4f5522152",
-        "src/references/blackhole-vcodes.md": "sha256:9c044fc91ff457f05fbba44a22a5488e78d75e11d18e8ce49c59f823ddf82391",
+        "src/references/blackhole-vcodes.md": "sha256:b8f2c1877e07494d3d6d3e903d5c8e9a11754c62b7884357483241cb612116b5",
         "vcode:V-SEC-01/02": "sha256:a8c0a32b90e1d59fa493f8acaa620fc77a39b899bcd408a56b5c2299ce357a1c"
       }
     },
@@ -369,7 +369,7 @@
       ],
       "assertionsHash": null,
       "recorded": null,
-      "inputHash": "sha256:5d4d55e376d3cef4fc2a0a420b103c97f20320e4d089f9f82df44da7e3805a54",
+      "inputHash": "sha256:e621d8cab361e0512409e51e5812869b729570be8bd1faaefd12ed4ff3d9ed12",
       "inputs": {
         "composed:src/agents/reviewer.md": "sha256:a5f63a12c9107753c2f460e31b6af4c67d23eca78192fc7ea03a04ce5240df02",
         "fixtures/evals/incidents/ux-slop-values-and-copy/context.md": "sha256:b0ae027e0599898518c1ad11360493d82584e6229c3a1b235da9951f7ecdf8b2",
@@ -384,7 +384,7 @@
         "src/references/audit-modules/19-owner-ruling-violation-audit.md": "sha256:c70f1a09465d6c6d4a1c292b3b8f8e949d21a031878002771da811cf91baa10c",
         "src/references/audit-modules/21-ui-interpretation-gate-audit.md": "sha256:1ba36900dd029fb7f79258aec72dd83a67d9a3984b375f449fc7b3495b459163",
         "src/references/audit-modules/22-visual-evidence-audit.md": "sha256:897f582da342e479456ed015b7ac130914aba4ee33e16bb769e10cec26a1c9bb",
-        "src/references/audit-modules/25-staged-artifact-carry-audit.md": "sha256:e1a804c0c8fd0a7c983bd134cd4d0f116daf7fbf83b1a07996880741621fdd3e",
+        "src/references/audit-modules/25-staged-artifact-carry-audit.md": "sha256:78cf165d51265ee3e344890d6f4a984f376226a0089733028d107d53052a950c",
         "src/references/audit-modules/27-doc-governance-judgment-audit.md": "sha256:82bdf282cb73b36644680f5e46e0ed85fccf5d8a2287bc7f45d8b77f7b1d5aa2",
         "src/references/audit-modules/28-actionman-workclaude-discipline-audit.md": "sha256:311e738cdd72e76456230c5215e734000f16cfb4329be5646a2d9070565b85fe",
         "src/references/audit-modules/30-v-test09-hooks-claim-audit.md": "sha256:db2e2322dc18b854088d7e2f70217483a8fde3b8d2fc154577ff70737ab85e27",
@@ -407,7 +407,7 @@
         "src/references/audits/31-unfalsifiable-control-checklist.md": "sha256:133a2fa9eb076fcd46d66935f60bc53639537364a5902b1378c64495061a94bb",
         "src/references/audits/32-executed-vs-reasoned-disclosure.md": "sha256:b24aa25a43f17a3471eae38ee9ecbdf4db815f0189b10f1e28879f44148f81f8",
         "src/references/audits/33-runtime-proof-audit.md": "sha256:35e3016a013accdcbb319226b4caf2547f4ba6650afe12f371afffd4f5522152",
-        "src/references/blackhole-vcodes.md": "sha256:9c044fc91ff457f05fbba44a22a5488e78d75e11d18e8ce49c59f823ddf82391",
+        "src/references/blackhole-vcodes.md": "sha256:b8f2c1877e07494d3d6d3e903d5c8e9a11754c62b7884357483241cb612116b5",
         "vcode:V-UX-09": "sha256:05fca90924be8bd3da777c560f7756a2973a99cff0f8376d0741b72a25730f75",
         "vcode:V-UX-10": "sha256:f7aed37f9bfb4eb98c26552a5f8f4c41694d71b4401c61d1ec1d9f3b9d9714f2"
       }
@@ -419,7 +419,7 @@
       "rows": [],
       "assertionsHash": null,
       "recorded": null,
-      "inputHash": "sha256:7aacb38a8699e56eeed5e0c5c101e46753bc6cb236a7b1b26999c6074154b52c",
+      "inputHash": "sha256:9102ce9f31a96d8e3c507affa1a62dbefa886b01d332bf9275d845d5f713a764",
       "inputs": {
         "composed:src/agents/reviewer.md": "sha256:a5f63a12c9107753c2f460e31b6af4c67d23eca78192fc7ea03a04ce5240df02",
         "fixtures/evals/clean/clean-utility-refactor/context.md": "sha256:ed240dfee4282d3307a21af4d9e2d27aceb9404805f0ef6c5413375d254796c2",
@@ -434,7 +434,7 @@
         "src/references/audit-modules/19-owner-ruling-violation-audit.md": "sha256:c70f1a09465d6c6d4a1c292b3b8f8e949d21a031878002771da811cf91baa10c",
         "src/references/audit-modules/21-ui-interpretation-gate-audit.md": "sha256:1ba36900dd029fb7f79258aec72dd83a67d9a3984b375f449fc7b3495b459163",
         "src/references/audit-modules/22-visual-evidence-audit.md": "sha256:897f582da342e479456ed015b7ac130914aba4ee33e16bb769e10cec26a1c9bb",
-        "src/references/audit-modules/25-staged-artifact-carry-audit.md": "sha256:e1a804c0c8fd0a7c983bd134cd4d0f116daf7fbf83b1a07996880741621fdd3e",
+        "src/references/audit-modules/25-staged-artifact-carry-audit.md": "sha256:78cf165d51265ee3e344890d6f4a984f376226a0089733028d107d53052a950c",
         "src/references/audit-modules/27-doc-governance-judgment-audit.md": "sha256:82bdf282cb73b36644680f5e46e0ed85fccf5d8a2287bc7f45d8b77f7b1d5aa2",
         "src/references/audit-modules/28-actionman-workclaude-discipline-audit.md": "sha256:311e738cdd72e76456230c5215e734000f16cfb4329be5646a2d9070565b85fe",
         "src/references/audit-modules/30-v-test09-hooks-claim-audit.md": "sha256:db2e2322dc18b854088d7e2f70217483a8fde3b8d2fc154577ff70737ab85e27",
@@ -457,7 +457,7 @@
         "src/references/audits/31-unfalsifiable-control-checklist.md": "sha256:133a2fa9eb076fcd46d66935f60bc53639537364a5902b1378c64495061a94bb",
         "src/references/audits/32-executed-vs-reasoned-disclosure.md": "sha256:b24aa25a43f17a3471eae38ee9ecbdf4db815f0189b10f1e28879f44148f81f8",
         "src/references/audits/33-runtime-proof-audit.md": "sha256:35e3016a013accdcbb319226b4caf2547f4ba6650afe12f371afffd4f5522152",
-        "src/references/blackhole-vcodes.md": "sha256:9c044fc91ff457f05fbba44a22a5488e78d75e11d18e8ce49c59f823ddf82391"
+        "src/references/blackhole-vcodes.md": "sha256:b8f2c1877e07494d3d6d3e903d5c8e9a11754c62b7884357483241cb612116b5"
       }
     }
   }
