@@ -164,6 +164,12 @@ describe('topic clustering', () => {
       const files = (n: number) => ({ touch_paths: Array.from({ length: 7 }, (_, i) => `web/${n}/${i}.ts`) });
       expect(ids(design({ 1: at(1, files(1)), 2: at(2, files(2)) }))).toEqual([[1], [2]]);
     });
+    test('an issue without parsed criteria takes room in the criteria budget, one with them only what it has', () => {
+      const sizes = (ac_count: number | undefined) => ids(design(spread(20, { size: 'xs', touch_paths: [], ac_count }), { topic_issues: 20 })).map((issues) => issues.length);
+      expect(sizes(undefined)).toEqual([12, 8]);
+      expect(sizes(0)).toEqual([12, 8]);
+      expect(sizes(1)).toEqual([20]);
+    });
     test('another app, another kind and an issue without a topic stay apart', () => {
       expect(ids(design({ 1: at(1), 2: at(2, { labels: ['app:api', 'kind/bug'] }), 3: at(3, { labels: ['app:web', 'kind/feature'] }), 4: at(4, { labels: ['kind/bug'] }), 5: at(5, { labels: ['kind/bug'] }) }))).toEqual([[1], [2], [3], [4], [5]]);
     });
@@ -212,6 +218,10 @@ describe('topic clustering', () => {
       expect(grow({ 1: at(1), 2: other(2), 3: at(3) }, behind)).toEqual({ added: [], fresh: [[3]] });
       expect(grow({ 1: at(1), 2: other(2), 3: at(3, { depends_on: [2] }) }, [m('M1', [1]), m('M2', [2])])).toEqual({ added: [], fresh: [[3]] });
       expect(grow({ 1: at(1), 2: other(2), 3: at(3, { depends_on: [2] }) }, behind)).toEqual({ added: [['M1', [3]]], fresh: [] });
+    });
+    test('a topic join that would make a milestone wait on itself through a labelled issue is refused', () => {
+      const spec = { 1: at(1, { labels: ['app:web', 'kind/bug', 'urgent'], depends_on: [3] }), 2: at(2, { depends_on: [1] }), 3: at(3) };
+      expect(grow(spec, [m('M1', [2])], { topic_issues: 3, solo_labels: ['urgent'] })).toEqual({ added: [], fresh: [[3], [1]] });
     });
     test('a finished parent, a drain every new milestone waits on too and a dependency no milestone lists stop no join', () => {
       const spec = { 1: at(1, { depends_on: [7] }), 2: at(2), 3: other(3), 4: { status: 'merged' }, 7: { status: 'blocked' }, 9: { pr: 90 } };

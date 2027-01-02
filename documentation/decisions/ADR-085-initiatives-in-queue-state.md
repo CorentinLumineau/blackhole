@@ -100,12 +100,13 @@ a `paused` or plan-file initiative, printing included; exit 2 for an unknown ini
 - **Surface**: inside a topic, and among the issues without one, `groupBySurface` joins the issues whose narrowed
   `touch_paths` overlap, that share an `area` label, that belong to one epic or milestone plan, or that depend on each
   other inside one forge milestone. A join that would make a milestone wait on itself, through an issue between two of its
-  own, is refused. An issue with no `ac_count`, with `migration_slot: true` or with a label of `solo_labels` stays alone.
+  own, is refused. An issue with `migration_slot: true`, with a label of `solo_labels`, or, unless `topic_issues` is set, with
+  no `ac_count` stays alone.
 - **Topic joins** (`pr_sizing.topic_issues`, default off): after the surface joins, milestones of one topic are joined while the
   result holds at most that many issues, stays inside the budget and does not wait on itself, and while neither of the two would
   then wait on an open milestone it does not wait on alone. Pending milestones take first under `--extend`; a member another lane
-  holds counts, since it may come back. An issue without `ac_count` may then join; an issue without a topic is joined by surface
-  only. The wave plan does not split the milestones of such a repository over free slots.
+  holds counts, since it may come back. An issue without `ac_count` may then join and counts as 5 criteria in the budget; an issue
+  without a topic is joined by surface only. The wave plan does not split the milestones of such a repository over free slots.
 - **Budget**: `max_loc`, `max_files` and `max_domains` end a milestone; its number of issues does not (`MILESTONE_BUDGETS`,
   `sizingForInitiative`). Each multi-issue milestone passes `checkGroupPlan`, keeping `over-budget` findings only.
 - **Order**: summed stored `pareto.priority` descending, then summed effort, then lowest lead, with

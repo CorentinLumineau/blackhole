@@ -90,9 +90,10 @@ track: standard
     issue, unchanged.
 *   **Group plan**: when the spawn prompt carries `group_members` (two or more) for the lead issue,
     write `## Issues` and `## Group Size` (`plan-template.md`) and run `scripts/group-check.ts`
-    (Step 8); fewer than two members is a single-issue plan with neither section. For a member whose
-    issue states no acceptance criteria, derive them from its text as `#N.k`. Missing criteria alone
-    are then no reason for a marker (`planner.md` § Marker Convention), only an unclear intent is.
+    (Step 8); fewer than two members is a single-issue plan with neither section. While the config
+    sets `wave_scheduling.pr_sizing.topic_issues`, derive the criteria of a member whose issue states
+    none from its text, as `#N.k`. Missing criteria alone are then no reason for a marker
+    (`planner.md` § Marker Convention), only an unclear intent is.
 *   **Execution Strategy & Stop Conditions**: Scoped risk-mitigation rules (e.g. "if schema generated migration lacks column X, abort").
 *   **Sprint Contract**: Restates, in one place, the per-task acceptance criteria already
     attached to each `## Task Breakdown` item (`— **AC**: <condition>`, see Plan Output File

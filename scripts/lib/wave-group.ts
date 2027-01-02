@@ -114,6 +114,9 @@ export function proposeGroups(issues: Issues, sizing: PrSizing, candidates: numb
 /** An issue without a known size label counts as this one, so a milestone of unlabelled issues still ends at `max_loc`. */
 const UNSIZED = 'm';
 
+/** An issue without parsed criteria counts as this many while `topic_issues` lets it join: its plan writes them, so a milestone of such issues still ends at `max_criteria`. */
+const UNPARSED_CRITERIA = 5;
+
 /** A milestone that exists, as `groupBySurface` sees it: it is never merged with another one and never loses a member. */
 export type FixedGroup = {
   members: number[];
@@ -213,7 +216,10 @@ export function groupBySurface(issues: Issues, sizing: PrSizing, candidates: num
   const known = [...new Set([...candidates, ...fixed.flatMap((f) => f.members)])];
   const entry = (n: number): QueueIssue => issues[String(n)] ?? ({} as QueueIssue);
   const each = (change: (issue: QueueIssue) => Partial<QueueIssue>): Issues => Object.fromEntries(known.map((n) => [n, { ...entry(n), ...change(entry(n)) }]));
-  const sized = each(({ size }) => (Object.hasOwn(sizing.size_loc, bareSize(size)) ? {} : { size: UNSIZED }));
+  const sized = each(({ size, ac_count }) => ({
+    ...(Object.hasOwn(sizing.size_loc, bareSize(size)) ? {} : { size: UNSIZED }),
+    ...(sizing.topic_issues === null || (ac_count ?? 0) > 0 ? {} : { ac_count: UNPARSED_CRITERIA }),
+  }));
   const narrowed = each(({ touch_paths }) => ({ touch_paths: knownPaths(touch_paths, [...defaultTouchPaths]) }));
   const alone = new Set(known.filter((n) => staysAlone(issues[String(n)], issues, sizing, { anySize: true, bareCriteria: sizing.topic_issues !== null, defaultTouchPaths })));
   const paths = (n: number): string[] => narrowed[String(n)].touch_paths ?? [];

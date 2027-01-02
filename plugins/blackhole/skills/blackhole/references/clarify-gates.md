@@ -36,7 +36,7 @@ Before promoting an issue from **handle → plan** or **plan → implement**:
 
 | Signal | Action |
 |--------|--------|
-| Missing acceptance criteria | AskQuestion — block until clear |
+| Missing acceptance criteria | AskQuestion — block until clear. Exception: a member of a group while `wave_scheduling.pr_sizing.topic_issues` is set. The group plan derives its criteria from the issue text (`planner-tracks/02-standard-track.md`, Group plan), and only an unclear intent is asked about |
 | Product / UX / data model choice | AskQuestion |
 | Multiple valid technical approaches with trade-offs | AskQuestion |
 | Destructive or irreversible (migration DROP, data delete) | AskQuestion — explicit approval |
