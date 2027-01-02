@@ -11,7 +11,7 @@ import {
   DISTRIBUTION_ROOT,
 } from '../lib/build/paths.ts';
 
-// ADR-034 (issue #719) — build-input-dirs.check.ts: V-INCLUDE-01 two-sided verification for the
+// ADR-034 (issue #719) — build-input-dirs.check.ts: V-INCLUDE-01 three-legged verification for the
 // {{INCLUDE:<dir>/*}} build-time include-marker primitive (scripts/lib/build/content.ts
 // `expandIncludes`). A `BUILD_INPUT_ONLY_DIRS` (facts.ts) entry is a `src/`-relative directory
 // whose .md files are build inputs only — consumed by a shell file's {{INCLUDE:...}} marker and
@@ -22,7 +22,7 @@ import {
 //   Leg B: every {{INCLUDE:<dir>/*}} marker actually used in src/agents/**/src/references/**
 //   must name a directory that is declared (an undeclared marker's directory would ship twice —
 //   once inlined, once mirrored — since compileFolder has nothing to exclude it on).
-//   Leg C: no source cites a file under a declared entry — it is inlined, never shipped, so the
+//   Leg C: no Markdown file under src/ cites a file under a declared entry — it is inlined, never shipped, so the
 //   agent that reads the compiled text cannot open it. Cite the section of the agent file instead.
 
 // The 7 `src/references/**`-shaped compiled reference trees (ADR-034 Decision point 3), one per
@@ -77,17 +77,23 @@ export const findUndeclaredIncludeMarkers = (
 };
 
 // Leg C: a citation of a declared entry's module, recognised by its `NN-` prefix: a consumer's own
-// `audits/foo.md` is another file. A `src/…` path names this repo's own source and passes.
+// `audits/foo.md` is another file. It counts alone, after `./` or `../`, or under any `references/`
+// path except `src/references/`, which names this repo's own source.
 export const findUnshippedModuleCitations = (
   files: { path: string; content: string }[],
   declaredDirs: string[]
 ): string[] => {
-  const names = declaredDirs.map((dir) => dir.slice(dir.lastIndexOf('/') + 1)).join('|');
-  if (!names) return [];
-  const citation = new RegExp(`(?<![\\w/.-])(?:\\.{1,2}/)*(?:references/)?(?:${names})/\\d{2}-[\\w-]+\\.md`, 'g');
+  const names = new Set(declaredDirs.map((dir) => dir.slice(dir.lastIndexOf('/') + 1)));
+  const isUnshipped = (cited: string): boolean => {
+    const [, prefix = '', dirName] = /^(.*\/)?([^/]+)\/\d{2}-[^/]+\.md$/.exec(cited) ?? [];
+    if (!names.has(dirName)) return false;
+    return /^(\.{1,2}\/)*$/.test(prefix) || /(?<!(^|\/)src\/)references\/$/.test(prefix);
+  };
   return files.flatMap(({ path: filePath, content }) =>
     content.split('\n').flatMap((line, i) =>
-      [...line.matchAll(citation)].map(([cited]) => `${filePath}:${i + 1} cites ${cited}, which no build output ships`)
+      (line.match(/[\w${}./-]+\.md\b/g) ?? [])
+        .filter(isUnshipped)
+        .map((cited) => `${filePath}:${i + 1} cites ${cited}, which no build output ships`)
     )
   );
 };
@@ -136,16 +142,17 @@ export const findMarkersAtUndeclaredSites = (
   return undeclared;
 };
 
-const checkBuildInputDirs = (): CheckResult => {
-  const treeRoots = REFERENCE_TREE_ROOTS.map((rel) => path.join(root, rel));
+export const checkBuildInputDirs = (repoRoot: string = root): CheckResult => {
+  const treeRoots = REFERENCE_TREE_ROOTS.map((rel) => path.join(repoRoot, rel));
   const leaks = findLeakedBuildInputDirs(BUILD_INPUT_ONLY_DIRS, treeRoots);
 
-  const sourceFiles = [
-    ...walkMdFilesAbs(path.join(root, 'src', 'agents')),
-    ...walkMdFilesAbs(path.join(root, 'src', 'references')),
-  ].map((f) => ({ path: path.relative(root, f), content: fs.readFileSync(f, 'utf-8') }));
-  const undeclared = findUndeclaredIncludeMarkers(sourceFiles, BUILD_INPUT_ONLY_DIRS);
-  const unshipped = findUnshippedModuleCitations(sourceFiles, BUILD_INPUT_ONLY_DIRS);
+  const sources = walkMdFilesAbs(path.join(repoRoot, 'src')).map((f) => ({
+    path: path.relative(repoRoot, f).split(path.sep).join('/'),
+    content: fs.readFileSync(f, 'utf-8'),
+  }));
+  const composed = sources.filter((f) => /^src\/(agents|references)\//.test(f.path));
+  const undeclared = findUndeclaredIncludeMarkers(composed, BUILD_INPUT_ONLY_DIRS);
+  const unshipped = findUnshippedModuleCitations(sources, BUILD_INPUT_ONLY_DIRS);
 
   const errors = [...leaks, ...undeclared, ...unshipped];
   return errors.length

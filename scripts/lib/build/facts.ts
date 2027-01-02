@@ -49,7 +49,8 @@ export const MERCURE_VCODE_SNAPSHOT_STALE_DAYS = 90;
 // `scripts/checks/build-input-dirs.check.ts` (V-INCLUDE-01) independently scans the 9
 // `src/references/**`-shaped compiled reference trees to verify none of them leaked a declared
 // entry, and separately verifies every `{{INCLUDE:<dir>/*}}` marker in `src/agents/**`/
-// `src/references/**` names a directory declared here — neither side is derived from the other
+// `src/references/**` names a directory declared here, and that no Markdown file under `src/` cites
+// a module of one, which no build output ships — neither side is derived from the other
 // (ADR-007's binding rejection of single-source derivation for a drift check). `hunt/` is
 // deliberately NOT an entry here, since `hunt/` modules are fetched at runtime and must still
 // ship (ADR-034 Decision point 3).

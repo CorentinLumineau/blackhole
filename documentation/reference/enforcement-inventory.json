@@ -2746,7 +2746,7 @@
       "class": "v-code",
       "source": "src/references/blackhole-vcodes.md",
       "line": 143,
-      "expected": "A directory declared in BUILD_INPUT_ONLY_DIRS appears in any compiled tree, a {{INCLUDE:<dir>/*}} target directory is undeclared, or a source cites a file under a declared directory",
+      "expected": "A directory declared in BUILD_INPUT_ONLY_DIRS appears in any compiled tree, a {{INCLUDE:<dir>/*}} target directory is undeclared, or a Markdown file under src/ cites a module of a declared directory",
       "severity": "BLOCK",
       "site": "scripts/checks/build-input-dirs.check.ts",
       "tier": 0,

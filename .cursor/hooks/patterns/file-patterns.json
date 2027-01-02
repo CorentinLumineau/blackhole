@@ -1,6 +1,6 @@
 {
   "version": 1,
-  "_note": "Sensitive-filename patterns read by the pre-git-add staging gate (implementer.md, gates/07) and the reviewer V-SEC-11 audit. Data, not code. A match excludes the path from staging and is reported; nothing denies a tool call (ADR-065). The only consumer is the staging gate: add a pattern here, never a second list (V-INT-02).",
+  "_note": "Sensitive-filename patterns read by the pre-git-add staging gate (implementer.md, Sensitive-Filename Staging Gate) and the reviewer V-SEC-11 audit. Data, not code. A match excludes the path from staging and is reported; nothing denies a tool call (ADR-065). The only consumer is the staging gate: add a pattern here, never a second list (V-INT-02).",
   "sensitiveFiles": [
     {
       "id": "env",
