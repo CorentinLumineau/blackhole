@@ -692,7 +692,7 @@ describe('forge-sync peer holds (ADR-057)', () => {
   const adapter = () => fakeForge({ issues: [issue(1), issue(2)], prs: { all: [own], open: [own] }, views: { 10: own }, checks: { 10: [] } });
   const peer = (claims: number[]): DetectedPeer => ({
     session: PEER, worktree: '/repo/wt-a', host: 'box', host_session: null, role: 'solo', manager_session: null,
-    turn: 3, heartbeat_at: NOW, heartbeat_age_minutes: 1, claims, names_me: false, coordinated: true,
+    turn: 3, heartbeat_at: NOW, heartbeat_age_minutes: 1, liveness: 'lease', claims, names_me: false, coordinated: true,
   });
   const detected = (over: Partial<DetectResult>): DetectResult => ({ verdict: 'peers', reach: 'clone', unreadable: 0, unreadable_files: [], peers: [], ...over });
 

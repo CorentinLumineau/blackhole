@@ -14,10 +14,13 @@ import { isCampaignWorkerBranch } from './lib/campaign-branch.ts';
 import { ownLanes, readLaneConfig } from './lib/lane.ts';
 import {
   claimsOf,
+  commandOfArgs,
   detectPeers,
   goneSessions,
   livePeers,
+  liveProcessesFromPs,
   liveResumedSessionsFromPs,
+  pidVerifiedSessions,
   sessionClaims,
   withForgeLeg,
   type ForgePeer,
@@ -30,6 +33,7 @@ import {
   supersededSessions,
   PEER_ROLES,
   type DetectResult,
+  type LiveProcessInfo,
   type PeerRecord,
   type PeerRole,
   type RegistryEntry,
@@ -85,6 +89,8 @@ export type RegistryDeps = {
   pidAlive: (pid: number) => boolean;
   /** True while a live process on this host is running this session id (e.g. a resumed session whose record still holds its old pid). */
   sessionAlive?: (session: string) => boolean;
+  /** Live process metadata (start time, command line, zombie flag) for a same-host pid, or null when dead/unreadable. */
+  processInfo?: (pid: number) => LiveProcessInfo | null;
 };
 
 function scanLiveResumedSessions(): Set<string> {
@@ -96,6 +102,53 @@ function scanLiveResumedSessions(): Set<string> {
 
 function defaultSessionAlive(session: string): boolean {
   return scanLiveResumedSessions().has(session);
+}
+
+function scanLiveProcesses(): Map<number, LiveProcessInfo> {
+  if (process.platform === 'win32') return new Map();
+  // Pin TZ=UTC and LC_ALL=C (as in keep-awake.ts identifyWith) so `lstart` parses identically across local timezones.
+  const r = spawnSync('ps', ['-ww', '-eo', 'pid=,stat=,lstart=,args='], {
+    encoding: 'utf-8',
+    timeout: 2000,
+    env: { ...process.env, TZ: 'UTC', LC_ALL: 'C' },
+  });
+  if (r.status !== 0 || !r.stdout) return new Map();
+  return liveProcessesFromPs(r.stdout);
+}
+
+function defaultProcessInfo(pid: number): LiveProcessInfo | null {
+  if (process.platform === 'win32') return null;
+  const r = spawnSync('ps', ['-ww', '-p', String(pid), '-o', 'pid=,stat=,lstart=,args='], {
+    encoding: 'utf-8',
+    timeout: 2000,
+    env: { ...process.env, TZ: 'UTC', LC_ALL: 'C' },
+  });
+  if (r.status !== 0 || !r.stdout) return null;
+  return liveProcessesFromPs(r.stdout).get(pid) ?? null;
+}
+
+/** Memoizes the default process scan per registry pass; never spawns `ps` unless an expired record with a live pid is actually checked. */
+function processInfoFor(deps: RegistryDeps): (pid: number) => LiveProcessInfo | null {
+  const fn = deps.processInfo;
+  if (!fn) return () => null;
+  if (fn !== defaultProcessInfo) return fn;
+  let cached: Map<number, LiveProcessInfo> | null = null;
+  return (pid) => {
+    cached ??= scanLiveProcesses();
+    return cached.get(pid) ?? null;
+  };
+}
+
+/** Extracts optional `host_pid_started_at` and `host_pid_cmd` fields for a live same-host pid. */
+function hostPidIdentityFields(pid: number | null, deps: RegistryDeps): Pick<PeerRecord, 'host_pid_started_at' | 'host_pid_cmd'> {
+  if (pid === null) return {};
+  const info = deps.processInfo?.(pid) ?? null;
+  if (!info || info.zombie) return {};
+  const cmd = commandOfArgs(info.args);
+  return {
+    ...(info.startedAtMs !== null ? { host_pid_started_at: new Date(info.startedAtMs).toISOString() } : {}),
+    ...(cmd !== null ? { host_pid_cmd: cmd } : {}),
+  };
 }
 
 /** Memoizes the default process scan per registry pass; never spawns `ps` unless a dead pid is actually checked. */
@@ -134,6 +187,7 @@ export const realDeps: RegistryDeps = {
     }
   },
   sessionAlive: defaultSessionAlive,
+  processInfo: defaultProcessInfo,
 };
 
 type Clone = { worktree: string; registry: string };
@@ -284,20 +338,23 @@ const readCoordination = (campaignDir: string): Coordination => {
 };
 
 /** This session's identity. Read-only: an absent token matches no record by session, only by worktree. */
-function selfIdentity(campaignDir: string, clone: Clone, entries: RegistryEntry[], deps: RegistryDeps): SelfIdentity {
+function selfIdentity(campaignDir: string, clone: Clone, entries: RegistryEntry[], deps: RegistryDeps, nowMs: number = deps.nowMs()): SelfIdentity {
   const id = sessionIdentity(campaignDir, deps);
   const session = id.session ?? '';
   const records = recordsOf(entries);
   const own = records.find((r) => r.session === session);
   const sessionAlive = sessionAliveFor(deps);
+  const processInfo = processInfoFor(deps);
+  const host = deps.hostname();
   return {
     session,
     worktree: clone.worktree,
-    host: deps.hostname(),
+    host,
     host_session: own?.host_session ?? null,
     manager_session: readCoordination(campaignDir).manager_session,
     superseded: predecessors(campaignDir, clone, session, id.hostScoped, records, deps, sessionAlive),
-    gone: goneSessions(records, deps.hostname(), session, deps.pidAlive, sessionAlive),
+    gone: goneSessions(records, host, session, deps.pidAlive, sessionAlive),
+    pid_verified: pidVerifiedSessions(records, host, session, nowMs, deps.pidAlive, processInfo, sessionAlive),
   };
 }
 
@@ -400,7 +457,8 @@ export function refreshSessionPidForCampaign(
     const existing = parseRecord(fs.readFileSync(file, 'utf-8'));
     if (!existing || existing.session !== session || existing.host !== deps.hostname()) return false;
     if (existing.host_pid === pid) return false;
-    writeJsonAtomic(file, { ...existing, host_pid: pid });
+    const { host_pid_started_at: _oldStart, host_pid_cmd: _oldCmd, ...rest } = existing;
+    writeJsonAtomic(file, { ...rest, host_pid: pid, ...hostPidIdentityFields(pid, deps) });
     return true;
   });
 }
@@ -426,8 +484,9 @@ export function ensureHeartbeatForCampaign(campaignDir: string, deps: RegistryDe
 }
 
 function detectIn(campaignDir: string, clone: Clone, deps: RegistryDeps): DetectResult {
-  const { entries, dirError } = readRegistry(clone.registry, deps.nowMs());
-  return detectPeers(entries, selfIdentity(campaignDir, clone, entries, deps), deps.nowMs(), { dirError });
+  const nowMs = deps.nowMs();
+  const { entries, dirError } = readRegistry(clone.registry, nowMs);
+  return detectPeers(entries, selfIdentity(campaignDir, clone, entries, deps, nowMs), nowMs, { dirError });
 }
 
 /** A heartbeat whose record would not parse back: nothing is written. */
@@ -477,8 +536,10 @@ function heartbeat(campaignDir: string, clone: Clone, turn: number, hostSession:
     writeJsonAtomic(path.join(campaignDir, SESSION_TOKEN_FILE), { session });
   }
   fs.mkdirSync(clone.registry, { recursive: true });
-  const records = recordsOf(readRegistry(clone.registry, deps.nowMs()).entries);
+  const nowMs = deps.nowMs();
+  const records = recordsOf(readRegistry(clone.registry, nowMs).entries);
   const sessionAlive = sessionAliveFor(deps);
+  const processInfo = processInfoFor(deps);
   const self: SelfIdentity = {
     session,
     worktree: clone.worktree,
@@ -487,9 +548,9 @@ function heartbeat(campaignDir: string, clone: Clone, turn: number, hostSession:
     manager_session: null,
     superseded: predecessors(campaignDir, clone, session, id.hostScoped, records, deps, sessionAlive),
     gone: goneSessions(records, host, session, deps.pidAlive, sessionAlive),
+    pid_verified: pidVerifiedSessions(records, host, session, nowMs, deps.pidAlive, processInfo, sessionAlive),
   };
   const own = records.find((r) => r.session === session);
-  const nowMs = deps.nowMs();
   const now = new Date(nowMs).toISOString();
   const startedAt = own?.started_at ?? now;
   // Read before the loop below deletes a predecessor's file: its claims move into this record.
@@ -512,13 +573,15 @@ function heartbeat(campaignDir: string, clone: Clone, turn: number, hostSession:
   for (const r of replaced) fs.rmSync(path.join(clone.registry, `${r.session}.json`), { force: true });
   // A record on this host whose host process is gone (any worktree) is dead: removed, its claims not inherited.
   for (const gone of self.gone ?? []) fs.rmSync(path.join(clone.registry, `${gone}.json`), { force: true });
+  const hostPid = deps.hostPid();
   const record: PeerRecord = {
     version: 1,
     session,
     worktree: clone.worktree,
     host,
     host_session: hostSession ?? own?.host_session ?? null,
-    host_pid: deps.hostPid(),
+    host_pid: hostPid,
+    ...hostPidIdentityFields(hostPid, deps),
     role: coordinated?.role ?? 'solo',
     manager_session: coordinated?.manager_session ?? null,
     turn,
