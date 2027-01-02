@@ -185,12 +185,12 @@ const handlePrDiff: PorcelainHandler = ({ state, rest, ctx }) => {
   return diff === undefined ? null : { answer: { status: 0, stdout: diff, stderr: '' } };
 };
 
-const handlePrCreate: PorcelainHandler = ({ state, rest, base }) => {
+const handlePrCreate: PorcelainHandler = ({ state, rest, ctx, base }) => {
   if (positionals(rest, PR_CREATE_FLAGS)?.length !== 0) return null;
   const body = JSON.stringify({
     title: flagValue(rest, '--title', '-t') ?? '',
     body: flagValue(rest, '--body', '-b') ?? '',
-    head: flagValue(rest, '--head', '-H') ?? 'HEAD',
+    head: flagValue(rest, '--head', '-H') ?? ctx.branch ?? 'HEAD',
     base: flagValue(rest, '--base', '-B') ?? 'main',
   });
   const url = (stdout: string): string => `${prUrl(state, (JSON.parse(stdout) as { number: number }).number)}\n`;

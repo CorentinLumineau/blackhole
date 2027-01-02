@@ -194,4 +194,66 @@ describe('fake-forge-porcelain', () => {
     expect(explicitAfter.status).toBe(0);
     expect(JSON.parse(explicitAfter.stdout)).toEqual({ state: 'OPEN' });
   });
+
+  test('pr create binds head to ctx.branch and ctx.headSha when --head is omitted, respects explicit --head, and falls back to HEAD', () => {
+    const state = sampleState();
+    const branchSha = 'a'.repeat(40);
+    const overrideSha = 'b'.repeat(40);
+    const headSha = (ref: string): string | undefined =>
+      ref === 'feat/issue-4178' ? branchSha : ref === 'feat/override' ? overrideSha : undefined;
+
+    // Without --head/-H: uses ctx.branch and resolves ctx.headSha(ctx.branch)
+    const created = handle(
+      state,
+      ['pr', 'create', '--title', 'Fix #4178', '--body', 'Closes #4178'],
+      '',
+      { branch: 'feat/issue-4178', headSha },
+    );
+    expect(created.status).toBe(0);
+    expect(created.stdout).toBe('https://github.com/acme/widgets/pull/13\n');
+    const createdPr = created.state.prs.find((p) => p.number === 13);
+    expect(createdPr?.head?.ref).toBe('feat/issue-4178');
+    expect(createdPr?.head?.sha).toBe(branchSha);
+
+    // Immediate `pr view` under `{ branch }` resolves the newly created PR
+    const viewed = handle(created.state, ['pr', 'view', '--json', 'number,title,headRefName,headRefOid'], '', {
+      branch: 'feat/issue-4178',
+    });
+    expect(viewed.status).toBe(0);
+    expect(JSON.parse(viewed.stdout)).toEqual({
+      number: 13,
+      title: 'Fix #4178',
+      headRefName: 'feat/issue-4178',
+      headRefOid: branchSha,
+    });
+
+    // Explicit --head / -H overrides ctx.branch
+    const explicitLong = handle(
+      state,
+      ['pr', 'create', '--title', 'Explicit long', '--head', 'feat/override'],
+      '',
+      { branch: 'feat/issue-4178', headSha },
+    );
+    expect(explicitLong.status).toBe(0);
+    const longPr = explicitLong.state.prs.find((p) => p.number === 13);
+    expect(longPr?.head?.ref).toBe('feat/override');
+    expect(longPr?.head?.sha).toBe(overrideSha);
+
+    const explicitShort = porcelainForm(
+      state,
+      ['pr', 'create', '-t', 'Explicit short', '-H', 'feat/override'],
+      { branch: 'feat/issue-4178' },
+    );
+    expect(explicitShort && 'argv' in explicitShort).toBe(true);
+    if (explicitShort && 'argv' in explicitShort) {
+      expect(JSON.parse(explicitShort.stdin)).toMatchObject({ head: 'feat/override' });
+    }
+
+    // Without --head/-H and without ctx.branch: falls back to 'HEAD'
+    const fallback = porcelainForm(state, ['pr', 'create', '--title', 'Detached'], {});
+    expect(fallback && 'argv' in fallback).toBe(true);
+    if (fallback && 'argv' in fallback) {
+      expect(JSON.parse(fallback.stdin)).toMatchObject({ head: 'HEAD' });
+    }
+  });
 });
