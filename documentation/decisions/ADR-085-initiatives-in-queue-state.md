@@ -5,7 +5,7 @@ summary: "queue.json gains an optional root-level initiatives section (topic, st
 status: accepted
 review_trigger: "on a change to the initiatives schema or its guard rule, on a second state file for initiatives being proposed, or on the pilot comparison of issue-unit and milestone-unit waves"
 created: 2026-12-11
-last_updated: 2026-12-28
+last_updated: 2027-01-02
 related:
   - documentation/decisions/ADR-004-adaptive-phase-routing.md
 ---
@@ -100,7 +100,13 @@ a `paused` or plan-file initiative, printing included; exit 2 for an unknown ini
 - **Surface**: inside a topic, and among the issues without one, `groupBySurface` joins the issues whose narrowed
   `touch_paths` overlap, that share an `area` label, that belong to one epic or milestone plan, or that depend on each
   other inside one forge milestone. A join that would make a milestone wait on itself, through an issue between two of its
-  own, is refused. An issue with no `ac_count` or with `migration_slot: true` stays alone.
+  own, is refused. An issue with `migration_slot: true`, with a label of `solo_labels`, or, unless `topic_issues` is set, with
+  no `ac_count` stays alone.
+- **Topic joins** (`pr_sizing.topic_issues`, default off): after the surface joins, milestones of one topic are joined while the
+  result holds at most that many issues, stays inside the budget and does not wait on itself, and while neither of the two would
+  then wait on an open milestone it does not wait on alone. Pending milestones take first under `--extend`; a member another lane
+  holds counts, since it may come back. An issue without `ac_count` may then join and counts as 5 criteria in the budget; an issue
+  without a topic is joined by surface only. The wave plan does not split the milestones of such a repository over free slots.
 - **Budget**: `max_loc`, `max_files` and `max_domains` end a milestone; its number of issues does not (`MILESTONE_BUDGETS`,
   `sizingForInitiative`). Each multi-issue milestone passes `checkGroupPlan`, keeping `over-budget` findings only.
 - **Order**: summed stored `pareto.priority` descending, then summed effort, then lowest lead, with
@@ -223,6 +229,13 @@ joins it with the queue. Example, after the first milestone shipped:
 
 ## Post-acceptance amendments
 
+- 2027-01-02 (#4159): § Design step gains topic joins behind `pr_sizing.topic_issues`, and `pr_sizing.solo_labels`. Grouping by
+  surface alone leaves a backlog of small unrelated issues at one pull request each, and where continuous integration is the
+  bottleneck each of them costs a full run. Example: with `topic_issues: 4`, three `app:web` + `kind/bug` issues on three files
+  are one milestone; without the key they are three, as before. The default stays surface only, as the amendment of #3840 rules:
+  a reviewer reads one surface faster than several, so a repository chooses the trade. Lowering the surface threshold was the
+  other option: it has no limit on the number of issues, and it would change every repository. Splitting a topic milestone over
+  free slots, as `scaling` does for the others, would give each issue its own pull request again.
 - 2026-12-28 (#3927): § Design step gains `--extend`. Designing again was the only way to put newly `ready` issues into
   milestones, and it plans every pending one anew: ids pass to other issues and groups an owner signed off break up. Example:
   with `M1` and `M2` pending, a new issue on the surface of `M1` now joins `M1`, or opens `M3` when `M1` is full. Making the

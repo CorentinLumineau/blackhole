@@ -312,8 +312,12 @@ export type WaveInput = {
     otherHolders?: string[];
     /** The config's `default_touch_paths`: an issue that still carries one has no known paths. */
     defaultTouchPaths?: string[];
+    /** The config's `pr_sizing.solo_labels`, read like `soloPaths`. */
+    soloLabels?: readonly string[];
     /** The config's `pr_sizing.solo_paths`; absent reads `sizing`, which holds the first campaign's. */
     soloPaths?: readonly string[];
+    /** The config's `pr_sizing.topic_issues`, read like `soloPaths`; set, free slots never split a milestone: its issues share a pull request without sharing a path. */
+    topicIssues?: number | null;
     /** Open agent pull requests this repo may have (`readMaxOpenAgentPrs`); a new unit past it is held `open-pr-cap`. */
     openPrCap?: number;
     /** Open agent pull request numbers read on the forge at the last sync (`open_agent_prs`), without held drafts; when present, replaces counting open PRs from synced queue entries so other lanes' PRs count too. */
@@ -468,7 +472,7 @@ export function planWave(input: WaveInput): WavePlan {
     cands.splice(cands.indexOf(x), 1);
     held.push({ id: x.unit.id, issue: x.unit.issue, reason: 'milestone-mismatch', detail: [lead.unit.id] });
   };
-  const zonesOf = (c: WaveInput['campaigns'][number]): SoloZones => ({ solo_paths: c.soloPaths ?? input.sizing?.solo_paths ?? [], defaultTouchPaths: c.defaultTouchPaths });
+  const zonesOf = (c: WaveInput['campaigns'][number]): SoloZones => ({ solo_paths: c.soloPaths ?? input.sizing?.solo_paths ?? [], solo_labels: c.soloLabels ?? input.sizing?.solo_labels ?? [], defaultTouchPaths: c.defaultTouchPaths });
   // Takes out of a milestone what cannot share its unit. A risky member that was already planned with others stays with those, whose plan covers it, and with nobody else.
   const sharedPart = (c: WaveInput['campaigns'][number], all: Cand[]): Cand[] => {
     const able = all.filter((x) => x.issue.group_demoted !== true);
@@ -477,6 +481,7 @@ export function planWave(input: WaveInput): WavePlan {
     for (const id of groups) team(c, able.filter((x) => x.issue.group_id === id));
     return able.filter((x) => !risky.includes(x) && !(x.issue.group_id !== undefined && groups.has(x.issue.group_id)));
   };
+  const joinsByTopic = (c: WaveInput['campaigns'][number]): boolean => (c.topicIssues === undefined ? input.sizing?.topic_issues : c.topicIssues) != null;
   // With auto-scaling, the issues of a milestone nobody started yet, as they were before they were teamed (`splitMilestones`).
   const unstarted: Array<{ c: WaveInput['campaigns'][number]; fresh: Cand[]; begun: number[] }> = [];
   // Continuing members that were planned alone or in another group: a plan covers its own members, so they are not grouped again.
@@ -501,7 +506,7 @@ export function planWave(input: WaveInput): WavePlan {
       const fresh = mine.filter((x) => x.unit.kind === 'new');
       for (const x of begun) apart.add(x.unit.id);
       for (const group of Map.groupBy(begun, (x) => x.issue.group_id ?? x.unit.id).values()) team(c, group);
-      if (fresh.length) unstarted.push({ c, fresh: fresh.map((x) => ({ ...x, unit: { ...x.unit } })), begun: begun.map((x) => x.unit.issue) });
+      if (fresh.length && !joinsByTopic(c)) unstarted.push({ c, fresh: fresh.map((x) => ({ ...x, unit: { ...x.unit } })), begun: begun.map((x) => x.unit.issue) });
       if (begun.length) for (const x of fresh) mismatch(x, begun[0]);
       else team(c, fresh);
     }
@@ -512,7 +517,7 @@ export function planWave(input: WaveInput): WavePlan {
       const keys = new Set(mine.map(shapeOf));
       for (const key of keys) {
         const same = mine.filter((x) => shapeOf(x) === key);
-        for (const g of proposeGroups(c.issues, { ...input.sizing, solo_paths: zonesOf(c).solo_paths }, same.map((x) => x.unit.issue), { defaultTouchPaths: c.defaultTouchPaths })) {
+        for (const g of proposeGroups(c.issues, { ...input.sizing, solo_paths: zonesOf(c).solo_paths, solo_labels: zonesOf(c).solo_labels ?? [] }, same.map((x) => x.unit.issue), { defaultTouchPaths: c.defaultTouchPaths })) {
           if (g.members.length >= 2) absorb(c, same.find((x) => x.unit.issue === g.lead)!, g.members);
         }
       }

@@ -67,6 +67,18 @@ describe('readPrSizing + resolveEffectiveMode', () => {
     expect(readPrSizing(withBlock({})).solo_paths).toEqual([]);
     expect(readPrSizing(withBlock({ solo_paths: ['db/**', '**/secrets/*'] })).solo_paths).toEqual(['db/**', '**/secrets/*']);
   });
+
+  test('solo_labels defaults to none and reads back a list of label names', () => {
+    expect(readPrSizing(withBlock({})).solo_labels).toEqual([]);
+    expect(readPrSizing(withBlock({ solo_labels: ['security', 'needs care'] })).solo_labels).toEqual(['security', 'needs care']);
+  });
+
+  test('topic_issues defaults to null, which also turns it off, and reads back 2 up to the ceiling', () => {
+    expect(readPrSizing(withBlock({})).topic_issues).toBeNull();
+    expect(readPrSizing(withBlock({ topic_issues: null })).topic_issues).toBeNull();
+    expect(readPrSizing(withBlock({ topic_issues: 2 })).topic_issues).toBe(2);
+    expect(readPrSizing(withBlock({ topic_issues: PR_SIZING_HARD_CEILINGS.max_issues })).topic_issues).toBe(PR_SIZING_HARD_CEILINGS.max_issues);
+  });
 });
 
 describe('readPrSizing rejects a bad block with the full key path', () => {
@@ -79,6 +91,9 @@ describe('readPrSizing rejects a bad block with the full key path', () => {
     ['a non-boolean batch_gate_allows', { batch_gate_allows: 1 }, 'wave_scheduling.pr_sizing.batch_gate_allows: expected a boolean, got 1'],
     ['solo_paths that is no list', { solo_paths: 'db/**' }, 'wave_scheduling.pr_sizing.solo_paths: expected an array of globs relative to the repository root, got "db/**"'],
     ...['/db/**', './db/**', '../db/**', '!db/**', '', ' ', ' db/**', 'db/** ', 'db\\**'].map((glob): [string, unknown, string] => [`the solo_paths glob "${glob}", which matches no path`, { solo_paths: [glob] }, 'wave_scheduling.pr_sizing.solo_paths: expected an array of globs']),
+    ['solo_labels that is no list', { solo_labels: 'security' }, 'wave_scheduling.pr_sizing.solo_labels: expected an array of label names, got "security"'],
+    ...['', ' security', 'security '].map((label): [string, unknown, string] => [`the solo label "${label}", which no issue carries`, { solo_labels: [label] }, 'wave_scheduling.pr_sizing.solo_labels: expected an array of label names']),
+    ...[1, 21, 2.5, '4', true].map((value): [string, unknown, string] => [`topic_issues ${JSON.stringify(value)}`, { topic_issues: value }, 'wave_scheduling.pr_sizing.topic_issues: expected an integer from 2 to 20 or null']),
     ['a non-object block', 'milestone', 'wave_scheduling.pr_sizing: expected an object, got "milestone"'],
   ];
   for (const [name, block, message] of cases) {

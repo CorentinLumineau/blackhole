@@ -6,7 +6,7 @@ import { drainStep, readyHold } from './pareto-order.ts';
 import type { PrSizing } from './pr-sizing.ts';
 import { domainsOf, unitLoc } from './unit-size.ts';
 import { openDrainIds } from './pr-drain.ts';
-import { droppedSets, finishedAs, groupBySurface, isEndedDrain, isMilestoneOpen, movedAway, selfWaitTest, type FixedGroup, type Unit } from './wave-group.ts';
+import { droppedSets, finishedAs, groupBySurface, isEndedDrain, isMilestoneOpen, isMilestoneOver, movedAway, selfWaitTest, type FixedGroup, type Unit } from './wave-group.ts';
 
 // Initiative design step (ADR-085 § Design step): the `ready` issues that carry no initiative, clustered
 // into topic milestones, ordered by stored Pareto priority with dependencies first, each multi-issue
@@ -214,6 +214,7 @@ function extensionRound(id: string, issues: Issues, sizing: PrSizing, existing: 
     refuses: new Set(m.issues.filter((n) => free.has(n))),
     after: (m.depends_on ?? []).flatMap((d) => index.get(d) ?? []),
     uncounted: new Set((m.dropped ?? []).map((d) => d.issue)),
+    over: isMilestoneOver(id, m, issues),
   }));
   const groups = groupBySurface(issues, sizing, candidates, { defaultTouchPaths, topicOf, fixed });
   // After the joins: an issue a milestone takes in this round is delivered by it.

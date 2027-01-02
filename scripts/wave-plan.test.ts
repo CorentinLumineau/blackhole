@@ -611,13 +611,14 @@ describe('wave-plan check multi-repo receipt', () => {
 
   test('each campaign keeps its own protected zones', () => {
     const queue = {
-      issues: { '1': { status: 'ready', pareto: p(8, 5), touch_paths: ['src/a.ts'] }, '2': { status: 'ready', pareto: p(8, 5), touch_paths: ['db/u.ts'] } },
+      issues: { '1': { status: 'ready', pareto: p(8, 5), touch_paths: ['src/a.ts'] }, '2': { status: 'ready', pareto: p(8, 5), touch_paths: ['db/u.ts'], labels: ['security'] } },
       initiatives: { ini: { topic: 't', status: 'active', milestones: [{ id: 'M1', issues: [1, 2], status: 'pending' }] } },
     };
     const open = campaign(queue, { repo: 'o/a' });
+    const labelled = campaign(queue, { repo: 'o/c', wave_scheduling: { pr_sizing: { solo_labels: ['security'] } } });
     const zoned = campaign(queue, { repo: 'o/b', wave_scheduling: { pr_sizing: { solo_paths: ['db/**'] } } });
-    const units = JSON.parse(run('plan', '--campaign-dir', open, '--campaign-dir', zoned, '--parallel-max', '8').out).units;
-    expect(units.map((u: { id: string; members?: number[] }) => [u.id, u.members]).sort()).toEqual([['o/a#1', [1, 2]], ['o/b#1', undefined], ['o/b#2', undefined]]);
+    const units = JSON.parse(run('plan', '--campaign-dir', open, '--campaign-dir', zoned, '--campaign-dir', labelled, '--parallel-max', '8').out).units;
+    expect(units.map((u: { id: string; members?: number[] }) => [u.id, u.members]).sort()).toEqual([['o/a#1', [1, 2]], ['o/b#1', undefined], ['o/b#2', undefined], ['o/c#1', undefined], ['o/c#2', undefined]]);
   });
 
   test('a single --campaign-dir writes exactly one receipt', () => {
@@ -1240,6 +1241,16 @@ describe('wave-plan with a scaling block', () => {
     expect(planOf(armed, ...gates())).toMatchObject({ slots: 1, scale: { limited_by: 'cap', reason: '2 to 1: limited by cap (incident mode)' } });
     expect(planOf(campaign(nine, { repo: 'o/a', parallel_max: 4, incident_mode: { enabled: true, parallel_max_override: 2 } }), ...gates()).slots).toBe(2);
     expect(planOf(campaign(nine, config()), '--parallel-max', '1', ...gates()).slots).toBe(1);
+  });
+
+  test('free slots split the milestones of a campaign without topic_issues only', () => {
+    const queue = {
+      issues: Object.fromEntries([1, 2].map((n) => [String(n), { status: 'ready', pareto: p(8, 5), touch_paths: [`src/${n}.ts`] }])),
+      initiatives: { ini: { topic: 't', status: 'active', milestones: [{ id: 'M1', issues: [1, 2], status: 'pending' }] } },
+    };
+    const byTopic = campaign(queue, config({ repo: 'o/b', wave_scheduling: { pr_sizing: { topic_issues: 4 } } }));
+    const units = planOf(campaign(queue, config({ parallel_max: 6 })), '--campaign-dir', byTopic, ...gates()).units;
+    expect(units.map((u: { id: string; members?: number[] }) => [u.id, u.members]).sort()).toEqual([['o/a#1', undefined], ['o/a#2', undefined], ['o/b#1', [1, 2]]]);
   });
 
   test('a malformed block exits 2 with its key', () => {

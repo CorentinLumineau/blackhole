@@ -169,6 +169,14 @@ describe('several workers in one milestone', () => {
     expect(shape(wave(three(), [3, 4, 5], 4, { scaling: null }))).toEqual([[3, 4, 5]]);
   });
 
+  test('a campaign that groups by topic keeps its milestones whole', () => {
+    const issues = { '3': at('a'), '4': at('b'), '5': at('c') };
+    const sizing: PrSizing = { ...PR_SIZING_DEFAULTS, topic_issues: 4 };
+    expect(shape(wave(issues, [3, 4, 5], 4, {}, { topicIssues: 4 }))).toEqual([[3, 4, 5]]);
+    expect(shape(wave(issues, [3, 4, 5], 4, { sizing }))).toEqual([[3, 4, 5]]);
+    expect(shape(wave(issues, [3, 4, 5], 4, { sizing }, { topicIssues: null }))).toEqual([[3], [4], [5]]);
+  });
+
   test('no other unit loses its slot, and only as many parts are cut off as slots are free', () => {
     const issues = { ...three(), '6': at('c'), '9': at('z') };
     expect(shape(wave(issues, [3, 4, 5, 6], 2)).sort()).toEqual([[3, 4, 5, 6], [9]]);

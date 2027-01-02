@@ -932,13 +932,17 @@ describe('planWave grouping', () => {
   });
 
   test('a proposed group reads the protected zones of its own campaign', () => {
-    const small = () => ({ '1': related({ touch_paths: ['a/x.ts'] }), '2': related({ touch_paths: ['db/u.ts'] }) });
-    const plan = (sizing: PrSizing, soloPaths?: string[]) => planWave({ campaigns: [{ repo: 'r', issues: small(), soloPaths }], parallelMax: 4, sizing }).units.map((u) => u.members ?? [u.issue]);
+    const small = () => ({ '1': related({ touch_paths: ['a/x.ts'] }), '2': related({ touch_paths: ['db/u.ts'], labels: ['security'] }) });
+    const plan = (sizing: PrSizing, soloPaths?: string[], soloLabels?: string[]) => planWave({ campaigns: [{ repo: 'r', issues: small(), soloPaths, soloLabels }], parallelMax: 4, sizing }).units.map((u) => u.members ?? [u.issue]);
     const zoned = { ...milestone, solo_paths: ['db/**'] };
     expect(plan(milestone)).toEqual([[1, 2]]);
     expect(plan(milestone, ['db/**'])).toEqual([[1], [2]]);
     expect(plan(zoned)).toEqual([[1], [2]]);
     expect(plan(zoned, [])).toEqual([[1, 2]]);
+    const labelled = { ...milestone, solo_labels: ['security'] };
+    expect(plan(milestone, undefined, ['security'])).toEqual([[1], [2]]);
+    expect(plan(labelled)).toEqual([[1], [2]]);
+    expect(plan(labelled, undefined, [])).toEqual([[1, 2]]);
   });
 
   test('without sizing nothing is grouped', () => {
@@ -1023,6 +1027,7 @@ describe('milestone units', () => {
       expect(units({ route: { security_review_required: true } } as QueueIssue)).toEqual(apart);
       expect(units({ touch_paths: ['db/u.ts'] }, zones)).toEqual(apart);
       expect(units({ touch_paths: ['src/**'] }, zones, { defaultTouchPaths: ['src/**'] })).toEqual(apart);
+      expect(units({ labels: ['security'] }, { ...PR_SIZING_DEFAULTS, solo_labels: ['security'] })).toEqual(apart);
     });
 
     test('stays with the issues it was already planned with, and with nobody else', () => {
@@ -1037,6 +1042,9 @@ describe('milestone units', () => {
     test('is judged by the zones of its own campaign', () => {
       expect(units({ touch_paths: ['db/u.ts'] }, zones, { soloPaths: [] })).toEqual(together);
       expect(units({ touch_paths: ['db/u.ts'] }, PR_SIZING_DEFAULTS, { soloPaths: ['db/**'] })).toEqual(apart);
+      const labels: PrSizing = { ...PR_SIZING_DEFAULTS, solo_labels: ['security'] };
+      expect(units({ labels: ['security'] }, labels, { soloLabels: [] })).toEqual(together);
+      expect(units({ labels: ['security'] }, PR_SIZING_DEFAULTS, { soloLabels: ['security'] })).toEqual(apart);
     });
   });
 
