@@ -631,6 +631,7 @@
 | plans/plan-review-phase-accepts-the-worker-s-self-report-as-evidence-independent-re-verific.md | Design note for issue #795: weighs a mandatory reviewer source-verification and blast-surface obligation (A), only a new V-code for structurally unfalsifiable tests (B), or no protocol change (C); design-aggregate returned `blocked` (dominance, disagreement), so the choice went to the owner | plan | archived | on file change |
 | plans/plan-review-pr-pr-2097-green-and-waiting-for-review-docs-lifecycle-clear-documentatio.md | Review, unblock and merge PR #2097 (documentation lifecycle debt clearance) | plan | archived | on issue-close #2119 |
 | plans/plan-review-trigger-grammar.md | Advisory review_trigger signal plus an offline grammar lint (on issue-close #N) for issue #1391 | plan | archived | on issue-close #1391 |
+| plans/plan-review-v-auto-03-is-applied-to-another-lane-s-prs-by-some-reviews-and-not-others.md | State when a reviewer applies V-AUTO-03 to another lane's pull request: skipped for a foreign, non-adopted PR, unwaived for own and adopted PRs | plan | archived | on issue-close #4010 |
 | plans/plan-reviewer-no-checkout-rule.md | Reviewer no-checkout rule in reviewer.md and phase-review.md, guarded by a V-GITSAFE-01 marker check | plan | current | on issue-close #1654 |
 | plans/plan-route-artifact-carry-gate.md | Plan for issue 1278: route-artifact checker library and CLI, V-AUTO-03 dispatch and PR gate, closing the vacuous V-AUTO-02 pass so campaign PRs carry their documentation | plan | current | on ADR acceptance |
 | plans/plan-route-artifact-gate-exit-contract.md | Make the V-AUTO-03 dispatch gate prose state that any non-zero route-artifacts exit blocks the spawn, and order the gate before the in-flight queue mutation | plan | current | on file change |
@@ -1137,6 +1138,7 @@
 | reviews/review-remove-the-per-repo-session-granularity-in-favor-of-initiative-milestones.md | Review artifact for issue #3208 (LGTM) | review | current | on file change |
 | reviews/review-review-aggregate-passes-a-finding-with-no-vcode-into-its-output.md | Review artifact for issue #1800 (LGTM) | review | current | on file change |
 | reviews/review-review-pr-pr-2097-green-and-waiting-for-review-docs-lifecycle-clear-documentatio.md | Review artifact for issue #2119 (LGTM) | review | current | on file change |
+| reviews/review-review-v-auto-03-is-applied-to-another-lane-s-prs-by-some-reviews-and-not-others.md | Review artifact for issue #4010 (LGTM) | review | current | on file change |
 | reviews/review-route-artifacts-diff-file-unified-diff-input-yields-a-false-v-auto-03-not-in-the.md | Review artifact for issue #2625 (LGTM) | review | current | on file change |
 | reviews/review-run-context-reports-forge-channel-gh-on-a-gitea-repo-where-gh-cannot-reach-the-r.md | Review artifact for issue #2605 (LGTM) | review | current | on file change |
 | reviews/review-seed-behavioural-eval-fixtures-6-reviewer-2-worker-for-the-v-eval-harness.md | Review artifact for issue #2330 (LGTM) | review | current | on file change |
