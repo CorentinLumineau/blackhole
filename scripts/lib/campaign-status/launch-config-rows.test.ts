@@ -261,10 +261,18 @@ describe('the Other config row', () => {
 
   test('lists unclaimed top-level keys and unread sub-keys, sorted, by name', () => {
     const list = names(LIVE);
-    for (const k of ['usage_budget_note', 'default_touch_paths', 'campaign_scope', 'autonomy.merge_note', 'docs_governance.companion_files']) {
+    for (const k of ['usage_budget_note', 'default_touch_paths', 'campaign_scope', 'autonomy.merge_note', 'autonomy.scope', 'docs_governance.companion_files']) {
       expect(list).toContain(k);
     }
     expect(list).toEqual([...list].sort());
+  });
+
+  test('lists retired scaling.mb_per_worker under Other config while Budget keeps scaling.floor and scaling.cap', () => {
+    const withRetired = { ...LIVE, scaling: { floor: 2, cap: 12, mb_per_worker: 1500 } };
+    expect(names(withRetired)).toContain('scaling.mb_per_worker');
+    expect(names(withRetired)).not.toContain('scaling.floor');
+    expect(names(withRetired)).not.toContain('scaling.cap');
+    expect(shown(rowsOf(withRetired), 'budget')).toBe(shown(rowsOf(LIVE), 'budget'));
   });
 
   test('omits what a row shows: claimed sub-keys and whole-block claims', () => {

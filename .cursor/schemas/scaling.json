@@ -21,7 +21,7 @@
           "properties": {
             "floor": { "type": "integer", "minimum": 1, "description": "Workers kept through a busy host or CI queue. Default 1. Tokens, a stop and the cap still win." },
             "cap": { "type": "integer", "minimum": 1, "description": "The most workers ever. Default parallel_max." },
-            "mb_per_worker": { "type": "integer", "minimum": 100, "description": "Memory one more worker is assumed to need. Default 1000." }
+            "mb_per_worker": { "type": "integer", "minimum": 100, "description": "Memory allowance per worker in MB for `scale.ts --input` (schema v1). Default 1000. Retired from campaign `config.json` (ADR-140 amendment)." }
           }
         },
         "ceiling": {

@@ -12,7 +12,7 @@ const awaitingCi = (pr: number): QueueIssue => ({
   ci_watch: { pr, head: 'sha', state: 'awaiting-ci', awaiting_since: 't', settled_at: null },
 });
 const many = (from: number, count: number, extra: QueueIssue = {}): Record<string, QueueIssue> => Object.fromEntries(Array.from({ length: count }, (_, i) => [String(from + i), ready(extra)]));
-const scaling = { floor: 1, cap: 12, mb_per_worker: 1000 };
+const scaling = { floor: 1, cap: 12 };
 type Campaign = WaveInput['campaigns'][number];
 const plan = (campaigns: Campaign[], parallelMax: number, extra: Partial<WaveInput> = {}) => planWave({ campaigns, parallelMax, ...extra });
 const perRepo = (units: Array<{ repo: string }>) => units.reduce<Record<string, number>>((n, u) => ({ ...n, [u.repo]: (n[u.repo] ?? 0) + 1 }), {});

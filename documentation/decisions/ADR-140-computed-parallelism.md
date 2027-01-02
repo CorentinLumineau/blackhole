@@ -4,7 +4,7 @@ summary: "The worker count is computed every wave between a floor and a cap from
 status: accepted
 review_trigger: "on a new scaling term, a change to the scaling config block or schemas/scaling.json, or a host where available memory does not predict headroom"
 created: 2026-12-22
-last_updated: 2026-12-22
+last_updated: 2026-12-29
 related:
   - documentation/decisions/ADR-051-stacking-only-overlap-strategy.md
   - documentation/decisions/ADR-085-initiatives-in-queue-state.md
@@ -120,7 +120,26 @@ Each accepted wave appends the decision to `pace-log.jsonl`: target, live, slots
 ## Consequences
 
 - With `scaling.cap` 12, an idle 32 GB host and tokens left, a campaign moves from 4 to 12 workers in four waves.
-- The memory allowance of 1000 MB per worker is an estimate, not a measurement. It is configurable as `scaling.mb_per_worker`.
+- The memory allowance of 1000 MB per worker is an estimate, not a measurement. It is configurable as `scaling.mb_per_worker` *(amended 2026-12-29 — see § Post-acceptance amendments: `mb_per_worker` is now fixed at 1000 MB, and `scaling.mb_per_worker` is retired from `config.json`)*.
 - More workers fill the open-PR cap sooner. New issues of that repo are then held as `open-pr-cap`, and other repos use the slots.
 - Two accounts do not see each other's usage, and two hosts on one account each size themselves from the same reading. Together they can overshoot for one wave; the next reading corrects both.
 - Whether two issues are separate is judged from paths named at ingest or in the plan. An issue that turns out to touch a shared file is caught by the overlap hold after planning, and by stacking once a pull request is open.
+
+## Post-acceptance amendments
+
+### 2026-12-29 — Retire `scaling.mb_per_worker`; fix memory allowance at 1000 MB (#4048 Q6, #4062)
+
+Per #4048 (Q6, `documentation/audits/analysis-over-engineering.md` finding #9), resolved on
+2026-12-29 from recorded decisions and standing rules, and issue #4062, `scaling.mb_per_worker` is
+retired from `config.json`:
+
+- **Fixed constant for campaigns**: `readScaling` ignores `scaling.mb_per_worker` when reading
+  `config.json`, so campaign waves always compute memory headroom against `DEFAULT_MB_PER_WORKER`
+  (`1000` MB per worker above `MEM_RESERVE_MB` = `2500` MB).
+- **Retired key**: `scaling.mb_per_worker` is registered in `src/references/retired-config-keys.json`
+  (with default `1000`) so existing configs load without error, `scripts/config-migrate.ts` removes
+  it cleanly (preserving an empty `scaling: {}` block so auto-scaling opt-in is not turned off), and
+  `doctor` `D-CONFIG-03` flags leftovers.
+- **Kept unchanged**: `scaling.floor` and `scaling.cap` remain configurable under `scaling`, and
+  `schemas/scaling.json` `schema_version: 1` (`scripts/scale.ts --input`) continues to honour
+  `mb_per_worker` for backward compatibility with external callers.
