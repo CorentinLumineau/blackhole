@@ -29,7 +29,7 @@ describe('plugin-update-signal', () => {
       const campaignDir = path.join(dir, '.blackhole');
       fs.mkdirSync(repoDir, { recursive: true });
       fs.writeFileSync(path.join(repoDir, 'package.json'), JSON.stringify({ name: 'blackhole', version: '1.0.0' }));
-      const sig = runPluginUpdateSignal(campaignDir, repoDir, { lsRemoteTags: () => 'deadbeef\trefs/tags/v2.0.0\n' });
+      const sig = runPluginUpdateSignal(campaignDir, repoDir, { lsRemoteTags: () => 'deadbeef\trefs/tags/v2.0.0\n', homeDir: dir });
       expect(sig.behind).toBe(true);
       expect(readPluginUpdateDetail(campaignDir)).toBe(sig.detail);
       expect(readPluginUpdateDetail(path.join(dir, 'missing'))).toBeNull();

@@ -165,7 +165,7 @@ export function runDoctorChecks(
   if (inCheckout) checks.push(checkCursorAgents(repoRoot));
   checks.push(
     checkStaleGlobalSkill(homeDir),
-    ...checkPluginVersionDriftChecks(repoRoot, homeDir),
+    ...checkPluginVersionDriftChecks(repoRoot, homeDir, env),
     ...checkGeminiSymlinks(geminiSymlinkPaths(repoRoot, homeDir)),
   );
 

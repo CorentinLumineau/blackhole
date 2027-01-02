@@ -9,6 +9,7 @@ import { checkForgeAuthSync } from './lib/forge-doctor.ts';
 import { resolveForgeForRepo } from './lib/forge-detection.ts';
 import { retiredSleepModeWarning } from './lib/campaign-status/pending-decisions.ts';
 import { pluginVersionWarning, readPluginVersion, readPluginVersionCheck } from './lib/plugin-drift.ts';
+import { claudeConfigDir } from './lib/rate-limit-cache.ts';
 import { pluginUpdateWarning, checkPluginReleaseUpdate } from './lib/plugin-update.ts';
 import { defaultLsRemoteTags, writePluginUpdateSignalAtomic, buildPluginUpdateSignal } from './plugin-update-signal.ts';
 import { mercureCompanion, mercureDriftWarning, readInstalledMercure } from './lib/mercure-drift.ts';
@@ -153,6 +154,7 @@ const main = () => {
   const pluginCheck = readPluginVersionCheck({
     running: readPluginVersion(path.join(import.meta.dir, '..')),
     homeDir: os.homedir(),
+    claudeConfigDir: claudeConfigDir(),
     pluginName: projectIdentity.name,
   });
   const versionWarning = pluginVersionWarning(pluginCheck);
@@ -160,7 +162,7 @@ const main = () => {
   const lsRemoteTagsOutput = defaultLsRemoteTags(pluginRoot);
   const releaseUpdateCheck = checkPluginReleaseUpdate(readPluginVersion(pluginRoot), lsRemoteTagsOutput);
   const releaseUpdateWarning = pluginUpdateWarning(releaseUpdateCheck);
-  const mercure = mercureCompanion(readInstalledMercure({ homeDir: os.homedir() }));
+  const mercure = mercureCompanion(readInstalledMercure({ homeDir: os.homedir(), claudeConfigDir: claudeConfigDir() }));
   const mercureWarning = mercureDriftWarning(mercure);
   const keepAwake = keepAwakeStatus(campaignDir, context.persistent_disk.value, systemHoldDeps.identify);
   const retiredSleepMode = retiredSleepModeWarning(config.config);

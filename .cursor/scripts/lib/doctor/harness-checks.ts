@@ -124,8 +124,8 @@ export function checkGeminiSymlinks(paths: string[]): DoctorCheck[] {
  * `vendor/blackhole` as an uninitialized submodule. Marks non-vendored repos and absent harnesses
  * as `skip`.
  */
-export function checkPluginVersionDriftChecks(repoRoot: string, homeDir: string): DoctorCheck[] {
-  const report = detectMultiHarnessDrift({ repoRoot, homeDir });
+export function checkPluginVersionDriftChecks(repoRoot: string, homeDir: string, env: NodeJS.ProcessEnv = {}): DoctorCheck[] {
+  const report = detectMultiHarnessDrift({ repoRoot, homeDir, claudeConfigDir: env.CLAUDE_CONFIG_DIR });
 
   if (report.status === 'not-vendored') {
     return [

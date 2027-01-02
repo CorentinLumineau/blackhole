@@ -23,6 +23,25 @@ describe('plugin version check', () => {
   const reader = (files: Record<string, string>) => (p: string) => files[p] ?? null;
   const rowsFile = (rows: unknown) => JSON.stringify({ plugins: { [key]: rows } });
 
+  test('the installed rows and the cache come from claudeConfigDir, else from <homeDir>/.claude', () => {
+    const homeDir = '/virtual/home';
+    const configDir = '/virtual/profile';
+    const homePlugins = path.join(homeDir, '.claude', 'plugins');
+    const profilePlugins = path.join(configDir, 'plugins');
+    const files = reader({
+      [path.join(homePlugins, 'installed_plugins.json')]: rowsFile([{ version: '9.0.0' }]),
+      [path.join(profilePlugins, 'installed_plugins.json')]: rowsFile([{ version: '1.0.0' }]),
+    });
+    const cache = (plugins: string) => path.join(plugins, 'cache', PLUGIN_MARKETPLACE, 'blackhole');
+    const listDir = (p: string) => (p === cache(homePlugins) ? ['9.1.0'] : p === cache(profilePlugins) ? ['1.1.0'] : []);
+    const newest = (claudeConfigDir?: string) =>
+      readPluginVersionCheck({ running: '1.0.0', homeDir, claudeConfigDir, pluginName: 'blackhole', readFile: files, listDir }).newest;
+
+    expect(newest(configDir)).toBe('1.1.0');
+    expect(newest()).toBe('9.1.0');
+    expect(newest('')).toBe('9.1.0');
+  });
+
   test('compareVersions compares numerically, not lexically', () => {
     expect(compareVersions('0.9.0', '0.10.0')).toBeLessThan(0);
     expect(compareVersions('1.0.0', '1.0.0')).toBe(0);

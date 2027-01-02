@@ -228,6 +228,25 @@ describe.skipIf(GH_CMD_STUB_UNRESOLVED)('run-context CLI plugin version warning'
     });
   });
 
+  test('a non-empty CLAUDE_CONFIG_DIR is where the installed versions are read', () => {
+    withHome('0.0.1', (home, project) => {
+      const profile = path.join(home, 'profile');
+      fs.mkdirSync(path.join(profile, 'plugins'), { recursive: true });
+      fs.writeFileSync(
+        path.join(profile, 'plugins', 'installed_plugins.json'),
+        JSON.stringify({
+          plugins: {
+            'blackhole@blackhole-marketplace': [{ scope: 'user', version: '999.0.0' }],
+            'mercure@mercure': [{ scope: 'user', version: '999.1.0' }],
+          },
+        }),
+      );
+      expect(run(['--tools', TOOLS], project, { ...ENV, HOME: home, CLAUDE_CONFIG_DIR: profile }).status).toBe(0);
+      expect(recordOf(project).plugin.newest).toBe('999.0.0');
+      expect(recordOf(project).companions.mercure.installed).toBe('999.1.0');
+    });
+  });
+
   test('--no-write still prints the warn line', () => {
     withHome('999.0.0', (home, project) => {
       expect(run(['--tools', TOOLS, '--no-write'], project, { ...ENV, HOME: home }).stdout).toMatch(WARN);

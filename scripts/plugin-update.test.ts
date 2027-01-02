@@ -17,6 +17,7 @@ import {
   runPluginUpdateSignal,
 } from './plugin-update-signal.ts';
 import { makeTempDir } from './lib/fs.ts';
+import { readPluginUpdateSnapshot } from './lib/plugin-drift.ts';
 
 const runGit = (cwd: string, args: string[]): void => {
   const res = spawnSync('git', args, { cwd, encoding: 'utf-8' });
@@ -130,7 +131,7 @@ describe('plugin release update', () => {
       const cli = spawnSync(
         'bun',
         ['run', path.join(import.meta.dir, 'plugin-update-signal.ts'), '--plugin-root', pluginRoot, '--campaign-dir', campaignDir, '--remote', bareRepo],
-        { encoding: 'utf-8', env: { ...process.env, HOME: homeDir } },
+        { encoding: 'utf-8', env: { ...process.env, HOME: homeDir, CLAUDE_CONFIG_DIR: '' } },
       );
       expect(cli.status).toBe(0);
       expect(cli.stdout.trim()).toBe(signal.detail);
@@ -139,6 +140,29 @@ describe('plugin release update', () => {
       fs.rmSync(campaignDir, { recursive: true, force: true });
       fs.rmSync(pluginRoot, { recursive: true, force: true });
       fs.rmSync(homeDir, { recursive: true, force: true });
+    }
+  });
+
+  test('the CLI reads the host install under a non-empty CLAUDE_CONFIG_DIR', () => {
+    const dir = makeTempDir('plugin-update-profile');
+    try {
+      const profile = path.join(dir, 'profile');
+      const campaignDir = path.join(dir, '.blackhole');
+      fs.mkdirSync(path.join(profile, 'plugins'), { recursive: true });
+      fs.writeFileSync(path.join(dir, 'package.json'), JSON.stringify({ version: '0.30.0' }));
+      fs.writeFileSync(
+        path.join(profile, 'plugins', 'installed_plugins.json'),
+        JSON.stringify({ plugins: { 'blackhole@blackhole-marketplace': [{ scope: 'user', version: '0.30.0' }] } }),
+      );
+      const cli = spawnSync(
+        'bun',
+        ['run', path.join(import.meta.dir, 'plugin-update-signal.ts'), '--plugin-root', dir, '--campaign-dir', campaignDir, '--remote', path.join(dir, 'no.git')],
+        { encoding: 'utf-8', env: { ...process.env, HOME: dir, CLAUDE_CONFIG_DIR: profile } },
+      );
+      expect(cli.status).toBe(0);
+      expect(readPluginUpdateSnapshot(campaignDir)?.host_install?.installed_versions).toEqual(['0.30.0']);
+    } finally {
+      fs.rmSync(dir, { recursive: true, force: true });
     }
   });
 

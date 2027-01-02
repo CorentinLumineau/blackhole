@@ -40,8 +40,8 @@ version (the warning is advisory; exit codes do not change), the doctor check
 | # | Assumption | Consequence if wrong |
 |---|-----------|----------------------|
 | A1 | "Running version" is the version of the plugin tree the script itself runs from (`.claude-plugin/plugin.json`, else `package.json`), the value `readPluginVersion()` already returns for the status page | The warning could miss a case where agent prompts load from a different copy than scripts; the doctor drift check already covers vendored copies |
-| A2 | "Marketplace cache" means `~/.claude/plugins/cache/blackhole-marketplace/blackhole/<version>/` (the layout `plugin-drift.ts` documents); only directory names that parse as `N.N.N` count | A cache layout change makes the cache source silently empty; `installed_plugins.json` rows still work |
-| A3 | `~/.claude` is resolved with `os.homedir()` like `plugin-drift-signal.ts`; no new env override | Tests override `HOME` |
+| A2 | "Marketplace cache" means `<claude config dir>/plugins/cache/blackhole-marketplace/blackhole/<version>/` (the layout `plugin-drift.ts` documents); only directory names that parse as `N.N.N` count | A cache layout change makes the cache source silently empty; `installed_plugins.json` rows still work |
+| A3 | The Claude config dir is a non-empty `$CLAUDE_CONFIG_DIR`, else `~/.claude` resolved with `os.homedir()` | Tests override `HOME` and clear or set `CLAUDE_CONFIG_DIR` |
 | A4 | Any scope and any `projectPath` row counts as "available": the plugin is installed on this machine at that version, which is exactly the version a user expects to be running | A row for a deleted worktree could trigger a false warning; accepted ("prefer false positives", ADR-044 bias) |
 | A5 | A running version that is unknown or newer than every candidate yields no warning | Dev checkouts ahead of the marketplace stay quiet |
 | A6 | The warning is one line, advisory, never a `missing:` entry and never an exit-code change | Matches the usage-probe precedent in `run-context.md` |

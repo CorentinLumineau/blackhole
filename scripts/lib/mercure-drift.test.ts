@@ -74,6 +74,15 @@ describe('readInstalledMercure', () => {
     });
   });
 
+  test('reads the Claude install under claudeConfigDir instead of <homeDir>/.claude', () => {
+    withTempDir('mercure-drift', (home) => {
+      writeRows(home, '9.16.1');
+      const profile = path.join(home, 'profile');
+      fs.mkdirSync(path.join(profile, 'plugins', 'cache', 'mercure', 'mercure', '9.2.0'), { recursive: true });
+      expect(readInstalledMercure({ homeDir: home, claudeConfigDir: profile })).toBe('9.2.0');
+    });
+  });
+
   test('returns null when every source is absent', () => {
     withTempDir('mercure-drift', (home) => {
       expect(readInstalledMercure({ homeDir: home })).toBeNull();

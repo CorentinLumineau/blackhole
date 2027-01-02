@@ -12,6 +12,7 @@ import {
   type PluginUpdateSnapshot,
 } from './lib/plugin-drift.ts';
 import { checkPluginReleaseUpdate, pluginUpdateStep, pluginUpdateWarning } from './lib/plugin-update.ts';
+import { claudeConfigDir } from './lib/rate-limit-cache.ts';
 import { root } from './checks/check-utils.ts';
 import { projectIdentity } from './project-identity.ts';
 
@@ -158,6 +159,8 @@ export const runPluginUpdateSignal = (
   const hostInstall = readHostPluginState({
     running,
     homeDir: deps.homeDir ?? os.homedir(),
+    // An injected home is the whole host: the environment must not point outside it.
+    claudeConfigDir: deps.homeDir === undefined ? claudeConfigDir() : undefined,
     pluginName: deps.pluginName ?? 'blackhole',
   });
   const signal = buildPluginUpdateSignal(

@@ -159,6 +159,26 @@ describe('multi-harness drift direct helpers', () => {
     expect(cursor).toMatchObject({ status: 'match', installedVersions: ['1.10.0'], mismatchedVersions: [] });
   });
 
+  test('detectMultiHarnessDrift reads the Claude rows from claudeConfigDir, else from <homeDir>/.claude', () => {
+    const repoRoot = '/virtual/repo';
+    const homeDir = '/virtual/home';
+    const configDir = '/virtual/profile';
+    const rows = (version: string) =>
+      JSON.stringify({ plugins: { [`blackhole@${PLUGIN_MARKETPLACE}`]: [{ scope: 'user', version }] } });
+    const files: Record<string, string> = {
+      [path.join(repoRoot, 'vendor', 'blackhole', 'package.json')]: JSON.stringify({ version: '1.10.0' }),
+      [path.join(homeDir, '.claude', 'plugins', 'installed_plugins.json')]: rows('1.0.0'),
+      [path.join(configDir, 'plugins', 'installed_plugins.json')]: rows('1.10.0'),
+    };
+    const claudeVersions = (claudeConfigDir?: string) =>
+      detectMultiHarnessDrift({ repoRoot, homeDir, claudeConfigDir, readFile: (p) => files[p] ?? null, listDir: () => [] })
+        .harnesses.find((h) => h.harness === 'claude')?.installedVersions;
+
+    expect(claudeVersions(configDir)).toEqual(['1.10.0']);
+    expect(claudeVersions()).toEqual(['1.0.0']);
+    expect(claudeVersions('')).toEqual(['1.0.0']);
+  });
+
   test('detectMultiHarnessDrift evaluates Claude scope: "local" rows for matching projectPath and ignores other repos', () => {
     const repoRoot = '/virtual/repo';
     const homeDir = '/virtual/home';

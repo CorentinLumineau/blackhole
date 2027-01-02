@@ -14,7 +14,7 @@ import { readReleaseContract } from '../version-bump-model.ts';
 import { PEER_LEASE_MINUTES, type DetectResult } from '../peer-campaigns.ts';
 import { readLaunchPeers } from './launch-peers.ts';
 import type { StatusArtifact, StatusPageInput } from './status-page-row.ts';
-import type { RateLimits } from '../rate-limit-cache.ts';
+import { claudeConfigDir, type RateLimits } from '../rate-limit-cache.ts';
 import { parseUsage } from '../../usage-budget.ts';
 import { CampaignNotFoundError } from './state.ts';
 import { liveAccountWindows, readUsageHistory, USAGE_HISTORY_FILE } from '../usage-history.ts';
@@ -210,7 +210,7 @@ export async function printLaunchSummary(
     accountWindows: liveAccountWindows(readUsageHistory(path.join(campaignDir, USAGE_HISTORY_FILE)), nowS, PEER_LEASE_MINUTES * 60).length,
   });
   const versionWarning = pluginVersionWarning(
-    readPluginVersionCheck({ running: readPluginVersion(PLUGIN_ROOT), homeDir: os.homedir(), pluginName: projectIdentity.name }),
+    readPluginVersionCheck({ running: readPluginVersion(PLUGIN_ROOT), homeDir: os.homedir(), claudeConfigDir: claudeConfigDir(), pluginName: projectIdentity.name }),
   );
   const pluginUpdateWarningLine = readPluginUpdateDetail(campaignDir);
   const repoRoot = path.dirname(path.resolve(campaignDir));

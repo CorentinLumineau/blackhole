@@ -1305,6 +1305,12 @@ describe('status --summary (the launch summary)', () => {
     expect(json.warnings.filter((w: string) => !w.startsWith(RELEASE_LINE))).toHaveLength(1);
   });
 
+  test('a non-empty CLAUDE_CONFIG_DIR is where the installed version is read', () => {
+    const { HOME } = homeWithRow('999.0.0');
+    const other = { HOME: homeWithRow('0.0.1').HOME, CLAUDE_CONFIG_DIR: path.join(HOME, '.claude') };
+    expect(summaryWithEnv(other, '--campaign-dir', FULL, '--json').stdout.toString()).toContain('999.0.0');
+  });
+
   test('no newer installed version: warnings is empty and no blockquote line prints', () => {
     const env = homeWithRow('0.0.1');
     expect(summaryWithEnv(env, '--campaign-dir', FULL, '--now', '1763026200').stdout.toString().split('\n').some((l) => l.startsWith('> ') && !l.startsWith(RELEASE_LINE_QUOTED))).toBe(false);

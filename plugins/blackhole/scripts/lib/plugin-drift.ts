@@ -2,6 +2,7 @@ import * as path from 'path';
 import { writeJsonAtomic } from './fs.ts';
 import {
   PLUGIN_MARKETPLACE,
+  claudePluginsDir,
   listDirOrEmpty,
   readFileOrNull,
   readInstalledPluginRows,
@@ -70,6 +71,8 @@ export const listCachedVersions = (cacheDir: string, listDir: (p: string) => str
 
 export type PluginVersionSources = {
   homeDir: string;
+  /** See `claudePluginsDir`. */
+  claudeConfigDir?: string;
   pluginName: string;
   /** The marketplace the plugin installs from; blackhole's own when omitted. */
   marketplace?: string;
@@ -77,15 +80,16 @@ export type PluginVersionSources = {
   listDir?: (p: string) => string[];
 };
 
-/** Every `~/.claude` installed row and cached version directory of one plugin, as candidates. */
+/** Every Claude installed row and cached version directory of one plugin, as candidates. */
 export const pluginVersionCandidates = ({
   homeDir,
+  claudeConfigDir,
   pluginName,
   marketplace = PLUGIN_MARKETPLACE,
   readFile = readFileOrNull,
   listDir = listDirOrEmpty,
 }: PluginVersionSources): VersionCandidate[] => {
-  const pluginsDir = path.join(homeDir, '.claude', 'plugins');
+  const pluginsDir = claudePluginsDir(homeDir, claudeConfigDir);
   const rows = readInstalledPluginRows(readFile, path.join(pluginsDir, 'installed_plugins.json'), `${pluginName}@${marketplace}`);
   const cached = listCachedVersions(path.join(pluginsDir, 'cache', marketplace, pluginName), listDir);
   return [
@@ -94,13 +98,13 @@ export const pluginVersionCandidates = ({
   ];
 };
 
-/** The real-fs shell: every `~/.claude` installed row and cached version directory feeds `checkPluginVersion`. */
+/** The real-fs shell: every Claude installed row and cached version directory feeds `checkPluginVersion`. */
 export const readPluginVersionCheck = ({ running, ...sources }: { running: string | null } & PluginVersionSources): PluginVersionCheck =>
   checkPluginVersion(running, pluginVersionCandidates(sources));
 
 export const PLUGIN_UPDATE_FILE = 'plugin-update.json';
 
-/** Sanitized host plugin install state derived from `~/.claude/plugins/installed_plugins.json` and cache dirs. */
+/** Sanitized host plugin install state derived from the Claude `installed_plugins.json` and cache dirs. */
 export type HostPluginState = {
   running: string | null;
   newest: string | null;
@@ -149,7 +153,7 @@ export const buildHostPluginState = (running: string | null, candidates: Version
   };
 };
 
-/** Real-fs shell: reads `~/.claude/plugins` candidates and builds sanitized `HostPluginState`. */
+/** Real-fs shell: reads the Claude plugin candidates and builds sanitized `HostPluginState`. */
 export const readHostPluginState = ({ running, ...sources }: { running: string | null } & PluginVersionSources): HostPluginState =>
   buildHostPluginState(running, pluginVersionCandidates(sources));
 

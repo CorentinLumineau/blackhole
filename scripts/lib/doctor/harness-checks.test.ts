@@ -68,6 +68,29 @@ describe('doctor/harness-checks', () => {
     });
   });
 
+  test('checkPluginVersionDriftChecks reads the Claude install under a non-empty CLAUDE_CONFIG_DIR', () => {
+    withTempDir('doctor-drift-profile-', (dir) => {
+      const [repo, home, profile] = ['repo', 'home', 'profile'].map((name) => path.join(dir, name));
+      const write = (file: string, body: unknown) => {
+        fs.mkdirSync(path.dirname(file), { recursive: true });
+        fs.writeFileSync(file, JSON.stringify(body));
+      };
+      const install = (configDir: string, version: string) =>
+        write(path.join(configDir, 'plugins', 'installed_plugins.json'), {
+          plugins: { 'blackhole@blackhole-marketplace': [{ scope: 'user', version }] },
+        });
+      write(path.join(repo, 'vendor', 'blackhole', 'package.json'), { version: '1.8.1' });
+      install(path.join(home, '.claude'), '1.0.0');
+      install(profile, '1.8.1');
+      const claude = (env?: NodeJS.ProcessEnv) =>
+        checkPluginVersionDriftChecks(repo, home, env).find((c) => c.id === 'D-DRIFT-CLAUDE');
+
+      expect(claude({ CLAUDE_CONFIG_DIR: profile })).toMatchObject({ ok: true, status: 'pass' });
+      expect(claude({ CLAUDE_CONFIG_DIR: '' })).toMatchObject({ ok: false, status: 'fail' });
+      expect(claude()).toMatchObject({ ok: false, status: 'fail' });
+    });
+  });
+
   test('checkPluginRootScripts skips when BLACKHOLE_PLUGIN_ROOT is unset and repo has no untracked install', () => {
     withTempDir('doctor-plugin-scripts-', (dir) => {
       const res = checkPluginRootScripts(dir, {});

@@ -21,6 +21,8 @@ export const mercureDrift = (reviewed: string, installed: string | null): boolea
 
 export type InstalledMercureSources = {
   homeDir: string;
+  /** See `claudePluginsDir`. */
+  claudeConfigDir?: string;
   readFile?: (p: string) => string | null;
   listDir?: (p: string) => string[];
 };
@@ -29,10 +31,10 @@ export type InstalledMercureSources = {
  * The newest mercure version installed on this machine: the Claude `installed_plugins.json` row,
  * its plugin cache directories and the Cursor local plugin. Null when none is installed or readable.
  */
-export const readInstalledMercure = ({ homeDir, readFile, listDir }: InstalledMercureSources): string | null => {
+export const readInstalledMercure = ({ homeDir, claudeConfigDir, readFile, listDir }: InstalledMercureSources): string | null => {
   const cursorVersion = readPluginVersion(path.join(homeDir, '.cursor', 'plugins', 'local', MERCURE));
   const cursor: VersionCandidate[] = cursorVersion ? [{ version: cursorVersion, source: 'cursor local plugin' }] : [];
-  const claude = pluginVersionCandidates({ homeDir, pluginName: MERCURE, marketplace: MERCURE, readFile, listDir });
+  const claude = pluginVersionCandidates({ homeDir, claudeConfigDir, pluginName: MERCURE, marketplace: MERCURE, readFile, listDir });
   return checkPluginVersion(null, [...claude, ...cursor]).newest;
 };
 

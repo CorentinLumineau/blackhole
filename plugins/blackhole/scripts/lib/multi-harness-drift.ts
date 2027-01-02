@@ -13,6 +13,14 @@ export type InstalledPluginRow = {
 };
 
 /**
+ * The plugins directory of the Claude config directory: `claudeConfigDir`, else `<homeDir>/.claude`
+ * (an empty string counts as absent). The readers never look at the environment, so a caller that
+ * honours a relocated config directory passes it in, and a test home stays isolated.
+ */
+export const claudePluginsDir = (homeDir: string, claudeConfigDir?: string): string =>
+  path.join(claudeConfigDir || path.join(homeDir, '.claude'), 'plugins');
+
+/**
  * Every row `installed_plugins.json` holds under `pluginKey`; `[]` when the file is absent,
  * unreadable or malformed, or the key is missing. The one reader of those rows for this repo's
  * scripts (candidate filtering stays in `selectCandidateInstalledPluginRows`).
@@ -87,6 +95,8 @@ export type MultiHarnessDriftReport = {
 export type MultiHarnessDriftSources = {
   repoRoot: string;
   homeDir: string;
+  /** See `claudePluginsDir`. */
+  claudeConfigDir?: string;
   pluginName?: string;
   marketplace?: string;
   readFile?: (p: string) => string | null;
@@ -180,12 +190,12 @@ const readSingleManifestVersion = (
 
 const readClaudeInstalledVersions = (
   readFile: (p: string) => string | null,
-  homeDir: string,
+  pluginsDir: string,
   repoRoot: string,
   pluginName: string,
   marketplace: string,
 ): ManifestReadResult => {
-  const installedPath = path.join(homeDir, '.claude', 'plugins', 'installed_plugins.json');
+  const installedPath = path.join(pluginsDir, 'installed_plugins.json');
   const raw = readFile(installedPath);
   if (raw === null) return { kind: 'absent' };
   try {
@@ -301,6 +311,7 @@ const evaluateHarness = (
 export const detectMultiHarnessDrift = ({
   repoRoot,
   homeDir,
+  claudeConfigDir,
   pluginName = 'blackhole',
   marketplace = PLUGIN_MARKETPLACE,
   readFile = readFileOrNull,
@@ -356,7 +367,7 @@ export const detectMultiHarnessDrift = ({
   const claude = evaluateHarness(
     'claude',
     vendoredVersion,
-    readClaudeInstalledVersions(readFile, homeDir, repoRoot, pluginName, marketplace),
+    readClaudeInstalledVersions(readFile, claudePluginsDir(homeDir, claudeConfigDir), repoRoot, pluginName, marketplace),
   );
   const geminiRoot = path.join(homeDir, '.gemini', 'config', 'plugins', pluginName);
   const gemini = evaluateHarness(
