@@ -941,6 +941,16 @@ describe('planWave grouping', () => {
     expect(plan(zoned, [])).toEqual([[1, 2]]);
   });
 
+  test('a proposed group reads the solo labels of its own campaign', () => {
+    const small = () => ({ '1': related({ touch_paths: ['a/x.ts'] }), '2': related({ touch_paths: ['db/u.ts'], labels: ['release'] }) });
+    const plan = (sizing: PrSizing, soloLabels?: string[]) => planWave({ campaigns: [{ repo: 'r', issues: small(), soloLabels }], parallelMax: 4, sizing }).units.map((u) => u.members ?? [u.issue]);
+    const labelled = { ...milestone, solo_labels: ['release'] };
+    expect(plan(milestone)).toEqual([[1, 2]]);
+    expect(plan(milestone, ['release'])).toEqual([[1], [2]]);
+    expect(plan(labelled)).toEqual([[1], [2]]);
+    expect(plan(labelled, [])).toEqual([[1, 2]]);
+  });
+
   test('without sizing nothing is grouped', () => {
     expect(planWave({ campaigns: [{ repo: 'r', issues: issues() }], parallelMax: 4 }).units.every((u) => u.members === undefined)).toBe(true);
   });

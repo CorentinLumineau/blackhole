@@ -11,7 +11,7 @@ last_updated: 2027-01-02
 # Plan - Issue #4159
 
 ## Objective
-A backlog of small unrelated issues can share milestones by topic, and a label can keep an issue in a pull request of its own. Both are off unless a repository sets them. Pareto: gain=7 effort=4 priority=49 (>= 30, passes).
+A backlog of small unrelated issues can share milestones by topic, and a label can keep an issue in a pull request of its own. Both are off unless a repository sets them.
 
 ## Touch-Paths
 - `scripts/lib/pr-sizing.ts`, `scripts/lib/wave-group.ts`, `scripts/lib/pareto-order.ts`, `scripts/wave-plan.ts`

@@ -70,6 +70,26 @@ describe('groupBySurface', () => {
     expect(groupBySurface(issues, two, [3], { fixed: [{ ...group, uncounted: new Set([2]) }] })).toEqual([[1, 2, 3]]);
   });
 
+  describe('a topic join', () => {
+    const limit = { ...milestone, topic_issues: 3 };
+    const apart = (count: number, extra: QueueIssue = {}) => Object.fromEntries(Array.from({ length: count }, (_, i) => [i + 1, { status: 'ready', ac_count: 2, size: 'xs', touch_paths: [`d${i}/f.ts`], ...extra } as QueueIssue]));
+    const join = (issues: Record<string, QueueIssue>, candidates: number[], fixed: Parameters<typeof groupBySurface>[3], over: Partial<PrSizing> = {}) =>
+      groupBySurface(issues, { ...limit, max_domains: 99, ...over }, candidates, { ...fixed, topicOf: () => 't' });
+
+    test('gives a fixed group no issue it refuses, and counts no member left out of its budgets', () => {
+      const group = { members: [1, 2], open: true, after: [] };
+      const two = { topic_issues: 2 };
+      expect(join(apart(3), [3], { fixed: [group] }, two)).toEqual([[1, 2], [3]]);
+      expect(join(apart(3), [3], { fixed: [{ ...group, uncounted: new Set([2]) }] }, two)).toEqual([[1, 2, 3]]);
+      expect(join(apart(3), [3], { fixed: [{ ...group, refuses: new Set([3]) }] })).toEqual([[1, 2], [3]]);
+    });
+
+    test('keeps an issue with unknown paths alone once solo_paths is set', () => {
+      expect(join(apart(2, { touch_paths: [] }), [1, 2], {})).toEqual([[1, 2]]);
+      expect(join(apart(2, { touch_paths: [] }), [1, 2], {}, { solo_paths: ['db/**'] })).toEqual([[1], [2]]);
+    });
+  });
+
   test('an issue that needs a pull request of its own neither joins nor links', () => {
     const issues = alike(3, { touch_paths: ['a/x.ts'] });
     issues['1'].migration_slot = true;

@@ -129,7 +129,8 @@ Off unless `wave_scheduling.pr_sizing.topic_issues` is set (`joinTopics`, `scrip
   on itself.
 - **Unknown size and paths**: as in the surface rule, an issue without a known size counts as `m`. With `max_loc` at 600
   lines, three such issues fill a milestone, whatever the limit is. An issue with no `touch_paths` adds no file and no
-  domain; a default path counts as the path it names.
+  domain; a default path counts as the path it names. With `solo_paths` set, an issue with no
+  `touch_paths` or with a default path stays alone instead.
 - **Who stays alone**: every reason of § Design step except a missing `ac_count`. Such an issue joins by topic only, and
   the milestone that holds it takes more by topic only. Its group plan still lists criteria for it, which the planner
   writes.
