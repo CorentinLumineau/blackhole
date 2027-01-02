@@ -2,8 +2,10 @@
 //   1. Parallel pass (`bun test --parallel=<N>`) across every read-only/tmpdir test file,
 //      excluding repo-mutating files via `--path-ignore-patterns`.
 //   2. Serial pass across `SERIAL_TEST_FILES` after the parallel pass completes.
-// Each pass is bounded by `PASS_TIMEOUT_MS`. `--pass` runs one of them alone and `--shard` a part of the parallel one,
-// so CI can spread them over jobs, each with its own checkout.
+// Sharded parallel passes and the serial pass are bounded by `PASS_TIMEOUT_MS`; the unsharded parallel pass uses
+// `UNSHARDED_PARALLEL_IDLE_TIMEOUT_MS` (3-minute silence watchdog) plus `UNSHARDED_PARALLEL_TIMEOUT_MS` (35-minute
+// upper bound). `--pass` runs one pass alone and `--shard` a part of the parallel one, so CI can spread them over
+// jobs, each with its own checkout.
 //
 // Pass order matters: `scripts/verify.hooks.test.ts` (in pass 1) reads committed bundle mirrors
 // straight off disk before any test invokes `bun run build`. Running repo-mutating tests in pass 2

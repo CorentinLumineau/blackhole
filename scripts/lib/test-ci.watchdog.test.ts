@@ -5,7 +5,7 @@ import * as path from 'node:path';
 import { spawnSync } from 'node:child_process';
 import { makeTempDir } from './fs.ts';
 import { spawnBounded } from './test-ci.process.ts';
-import { attachIdleWatchdog, writeAllSync } from './test-ci.watchdog.ts';
+import { attachIdleWatchdog, POST_EXIT_DRAIN_TIMEOUT_MS, writeAllSync } from './test-ci.watchdog.ts';
 
 const REPO_ROOT = path.resolve(import.meta.dirname, '..', '..');
 
@@ -66,6 +66,31 @@ describe('attachIdleWatchdog', () => {
     stderr.end();
     await watchdog.drain();
     expect(errs).toEqual(['[test-ci] stdout stream error: read EIO']);
+  });
+
+  test('catches sink write errors, reports them via error(), and avoids crashing on subsequent chunks', async () => {
+    const stdout = new PassThrough();
+    const stderr = new PassThrough();
+    const errs: string[] = [];
+    let calls = 0;
+    const watchdog = attachIdleWatchdog({ stdout, stderr }, {
+      idleTimeoutMs: 5_000,
+      stdout: {
+        write: () => {
+          calls += 1;
+          throw new Error('write EPIPE');
+        },
+      },
+      stderr: { write: () => {} },
+      error: (line) => errs.push(line),
+    });
+    stdout.write('first\n');
+    stdout.write('second\n');
+    stdout.end();
+    stderr.end();
+    await watchdog.drain();
+    expect(calls).toBe(1);
+    expect(errs).toEqual(['[test-ci] stdout write error: write EPIPE']);
   });
 
   test('never references process.stdout or process.stderr in test-ci.process.ts or test-ci.watchdog.ts', () => {
@@ -155,5 +180,59 @@ describe.skipIf(process.platform === 'win32')('sync fd forwarding under slow dow
     } finally {
       fs.rmSync(dir, { recursive: true, force: true });
     }
+  });
+
+  test('returns the parent exit code within the fixed drain deadline even when a leftover grandchild keeps printing', async () => {
+    expect(POST_EXIT_DRAIN_TIMEOUT_MS).toBe(500);
+    const dir = makeTempDir('test-ci-noisy-bg-');
+    const pidFile = path.join(dir, 'pid');
+    const errs: string[] = [];
+    const chunks: string[] = [];
+    const began = Date.now();
+    let bgPid: number | undefined;
+    try {
+      const script =
+        'perl -e \'$|=1; for (1..200) { print "noisy\\n"; select(undef,undef,undef,0.05); }\' & echo $! > "$0"; exit 7';
+      const code = await spawnBounded(['sh', '-c', script, pidFile], 10_000, (l) => errs.push(l), {
+        idleTimeoutMs: 5_000,
+        stdout: { write: (chunk) => chunks.push(chunk.toString()) },
+        stderr: { write: () => {} },
+      });
+      const elapsed = Date.now() - began;
+      expect(code).toBe(7);
+      expect(errs).toEqual([]);
+      expect(chunks.join('')).toContain('noisy');
+      expect(elapsed).toBeLessThan(1_500);
+      bgPid = Number(fs.readFileSync(pidFile, 'utf8'));
+    } finally {
+      if (bgPid !== undefined && Number.isInteger(bgPid)) {
+        try {
+          process.kill(bgPid, 'SIGKILL');
+        } catch (err) {
+          if ((err as NodeJS.ErrnoException).code !== 'ESRCH') throw err;
+        }
+      }
+      fs.rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  test('post-exit drain captures late output emitted shortly after the parent exits', async () => {
+    const errs: string[] = [];
+    let out = '';
+    const code = await spawnBounded(
+      ['sh', '-c', '(sleep 0.1; echo late) & echo done'],
+      10_000,
+      (l) => errs.push(l),
+      {
+        idleTimeoutMs: 5_000,
+        drainTimeoutMs: 500,
+        stdout: { write: (chunk) => (out += chunk.toString()) },
+        stderr: { write: () => {} },
+      },
+    );
+    expect(code).toBe(0);
+    expect(errs).toEqual([]);
+    expect(out).toContain('done');
+    expect(out).toContain('late');
   });
 });

@@ -148,6 +148,8 @@ export interface SpawnBoundedOptions {
   stdout?: OutputSink;
   /** Destination for forwarded stderr chunks when `idleTimeoutMs` is set (defaults to sync writes on fd 2). */
   stderr?: OutputSink;
+  /** Fixed maximum post-exit drain deadline (ms) when `idleTimeoutMs` is set. */
+  drainTimeoutMs?: number;
 }
 
 /**
@@ -184,6 +186,7 @@ const runBounded = async (
     idleTimeoutMs,
     stdout,
     stderr,
+    drainTimeoutMs,
   }: SpawnBoundedOptions,
 ): Promise<number> => {
   // A command that does not exist is started bare, so that it fails to start instead of failing inside the shell.
@@ -223,7 +226,7 @@ const runBounded = async (
   watchdog =
     idleTimeoutMs === undefined
       ? undefined
-      : attachIdleWatchdog(child, { idleTimeoutMs, stdout, stderr, error });
+      : attachIdleWatchdog(child, { idleTimeoutMs, stdout, stderr, error, drainTimeoutMs });
   const idle = watchdog?.idle ?? new Promise<never>(() => {});
   const exited = new Promise<number>((resolve) => child.once('exit', (code) => resolve(code ?? 1)));
   const recorded = (): number | undefined => (fs.existsSync(record) ? readRecordedExit(fs.readFileSync(record, 'utf8')) : undefined);

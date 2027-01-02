@@ -1,34 +1,40 @@
-// Synchronous fd-level output forwarding and silence watchdog for bounded CI passes (#4137).
+// Synchronous fd-level output forwarding and silence watchdog for bounded CI passes.
 // Writes directly to fds 1 and 2 via `fs.writeSync` without ever touching `process.stdout` or
 // `process.stderr`: under Bun, merely accessing those getters sets `O_NONBLOCK` on the shared
 // inherited descriptors, causing slow downstream readers to fail children with `EAGAIN`.
+// Trade-off: synchronous `fs.writeSync` blocks the event loop while a downstream reader is
+// completely stalled (deferring timers and signal handlers until the reader resumes or the CI job
+// timeout fires).
 import type { ChildProcess } from 'node:child_process';
 import * as fs from 'node:fs';
 import type { Readable } from 'node:stream';
 
-/** How long to wait after normal child exit with no further output before abandoning open pipes. */
-export const POST_EXIT_DRAIN_IDLE_MS = 250;
+/** Fixed maximum time (ms) to drain piped stdout/stderr after normal child exit before destroying open pipes. */
+export const POST_EXIT_DRAIN_TIMEOUT_MS = 500;
 
 /** Pause (ms) between retries when `fs.writeSync` hits `EAGAIN`/`EWOULDBLOCK`. */
 const EAGAIN_RETRY_MS = 1;
 
+/** Sink receiving forwarded stdout or stderr chunks from an attached watchdog. */
 export interface OutputSink {
   write(chunk: Uint8Array | string): unknown;
 }
 
+/** Injectable low-level write/sleep primitives for testing `writeAllSync`. */
 export interface WriteAllSyncDeps {
   writeSync?: (fd: number, buffer: Uint8Array, offset: number, length: number) => number;
   sleepSync?: (ms: number) => void;
 }
 
-/**
- * Writes the entire `chunk` synchronously to `fd` (`1` for stdout, `2` for stderr), handling
- * partial writes, `EINTR`, and `EAGAIN`/`EWOULDBLOCK` retries so slow downstream readers neither
- * truncate output nor drop the end of a pass before exit.
- */
 const defaultWriteSync = (fd: number, buf: Uint8Array, offset: number, length: number): number =>
   fs.writeSync(fd, buf, offset, length);
 
+/**
+ * Writes the entire `chunk` synchronously to `fd` (`1` for stdout, `2` for stderr), handling
+ * partial writes, `EINTR`, and `EAGAIN`/`EWOULDBLOCK` retries so slow downstream readers neither
+ * truncate output nor drop the end of a pass before exit. Blocks the event loop if the downstream
+ * reader stops draining altogether.
+ */
 export const writeAllSync = (
   fd: number,
   chunk: Uint8Array | string,
@@ -55,33 +61,46 @@ export const writeAllSync = (
   }
 };
 
+/** Creates an `OutputSink` that forwards chunks synchronously to file descriptor `fd`. */
 export const createFdSink = (fd: number, deps?: WriteAllSyncDeps): OutputSink => ({
   write: (chunk) => writeAllSync(fd, chunk, deps),
 });
 
+/** Configuration for `attachIdleWatchdog`. */
 export interface IdleWatchdogOptions {
+  /** Silence duration (ms) across both stdout and stderr before `idle` resolves. */
   idleTimeoutMs: number;
+  /** Destination for forwarded stdout chunks (defaults to synchronous writes on fd 1). */
   stdout?: OutputSink;
+  /** Destination for forwarded stderr chunks (defaults to synchronous writes on fd 2). */
   stderr?: OutputSink;
+  /** Callback invoked on stream read or sink write failures. */
   error: (line: string) => void;
-  drainIdleMs?: number;
+  /** Fixed maximum post-exit drain window (ms), not extended by incoming chunks (defaults to `POST_EXIT_DRAIN_TIMEOUT_MS`). */
+  drainTimeoutMs?: number;
 }
 
+/** Handle returned by `attachIdleWatchdog` for monitoring silence and tearing down piped stdio. */
 export interface IdleWatchdog {
   /** Resolves with `'idle'` when neither stream produces output for `idleTimeoutMs`. */
   readonly idle: Promise<'idle'>;
   /** Stops the idle timer once the pass has settled. */
   stop(): void;
   /**
-   * Drains piped stdout/stderr to EOF after normal child exit. Resets its inactivity bound on
-   * every chunk so slow readers finish receiving all lines without hanging on detached children
-   * that keep the inherited write ends open silently.
+   * Drains piped stdout/stderr until EOF or a single fixed `drainTimeoutMs` deadline (whichever
+   * comes first), then clears timers and destroys any remaining open streams so noisy leftover
+   * grandchildren cannot delay pass completion unboundedly.
    */
   drain(): Promise<void>;
   /** Clears all timers and destroys both pipe streams. */
   destroy(): void;
 }
 
+/**
+ * Attaches a silence watchdog and live output forwarder to a child's piped `stdout` and `stderr`.
+ * Resets the idle timer on every received chunk, reports read/write errors through `error`, and
+ * provides a fixed-deadline post-exit `drain()`.
+ */
 export const attachIdleWatchdog = (
   child: Pick<ChildProcess, 'stdout' | 'stderr'>,
   {
@@ -89,16 +108,14 @@ export const attachIdleWatchdog = (
     stdout = createFdSink(1),
     stderr = createFdSink(2),
     error,
-    drainIdleMs = POST_EXIT_DRAIN_IDLE_MS,
+    drainTimeoutMs = POST_EXIT_DRAIN_TIMEOUT_MS,
   }: IdleWatchdogOptions,
 ): IdleWatchdog => {
   let stopped = false;
-  let draining = false;
   let destroying = false;
   let idleTimer: ReturnType<typeof setTimeout> | undefined;
   let drainTimer: ReturnType<typeof setTimeout> | undefined;
   let idleResolve: ((value: 'idle') => void) | undefined;
-  let drainResolve: (() => void) | undefined;
   let allEndedResolve: (() => void) | undefined;
   let remaining = 0;
 
@@ -110,13 +127,6 @@ export const attachIdleWatchdog = (
     clearTimeout(idleTimer);
     if (!stopped && idleResolve !== undefined) {
       idleTimer = setTimeout(() => idleResolve?.('idle'), idleTimeoutMs);
-    }
-  };
-
-  const armDrain = (): void => {
-    clearTimeout(drainTimer);
-    if (draining && remaining > 0 && drainResolve !== undefined) {
-      drainTimer = setTimeout(() => drainResolve?.(), drainIdleMs);
     }
   };
 
@@ -145,9 +155,9 @@ export const attachIdleWatchdog = (
     stream.on('end', markDone);
     stream.on('close', markDone);
     stream.on('data', (chunk: Buffer | string) => {
-      // Clear timers before writing so a slow synchronous write cannot trigger a spurious timeout.
+      if (destroying) return;
+      // Clear the idle timer before writing so a slow synchronous write cannot trigger a spurious timeout.
       clearTimeout(idleTimer);
-      clearTimeout(drainTimer);
       if (!writeFailed) {
         try {
           sink.write(chunk);
@@ -157,7 +167,6 @@ export const attachIdleWatchdog = (
         }
       }
       armIdle();
-      armDrain();
     });
   };
 
@@ -173,7 +182,6 @@ export const attachIdleWatchdog = (
 
   const destroy = (): void => {
     stop();
-    draining = false;
     destroying = true;
     clearTimeout(drainTimer);
     drainTimer = undefined;
@@ -187,17 +195,14 @@ export const attachIdleWatchdog = (
       destroy();
       return;
     }
-    draining = true;
     try {
       await Promise.race([
         allEnded,
         new Promise<void>((resolve) => {
-          drainResolve = resolve;
-          armDrain();
+          drainTimer = setTimeout(resolve, drainTimeoutMs);
         }),
       ]);
     } finally {
-      draining = false;
       clearTimeout(drainTimer);
       drainTimer = undefined;
       destroy();
