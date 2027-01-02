@@ -238,6 +238,18 @@ describe.skipIf(process.platform === 'win32')('sync fd forwarding under slow dow
     expect(res.stderr).toBe('');
   }, 30_000);
 
+  /** Kills a background process whose PID was written to `pidFile`, ignoring missing files or exited processes. */
+  const killPidFile = (pidFile: string): void => {
+    if (!fs.existsSync(pidFile)) return;
+    const pid = Number(fs.readFileSync(pidFile, 'utf8').trim());
+    if (!Number.isInteger(pid) || pid <= 0) return;
+    try {
+      process.kill(pid, 'SIGKILL');
+    } catch (err) {
+      if ((err as NodeJS.ErrnoException).code !== 'ESRCH') throw err;
+    }
+  };
+
   test('does not hang after exit when a detached grandchild holds piped stdio open', async () => {
     const dir = makeTempDir('test-ci-bg-');
     const pidFile = path.join(dir, 'pid');
@@ -254,9 +266,8 @@ describe.skipIf(process.platform === 'win32')('sync fd forwarding under slow dow
         `[test-ci] post-exit drain timed out after ${POST_EXIT_DRAIN_TIMEOUT_MS} ms, closing open streams (output may be truncated)`,
       ]);
       expect(Date.now() - began).toBeLessThan(3_000);
-      const bgPid = Number(fs.readFileSync(pidFile, 'utf8'));
-      process.kill(bgPid, 'SIGKILL');
     } finally {
+      killPidFile(pidFile);
       fs.rmSync(dir, { recursive: true, force: true });
     }
   });
@@ -268,7 +279,6 @@ describe.skipIf(process.platform === 'win32')('sync fd forwarding under slow dow
     const errs: string[] = [];
     const chunks: string[] = [];
     const began = Date.now();
-    let bgPid: number | undefined;
     try {
       const script =
         'perl -e \'$|=1; for (1..200) { print "noisy\\n"; select(undef,undef,undef,0.05); }\' & echo $! > "$0"; exit 7';
@@ -284,15 +294,8 @@ describe.skipIf(process.platform === 'win32')('sync fd forwarding under slow dow
       ]);
       expect(chunks.join('')).toContain('noisy');
       expect(elapsed).toBeLessThan(1_500);
-      bgPid = Number(fs.readFileSync(pidFile, 'utf8'));
     } finally {
-      if (bgPid !== undefined && Number.isInteger(bgPid)) {
-        try {
-          process.kill(bgPid, 'SIGKILL');
-        } catch (err) {
-          if ((err as NodeJS.ErrnoException).code !== 'ESRCH') throw err;
-        }
-      }
+      killPidFile(pidFile);
       fs.rmSync(dir, { recursive: true, force: true });
     }
   });
@@ -322,11 +325,38 @@ describe.skipIf(process.platform === 'win32')('sync fd forwarding under slow dow
     Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms);
   };
 
+  test('delivers every line including the last line when a healthy pass exits while paused on a slow sink', async () => {
+    const errs: string[] = [];
+    let out = '';
+    const code = await spawnBounded(
+      ['perl', '-e', '$|=1; for (1..8) { print "line-$_:" . ("x" x 8192) . "\\n"; }'],
+      10_000,
+      (l) => errs.push(l),
+      {
+        idleTimeoutMs: 5_000,
+        drainTimeoutMs: 2_000,
+        stdout: {
+          write: (chunk) => {
+            slowWrite(15);
+            out += chunk.toString();
+          },
+        },
+        stderr: { write: () => {} },
+      },
+    );
+    expect(code).toBe(0);
+    expect(errs).toEqual([]);
+    const lines = out.trimEnd().split('\n');
+    expect(lines).toHaveLength(8);
+    expect(lines[0]).toStartWith('line-1:');
+    expect(lines[7]).toStartWith('line-8:');
+  });
+
   test('enforces the upper-bound timeout on time when flooded output hits a slow synchronous sink', async () => {
     const errs: string[] = [];
     const began = Date.now();
     const code = await spawnBounded(
-      ['perl', '-e', '$|=1; print "y" x 8192 while 1'],
+      ['perl', '-e', '$|=1; my $end = time + 4; print "y" x 8192 while time < $end'],
       400,
       (l) => errs.push(l),
       {
@@ -346,9 +376,8 @@ describe.skipIf(process.platform === 'win32')('sync fd forwarding under slow dow
     const pidFile = path.join(dir, 'pid');
     const errs: string[] = [];
     const began = Date.now();
-    let bgPid: number | undefined;
     try {
-      const script = 'perl -e \'$|=1; print "y" x 8192 while 1\' & echo $! > "$0"; exit 7';
+      const script = 'perl -e \'$|=1; my $end = time + 4; print "y" x 8192 while time < $end\' & echo $! > "$0"; exit 7';
       const code = await spawnBounded(['sh', '-c', script, pidFile], 10_000, (l) => errs.push(l), {
         idleTimeoutMs: 5_000,
         drainTimeoutMs: 250,
@@ -361,15 +390,8 @@ describe.skipIf(process.platform === 'win32')('sync fd forwarding under slow dow
         '[test-ci] post-exit drain timed out after 250 ms, closing open streams (output may be truncated)',
       ]);
       expect(elapsed).toBeLessThan(1_000);
-      bgPid = Number(fs.readFileSync(pidFile, 'utf8'));
     } finally {
-      if (bgPid !== undefined && Number.isInteger(bgPid)) {
-        try {
-          process.kill(bgPid, 'SIGKILL');
-        } catch (err) {
-          if ((err as NodeJS.ErrnoException).code !== 'ESRCH') throw err;
-        }
-      }
+      killPidFile(pidFile);
       fs.rmSync(dir, { recursive: true, force: true });
     }
   });

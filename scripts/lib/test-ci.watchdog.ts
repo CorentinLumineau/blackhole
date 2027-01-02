@@ -4,9 +4,9 @@
 // inherited descriptors, causing slow downstream readers to fail children with `EAGAIN`.
 // Trade-off: synchronous `fs.writeSync` blocks the event loop during each write; if a downstream
 // reader stops draining altogether, timers and signal handlers wait until it resumes or the CI job
-// timeout fires. While a slow reader is still making progress, both the wall-clock upper bound and
-// the post-exit drain deadline are checked inside the `data` handler so flooded output cannot
-// starve `setTimeout`.
+// timeout fires. While a slow reader is still making progress, each `data` handler checks active
+// deadlines and pauses the stream until `setImmediate` so flooded output cannot starve `exit`
+// events or timers.
 import type { ChildProcess } from 'node:child_process';
 import * as fs from 'node:fs';
 import type { Readable } from 'node:stream';
@@ -72,7 +72,7 @@ export const createFdSink = (fd: number, deps?: WriteAllSyncDeps): OutputSink =>
 export interface IdleWatchdogOptions {
   /** Silence duration (ms) across both stdout and stderr before `idle` resolves. */
   idleTimeoutMs: number;
-  /** Optional wall-clock upper bound (ms) enforced even while flooded output hits a slow sink. */
+  /** Optional wall-clock upper bound (ms) before `idle` resolves with `'stalled'`. */
   maxDurationMs?: number;
   /** Destination for forwarded stdout chunks (defaults to synchronous writes on fd 1). */
   stdout?: OutputSink;
@@ -103,10 +103,8 @@ export interface IdleWatchdog {
 }
 
 /**
- * Attaches a silence watchdog and live output forwarder to a child's piped `stdout` and `stderr`.
- * Resets the idle timer on every received chunk, enforces optional wall-clock and fixed post-exit
- * drain deadlines inside the `data` handler so flooded output cannot starve timers, and reports
- * stream/sink failures or drain-timeout truncation through `error`.
+ * Attaches a silence watchdog and live output forwarder to a child's piped `stdout` and `stderr`,
+ * resetting the idle timer per chunk and reporting stream, sink, or drain-timeout errors through `error`.
  */
 export const attachIdleWatchdog = (
   child: Pick<ChildProcess, 'stdout' | 'stderr'>,
@@ -227,8 +225,12 @@ export const attachIdleWatchdog = (
           error(`[test-ci] ${label} write error: ${err instanceof Error ? err.message : String(err)}`);
         }
       }
-      if (checkMaxDeadline()) return;
       armIdle();
+      // Yield to the event loop between chunks so continuous output cannot starve `exit` or timers.
+      stream.pause();
+      setImmediate(() => {
+        if (!destroying && !maxExpired && !done && !stream.destroyed) stream.resume();
+      });
     });
   };
 
