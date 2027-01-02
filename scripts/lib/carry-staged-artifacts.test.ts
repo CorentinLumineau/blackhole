@@ -12,6 +12,7 @@ import {
   decideCopyMode,
   loadManifest,
   resolveDocsGovernanceActive,
+  resolveOwnRootIndex,
   rewriteInvestigatorFrontmatter,
   validateEntries,
   type Manifest,
@@ -1462,6 +1463,22 @@ describe('docs_governance kill switch (issue #1400)', () => {
     expect(resolveWith({})).toBe(true);
     expect(resolveWith({ docs_governance: {} })).toBe(true);
     expect(resolveWith({ docs_governance: { write_governance: false } })).toBe(true);
+  });
+
+  test('resolveOwnRootIndex is true only for "own"; an absent file, block or key keeps the generated index', () => {
+    withTempDir('carry-root-index', (dir) => {
+      const configPath = path.join(dir, 'config.json');
+      expect(resolveOwnRootIndex(configPath)).toBe(false);
+      const own = (config: unknown): boolean => {
+        fs.writeFileSync(configPath, JSON.stringify(config));
+        return resolveOwnRootIndex(configPath);
+      };
+      expect(own({})).toBe(false);
+      expect(own({ docs_governance: {} })).toBe(false);
+      expect(own({ docs_governance: { root_index: 'generated' } })).toBe(false);
+      expect(own({ docs_governance: { root_index: 'own' } })).toBe(true);
+      for (const bad of ['Own', '', true, 1]) expect(() => own({ docs_governance: { root_index: bad } })).toThrow('docs_governance.root_index');
+    });
   });
 
   test('explicit false on enabled resolves inert', () => {

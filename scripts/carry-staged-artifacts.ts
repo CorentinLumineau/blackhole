@@ -1,7 +1,7 @@
 #!/usr/bin/env bun
 import * as fs from 'fs';
 import * as path from 'path';
-import { carryManifest, loadManifest, resolveDocsGovernanceActive } from './lib/carry-staged-artifacts.ts';
+import { carryManifest, loadManifest, resolveDocsGovernanceActive, resolveOwnRootIndex } from './lib/carry-staged-artifacts.ts';
 import { targetOwnership } from './lib/carry-target-ownership.ts';
 import { booleanFlag, parseFlags, unknownFlagKeys } from './lib/argv-flags.ts';
 import { readJsonFile } from './lib/fs.ts';
@@ -62,8 +62,10 @@ function main(): void {
   // nothing is read or written, so the manifest is not even loaded.
   const config = configPath ?? path.join(stagingRoot ?? repoRoot, '.blackhole', 'config.json');
   let docsGovernanceActive: boolean;
+  let ownRootIndex: boolean;
   try {
     docsGovernanceActive = resolveDocsGovernanceActive(config);
+    ownRootIndex = docsGovernanceActive && resolveOwnRootIndex(config);
   } catch (error) {
     const message = error instanceof Error ? error.message : String(error);
     console.error(`carry-staged-artifacts: ${message}`);
@@ -94,7 +96,7 @@ function main(): void {
   try {
     const baseRef = baseRefFlag ?? defaultBaseRef(config);
     const ownershipOf = (targetPath: string) => targetOwnership(repoRoot, targetPath, baseRef);
-    outcome = carryManifest(manifest, repoRoot, { stagingRoot, docsGovernanceActive, packageRoot, baseRef, ownershipOf, issueStaysOpen });
+    outcome = carryManifest(manifest, repoRoot, { stagingRoot, docsGovernanceActive, packageRoot, baseRef, ownershipOf, issueStaysOpen, ownRootIndex });
   } catch (error) {
     const message = error instanceof Error ? error.message : String(error);
     console.error(`carry-staged-artifacts: ${message}`);

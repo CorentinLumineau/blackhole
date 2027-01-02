@@ -144,6 +144,44 @@ describe('carry-staged-artifacts CLI — end to end', () => {
     expect(stderr).toContain('Usage:');
   });
 
+  const stagePlan = (): string => {
+    const stagedRel = '.blackhole/staged/1/plan-x.md';
+    fs.mkdirSync(path.join(dir, path.dirname(stagedRel)), { recursive: true });
+    fs.writeFileSync(path.join(dir, stagedRel), '---\ntype: plan\nstatus: current\n---\n# Plan\n');
+    const entry = { route: 'plan', sub_mode: null, produced_by: 'planner', declared_at: 'x', staged_path: stagedRel, target_path: 'documentation/plans/plan-x.md', target_kind: 'new_file' };
+    const manifestPath = path.join(dir, 'manifest.json');
+    fs.writeFileSync(manifestPath, JSON.stringify({ issue: 1, updated_at: 'x', entries: [entry] }));
+    return manifestPath;
+  };
+
+  test('docs_governance.root_index "own" carries the plan, leaves the index alone and prints nothing about it', async () => {
+    const manifestPath = stagePlan();
+    const ownIndex = '# Docs\n\nOur own index.\n';
+    fs.mkdirSync(path.join(dir, 'documentation'), { recursive: true });
+    fs.writeFileSync(path.join(dir, 'documentation/INDEX.md'), ownIndex);
+    fs.writeFileSync(activeConfigPath, JSON.stringify({ docs_governance: { root_index: 'own' } }));
+
+    const proc = run(['--manifest', manifestPath, '--repo-root', dir]);
+    const [code, stdout, stderr] = await Promise.all([proc.exited, new Response(proc.stdout).text(), new Response(proc.stderr).text()]);
+
+    expect(code).toBe(0);
+    expect(JSON.parse(stdout)).toEqual(['documentation/plans/plan-x.md']);
+    expect(stderr).toBe('');
+    expect(fs.readFileSync(path.join(dir, 'documentation/INDEX.md'), 'utf-8')).toBe(ownIndex);
+  });
+
+  test('an unknown docs_governance.root_index exits 1, names the key and carries nothing', async () => {
+    const manifestPath = stagePlan();
+    fs.writeFileSync(activeConfigPath, JSON.stringify({ docs_governance: { root_index: 'mine' } }));
+
+    const proc = run(['--manifest', manifestPath, '--repo-root', dir]);
+    const [code, stderr] = await Promise.all([proc.exited, new Response(proc.stderr).text()]);
+
+    expect(code).toBe(1);
+    expect(stderr).toContain('docs_governance.root_index');
+    expect(fs.existsSync(path.join(dir, 'documentation'))).toBe(false);
+  });
+
   test('reports a malformed entry on stderr and still carries the well-formed remainder', async () => {
     const stagedRel = '.blackhole/staged/1/plan-x.md';
     fs.mkdirSync(path.join(dir, path.dirname(stagedRel)), { recursive: true });

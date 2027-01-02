@@ -21,6 +21,7 @@ export type ExecuteCarryContext = {
   repoRoot: string;
   packageRoot?: string;
   archiveRule: ArchiveRule;
+  ownRootIndex?: boolean;
 };
 
 export type ExecuteCarryResult = {
@@ -103,7 +104,7 @@ export const regenerateRootDocIndex = (
 /**
  * Executes a planned carry batch: each unique target path is written once with its final chained
  * content, write-step FS errors remain entry-scoped (issue #784 AC2/AC3), and root
- * `documentation/INDEX.md` is regenerated once at the end when triggered.
+ * `documentation/INDEX.md` is regenerated once at the end when triggered, unless the repo owns it.
  */
 export const executeCarryPlan = (
   planned: PlannedCarryEntry[],
@@ -126,7 +127,7 @@ export const executeCarryPlan = (
       continue;
     }
     carriedPaths.push(entry.target_path);
-    if (shouldRegenerateRootIndex(entry)) regenerateRootIndex = true;
+    if (!ctx.ownRootIndex && shouldRegenerateRootIndex(entry)) regenerateRootIndex = true;
   }
 
   const note = regenerateRootIndex ? regenerateRootDocIndex(ctx.repoRoot, ctx.packageRoot, ctx.archiveRule, carriedPaths, skippedEntries) : null;

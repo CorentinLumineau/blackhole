@@ -321,6 +321,8 @@ is needed for that file.
 path cells, prose, or a second table, the carry step leaves it byte-identical and prints one
 `note:` line, rather than overwriting the consumer's own index (§ Repo Convention Precedence).
 It emits no V-code and is not a skipped entry: the consumer's index is a lasting, correct state.
+A repo that keeps its own index on purpose sets `docs_governance.root_index: "own"`
+(`config-template.md`): the carry step then leaves the file alone and prints nothing.
 
 Owning agent: **`implementer`** — no new agent is minted for this obligation; it reuses
 `implementer`'s existing ADR-021 D2 carry-step role (the mechanism that already writes

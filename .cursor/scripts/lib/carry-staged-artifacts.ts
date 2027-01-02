@@ -73,6 +73,8 @@ export type CarryManifestOptions = {
   baseRef?: string;
   /** The pull request leaves the issue open, so its plan is not closed. */
   issueStaysOpen?: boolean;
+  /** The repo keeps its own root index: see `resolveOwnRootIndex`. */
+  ownRootIndex?: boolean;
 };
 
 export type CarryPlanContext = {
@@ -84,6 +86,7 @@ export type CarryPlanContext = {
   ownershipOf: (targetPath: string) => TargetOwnership;
   baseRef?: string;
   issueStaysOpen?: boolean;
+  ownRootIndex?: boolean;
 };
 
 export type CarryEntryDecision =
@@ -127,6 +130,21 @@ export const resolveDocsGovernanceActive = (configPath: string): boolean => {
   if (!fs.existsSync(configPath)) return writeGovernanceActive(undefined);
   const config = readJsonFile(configPath, configPath) as { docs_governance?: DocsGovernanceConfig };
   return writeGovernanceActive(config.docs_governance);
+};
+
+/**
+ * True when the campaign config says the repo keeps its own `documentation/INDEX.md`
+ * (`config-template.md` § `docs_governance.root_index`): the carry then neither reads nor writes it.
+ * An unknown value throws, since reading a typo as the default would let the carry rewrite the file.
+ */
+export const resolveOwnRootIndex = (configPath: string): boolean => {
+  if (!fs.existsSync(configPath)) return false;
+  const config = readJsonFile(configPath, configPath) as { docs_governance?: { root_index?: unknown } };
+  const value = config.docs_governance?.root_index ?? 'generated';
+  if (value !== 'generated' && value !== 'own') {
+    throw new Error(`docs_governance.root_index must be "generated" or "own", got ${JSON.stringify(value)}`);
+  }
+  return value === 'own';
 };
 
 const preservationReason = (
@@ -247,6 +265,7 @@ export const carryManifest = (
     ownershipOf: opts.ownershipOf ?? ((): TargetOwnership => 'unknown'),
     baseRef: opts.baseRef,
     issueStaysOpen: opts.issueStaysOpen,
+    ownRootIndex: opts.ownRootIndex,
   };
 
   const entries = manifest.entries ?? [];

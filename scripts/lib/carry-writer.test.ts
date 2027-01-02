@@ -191,6 +191,25 @@ describe('executeCarryPlan', () => {
     });
   });
 
+  test('ownRootIndex never creates a root index and never rewrites one blackhole could regenerate', () => {
+    for (const existing of [null, '# Documentation Index\n\n']) {
+      withTempDir('carry-writer-exec-own-index', (repoRoot) => {
+        const indexAbs = path.join(repoRoot, 'documentation/INDEX.md');
+        if (existing !== null) {
+          fs.mkdirSync(path.dirname(indexAbs), { recursive: true });
+          fs.writeFileSync(indexAbs, existing);
+        }
+        const guideAbs = path.join(repoRoot, 'documentation/guide.md');
+        const planned: PlannedCarryEntry[] = [{ index: 0, target_path: 'documentation/guide.md', target_kind: 'new_file', targetAbs: guideAbs }];
+
+        const result = executeCarryPlan(planned, new Map([[guideAbs, '# Guide\n']]), { repoRoot, archiveRule: DEFAULT_ARCHIVE_RULE, ownRootIndex: true });
+
+        expect(result).toEqual({ carriedPaths: ['documentation/guide.md'], skippedEntries: [], notes: [] });
+        expect(fs.existsSync(indexAbs) ? fs.readFileSync(indexAbs, 'utf-8') : null).toBe(existing);
+      });
+    }
+  });
+
   test('records entry-scoped write failures without aborting succeeding targets', () => {
     withTempDir('carry-writer-exec-partial', (repoRoot) => {
       fs.writeFileSync(path.join(repoRoot, 'documentation'), 'blocking file');

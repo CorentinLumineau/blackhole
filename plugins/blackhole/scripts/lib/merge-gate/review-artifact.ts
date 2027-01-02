@@ -5,6 +5,7 @@ import { renderReviewMarkdown, type LedgerFile } from '../promote-review-artifac
 
 export type DocsGovernanceConfig = {
   enabled?: boolean;
+  root_index?: 'generated' | 'own';
 };
 
 // `config-template.md` § `docs_governance.enabled` is the SSOT: on unless the repo switches it off.
