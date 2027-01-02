@@ -316,6 +316,29 @@ function stampTouchPaths(labels: string[], config: SyncInput['config'], byLabel:
   return [...(config.default_touch_paths ?? [])];
 }
 
+/** `depends_on` with the part of it that came from the body; `body_deps` is absent when none did. */
+function depFields(dependsOn: number[], fromBody: number[]): { depends_on: number[]; body_deps?: number[] } {
+  return { depends_on: dependsOn, ...(fromBody.length > 0 ? { body_deps: fromBody } : {}) };
+}
+
+/** A line that starts with a dependency keyword and its `#N` list, whatever follows: wider than `DEP_LINE_RE`, which reads a list, a bullet or a trailing text as prose. */
+const REWORDED_DEP_LINE_RE = /^\s*(?:[-*+]\s+(?:\[[ x]\]\s+)?)?\**(?:blocked by|depends on|after)\**:?\s+(#\d+\b(?:\s*(?:,|&|and)\s*#\d+\b)*)/i;
+
+/**
+ * `depends_on` after this read of the body: a line added there joins it, and one that `body_deps` recorded and that is gone
+ * leaves it. An edge only the queue knows stays. A recorded edge also stays while the PR is stacked on that issue, or while
+ * `REWORDED_DEP_LINE_RE` still finds it: releasing on a typo would start the issue too early.
+ */
+function reconcileDeps(entry: SyncedEntry, body: string): { depends_on: number[]; body_deps?: number[] } {
+  const named = parseDependsFromBody(body);
+  const reworded = body.split('\n').flatMap((line) => (REWORDED_DEP_LINE_RE.exec(line)?.[1].match(/\d+/g) ?? []).map(Number));
+  const stays = (d: number): boolean => named.includes(d) || entry.stacked_on === d || reworded.includes(d);
+  const before = entry.body_deps ?? [];
+  const kept = (entry.depends_on ?? []).filter((d) => !before.includes(d) || stays(d));
+  const recorded = kept.filter((d) => before.includes(d));
+  return depFields([...new Set([...kept, ...named])], [...new Set([...recorded, ...named])]);
+}
+
 function ingest(row: ForgeIssue, input: SyncInput, sizePrefix: string, byLabel: Record<string, string[]>, acceptance: Acceptance): SyncedEntry {
   const i = acceptance.held ? withoutText(row) : row;
   const f = forgeFields(i, sizePrefix);
@@ -323,11 +346,12 @@ function ingest(row: ForgeIssue, input: SyncInput, sizePrefix: string, byLabel: 
   const pareto = accepted ? null : parseParetoLine(i.body ?? '');
   const text = `${i.title}\n${i.body ?? ''}`;
   const touchPaths = stampTouchPaths(f.labels, input.config, byLabel, text);
+  const bodyDeps = parseDependsFromBody(i.body ?? '');
   return {
     title: f.title,
     phase: 'handle',
     status: 'ready',
-    depends_on: parseDependsFromBody(i.body ?? ''),
+    ...depFields(bodyDeps, bodyDeps),
     blocks: [],
     worktree: null,
     pr: null,
@@ -359,7 +383,7 @@ function reconcileHeld(entry: SyncedEntry, row: ForgeIssue, input: SyncInput, si
   if (DONE_STATUSES.includes(entry.status ?? '')) return kept;
   const waiting: SyncedEntry = { ...kept, status: entry.status === 'in-flight' ? 'ready' : entry.status };
   if (entry.accepted_text !== undefined || row.associationUnread || row.state !== 'OPEN') return waiting;
-  const { pareto: _priority, kind: _kind, ...bare } = waiting;
+  const { pareto: _priority, kind: _kind, body_deps: _deps, ...bare } = waiting;
   const stamped = JSON.stringify(entry.touch_paths) === JSON.stringify(entry.touch_paths_stamp ?? stampTouchPaths(entry.labels ?? [], input.config, byLabel, `${row.title}\n${row.body ?? ''}`));
   const touchPaths = stampTouchPaths(f.labels, input.config, byLabel);
   return { ...bare, title: f.title, depends_on: [], epic_parent: null, ac_count: 0, ...(stamped ? { touch_paths: touchPaths, touch_paths_stamp: touchPaths } : {}) };
@@ -379,15 +403,14 @@ function reconcile(judged: SyncedEntry, i: ForgeIssue, { accepted_text: accepted
       current === JSON.stringify(config.default_touch_paths ?? []));
   const restamp = stamped ? stampTouchPaths(f.labels, config, byLabel, text) : null;
   const touchPaths = restamp ? { touch_paths: restamp, touch_paths_stamp: restamp } : {};
-  const deps = [...new Set([...(entry.depends_on ?? []), ...parseDependsFromBody(i.body ?? '')])];
-  const { pareto: stored, kind: _kind, ...rest } = entry;
+  const { pareto: stored, kind: _kind, body_deps: _deps, ...rest } = entry;
   const parsed = parseParetoLine(i.body ?? '');
   // scored_at/rationale describe one score: keep them only while the forge line still says the same.
   const followed = parsed && stored && stored.priority === parsed.priority && stored.gain === parsed.gain && stored.effort === parsed.effort ? { ...stored, ...parsed } : parsed;
   // The author of an accepted text wrote its line too, so only a score the campaign gave counts.
   const own = stored?.scored_at ? stored : undefined;
   const pareto = accepted ? own : followed;
-  return { ...rest, ...(accepted ? { accepted_text: accepted } : {}), ...touchPaths, ...(pareto ? { pareto } : {}), ...(isAuditIssue(i, scope) ? { kind: 'audit' as const } : {}), title: f.title, labels: f.labels, milestone: f.milestone, size: f.size ?? entry.size ?? null, ac_count: parseAcCount(i.body ?? ''), depends_on: deps, ...(f.epic_parent !== null ? { epic_parent: f.epic_parent } : {}) };
+  return { ...rest, ...(accepted ? { accepted_text: accepted } : {}), ...touchPaths, ...(pareto ? { pareto } : {}), ...(isAuditIssue(i, scope) ? { kind: 'audit' as const } : {}), title: f.title, labels: f.labels, milestone: f.milestone, size: f.size ?? entry.size ?? null, ac_count: parseAcCount(i.body ?? ''), ...reconcileDeps(entry, i.body ?? ''), ...(f.epic_parent !== null ? { epic_parent: f.epic_parent } : {}) };
 }
 
 /**

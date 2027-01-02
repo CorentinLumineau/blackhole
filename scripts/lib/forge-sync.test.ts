@@ -121,6 +121,7 @@ describe('syncQueue — ingest', () => {
       phase: 'handle',
       status: 'ready',
       depends_on: [5],
+      body_deps: [5],
       blocks: [],
       worktree: null,
       pr: null,
@@ -282,6 +283,55 @@ describe('syncQueue — reconcile', () => {
     expect(r.queue.issues?.['1']).toMatchObject({ title: 'new title', status: 'in-flight', phase: 'implement', depends_on: [9, 2], labels: ['x'], milestone: null, notes: 'worker on it' });
     expect(r.queue.campaign_started_at).toBe('2026-11-01T00:00:00.000Z');
     expect(r.added).toEqual([]);
+  });
+
+  describe('a dependency line removed from the body', () => {
+    const entry = (over: Record<string, unknown>) => ({ issues: { '1': { title: 'one', phase: 'handle', status: 'ready', pr: null, ...over } } });
+    const depsAfter = (q: Parameters<typeof syncQueue>[0]['queue'], body: string) => sync({ queue: q, issues: [issue(1, { body })] }).queue;
+
+    test('leaves depends_on, on an ingested entry and on a reconciled one', () => {
+      const ingested = sync({ issues: [issue(1, { body: 'Blocked by #2\nBlocked by #3' })] }).queue;
+      const one = depsAfter(ingested, 'Blocked by #3');
+      expect(one.issues['1']?.depends_on).toEqual([3]);
+      expect(depsAfter(one, '').issues['1']?.depends_on).toEqual([]);
+    });
+
+    test('takes no edge the queue set itself', () => {
+      const seen = depsAfter(entry({ depends_on: [9] }), 'Blocked by #2');
+      expect(depsAfter(seen, '').issues['1']?.depends_on).toEqual([9]);
+    });
+
+    test('takes nothing from an entry with no recorded body edges', () => {
+      expect(depsAfter(entry({ depends_on: [2] }), '').issues['1']?.depends_on).toEqual([2]);
+    });
+
+    test('is forgotten, so the same edge set later by the queue stays', () => {
+      const gone = depsAfter(entry({ depends_on: [2], body_deps: [2] }), '');
+      expect(gone.issues['1']).not.toHaveProperty('body_deps');
+      expect(depsAfter({ issues: { '1': { ...gone.issues['1'], depends_on: [2] } } }, '').issues['1']?.depends_on).toEqual([2]);
+    });
+
+    test.each(['Blocked by #2, #3', 'Blocked by #3 and #2', '- Blocked by #2', 'Blocked by #2 - waiting on the API'])('keeps the edge while it is only reworded: %s', (line) => {
+      const reworded = depsAfter(entry({ depends_on: [2], body_deps: [2] }), line);
+      expect(reworded.issues['1']?.depends_on).toEqual([2]);
+      expect(depsAfter(reworded, 'Blocked by #20, #21').issues['1']?.depends_on).toEqual([]);
+    });
+
+    test.each(['No longer blocked by #2.', '~~Blocked by #2~~', '<!-- Blocked by #2 -->', 'Depends on acme/lib#2', 'See #2 for the notes after the release'])('releases the edge when the line no longer declares it: %s', (line) => {
+      expect(depsAfter(entry({ depends_on: [2], body_deps: [2] }), line).issues['1']?.depends_on).toEqual([]);
+    });
+
+    test('keeps the edge while the issue is stacked on that one', () => {
+      const stacked = depsAfter(entry({ depends_on: [2], body_deps: [2], stacked_on: 2 }), '');
+      expect(stacked.issues['1']?.depends_on).toEqual([2]);
+      expect(depsAfter({ issues: { '1': { ...stacked.issues['1'], stacked_on: null } } }, '').issues['1']?.depends_on).toEqual([]);
+    });
+
+    test('a wait for the owner drops the recorded edges with the text', () => {
+      const r = sync({ queue: entry({ depends_on: [2], body_deps: [2] }), issues: [outside(1, { body: 'Blocked by #2' })] });
+      expect(r.queue.issues['1']).toMatchObject({ depends_on: [] });
+      expect(r.queue.issues['1']).not.toHaveProperty('body_deps');
+    });
   });
 
   test('an open PR closing the issue links it and moves implement to review', () => {
