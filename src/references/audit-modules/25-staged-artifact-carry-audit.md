@@ -62,7 +62,8 @@ vcodes: [V-AUTO-02, V-AUTO-03]
 *   **Foreign, non-adopted PRs**: skip `V-AUTO-03` (do not run `route-artifacts.ts --phase pr`,
     emit no `V-AUTO-03` finding, and record why in `verification_legs[]` with `mode: "reasoned"`)
     for a foreign, non-adopted PR — see `review-core.md` § Foreign, non-adopted PRs (`V-AUTO-03`)
-    for the queue entry fields that decide it. Without that recorded hold the PR counts as own-lane.
+    for what decides it. A PR on an own campaign branch, or without a recorded hold of another lane,
+    counts as own-lane.
 *   **Check**: on own-lane and adopted PRs, run
     `bun run scripts/route-artifacts.ts --issue <N> --campaign-dir <abs .blackhole>
     --phase pr --diff-file <file of `gh pr diff <P> --name-only`>` (consumer repos pin Bun's `--cwd` to the plugin root),

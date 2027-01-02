@@ -22,7 +22,7 @@ This is a retroactive plan for PR #4050, which is already open. The branch was s
 - **Root cause**: the review playbooks and audit module 25 ran `route-artifacts.ts --phase pr` and reported `V-AUTO-03` as `BLOCK` whenever documentation governance was on, and said nothing about a foreign, non-adopted PR, whose route and staged manifest live in the authoring lane's campaign state. Reviewers filled the gap differently.
 - **Decision**: state the rule once in `review-core.md`, point both enforcement sites of audit module 25 and the checklist item of `phase-review.md` at it, and leave `route-artifacts.ts` strict.
 - **Harder alternative considered**: apply `V-AUTO-03` to foreign PRs and require adoption before a cross-lane review passes. Rejected: adoption needs an owner decision (ADR-084), so an independent review could not approve the PR without one.
-- **Other alternatives rejected**: an ownership test in the playbook from labels and branch names (it disagreed with `forge-sync.ts` on stale labels, pinned lanes, bot branches and forks); making `route-artifacts.ts` skip on an `another lane:` queue note (the script would stop failing closed); changing only `review-core.md` (a reviewer who loads module 25 alone would still read an unconditional `BLOCK`).
+- **Other alternatives rejected**: an ownership test from labels (it disagreed with `forge-sync.ts` on stale labels, bot branches and forks); the recorded hold alone (it is about the issue, so an own PR could be skipped); making `route-artifacts.ts` skip on an `another lane:` queue note (the script would stop failing closed); changing only `review-core.md` (a reviewer who loads module 25 alone would still read an unconditional `BLOCK`).
 
 ## Touch-Paths
 - `src/references/review-core.md`
@@ -39,7 +39,7 @@ This is a retroactive plan for PR #4050, which is already open. The branch was s
 - `src/references/blackhole-vcodes.md`
 - `fixtures/evals/fixtures.lock.json`
 
-Plus all generated dist trees per `scripts/lib/build/targets.ts`.
+Plus all generated dist trees per `scripts/lib/build/targets.ts`, and this plan with its index row, carried by `scripts/carry-staged-artifacts.ts`.
 
 Not touched: `scripts/route-artifacts.ts` and `scripts/lib/route-artifacts.ts`, which stay strict.
 
@@ -47,14 +47,14 @@ Not touched: `scripts/route-artifacts.ts` and `scripts/lib/route-artifacts.ts`, 
 The playbook change is the documentation: `review-core.md`, `phase-review.md`, audit module 25 and the `V-AUTO-03` row of `blackhole-vcodes.md`. No ADR, `ARCHITECTURE.md` or `DESIGN.md` change belongs to this issue; `V-AUTO-03` keeps its severity and its script.
 
 ## Task Breakdown
-1. Add the section "Foreign, non-adopted PRs (`V-AUTO-03`)" to `review-core.md`. Ownership is read from the queue entry `forge-sync.ts` writes, never derived again: a live `adopted` record means adopted, `blocked` with an `another lane:` or `open PR:` note means foreign, anything else counts as own-lane. A skip is recorded in `verification_legs[]` with `mode: "reasoned"`.
+1. Add the section "Foreign, non-adopted PRs (`V-AUTO-03`)" to `review-core.md`. Ownership comes from the queue entry `forge-sync.ts` writes and the head branch, never from labels: a live `adopted` record means adopted; an own campaign branch means own-lane, even when the issue is held; `blocked` with an `another lane:` or `open PR:` note means foreign; anything else counts as own-lane. A skip is recorded in `verification_legs[]` with `mode: "reasoned"`.
    - **AC**: the playbook says whether `V-AUTO-03` applies to a non-adopted PR of another lane. Test: `scripts/review-docs-contract.test.ts`, "V-AUTO-03 is skipped for a foreign, non-adopted PR and unwaived for own and adopted PRs".
 2. Wire the exception into both enforcement sites of audit module 25 (the vacuous-gate bullet and the route-promised artifact audit) and scope the checklist item of `phase-review.md` to own and adopted PRs, and name the exception in the `V-AUTO-03` row of `blackhole-vcodes.md`.
    - **AC**: the same test asserts the pointer in `phase-review.md` and at both sites of module 25.
-3. Add the reviewer eval case `auto-03-foreign-non-adopted` (foreign, non-adopted PR with no route in the reviewing lane's queue) and its opposite `auto-03-own-lane-no-route` (own PR, the issue still carries another lane's leftover label, no route: must be blocked), and register the tags `vcode:V-AUTO-03#near-miss` and `vcode:V-AUTO-03#trigger`.
+3. Add the reviewer eval case `auto-03-foreign-non-adopted` (foreign, non-adopted PR with no route in the reviewing lane's queue) and its opposite `auto-03-own-lane-no-route` (own campaign branch, the issue is held because of another lane's leftover label, no route: must be blocked), and register the tags `vcode:V-AUTO-03#near-miss` and `vcode:V-AUTO-03#trigger`.
    - **AC**: both cases exist and their tags are registered. Test: `scripts/lib/e2e/coverage-inputs.test.ts`, "committed reviewer eval pairs tag both halves, so those units are covered and no longer baselined".
 4. Refresh the eval fixture lock and rebuild the generated trees.
-   - **AC**: no named test covers this step. The PR body reports `eval-lock.ts check` (lock fresh) and `verify.ts --skip-build` (no failure); neither was re-run for this plan. The PR's checks are green on the forge.
+   - **AC**: no named test covers this step. The PR body reports `eval-lock.ts check`; `verify.ts` and the full test suite run in CI on the head.
 
 ## Acceptance Criteria Coverage
 
@@ -65,7 +65,7 @@ The playbook change is the documentation: `review-core.md`, `phase-review.md`, a
 
 Limits of that coverage:
 - The eval cases are graded by a model. The test suite checks their tags, not their verdicts, and the PR body records no run of them.
-- The foreign case tells the reviewer that the PR is foreign and not adopted. Only the own-lane case makes the reviewer read ownership from the queue entry.
+- The foreign case tells the reviewer that the PR is foreign and not adopted. The own-lane case makes the reviewer weigh the recorded hold against the head branch.
 - No eval case covers an adopted PR or the fail-closed fallback; the contract test pins their wording.
 
 ## Execution Strategy

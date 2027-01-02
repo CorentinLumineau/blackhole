@@ -432,15 +432,19 @@ dropped.
 `V-AUTO-03` (`reviewer.md` § Staged Artifact Carry Audit) is checked against the authoring lane's
 campaign state, so the reviewing lane skips it for a PR of another lane that it has not adopted.
 
-**Whose PR it is** is what `forge-sync.ts` recorded in the reviewing lane's `queue.json`. Read it from
-the linked issue's entry; never derive it again from labels or branch names, which `forge-sync.ts`
-already weighed against leases, claim refs and the configured lane.
+**Whose PR it is** takes the linked issue's entry in the reviewing lane's `queue.json`, as
+`forge-sync.ts` wrote it, and the PR's head branch. Labels are no evidence: `forge-sync.ts` already
+weighed them against leases and claim refs.
 
 1. The entry has a live `adopted` record (`adopted.pr` is this PR): adopted, whatever its notes say.
-2. The entry is `blocked` with a note that starts with `another lane:` or `open PR:`: foreign and
+2. The head is an own campaign branch: own-lane, even when the entry is held. The hold is about the
+   issue, and another lane's leftover label is enough to set it. Own means the
+   prefix `<lane>/` of the configured lane (`catchup.lane`, or the `--lane` the dispatch names), and
+   `claude/` or `blackhole/` when none is configured.
+3. The entry is `blocked` with a note that starts with `another lane:` or `open PR:`: foreign and
    non-adopted.
-3. Anything else, a missing entry or an empty note included: own-lane. This fails closed, so a
-   foreign PR whose hold is not recorded yet needs a `forge-sync.ts` run first, not an exception.
+4. Anything else, a missing entry, an empty note or a hold for another reason included: own-lane.
+   This fails closed: in doubt the check runs.
 
 **Foreign and non-adopted**: skip `route-artifacts.ts --phase pr`, emit no `V-AUTO-03` finding, and
 record why in `verification_legs[]` (`mode: "reasoned"`, quoting the note and the missing

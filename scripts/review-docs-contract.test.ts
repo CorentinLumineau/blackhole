@@ -36,11 +36,12 @@ describe('reviewer audit prose', () => {
   test('V-AUTO-03 is skipped for a foreign, non-adopted PR and unwaived for own and adopted PRs', () => {
     const section = flat('references/review-core.md').split('## Foreign, non-adopted PRs')[1]?.split('## Revisit condition')[0] ?? '';
     expect(section).toContain('the reviewing lane skips it for a PR of another lane that it has not adopted');
-    expect(section).toContain("is what `forge-sync.ts` recorded in the reviewing lane's `queue.json`");
-    expect(section).toContain('never derive it again from labels or branch names');
+    expect(section).toContain('Labels are no evidence');
     expect(section).toContain('1. The entry has a live `adopted` record (`adopted.pr` is this PR): adopted, whatever its notes say.');
-    expect(section).toContain('2. The entry is `blocked` with a note that starts with `another lane:` or `open PR:`: foreign and non-adopted.');
-    expect(section).toContain('3. Anything else, a missing entry or an empty note included: own-lane. This fails closed');
+    expect(section).toContain('2. The head is an own campaign branch: own-lane, even when the entry is held.');
+    expect(section).toContain('Own means the prefix `<lane>/` of the configured lane (`catchup.lane`, or the `--lane` the dispatch names), and `claude/` or `blackhole/` when none is configured.');
+    expect(section).toContain('3. The entry is `blocked` with a note that starts with `another lane:` or `open PR:`: foreign and non-adopted.');
+    expect(section).toContain('4. Anything else, a missing entry, an empty note or a hold for another reason included: own-lane. This fails closed');
     expect(section).toContain('**Foreign and non-adopted**: skip `route-artifacts.ts --phase pr`, emit no `V-AUTO-03` finding, and record why in `verification_legs[]`');
     expect(section).toContain('`V-AUTO-03` applies unwaived');
     expect(section).toContain('**Own-lane**: `V-AUTO-03` remains unwaivable');
@@ -60,7 +61,7 @@ describe('reviewer audit prose', () => {
     const findingBullet = auto03Section.split('**Finding**:')[1] ?? '';
     expect(findingBullet).toContain('on own-lane and adopted PRs, exit 1');
     expect(findingBullet).toContain('`review-core.md` § Foreign, non-adopted PRs (`V-AUTO-03`)');
-    expect(auto03Section).toContain('Without that recorded hold the PR counts as own-lane.');
+    expect(auto03Section).toContain('A PR on an own campaign branch, or without a recorded hold of another lane, counts as own-lane.');
     const row = flat('references/blackhole-vcodes.md').split('| V-AUTO-03 |')[1]?.split('| BLOCK |')[0] ?? '';
     expect(row).toContain("the reviewer audit alone skips another lane's PR that this lane has not adopted");
   });
