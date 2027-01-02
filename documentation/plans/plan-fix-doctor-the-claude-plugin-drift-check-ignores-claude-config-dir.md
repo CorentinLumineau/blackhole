@@ -36,6 +36,6 @@ The source types take an optional `claudeConfigDir`. One helper, `claudePluginsD
    **AC**: each new spec fails before the change.
 2. Add `claudePluginsDir` and the optional field; pass the directory from the callers.
    **AC**: the new specs pass with `CLAUDE_CONFIG_DIR` set and unset on the host.
-3. Keep specs away from the host profile: the two specs that ran the plugin update signal against the real home now pass a temporary home or an empty variable.
+3. Keep specs away from the host profile: one spec ran the plugin update signal against the real home and now passes a temporary one; one spec that spawns the CLI with a temporary home now also clears the variable.
    **AC**: `bun run typecheck` and the touched specs pass.
 4. `bun run build` and commit the mirrors.
