@@ -6,6 +6,7 @@ import { makeTempDir } from './lib/fs.ts';
 import {
   findLeakedBuildInputDirs,
   findUndeclaredIncludeMarkers,
+  findUnshippedModuleCitations,
   findSitesMissingMarker,
   findMarkersAtUndeclaredSites,
   REFERENCE_TREE_ROOTS,
@@ -81,6 +82,26 @@ describe('findUndeclaredIncludeMarkers (V-INCLUDE-01, leg B)', () => {
   test('no markers at all passes', () => {
     const files = [{ path: 'src/agents/fake.md', content: 'plain content, no markers' }];
     expect(findUndeclaredIncludeMarkers(files, [])).toEqual([]);
+  });
+});
+
+describe('findUnshippedModuleCitations (V-INCLUDE-01, leg C)', () => {
+  const cite = (content: string) =>
+    findUnshippedModuleCitations([{ path: 'src/references/fake.md', content }], ['references/gates', 'references/audits']);
+
+  test('a citation of a file under a build-input-only directory fails with its file, line and path', () => {
+    expect(cite('intro\nsee `gates/17-runtime-proof.md` § Runtime Proof')).toEqual([
+      'src/references/fake.md:2 cites gates/17-runtime-proof.md, which no build output ships',
+    ]);
+    expect(cite('see `references/audits/04-security-checks.md`')).toHaveLength(1);
+  });
+
+  test('every citation is reported, two on one line included', () => {
+    expect(cite('`gates/01-a.md` and `audits/02-b.md`\n`gates/03-c.md`')).toHaveLength(3);
+  });
+
+  test('a shipped file, a source path, a consumer document and a directory whose name only ends alike pass', () => {
+    expect(cite('`audit-modules/08-docs.md`, `src/references/gates/01-a.md`, `clarify-gates.md`, `audits/foo.md`, `my-gates/01-a.md`')).toEqual([]);
   });
 });
 

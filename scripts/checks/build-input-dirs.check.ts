@@ -15,13 +15,15 @@ import {
 // {{INCLUDE:<dir>/*}} build-time include-marker primitive (scripts/lib/build/content.ts
 // `expandIncludes`). A `BUILD_INPUT_ONLY_DIRS` (facts.ts) entry is a `src/`-relative directory
 // whose .md files are build inputs only — consumed by a shell file's {{INCLUDE:...}} marker and
-// never mirrored into a compiled output tree. Two independently-fallible legs, per ADR-007's
+// never mirrored into a compiled output tree. Three independently-fallible legs, per ADR-007's
 // rejection of single-source derivation for a drift check:
 //   Leg A: a declared entry must not appear in any of the 7 compiled reference trees (a leak —
 //   compileFolder's exclusion failed, or someone hand-created it in a compiled tree).
 //   Leg B: every {{INCLUDE:<dir>/*}} marker actually used in src/agents/**/src/references/**
 //   must name a directory that is declared (an undeclared marker's directory would ship twice —
 //   once inlined, once mirrored — since compileFolder has nothing to exclude it on).
+//   Leg C: no source cites a file under a declared entry — it is inlined, never shipped, so the
+//   agent that reads the compiled text cannot open it. Cite the section of the agent file instead.
 
 // The 7 `src/references/**`-shaped compiled reference trees (ADR-034 Decision point 3), one per
 // platform-target output shape from scripts/lib/build/targets.ts. Declared here — repo-root-
@@ -72,6 +74,22 @@ export const findUndeclaredIncludeMarkers = (
     }
   }
   return undeclared;
+};
+
+// Leg C: a citation of a declared entry's module, recognised by its `NN-` prefix: a consumer's own
+// `audits/foo.md` is another file. A `src/…` path names this repo's own source and passes.
+export const findUnshippedModuleCitations = (
+  files: { path: string; content: string }[],
+  declaredDirs: string[]
+): string[] => {
+  const names = declaredDirs.map((dir) => dir.slice(dir.lastIndexOf('/') + 1)).join('|');
+  if (!names) return [];
+  const citation = new RegExp(`(?<![\\w/.-])(?:\\.{1,2}/)*(?:references/)?(?:${names})/\\d{2}-[\\w-]+\\.md`, 'g');
+  return files.flatMap(({ path: filePath, content }) =>
+    content.split('\n').flatMap((line, i) =>
+      [...line.matchAll(citation)].map(([cited]) => `${filePath}:${i + 1} cites ${cited}, which no build output ships`)
+    )
+  );
 };
 
 // ADR-039 (issue #882) — V-INCLUDE-02: two-sided verification for the INCLUDE_MARKER_SITES
@@ -127,8 +145,9 @@ const checkBuildInputDirs = (): CheckResult => {
     ...walkMdFilesAbs(path.join(root, 'src', 'references')),
   ].map((f) => ({ path: path.relative(root, f), content: fs.readFileSync(f, 'utf-8') }));
   const undeclared = findUndeclaredIncludeMarkers(sourceFiles, BUILD_INPUT_ONLY_DIRS);
+  const unshipped = findUnshippedModuleCitations(sourceFiles, BUILD_INPUT_ONLY_DIRS);
 
-  const errors = [...leaks, ...undeclared];
+  const errors = [...leaks, ...undeclared, ...unshipped];
   return errors.length
     ? { id: 'V-INCLUDE-01', ok: false, detail: errors.join('; ') }
     : { id: 'V-INCLUDE-01', ok: true };
