@@ -387,6 +387,37 @@ describe('gate 2, review', () => {
     expect(await reviewed({ ...approved, head_sha: OLD_HEAD }, { ledger: recheck(OLD_HEAD), headGap: () => null })).toEqual(pass('review'));
   });
 
+  test.each(['wrong', 'intentional', 'not-worth'])(
+    '#4162 an author-closed (%s) row with pr_ref: null or on a folded issue waits until independently rechecked',
+    async (status) => {
+      const okRecheck = [{ head: HEAD, reviewer_agent: 'reviewer', verdict: 'fixed' }];
+
+      expect(await review({ ledger: ledger(finding({ status, pr_ref: null, issue_ref: 7 })) })).toMatchObject({
+        answer: 'wait',
+        code: 'recheck-missing',
+        reason: expect.stringContaining('F-1'),
+      });
+      expect(await review({ ledger: ledger(finding({ status, pr_ref: null, issue_ref: 7, recheck: okRecheck })) })).toEqual(pass('review'));
+
+      const withFolded = { '5': entry({ pr: 50, folded_into: 70 }), '7': entry() };
+      expect(await review({ issues: withFolded, ledger: ledger(finding({ severity: 'WARN', status, pr_ref: 50, issue_ref: 5 })) })).toMatchObject({
+        answer: 'wait',
+        code: 'recheck-missing',
+        reason: expect.stringContaining('F-1'),
+      });
+      expect(
+        await review({ issues: withFolded, ledger: ledger(finding({ severity: 'WARN', status, pr_ref: 50, issue_ref: 5, recheck: okRecheck })) }),
+      ).toEqual(pass('review'));
+
+      expect(
+        await review({
+          issues: withFolded,
+          ledger: ledger(finding({ status, pr_ref: null, issue_ref: 99 }), finding({ id: 'F-2', status, pr_ref: 990, issue_ref: 99 })),
+        }),
+      ).toEqual(pass('review'));
+    },
+  );
+
   test.each(['retracted', 'wontfix', 'accepted', 'noted'])(
     'a row closed with legacy author-ruling status %s waits until independently rechecked',
     async (status) => {
