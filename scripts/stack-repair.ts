@@ -87,7 +87,7 @@ const USAGE = `Usage:
       --repo-slug <owner/repo> --child-issue <N> (--parent-issue <M> | --parent-branch <b> | --parent-pr <P>) [--child-branch <b>] [--parent-pr <P>] [--forge <github|gitea>] [--apply]
   bun run scripts/stack-repair.ts parent-landed --repo-slug <owner/repo> [--repo-root <abs>] [--forge <github|gitea>] (--parent-pr <P> | --queue <path> --child-issue <N>) [--parent-state open|merged|closed-unmerged]
       (exit 0 merged, 1 open, 4 closed unmerged, 5 folded into top PR, 3 unreadable)
-  bun run scripts/stack-repair.ts merge-method --queue <path> --repo-slug <owner/repo> [--repo-root <abs>] [--forge <github|gitea>] --issue <N>   (exit 3: hold)`;
+  bun run scripts/stack-repair.ts merge-method --queue <path> --repo-slug <owner/repo> [--repo-root <abs>] [--forge <github|gitea>] --issue <N> [--pr <N> --body-file <path>]   (exit 3: hold)`;
 
 export const main = (argv: string[], fetchRow?: PrRowFetcher, git: GitRunner = realGit): number => {
   const [subcommand, ...rest] = argv;

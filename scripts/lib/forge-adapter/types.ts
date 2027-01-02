@@ -166,6 +166,7 @@ export interface PrCreateParams {
 /** Merge switches of a repository; Gitea spells the merge-commit and rebase switches differently from GitHub. */
 export type RepoMergeSettings = {
   allow_squash_merge?: boolean;
+  squash_merge_commit_message?: string;
   allow_merge_commit?: boolean;
   allow_merge_commits?: boolean;
   allow_rebase_merge?: boolean;

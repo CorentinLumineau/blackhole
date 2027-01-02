@@ -214,10 +214,11 @@ Then run `bun run "${BLACKHOLE_PLUGIN_ROOT:-.}"/scripts/native-stack.ts guard --
    means merge-async succeeded; exit `0` with `"transport":"sync"` means use `gh pr merge <flag>
    --match-head-commit <green sha>` (Gitea, GitLab: `forge-channels.md` § Gitea and GitLab; if `--match-head-commit` refuses, **STOP** this PR for the turn) where
    `<flag>` comes from `bun run "${BLACKHOLE_PLUGIN_ROOT:-.}"/scripts/stack-repair.ts merge-method --queue <abs queue.json> --repo-slug
-   <owner/repo> --forge <config.forge> --issue <N>`: `--merge` when the PR has open stacked children and
-   the repo allows merge commits, `--squash` otherwise; exit 3 (`hold: true`) when the repo's merge
-   settings are unreadable and the PR has open stacked children: do not merge this turn (`merge-risk.md`;
-   use `&&` only, never `;`). Immediately after the merge command succeeds, in the
+   <owner/repo> --forge <config.forge> --issue <N> --pr <N> --body-file <abs scratch file>`: `--merge` when the PR has
+   open stacked children and the repo allows merge commits, `--squash` otherwise; when the JSON names a `bodyFile`,
+   add `--body-file <bodyFile>` to the merge (`merge-risk.md`, squash body); exit 3 (`hold: true`) when the repo's merge
+   settings are unreadable and the PR has open stacked children, or the squash body's commits cannot be read: do not
+   merge this turn (`merge-risk.md`; use `&&` only, never `;`). Immediately after the merge command succeeds, in the
    **same** atomic `queue.json` write that sets `status: merged`, also set `merged_by: blackhole`
    on the issue (ADR-005 — see `merge-gate.md` § 3 for why: this is the sole signal
    `V-MERGE-01`/`V-MERGE-02` attribution relies on; `status: in-flight` alone does not indicate

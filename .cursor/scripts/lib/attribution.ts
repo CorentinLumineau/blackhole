@@ -60,3 +60,59 @@ export const attributionLinesOn = (chain: Array<Record<string, unknown> | null>)
   const on: Record<AttributionPart, boolean> = { commit: !coAuthorOff && set.commit !== '', pr: !coAuthorOff && set.pr !== '', sessionUrl: set.sessionUrl !== false };
   return (['commit', 'pr', 'sessionUrl'] as const).filter((part) => on[part]);
 };
+
+/** One commit of a pull request, as the forge reports its author. `login` is absent when no account is linked. */
+export type SquashCommit = { message: string; author: { name: string; email: string; login?: string } };
+
+const CO_AUTHOR_LINE = /^co-authored-by:\s*(.*?)\s*<([^>]*)>$/i;
+
+const isClaudeAuthor = ({ name, email, login }: SquashCommit['author']): boolean =>
+  email.toLowerCase() === 'noreply@anthropic.com' || name.toLowerCase() === 'claude' || login?.toLowerCase() === 'claude';
+
+const withoutAttribution = (text: string): string =>
+  text
+    .replace(/\r\n/g, '\n')
+    .split('\n')
+    .filter((line) => attributionLines(line).length === 0 && !CO_AUTHOR_LINE.test(line.trim()))
+    .join('\n')
+    .replace(/\n{3,}/g, '\n\n')
+    .trim();
+
+/**
+ * The explicit squash commit body for a pull request whose forge default would carry AI attribution, or null when the
+ * default is clean. A forge builds its default body from the commits, including a `Co-authored-by` line per commit
+ * author, so a commit authored as Claude puts one on the target branch even when no message has it. The body returned
+ * keeps the text the repository's `squash_merge_commit_message` setting would give, since release scripts read
+ * `BREAKING CHANGE:`, `Release:` and `Changelog:` lines from it, and every other co-author. It is never empty: an empty
+ * body may be read as "use the default".
+ */
+export const squashBody = (input: { commits: SquashCommit[]; setting?: string; prBody: string; prAuthorLogin?: string }): string | null => {
+  const { commits, setting, prBody, prAuthorLogin } = input;
+  const dirty =
+    commits.some((c) => isClaudeAuthor(c.author) || attributionLines(c.message, { skipFences: false }).length > 0) ||
+    (setting === 'PR_BODY' && attributionLines(prBody, { skipFences: false }).length > 0);
+  if (!dirty) return null;
+
+  const subjects = commits.map((c) => `* ${c.message.split('\n')[0]}`);
+  let text = '';
+  if (setting === 'PR_BODY') text = withoutAttribution(prBody);
+  else if (setting !== 'BLANK') {
+    const own = (c: SquashCommit): string => withoutAttribution(c.message.split('\n').slice(1).join('\n'));
+    text = commits.length === 1 ? own(commits[0]!) : commits.map((c, i) => [subjects[i], own(c)].filter(Boolean).join('\n\n')).join('\n\n');
+  }
+
+  const trailers = commits.flatMap((c) =>
+    c.message.split('\n').flatMap((line) => {
+      const match = CO_AUTHOR_LINE.exec(line.trim());
+      return match ? [{ name: match[1]!, email: match[2]! }] : [];
+    }),
+  );
+  const others = commits.map((c) => c.author).filter((a) => a.login === undefined || a.login !== prAuthorLogin);
+  const coAuthors = new Map<string, string>();
+  for (const person of [...trailers, ...others]) {
+    const line = `Co-authored-by: ${person.name} <${person.email}>`;
+    if (!isClaudeAuthor(person) && attributionLines(line).length === 0) coAuthors.set(person.email.toLowerCase(), line);
+  }
+  const footer = coAuthors.size === 0 ? '' : `---------\n\n${[...coAuthors.values()].join('\n')}`;
+  return [text, footer].filter(Boolean).join('\n\n') || subjects.join('\n');
+};

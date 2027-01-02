@@ -27,6 +27,8 @@ import {
   type QueueIssues,
   type StackedChild,
 } from './stack-repair.ts';
+import { mergeMethod } from './lib/stack-repair/lifecycle-cmd.ts';
+import { readSquashSource } from './lib/stack-repair/squash-source.ts';
 
 const child = (overrides: Partial<StackedChild> = {}): StackedChild => ({
   issue: 2403,
@@ -2224,5 +2226,75 @@ describe('a child that changes parent', () => {
         expect(h.edge()).toEqual({ stacked_on: 3, stacked_on_pr: 43, parent_branch: second, parent_tip_sha: h.tips.second });
       },
     );
+  });
+});
+
+describe('merge-method squash body', () => {
+  const claudeCommit = { message: 'fix: a\n\nwhy', author: { name: 'Claude', email: 'noreply@anthropic.com' } };
+  const ownCommit = { message: 'fix: a', author: { name: 'Owner', email: 'owner@example.com', login: 'owner' } };
+
+  const run = (read: Parameters<typeof mergeMethod>[1], extra: Record<string, string> = {}) => {
+    const dir = makeTempDir('merge-method-body');
+    const queuePath = `${dir}/queue.json`;
+    const bodyFile = `${dir}/body.md`;
+    fs.writeFileSync(queuePath, JSON.stringify({ issues: { '7': { status: 'in-flight', pr: 70 } } }));
+    const lines: string[] = [];
+    const log = spyOn(console, 'log').mockImplementation((m: string) => void lines.push(m));
+    const err = spyOn(console, 'error').mockImplementation(() => {});
+    const api = spyOn(ghCli, 'runGhApiRestJson').mockImplementation((() => ({ allow_squash_merge: true })) as never);
+    try {
+      const code = mergeMethod({ queue: queuePath, 'repo-slug': 'o/r', issue: '7', pr: '70', 'body-file': bodyFile, ...extra }, read);
+      return { code, out: JSON.parse(lines[0]!), body: fs.existsSync(bodyFile) ? fs.readFileSync(bodyFile, 'utf-8') : null, bodyFile };
+    } finally {
+      log.mockRestore();
+      err.mockRestore();
+      api.mockRestore();
+      fs.rmSync(dir, { recursive: true, force: true });
+    }
+  };
+
+  test('a commit authored as Claude: writes the explicit body and names its file', () => {
+    const { code, out, body, bodyFile } = run(() => ({ commits: [claudeCommit], prBody: '', prAuthorLogin: 'owner' }));
+    expect(code).toBe(0);
+    expect(out).toMatchObject({ method: 'squash', bodyFile });
+    expect(body).toBe('why');
+  });
+
+  test('ordinary authors: no body file, the merge is sent as before', () => {
+    const { code, out, body } = run(() => ({ commits: [ownCommit], prBody: '', prAuthorLogin: 'owner' }));
+    expect(code).toBe(0);
+    expect(out.bodyFile).toBeUndefined();
+    expect(body).toBeNull();
+  });
+
+  test('unreadable commits hold the merge (exit 3)', () => {
+    const { code, out } = run(() => {
+      throw new Error('HTTP 502');
+    });
+    expect(code).toBe(3);
+    expect(out).toMatchObject({ hold: true, method: null });
+    expect(out.reason).toContain('HTTP 502');
+  });
+
+  test('--pr and --body-file come together', () => {
+    const read = () => ({ commits: [ownCommit], prBody: '', prAuthorLogin: 'owner' });
+    expect(() => mergeMethod({ queue: 'q', 'repo-slug': 'o/r', issue: '7', pr: '70' }, read)).toThrow('--body-file');
+  });
+
+  test('reads every commit page of the pull request, and holds when the forge lists fewer than it counts', () => {
+    const row = { commit: { message: 'fix: a', author: { name: 'A', email: 'a@example.com' } }, author: null };
+    const rest = (total: number) => (_method: unknown, endpoint: string) => {
+      if (endpoint.endsWith('page=1')) return Array(100).fill(row);
+      if (endpoint.endsWith('page=2')) return [row];
+      return { body: null, user: { login: 'owner' }, commits: total };
+    };
+    const api = spyOn(ghCli, 'runGhApiRestJson').mockImplementation(rest(101) as never);
+    try {
+      expect(readSquashSource('o/r', 70).commits).toHaveLength(101);
+      api.mockImplementation(rest(300) as never);
+      expect(() => readSquashSource('o/r', 70)).toThrow('101 of 300');
+    } finally {
+      api.mockRestore();
+    }
   });
 });
