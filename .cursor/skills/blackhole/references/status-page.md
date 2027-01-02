@@ -125,8 +125,9 @@ one `StatusReport` (`--json`) per ruling R-006 (`documentation/reference/product
 4. **Decisions** — the read-time decision journal (`scripts/lib/decision-journal.ts`, ADR-083 D7),
    newest first, showing the first 10 non-route rows with the rest in a native `<details>` (route
    records and archives are omitted from the HTML default view; run
-   `bun run "${BLACKHOLE_PLUGIN_ROOT:-.cursor}"/scripts/decision-journal.ts --include-archives` — supporting `--since`, `--kind`,
-   `--issue`, `--pr`, `--actor`, `--text` — for the full journal). Skipped malformed records are
+   `bun run "${BLACKHOLE_PLUGIN_ROOT:-.cursor}"/scripts/decision-journal.ts --include-archives` for archived decisions, or add
+   `--kind route` for route records — also supporting `--since`, `--issue`, `--pr`, `--actor`,
+   `--text`). Skipped malformed records are
    counted, never drawn. Status reports (`--json` and `--html`) are capped at the newest 200
    non-route and 100 route rows (300 chars per text/reason). Security-sensitive free text
    (`isSecuritySensitive(issue, route?)` or `V-SEC-*` findings) is always withheld in `--html`

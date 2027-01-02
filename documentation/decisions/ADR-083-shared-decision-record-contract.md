@@ -338,7 +338,8 @@ Following the retirement of hosted `ArtifactData` status-page publication (ADR-0
 removed hosted page template) are retired. Static `--html` (`scripts/lib/campaign-status/html.ts`)
 renders the Decisions panel below the stage board (first 10 non-route rows, remainder in a native
 `<details>`, route records omitted from the default HTML view) and each board card with decision
-records carries a plain `#decisions` anchor with the count. Full unfiltered and archive-inclusive
-access (plus filtering by `--kind`, `--issue`, `--pr`, `--actor`, `--since`, and `--text`) remains
-available via `scripts/decision-journal.ts --include-archives` (`campaign-status.ts --json` is
-capped at the newest 200 non-route and 100 route rows with truncated text and offers no filters).
+records carries a plain `#decisions` anchor with the count. Archive-inclusive access to non-route decisions remains available via
+`scripts/decision-journal.ts --include-archives`, and route records are included with
+`--kind route` (alongside filters `--issue`, `--pr`, `--actor`, `--since`, and `--text`;
+`campaign-status.ts --json` is capped at the newest 200 non-route and 100 route rows with
+truncated text and offers no filters).

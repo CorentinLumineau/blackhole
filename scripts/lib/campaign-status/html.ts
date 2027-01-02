@@ -169,7 +169,7 @@ function decisionLi(d: DecisionRow): string {
 function decisionsPanel(r: StatusReport): string {
   const rows = r.decisions.filter((d) => d.kind !== ROUTE_KIND);
   const skipped = r.decisions_skipped > 0 ? `<p class="meta">${escapeHtml(r.decisions_skipped)} record${r.decisions_skipped === 1 ? '' : 's'} skipped: they failed the decision record contract.</p>` : '';
-  const note = '<p class="meta">Route records and archives are omitted from this view; run scripts/decision-journal.ts --include-archives (supports --since, --kind, --issue, --pr, --actor, --text) for the full journal.</p>';
+  const note = '<p class="meta">Route records and archives are omitted from this view; run scripts/decision-journal.ts --include-archives for archived decisions, or add --kind route for route records (also supports --since, --issue, --pr, --actor, --text).</p>';
   const rest = rows.slice(DECISIONS_SHOWN);
   const body = rows.length
     ? `<ul class="lines">${rows.slice(0, DECISIONS_SHOWN).map(decisionLi).join('')}</ul>${rest.length ? `<details class="more"><summary>${escapeHtml(rest.length)} more</summary><ul class="lines">${rest.map(decisionLi).join('')}</ul></details>` : ''}`
