@@ -84,7 +84,7 @@ describe('runPs', () => {
     expect(out).toHaveLength(3 * 1024 * 1024);
   });
 
-  test('a command that fails or cannot start is unknown, never an empty listing', () => {
+  test('a command that fails is unknown, never an empty listing', () => {
     expect(bun("console.error('boom'); process.exit(1)")).toBe('unknown');
     expect(bun('process.exit(2)')).toBe('unknown');
   });
