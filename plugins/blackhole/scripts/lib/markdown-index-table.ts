@@ -1,4 +1,5 @@
 import * as path from 'path';
+import bundledContract from './doc-contract.default.json';
 
 // Markdown pipe-table and INDEX/ADR-index engine extracted from scripts/lib/check-common.ts
 // (issue #3315). Kept free of check-common.ts and *.check.ts imports so check-common.ts can
@@ -238,7 +239,7 @@ export class IndexFragmentShapeError extends Error {
   override name = 'IndexFragmentShapeError';
 }
 
-export const BLACKHOLE_INDEX_COLUMNS = ['path', 'summary', 'type', 'status', 'review_trigger'];
+export const BLACKHOLE_INDEX_COLUMNS: readonly string[] = bundledContract.index.root_columns;
 
 // Refuses a staged row fragment whose shape does not match the blackhole-schema table it is about
 // to be appended to (the target's own header, or blackhole's five columns when it has none).

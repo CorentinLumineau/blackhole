@@ -399,7 +399,7 @@ describe('isRootIndexHeader', () => {
   });
 
   test('rejects another header, a row and a line without an opening pipe', () => {
-    const others = ['| Path | Summary | Type | Status | Review trigger |', '| path | summary | type | status |', '| a.md | s | t | current | x |', 'path | summary | type | status | review_trigger |', ''];
+    const others = ['| Path | Summary | Type | Status | Review trigger |', '| path | summary | type | status |', '| a.md | s | t | current | x |', 'x | path | summary | type | status | review_trigger |', ''];
     for (const line of others) expect(isRootIndexHeader(line)).toBe(false);
   });
 });
