@@ -2,7 +2,7 @@ import { afterAll, describe, expect, test } from 'bun:test';
 import * as fs from 'fs';
 import * as os from 'os';
 import * as path from 'path';
-import { collectStatusReport } from './collect.ts';
+import { collectStatusReport, readDocCarry, readDocLifecycle } from './collect.ts';
 import { WITHHELD_TEXT } from '../decision-journal/schema.ts';
 import { SECURITY_WITHHELD } from './security-text.ts';
 
@@ -162,5 +162,135 @@ describe('collectStatusReport includeSecurityText forwarding to decision journal
 
     expect(report.pending_decisions.find((p) => p.id === 'PD-1')?.question).toBe('SECRET-QUESTION-1 disable fallback JWT?');
     expect(report.waiting_on_owner.find((w) => w.issue === 201)?.notes).toBe('awaiting-plan-approval: SECRET-NOTE-201 exploit path');
+  });
+});
+
+function createRelativeDocsCampaign(): {
+  root: string;
+  dir: string;
+  config: Record<string, unknown>;
+  queue: {
+    refreshed_at: string;
+    issues: Record<string, { title: string; status: string; phase: string; route: { needs_design: boolean } }>;
+  };
+  ledger: { findings: [] };
+} {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'bh-collect-rel-'));
+  tmp.push(root);
+  const dir = path.join(root, '.blackhole');
+  fs.mkdirSync(dir);
+  const config = { repo: 'acme/widgets', docs_governance: { enabled: true } };
+  const queue = {
+    refreshed_at: '2026-11-11T11:00:00.000Z',
+    issues: {
+      '10': { title: 'Carry plan doc', status: 'in-flight', phase: 'review', route: { needs_design: false } },
+      '11': { title: 'Merged unpromoted doc', status: 'merged', phase: 'done', route: { needs_design: false } },
+    },
+  };
+  const ledger = { findings: [] as [] };
+  fs.writeFileSync(path.join(dir, 'config.json'), JSON.stringify(config));
+  fs.writeFileSync(path.join(dir, 'queue.json'), JSON.stringify(queue));
+  fs.writeFileSync(path.join(dir, 'findings-ledger.json'), JSON.stringify(ledger));
+
+  // Carried target doc for #10 at <repo>/documentation/plans/ten.md
+  fs.mkdirSync(path.join(root, 'documentation', 'plans'), { recursive: true });
+  fs.writeFileSync(path.join(root, 'documentation', 'plans', 'ten.md'), '# Plan 10\n');
+  fs.mkdirSync(path.join(dir, 'staged', '10'), { recursive: true });
+  fs.writeFileSync(
+    path.join(dir, 'staged', '10', 'manifest.json'),
+    JSON.stringify({
+      issue: 10,
+      updated_at: '2026-11-11T11:00:00.000Z',
+      entries: [
+        {
+          route: 'plan',
+          sub_mode: null,
+          produced_by: 'planner',
+          declared_at: '2026-11-11T11:00:00.000Z',
+          staged_path: '.blackhole/staged/10/plan.md',
+          target_path: 'documentation/plans/ten.md',
+          target_kind: 'new_file',
+        },
+      ],
+    }),
+  );
+
+  // Unpromoted merged doc for #11: staged file exists at <repo>/.blackhole/staged/11/plan.md, target missing
+  fs.mkdirSync(path.join(dir, 'staged', '11'), { recursive: true });
+  fs.writeFileSync(path.join(dir, 'staged', '11', 'plan.md'), '# Plan 11\n');
+  fs.writeFileSync(
+    path.join(dir, 'staged', '11', 'manifest.json'),
+    JSON.stringify({
+      issue: 11,
+      updated_at: '2026-11-11T11:00:00.000Z',
+      entries: [
+        {
+          route: 'plan',
+          sub_mode: null,
+          produced_by: 'planner',
+          declared_at: '2026-11-11T11:00:00.000Z',
+          staged_path: '.blackhole/staged/11/plan.md',
+          target_path: 'documentation/plans/eleven.md',
+          target_kind: 'new_file',
+        },
+      ],
+    }),
+  );
+
+  return { root, dir, config, queue, ledger };
+}
+
+describe('relative campaignDir resolution in readDocCarry, readDocLifecycle, and collectStatusReport', () => {
+  test('readDocCarry resolves repoRoot from campaignDir "." when cwd is .blackhole', () => {
+    const { dir, config, queue, ledger } = createRelativeDocsCampaign();
+    const prevCwd = process.cwd();
+    process.chdir(dir);
+    try {
+      const carry = readDocCarry('.', config, queue, ledger);
+      expect(carry).toMatchObject({
+        carried: 1,
+        unpromoted_merged: 1,
+      });
+    } finally {
+      process.chdir(prevCwd);
+    }
+  });
+
+  test('readDocLifecycle resolves repoRoot from campaignDir "." when cwd is .blackhole', () => {
+    const { dir, config, queue, ledger } = createRelativeDocsCampaign();
+    const prevCwd = process.cwd();
+    process.chdir(dir);
+    try {
+      const lifecycle = readDocLifecycle('.', config, queue, ledger, null, Date.parse(GENERATED_AT));
+      expect(lifecycle).not.toBeNull();
+      expect(lifecycle).toMatchObject({
+        archivable: 0,
+        skipped: 0,
+        task: null,
+      });
+    } finally {
+      process.chdir(prevCwd);
+    }
+  });
+
+  test('collectStatusReport resolves repoRoot from campaignDir "." when cwd is .blackhole', async () => {
+    const { dir } = createRelativeDocsCampaign();
+    const prevCwd = process.cwd();
+    process.chdir(dir);
+    try {
+      const { report } = await collectStatusReport('.', true, GENERATED_AT);
+      expect(report.run.doc_carry).toMatchObject({
+        carried: 1,
+        unpromoted_merged: 1,
+      });
+      expect(report.run.doc_lifecycle).not.toBeNull();
+      expect(report.run.doc_lifecycle).toMatchObject({
+        archivable: 0,
+        skipped: 0,
+        task: null,
+      });
+    } finally {
+      process.chdir(prevCwd);
+    }
   });
 });

@@ -195,7 +195,7 @@ export function readDocCarry(campaignDir: string, config: Record<string, any>, q
   const docs = config.docs_governance;
   if (!writeGovernanceActive(docs)) return null;
   try {
-    const repoRoot = path.dirname(campaignDir);
+    const repoRoot = path.dirname(path.resolve(campaignDir));
     const issues: DocCarryIssue[] = [];
     const doneManifests: Array<{ issue: number; manifest: unknown }> = [];
     for (const [key, q] of Object.entries(queue.issues ?? {})) {
@@ -318,7 +318,7 @@ export function readDocLifecycle(
   const docs = config.docs_governance;
   if (!writeGovernanceActive(docs)) return null;
   try {
-    const repoRoot = path.dirname(campaignDir);
+    const repoRoot = path.dirname(path.resolve(campaignDir));
     const docsDir = path.join(repoRoot, 'documentation');
     if (!fs.existsSync(docsDir) || !fs.statSync(docsDir).isDirectory()) return null;
     const plan = planArchive(repoRoot);
