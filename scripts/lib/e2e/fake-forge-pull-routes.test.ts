@@ -206,4 +206,104 @@ describe('fake-forge-pull-routes', () => {
     expect(JSON.parse(poll2.stdout).status).toBe('merged');
     expect(poll2.state.prs[0].merged_at).toBeTruthy();
   });
+
+  test('enqueueMergeAsync refuses closed-unmerged and already-merged PRs with HTTP 405 without merging or recording a write', () => {
+    const base = seedPrState();
+    const sha = 'a'.repeat(40);
+
+    // 1. Closed-unmerged PR: HTTP 405 for matching sha, stale sha, and omitted sha (405 precedes 409)
+    const closedState: ForgeState = { ...base, prs: [{ ...base.prs[0], state: 'closed' }] };
+    for (const payload of [JSON.stringify({ sha }), JSON.stringify({ sha: 'stale-sha' }), '{}']) {
+      const res = run(closedState, ['api', '-X', 'PUT', 'repos/acme/widgets/pulls/10/merge-async', '--input', '-'], payload);
+      expect(res).toMatchObject({ status: 1, stdout: '', stderr: 'gh: Pull Request is not mergeable (HTTP 405)\n' });
+      expect(res.write).toBeUndefined();
+      expect(res.state).toEqual(closedState);
+      expect(res.state.prs[0].merged_at).toBeUndefined();
+      expect(res.state.issues[0].state).toBeUndefined();
+    }
+
+    // 2. Already-merged PRs (both with state: 'closed' and without explicit state)
+    for (const mergedPr of [
+      { ...base.prs[0], state: 'closed', merged_at: FIXED_TIME },
+      { ...base.prs[0], merged_at: FIXED_TIME },
+    ]) {
+      const mergedState: ForgeState = { ...base, prs: [mergedPr] };
+      const res = run(mergedState, ['api', '-X', 'PUT', 'repos/acme/widgets/pulls/10/merge-async', '--input', '-'], JSON.stringify({ sha }));
+      expect(res).toMatchObject({ status: 1, stdout: '', stderr: 'gh: Pull Request is not mergeable (HTTP 405)\n' });
+      expect(res.write).toBeUndefined();
+      expect(res.state).toEqual(mergedState);
+      expect(res.state.issues[0].state).toBeUndefined();
+    }
+
+    // 3. Re-enqueuing an immediately-merged PR refuses with HTTP 405 and no duplicate write
+    const first = run(base, ['api', '-X', 'PUT', 'repos/acme/widgets/pulls/10/merge-async', '--input', '-'], JSON.stringify({ sha }));
+    expect(first.status).toBe(0);
+    expect(first.write).toMatchObject({ op: 'pr-merge-async', number: 10 });
+    const duplicate = run(first.state, ['api', '-X', 'PUT', 'repos/acme/widgets/pulls/10/merge-async', '--input', '-'], JSON.stringify({ sha }));
+    expect(duplicate).toMatchObject({ status: 1, stdout: '', stderr: 'gh: Pull Request is not mergeable (HTTP 405)\n' });
+    expect(duplicate.write).toBeUndefined();
+    expect(duplicate.state).toEqual(first.state);
+  });
+
+  test('pollMergeAsync fails closed-before-completion PRs without merging while preserving idempotent merged re-polls', () => {
+    const sha = 'a'.repeat(40);
+
+    // 1. PR closed after enqueue and before completion returns failed without calling markPrMerged or closing issues
+    const asyncState: ForgeState = { ...seedPrState(), mergeAsync: { '10': { uuid: 'u-close', pollsUntilMerged: 1 } } };
+    const enq = run(asyncState, ['api', '-X', 'PUT', 'repos/acme/widgets/pulls/10/merge-async', '--input', '-'], JSON.stringify({ sha }));
+    expect(JSON.parse(enq.stdout).status).toBe('enqueued');
+
+    const closed = run(enq.state, ['api', '-X', 'PATCH', 'repos/acme/widgets/pulls/10', '--input', '-'], JSON.stringify({ state: 'closed' }));
+    expect(closed.status).toBe(0);
+
+    const pollAfterClose = run(closed.state, ['api', 'repos/acme/widgets/pulls/10/merge-async/u-close']);
+    expect(pollAfterClose.status).toBe(0);
+    expect(JSON.parse(pollAfterClose.stdout)).toEqual({
+      status: 'failed',
+      details: { uuid: 'u-close', message: 'Pull Request is not mergeable' },
+    });
+    expect(pollAfterClose.state.prs[0].merged_at).toBeUndefined();
+    expect(pollAfterClose.state.issues[0].state).toBeUndefined();
+    expect(pollAfterClose.state.mergeAsync?.['10']?.status).toBe('failed');
+
+    // Subsequent poll stays failed with the same message
+    const repollFailed = run(pollAfterClose.state, ['api', 'repos/acme/widgets/pulls/10/merge-async/u-close']);
+    expect(repollFailed.status).toBe(0);
+    expect(JSON.parse(repollFailed.stdout)).toEqual({
+      status: 'failed',
+      details: { uuid: 'u-close', message: 'Pull Request is not mergeable' },
+    });
+    expect(repollFailed.state.prs[0].merged_at).toBeUndefined();
+    expect(repollFailed.state.issues[0].state).toBeUndefined();
+
+    // 2. PR closed while pending (after an intermediate poll) also fails without merging
+    const pendingState: ForgeState = { ...seedPrState(), mergeAsync: { '10': { uuid: 'u-pend', pollsUntilMerged: 2 } } };
+    const enqPending = run(pendingState, ['api', '-X', 'PUT', 'repos/acme/widgets/pulls/10/merge-async', '--input', '-'], JSON.stringify({ sha }));
+    const firstPoll = run(enqPending.state, ['api', 'repos/acme/widgets/pulls/10/merge-async/u-pend']);
+    expect(JSON.parse(firstPoll.stdout).status).toBe('pending');
+    const closedWhilePending = run(firstPoll.state, ['api', '-X', 'PATCH', 'repos/acme/widgets/pulls/10', '--input', '-'], JSON.stringify({ state: 'closed' }));
+    const secondPoll = run(closedWhilePending.state, ['api', 'repos/acme/widgets/pulls/10/merge-async/u-pend']);
+    expect(secondPoll.status).toBe(0);
+    expect(JSON.parse(secondPoll.stdout)).toEqual({
+      status: 'failed',
+      details: { uuid: 'u-pend', message: 'Pull Request is not mergeable' },
+    });
+    expect(secondPoll.state.prs[0].merged_at).toBeUndefined();
+    expect(secondPoll.state.issues[0].state).toBeUndefined();
+
+    // 3. Idempotent re-polling of an already-merged async job continues to return merged
+    const openAsync: ForgeState = { ...seedPrState(), mergeAsync: { '10': { uuid: 'u-ok', pollsUntilMerged: 1 } } };
+    const enqOk = run(openAsync, ['api', '-X', 'PUT', 'repos/acme/widgets/pulls/10/merge-async', '--input', '-'], JSON.stringify({ sha }));
+    const mergedPoll = run(enqOk.state, ['api', 'repos/acme/widgets/pulls/10/merge-async/u-ok']);
+    expect(JSON.parse(mergedPoll.stdout).status).toBe('merged');
+    expect(mergedPoll.state.prs[0]).toMatchObject({ state: 'closed', merged_at: FIXED_TIME });
+    expect(mergedPoll.state.issues[0]).toMatchObject({ number: 1, state: 'closed' });
+
+    const repollMerged = run(mergedPoll.state, ['api', 'repos/acme/widgets/pulls/10/merge-async/u-ok']);
+    expect(repollMerged.status).toBe(0);
+    expect(JSON.parse(repollMerged.stdout)).toEqual({
+      status: 'merged',
+      details: { uuid: 'u-ok', message: 'Pull request was merged.' },
+    });
+  });
 });
