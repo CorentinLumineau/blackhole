@@ -1023,6 +1023,7 @@ describe('milestone units', () => {
       expect(units({ route: { security_review_required: true } } as QueueIssue)).toEqual(apart);
       expect(units({ touch_paths: ['db/u.ts'] }, zones)).toEqual(apart);
       expect(units({ touch_paths: ['src/**'] }, zones, { defaultTouchPaths: ['src/**'] })).toEqual(apart);
+      expect(units({ labels: ['security'] }, { ...PR_SIZING_DEFAULTS, solo_labels: ['security'] })).toEqual(apart);
     });
 
     test('stays with the issues it was already planned with, and with nobody else', () => {
@@ -1037,6 +1038,9 @@ describe('milestone units', () => {
     test('is judged by the zones of its own campaign', () => {
       expect(units({ touch_paths: ['db/u.ts'] }, zones, { soloPaths: [] })).toEqual(together);
       expect(units({ touch_paths: ['db/u.ts'] }, PR_SIZING_DEFAULTS, { soloPaths: ['db/**'] })).toEqual(apart);
+      const labels: PrSizing = { ...PR_SIZING_DEFAULTS, solo_labels: ['security'] };
+      expect(units({ labels: ['security'] }, labels, { soloLabels: [] })).toEqual(together);
+      expect(units({ labels: ['security'] }, PR_SIZING_DEFAULTS, { soloLabels: ['security'] })).toEqual(apart);
     });
   });
 

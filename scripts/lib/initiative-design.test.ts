@@ -145,6 +145,52 @@ describe('topic clustering', () => {
     expect(ids(p)).toEqual([[1], [2], [3], [4], [5]]);
     expect(p.milestones.map((m) => m.topic)).toEqual(['epic:1', 'epic:2', 'app:web|kind/bug', 'app:api|kind/feature', null]);
   });
+  describe('topic_issues', () => {
+    const by = { ...sizing, topic_issues: 4 };
+    const design = (spec: Record<number, Record<string, unknown>>, over: Record<string, unknown> = {}) => designInitiative(queue(spec), sizingForInitiative({ ...by, ...over }, null));
+    const at = (n: number, extra: Record<string, unknown> = {}) => topic({ touch_paths: [`web/${n}.tsx`], ac_count: 0, ...extra });
+    const spread = (count: number, extra: Record<string, unknown> = {}) => Object.fromEntries(Array.from({ length: count }, (_, i) => [i + 1, at(i + 1, extra)]));
+
+    test('issues of one topic share a milestone without a shared surface or parsed criteria, up to the limit', () => {
+      const p = design(spread(6));
+      expect(ids(p)).toEqual([[1, 2, 3, 4], [5, 6]]);
+      expect(p.milestones.every((m) => m.budget.ok)).toBe(true);
+    });
+    test('without it they stay apart', () => {
+      expect(ids(design(spread(3), { topic_issues: null }))).toEqual([[1], [2], [3]]);
+    });
+    test('the lines and files budgets still split a topic', () => {
+      expect(ids(design(spread(4, { size: undefined })))).toEqual([[1, 2, 3], [4]]);
+      const files = (n: number) => ({ touch_paths: Array.from({ length: 7 }, (_, i) => `web/${n}/${i}.ts`) });
+      expect(ids(design({ 1: at(1, files(1)), 2: at(2, files(2)) }))).toEqual([[1], [2]]);
+    });
+    test('another app, another kind and an issue without a topic stay apart', () => {
+      expect(ids(design({ 1: at(1), 2: at(2, { labels: ['app:api', 'kind/bug'] }), 3: at(3, { labels: ['app:web', 'kind/feature'] }), 4: at(4, { labels: ['kind/bug'] }), 5: at(5, { labels: ['kind/bug'] }) }))).toEqual([[1], [2], [3], [4], [5]]);
+    });
+    test('a migration, a security review and a solo label keep an issue alone', () => {
+      const p = design({ 1: at(1), 2: at(2, { migration_slot: true }), 3: at(3, { route: { security_review_required: true } }), 4: at(4, { labels: ['app:web', 'kind/bug', 'urgent'] }), 5: at(5) }, { solo_labels: ['urgent'] });
+      expect(ids(p)).toEqual([[1, 5], [2], [3], [4]]);
+    });
+    test('a shared surface may still make a larger milestone, which takes no more by topic', () => {
+      const shared = Object.fromEntries([1, 2, 3, 4, 5].map((n) => [n, at(n, { touch_paths: ['web/list.tsx'] })]));
+      expect(ids(design({ ...shared, 6: at(6) }))).toEqual([[1, 2, 3, 4, 5], [6]]);
+    });
+    test('an issue another milestone must deliver first is not joined into a wait on itself', () => {
+      const p = design({ 1: at(1), 2: at(2, { labels: ['app:api', 'kind/bug'], depends_on: [1] }), 3: at(3, { depends_on: [2] }) });
+      expect(ids(p)).toEqual([[1], [2], [3]]);
+      expect(p.cycles).toEqual([]);
+    });
+    test('an extension fills a pending milestone of the topic first, never a started one, and a second run adds nothing', () => {
+      const m = (id: string, issues: number[], over: Record<string, unknown> = {}) => ({ id, issues, depends_on: [], pr: null, status: 'pending', ...over }) as never;
+      const existing = [m('M1', [1, 2]), m('M2', [3], { status: 'in-flight' })];
+      const p = designExtension('i', queue(spread(7)), sizingForInitiative(by, null), existing);
+      expect(p.extended.map((e) => [e.id, e.added])).toEqual([['M1', [4, 5]]]);
+      expect(p.milestones.map((x) => x.issues)).toEqual([[6, 7]]);
+      const after = applyExtension({ issues: queue(spread(7)), initiatives: { i: { topic: 't', status: 'active', milestones: existing } } } as never, 'i', p);
+      const again = designExtension('i', after.issues!, sizingForInitiative(by, null), after.initiatives!.i.milestones);
+      expect([again.extended, again.milestones]).toEqual([[], []]);
+    });
+  });
   test('a high-file-count topic splits inside max_files', () => {
     const filesFor = (tag: string) => Array.from({ length: 5 }, (_, i) => `scripts/topic/${tag}-${i + 1}.ts`);
     const p = designInitiative(

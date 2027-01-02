@@ -199,6 +199,13 @@ describe('proposeGroups', () => {
       expect(members({ route: { security_review_required: true } } as QueueIssue, {}, { anySize: true })).toEqual([[1, 3], [2]]);
     });
 
+    test('a label of solo_labels', () => {
+      const labelled = { labels: ['area:x', 'security'] };
+      expect(members(labelled, { solo_labels: ['security'] })).toEqual([[1, 3], [2]]);
+      expect(members(labelled, { solo_labels: ['secure'] })).toEqual([[1, 2, 3]]);
+      expect(members(labelled)).toEqual([[1, 2, 3]]);
+    });
+
     test('a path of solo_paths, and an issue that names no path once solo_paths is set', () => {
       const zones = { solo_paths: ['db/**'] };
       expect(members({ touch_paths: ['scripts/lib/**', 'db/users.ts'] }, zones)).toEqual([[1, 3], [2]]);

@@ -611,13 +611,14 @@ describe('wave-plan check multi-repo receipt', () => {
 
   test('each campaign keeps its own protected zones', () => {
     const queue = {
-      issues: { '1': { status: 'ready', pareto: p(8, 5), touch_paths: ['src/a.ts'] }, '2': { status: 'ready', pareto: p(8, 5), touch_paths: ['db/u.ts'] } },
+      issues: { '1': { status: 'ready', pareto: p(8, 5), touch_paths: ['src/a.ts'] }, '2': { status: 'ready', pareto: p(8, 5), touch_paths: ['db/u.ts'], labels: ['security'] } },
       initiatives: { ini: { topic: 't', status: 'active', milestones: [{ id: 'M1', issues: [1, 2], status: 'pending' }] } },
     };
     const open = campaign(queue, { repo: 'o/a' });
+    const labelled = campaign(queue, { repo: 'o/c', wave_scheduling: { pr_sizing: { solo_labels: ['security'] } } });
     const zoned = campaign(queue, { repo: 'o/b', wave_scheduling: { pr_sizing: { solo_paths: ['db/**'] } } });
-    const units = JSON.parse(run('plan', '--campaign-dir', open, '--campaign-dir', zoned, '--parallel-max', '8').out).units;
-    expect(units.map((u: { id: string; members?: number[] }) => [u.id, u.members]).sort()).toEqual([['o/a#1', [1, 2]], ['o/b#1', undefined], ['o/b#2', undefined]]);
+    const units = JSON.parse(run('plan', '--campaign-dir', open, '--campaign-dir', zoned, '--campaign-dir', labelled, '--parallel-max', '8').out).units;
+    expect(units.map((u: { id: string; members?: number[] }) => [u.id, u.members]).sort()).toEqual([['o/a#1', [1, 2]], ['o/b#1', undefined], ['o/b#2', undefined], ['o/c#1', undefined], ['o/c#2', undefined]]);
   });
 
   test('a single --campaign-dir writes exactly one receipt', () => {

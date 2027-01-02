@@ -14,6 +14,8 @@ import { bareSize, domainsOf, unitLoc } from './unit-size.ts';
 export type GroupOptions = {
   /** For a milestone: there the budgets alone limit the size. */
   anySize?: boolean;
+  /** An issue without parsed acceptance criteria may be grouped: the plan of the group writes them. */
+  bareCriteria?: boolean;
   defaultTouchPaths?: readonly string[];
 };
 export type ProposedGroup = { lead: number; members: number[]; score: number };
@@ -31,28 +33,28 @@ const criteria = (issues: Issues, members: number[]): number => members.reduce((
 const SMALL: ReadonlySet<string> = new Set(['xs', 's']);
 const isSmall = (issue: QueueIssue | undefined): boolean => SMALL.has(bareSize(issue?.size));
 
-/** The protected globs, and the config's `default_touch_paths`: an issue that carries one of those has no known paths. */
-export type SoloZones = { solo_paths: readonly string[]; defaultTouchPaths?: readonly string[] };
+/** The protected globs, the labels that ask for the same, and the config's `default_touch_paths`: an issue that carries one of those has no known paths. */
+export type SoloZones = { solo_paths: readonly string[]; solo_labels?: readonly string[]; defaultTouchPaths?: readonly string[] };
 
 /** An issue with unknown paths may touch anything, so with `solo_paths` set it counts as touching them. */
 const touchesSoloPath = (issue: QueueIssue, { solo_paths: solo, defaultTouchPaths = [] }: SoloZones): boolean =>
   solo.length > 0 && (!issue.touch_paths?.length || issue.touch_paths.some((p) => defaultTouchPaths.includes(p) || solo.some((g) => mayTouch(p, g))));
 
-/** Risky work is reviewed in a pull request of its own, whoever proposes to group it: a security review, a wait on the owner, or a path of `solo_paths`. */
+/** Risky work is reviewed in a pull request of its own, whoever proposes to group it: a security review, a wait on the owner, a label of `solo_labels`, or a path of `solo_paths`. */
 export const needsOwnPr = (issue: QueueIssue, issues: Issues, zones: SoloZones): boolean =>
-  issue.route?.security_review_required === true || waitReason(issue, issues, null).owner || touchesSoloPath(issue, zones);
+  issue.route?.security_review_required === true || waitReason(issue, issues, null).owner || (issue.labels ?? []).some((l) => zones.solo_labels?.includes(l)) || touchesSoloPath(issue, zones);
 
 /**
- * Work that gets a pull request of its own: no parsed acceptance criteria, a separate revert unit (`migration_slot`), a demoted
+ * Work that gets a pull request of its own: no parsed acceptance criteria unless `bareCriteria`, a separate revert unit (`migration_slot`), a demoted
  * group (`planDemoteGroup`), risky work (`needsOwnPr`), or a size label above `s`
  * unless `anySize`. The owner label is not read: it is also the park label, which outlives the park.
  */
-const staysAlone = (issue: QueueIssue | undefined, issues: Issues, sizing: PrSizing, { anySize, defaultTouchPaths }: GroupOptions): boolean =>
+const staysAlone = (issue: QueueIssue | undefined, issues: Issues, sizing: PrSizing, { anySize, bareCriteria, defaultTouchPaths }: GroupOptions): boolean =>
   !issue ||
-  (issue.ac_count ?? 0) <= 0 ||
+  (!bareCriteria && (issue.ac_count ?? 0) <= 0) ||
   issue.migration_slot === true ||
   issue.group_demoted === true ||
-  needsOwnPr(issue, issues, { solo_paths: sizing.solo_paths, defaultTouchPaths }) ||
+  needsOwnPr(issue, issues, { solo_paths: sizing.solo_paths, solo_labels: sizing.solo_labels, defaultTouchPaths }) ||
   (!anySize && !isSmall(issue) && Object.hasOwn(sizing.size_loc, bareSize(issue.size)));
 
 /** Both small and naming one same file: they would wait for each other in separate pull requests anyway. A shared pattern, such as a default path, is no evidence of that. */
@@ -179,7 +181,8 @@ export type SurfaceOptions = {
  * dependency inside one forge milestone). A candidate takes in every group it belongs to, the closest first, as long as the budgets
  * of `sizing` hold and no milestone would wait on itself, so an issue that links two groups makes them one. All candidates go in one
  * call, because such a wait can run through another topic. The mean score is not read: a chain of issues along one surface is one
- * surface. A candidate tries the `fixed` groups first and ends in at most one. Returns the `fixed` groups in their order, what they
+ * surface. A candidate tries the `fixed` groups first and ends in at most one. With `topic_issues` set, groups of one topic that share
+ * no surface are then joined too, up to that many issues, under the same budgets. Returns the `fixed` groups in their order, what they
  * took appended, then the new ones ordered by lead, like `proposeGroups`.
  */
 export function groupBySurface(issues: Issues, sizing: PrSizing, candidates: number[], { defaultTouchPaths = [], topicOf = () => null, fixed = [] }: SurfaceOptions = {}): number[][] {
@@ -188,7 +191,7 @@ export function groupBySurface(issues: Issues, sizing: PrSizing, candidates: num
   const each = (change: (issue: QueueIssue) => Partial<QueueIssue>): Issues => Object.fromEntries(known.map((n) => [n, { ...entry(n), ...change(entry(n)) }]));
   const sized = each(({ size }) => (Object.hasOwn(sizing.size_loc, bareSize(size)) ? {} : { size: UNSIZED }));
   const narrowed = each(({ touch_paths }) => ({ touch_paths: knownPaths(touch_paths, [...defaultTouchPaths]) }));
-  const alone = new Set(known.filter((n) => staysAlone(issues[String(n)], issues, sizing, { anySize: true, defaultTouchPaths })));
+  const alone = new Set(known.filter((n) => staysAlone(issues[String(n)], issues, sizing, { anySize: true, bareCriteria: sizing.topic_issues !== null, defaultTouchPaths })));
   const paths = (n: number): string[] => narrowed[String(n)].touch_paths ?? [];
   const areas = (n: number): string[] => (entry(n).labels ?? []).filter(isAreaLabel);
   const topics = new Map(known.map((n) => [n, topicOf(entry(n))]));
@@ -225,6 +228,27 @@ export function groupBySurface(issues: Issues, sizing: PrSizing, candidates: num
     }
     if (joined.fixed === null) joined.members.sort((a, b) => a - b);
     groups = [...groups.filter((g) => !near.includes(g) || left.includes(g)), joined];
+  }
+  const topicIssues = sizing.topic_issues;
+  if (topicIssues !== null) {
+    const topicOfAll = (g: Unit): string | null => (g.members.every((m) => !alone.has(m) && topics.get(m) === topics.get(g.members[0])) ? (topics.get(g.members[0]) ?? null) : null);
+    const joinable = groups.filter((g) => topicOfAll(g) !== null);
+    const targets = joinable.filter((g) => g.fixed !== null && fixed[g.fixed].open).sort((a, b) => a.fixed! - b.fixed!);
+    for (const group of joinable.filter((g) => g.fixed === null).sort((a, b) => a.members[0] - b.members[0])) {
+      const into = targets.find((target) => {
+        const seed = target.fixed === null ? undefined : fixed[target.fixed];
+        const members = [...target.members, ...group.members];
+        const size = counted(members, seed);
+        return topicOfAll(target) === topicOfAll(group) && size.length <= topicIssues && !group.members.some((m) => seed?.refuses?.has(m)) && fits(sized, size, sizing) && !waitsOnItself({ members, fixed: target.fixed }, groups);
+      });
+      if (!into) {
+        targets.push(group);
+        continue;
+      }
+      groups = groups.filter((g) => g !== group);
+      into.members = [...into.members, ...group.members];
+      if (into.fixed === null) into.members.sort((a, b) => a - b);
+    }
   }
   const held = fixed.map((_, i) => groups.find((g) => g.fixed === i)!.members);
   return [...held, ...groups.filter((g) => g.fixed === null).map((g) => g.members).sort((a, b) => a[0] - b[0])];
