@@ -570,10 +570,8 @@ describe('findDocsOnlySignalDrift', () => {
     expect(findDocsOnlySignalDrift(gate, reviewer, third).join()).toContain('DOCS_ONLY_DECLARED_SIGNALS');
   });
 
-  test('the gate and the spawn contract give the route task_type to the worker', () => {
+  test('the gate gives the worker a route read that needs no spawn directive', () => {
     expect(gate).toMatch(/route\.task_type.*queue\.json/);
-    const contract = read('src/references/phase-implement.md').split('\n').find((line) => line.includes('**Tool guidance**')) ?? '';
-    expect(contract).toContain('`task_type: <route.task_type>`');
   });
 
   test('every declared signal alone makes the module 08 predicate hold', () => {
