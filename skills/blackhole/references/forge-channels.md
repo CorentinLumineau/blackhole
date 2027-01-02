@@ -80,6 +80,9 @@ or a restack merge) says its push re-triggered CI; one that did not (retarget on
 to date) tells the operator to push the child branch. The repo's merge switches come from
 `GET repos/{owner}/{repo}` (`allow_merge_commits`, `allow_rebase`, `allow_squash_merge`).
 
+When `stack-repair.ts merge-method` names a `bodyFile` (`merge-risk.md`, squash body), send its text with the merge:
+`--body-file` on `gh`, `commit_message` on REST and MCP.
+
 Always pass the head sha when merging over REST or MCP. The merge is then refused if the PR moved
 since the merge gate read it, the same guard `gh pr merge --match-head-commit` gives.
 

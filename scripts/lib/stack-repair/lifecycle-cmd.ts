@@ -1,17 +1,27 @@
+import * as fs from 'fs';
 import { requireFlag, type Flags } from '../argv-flags.ts';
+import { squashBody } from '../attribution.ts';
+import { errorLine } from '../error-line.ts';
 import { readRepoMergeSettings } from '../forge-adapter/merge-settings.ts';
 import type { PrRowFetcher } from '../forge-adapter/pr-landing.ts';
 import { parentLandedReport, parentMergeMethod } from '../stack-lifecycle.ts';
 import { effectiveParent } from '../stack-overlap.ts';
 import { checkoutOf, forgeOf, readLanding, readQueue } from './context.ts';
 import { findStackedChildren } from './plan.ts';
+import { readSquashSource } from './squash-source.ts';
 
 // Lifecycle query subcommands: `merge-method` (choose merge vs squash when a PR has open stacked
 // children) and `parent-landed` (read parent landing state from the forge rather than git ancestry).
 
 // Merge method for the parent about to merge (merge-risk.md): a merge commit when it has open
-// stacked children and the repo allows one, squash otherwise. Prints the choice as JSON.
-export const mergeMethod = (flags: Flags): number => {
+// stacked children and the repo allows one, squash otherwise. Prints the choice as JSON. With `--pr` and
+// `--body-file`, a GitHub squash whose default body would carry AI attribution writes `squashBody` to that file and
+// names it as `bodyFile`.
+export const mergeMethod = (flags: Flags, readSource = readSquashSource): number => {
+  const bodyRequest =
+    flags.pr === undefined && flags['body-file'] === undefined
+      ? null
+      : { pr: Number(requireFlag(flags, 'pr')), file: requireFlag(flags, 'body-file') };
   const queue = readQueue(requireFlag(flags, 'queue'));
   const issue = Number(requireFlag(flags, 'issue'));
   const children = findStackedChildren(queue.issues ?? {}, issue);
@@ -31,7 +41,26 @@ export const mergeMethod = (flags: Flags): number => {
     return 3;
   }
   const choice = parentMergeMethod({ hasOpenChildren: children.length > 0, settings });
-  console.log(JSON.stringify({ ...choice, openChildren }));
+  let bodyFile: string | undefined;
+  if (bodyRequest && choice.method === 'squash' && forgeOf(flags) === 'github') {
+    try {
+      const source = readSource(requireFlag(flags, 'repo-slug'), bodyRequest.pr);
+      // With no settings read, the default could copy the PR body too, and the text to keep is unknown: only a PR
+      // that is clean under `PR_BODY`, the widest check, may merge.
+      const setting = settings === null ? 'PR_BODY' : settings.squash_merge_commit_message;
+      const body = squashBody({ ...source, setting });
+      if (body !== null) {
+        if (settings === null) throw new Error('merge settings unreadable and the default body would carry AI attribution');
+        fs.writeFileSync(bodyRequest.file, body);
+        bodyFile = bodyRequest.file;
+      }
+    } catch (error) {
+      const reason = `squash body not built: ${errorLine(error)}; do not merge, retry next turn`;
+      console.log(JSON.stringify({ method: null, flag: null, hold: true, reason, openChildren }));
+      return 3;
+    }
+  }
+  console.log(JSON.stringify({ ...choice, openChildren, ...(bodyFile ? { bodyFile } : {}) }));
   return 0;
 };
 

@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'bun:test';
-import { attributionLines, attributionLinesOn } from './attribution.ts';
+import { attributionLines, attributionLinesOn, squashBody } from './attribution.ts';
 
 describe('attributionLines', () => {
   test('finds each AI attribution line Claude Code writes, whatever its case or link form', () => {
@@ -136,5 +136,48 @@ describe('attributionLinesOn', () => {
     expect(attributionLinesOn([{ attribution: { sessionUrl: false }, includeCoAuthoredBy: false }])).toEqual([]);
     expect(attributionLinesOn([{ attribution: { commit: '' }, includeCoAuthoredBy: false }])).toEqual(['pr', 'sessionUrl']);
     expect(attributionLinesOn([{ includeCoAuthoredBy: true }, blank])).toEqual([]);
+  });
+});
+
+describe('squashBody', () => {
+  const commit = (message: string, author: { name: string; email: string; login?: string }, ) => ({ message, author });
+  const claude = { name: 'Claude', email: 'noreply@anthropic.com' };
+  const owner = { name: 'Owner', email: 'owner@example.com', login: 'owner' };
+  const peer = { name: 'Peer', email: 'peer@example.com', login: 'peer' };
+  const input = { setting: 'COMMIT_MESSAGES', prBody: 'the body', prAuthorLogin: 'owner' };
+
+  test('ordinary authors and messages need no explicit body', () => {
+    expect(squashBody({ ...input, commits: [commit('fix: a\n\nwhy', owner), commit('fix: b', peer)] })).toBeNull();
+    expect(squashBody({ ...input, commits: [commit('fix: a', { name: 'Claude Martin', email: 'cm@example.com' })] })).toBeNull();
+  });
+
+  test('a commit authored as Claude gives the default text without a Claude co-author, keeping the others', () => {
+    const body = squashBody({
+      ...input,
+      commits: [
+        commit('fix: a\n\nBREAKING CHANGE: x\n\nCo-authored-by: Third <third@example.com>', claude),
+        commit('fix: b\n\nChangelog: y\n\nClaude-Session: https://example.com/s', peer),
+      ],
+    });
+    expect(body).toBe(
+      '* fix: a\n\nBREAKING CHANGE: x\n\n* fix: b\n\nChangelog: y\n\n---------\n\nCo-authored-by: Third <third@example.com>\nCo-authored-by: Peer <peer@example.com>',
+    );
+  });
+
+  test('one commit keeps its own body, and a subject-only commit still gives a non-empty body', () => {
+    expect(squashBody({ ...input, commits: [commit('fix: a\n\nRelease: minor', claude)] })).toBe('Release: minor');
+    expect(squashBody({ ...input, commits: [commit('fix: a', claude)] })).toBe('* fix: a');
+  });
+
+  test('an attribution trailer under an ordinary author is removed too', () => {
+    const body = squashBody({ ...input, commits: [commit('fix: a\n\nwhy\n\nCo-Authored-By: Claude <noreply@anthropic.com>', owner)] });
+    expect(body).toBe('why');
+  });
+
+  test('PR_BODY and BLANK follow the repository setting', () => {
+    const commits = [commit('fix: a\n\nwhy', claude), commit('fix: b', peer)];
+    const footer = '---------\n\nCo-authored-by: Peer <peer@example.com>';
+    expect(squashBody({ ...input, setting: 'PR_BODY', prBody: 'the body\r\n\r\n🤖 Generated with Claude Code', commits })).toBe(`the body\n\n${footer}`);
+    expect(squashBody({ ...input, setting: 'BLANK', commits })).toBe(footer);
   });
 });

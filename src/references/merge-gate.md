@@ -548,7 +548,7 @@ batch and what a verdict entitles; the orchestrator does the git and CI work and
      again with `--singles` and `--single-heads` (the head each single ran on); a green single merges only on
      that same current head, else the member stays in `verify_singly`. `merge` holds the green ones, `failing` the red ones, `pending` the rest.
 4. **Merge** the `merge` list one PR at a time per § 4, LGTM and every step of `phase-loop.md` § Merge protocol except 1-2 still
-   per PR, pinned to the head `settle` was given: `gh pr merge <n> --match-head-commit <that sha>` (REST:
+   per PR, pinned to the head `settle` was given, with the method and body of step 4: `gh pr merge <n> --match-head-commit <that sha>` (REST:
    `sha`). A head that moved since (a promotion commit included) is refused by the forge and the member goes back to
    the per-PR path. Name each `failing` PR in the issue note and
    `blocked` reason.
