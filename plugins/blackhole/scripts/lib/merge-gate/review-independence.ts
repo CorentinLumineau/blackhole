@@ -18,17 +18,19 @@ export function isGitCapableReviewer(agentType: string | undefined): boolean {
 }
 
 /**
- * Rows for `prNumber` above INFO that the author closed by ruling and that no independent
- * reviewer re-checked at `headSha`: the latest `recheck` entry must come from a git-capable
- * reviewer, name the current head, and not be `not_fixed`.
+ * Rows for `prNumber` (or any issue in `issues`) above INFO that the author closed by ruling and
+ * that no independent reviewer re-checked at `headSha`: the latest `recheck` entry must come from
+ * a git-capable reviewer, name the current head, and not be `not_fixed`.
  */
 export function findAuthorClosedWithoutRecheck(
   findings: LedgerFinding[],
   prNumber: number,
   headSha: string,
+  issues: readonly number[] = [],
 ): LedgerFinding[] {
   return findings.filter((f) => {
-    if (f.pr_ref !== prNumber) return false;
+    const inScope = f.pr_ref === prNumber || (typeof f.issue_ref === 'number' && issues.includes(f.issue_ref));
+    if (!inScope) return false;
     // Everything above `INFO` is "MEDIUM or higher", and a severity naming no tier is gated too.
     if (normalizeSeverity(f.severity) === 'INFO') return false;
     if (!AUTHOR_RULING_STATUSES.includes(normalizeStatus(f.status))) return false;

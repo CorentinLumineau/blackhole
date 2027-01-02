@@ -110,6 +110,28 @@ describe('findAuthorClosedWithoutRecheck', () => {
       ]),
     ).toEqual([]);
   });
+
+  test('#4162 scopes by issues for pr_ref: null and folded-issue rows, clears on independent recheck, and ignores unrelated rows', () => {
+    const findWithIssues = (rows: LedgerFinding[], issues: readonly number[]) =>
+      findAuthorClosedWithoutRecheck(rows, 6910, HEAD, issues).map((f) => f.id);
+    const recheck = [{ verdict: 'fixed' as const, reviewer_agent: 'reviewer', head: HEAD }];
+
+    const nullPrRows = ['wrong', 'intentional', 'not-worth'].map((status, i) =>
+      row({ id: `F-NULL-${i + 1}`, severity: 'BLOCK', status, pr_ref: null, issue_ref: 6900 }),
+    );
+    expect(findWithIssues(nullPrRows, [6900])).toEqual(['F-NULL-1', 'F-NULL-2', 'F-NULL-3']);
+    expect(findWithIssues(nullPrRows.map((r) => ({ ...r, recheck })), [6900])).toEqual([]);
+
+    const foldedRow = row({ id: 'F-FOLD', severity: 'WARN', status: 'wrong', pr_ref: 6850, issue_ref: 6800 });
+    expect(findWithIssues([foldedRow], [6900, 6800])).toEqual(['F-FOLD']);
+    expect(findWithIssues([{ ...foldedRow, recheck }], [6900, 6800])).toEqual([]);
+
+    const unrelated = [
+      row({ id: 'F-OTHER-NULL', pr_ref: null, issue_ref: 9999 }),
+      row({ id: 'F-OTHER-PR', pr_ref: 9990, issue_ref: 9999 }),
+    ];
+    expect(findWithIssues(unrelated, [6900, 6800])).toEqual([]);
+  });
 });
 
 test.each(['CRITICAL', 'HIGH', 'MEDIUM'])('#2959 a %s row closed by ruling needs a recheck', (severity) => {
