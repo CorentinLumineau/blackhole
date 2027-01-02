@@ -166,9 +166,9 @@ Do not commit directly to main (`V-BRANCH-02`) or force-push (`V-BRANCH-01`).
 ### `execution_mode` branches (optional — ADR-004)
 
 The orchestrator derives the mode from the issue's `route.task_type` and names it in the spawn
-prompt; a worker that is given none works in `standard`. A group led by a `refactor` issue is given
-none, because its other members may be features or bug fixes. Full spec of each mode:
-`gates/06-execution-mode.md`.
+prompt; a worker that is given none works in `standard`, unless a docs-only signal holds. A group
+led by a `refactor` issue is given none, because its other members may be features or bug fixes. The
+docs-only signals and the full spec of each mode: `gates/06-execution-mode.md`.
 
 | Mode | `route.task_type` | TDD mandate |
 |------|-------------------|-------------|

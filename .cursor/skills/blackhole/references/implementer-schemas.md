@@ -59,8 +59,8 @@ both spellings at once; nesting level, not contract, decides which applies.
 
 Selects which TDD-mandate variant governs the implementer's session:
 
-- `standard` — default (and the mode used when `execution_mode` is absent): unchanged
-  failing-tests-first mandate.
+- `standard` — default (the mode used when `execution_mode` is absent and no docs-only signal
+  of `gates/06-execution-mode.md` holds): unchanged failing-tests-first mandate.
 - `refactor-strict` — every pre-existing test case still passes, with no assertion dropped or
   loosened, unless the code it tests is removed.
 - `docs-only` — failing-test-first mandate suppressed for documentation paths. Also gates a Staleness/Drift-Check Table and per-code-block example

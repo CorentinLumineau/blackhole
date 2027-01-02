@@ -9,6 +9,7 @@ import {
   checkPlannerTracks,
   collectPlannerCitationTexts,
   documentedCodes,
+  findDocsOnlySignalDrift,
   findTriggerGlobDrift,
   findTriggerTableDrift,
   findAuditModuleCountDrift,
@@ -21,6 +22,7 @@ import {
 } from './checks/audit-modules.check.ts';
 import { PLANNER_TRACK_MODULE_COUNT, REVIEWER_AUDIT_MODULE_COUNT, REVIEWER_ONDEMAND_AUDIT_MODULE_COUNT } from './lib/build/facts.ts';
 import { PLANNER_TRACK_MODULE_DIR } from './lib/check-common.ts';
+import { AUDIT_MODULE_TRIGGERS, DOCS_ONLY_DECLARED_SIGNALS } from './lib/audit-module-triggers.ts';
 import { makeTempDir } from './lib/fs.ts';
 import { findOnDemandStubDrift, findPlannerTrackDrift, findStalePlannerSectionCitations } from './lib/on-demand-stubs.ts';
 
@@ -524,6 +526,37 @@ describe('findTriggerGlobDrift', () => {
 
   test('green: a stub spelling every glob reports nothing', () => {
     expect(findTriggerGlobDrift(stubSrc('`**/*.md`, `config/*.yaml`'), docs, { 'a.md': ['**/*.md', 'config/*.yaml'] })).toEqual([]);
+  });
+});
+
+describe('findDocsOnlySignalDrift', () => {
+  const read = (rel: string): string => fs.readFileSync(path.join(root, rel), 'utf-8');
+  const gate = read('src/references/gates/06-execution-mode.md');
+  const reviewer = read(`${ONDEMAND_AUDIT_MODULE_DIR}/08-docs-only-execution-mode.md`);
+
+  test('green: the live gate and module 08 state every declared signal', () => {
+    expect(findDocsOnlySignalDrift(gate, reviewer)).toEqual([]);
+  });
+
+  test.each(DOCS_ONLY_DECLARED_SIGNALS)('red: a gate without $gate is reported', ({ gate: wording }) => {
+    expect(gate).toContain(wording);
+    expect(findDocsOnlySignalDrift(gate.replaceAll(wording, ''), reviewer).join()).toContain(`does not state the docs-only signal ${wording}`);
+  });
+
+  test.each(DOCS_ONLY_DECLARED_SIGNALS)('red: module 08 without $reviewer is reported', ({ reviewer: wording }) => {
+    expect(findDocsOnlySignalDrift(gate, reviewer.replaceAll(wording, '')).join()).toContain('Detection no longer declares');
+  });
+
+  test('red: a signal stated only inside a mode bullet does not count', () => {
+    const moved = '*   **`standard`** (default): `execution_mode: docs-only`, `task_type: docs`, 08-docs-only-execution-mode.md';
+    expect(findDocsOnlySignalDrift(moved, reviewer)).toHaveLength(DOCS_ONLY_DECLARED_SIGNALS.length + 1);
+  });
+
+  test('every declared signal alone makes the module 08 predicate hold', () => {
+    const holds = AUDIT_MODULE_TRIGGERS['08-docs-only-execution-mode.md'];
+    const base = { changedFiles: ['src/a.ts'] };
+    expect(holds({ ...base, planText: '---\ntrack: quick\n---\n' })).toBe(false);
+    for (const { context } of DOCS_ONLY_DECLARED_SIGNALS) expect(holds({ ...base, ...context })).toBe(true);
   });
 });
 

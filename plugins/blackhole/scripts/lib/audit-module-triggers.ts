@@ -58,6 +58,19 @@ const planFrontmatterValue = (c: AuditContext, key: string): string | undefined 
   return raw === undefined ? undefined : unquote(raw);
 };
 
+// The signals module 08 declares docs-only by (its plan-less file-extension fallback is not one).
+// `gate` is how the implementer gate states a signal, `reviewer` how module 08 § Detection does,
+// `context` the smallest facts on which the module 08 predicate holds through that signal alone.
+// A signal added to the predicate belongs here too: `findDocsOnlySignalDrift` reads only this list.
+export const DOCS_ONLY_DECLARED_SIGNALS: readonly { gate: string; reviewer: string; context: Partial<AuditContext> }[] = [
+  {
+    gate: '`execution_mode: docs-only`',
+    reviewer: '`execution_mode: docs-only`',
+    context: { planText: '---\nexecution_mode: docs-only\n---\n' },
+  },
+  { gate: '`task_type: docs`', reviewer: '`route.task_type` is `docs`', context: { route: { task_type: 'docs' } } },
+];
+
 export const AUDIT_MODULE_TRIGGERS: Record<string, (c: AuditContext) => boolean> = {
   '08-docs-only-execution-mode.md': (c) =>
     planFrontmatterValue(c, 'execution_mode') === 'docs-only' ||

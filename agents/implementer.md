@@ -224,8 +224,18 @@ statement of Scout Check; the Bugfix Gate below only points here, it does not re
 ## Execution Mode
 
 `execution_mode` (`standard` \| `refactor-strict` \| `docs-only`) branches step 3's TDD
-mandate. When the orchestrator's spawn prompt does not carry an `execution_mode`
-directive, treat it as absent — behave exactly as `standard`.
+mandate.
+
+Work in `docs-only` when any signal that `audit-modules/08-docs-only-execution-mode.md`
+§ Detection declares holds, because the reviewer audits the pull request on those signals.
+Read them here:
+
+*   `execution_mode: docs-only` in the spawn prompt or in the plan frontmatter in `<PLAN_CONTEXT>`;
+*   `task_type: docs`, the issue's route, as the spawn prompt names it.
+
+When no signal holds, work in the mode the spawn prompt names, and in `standard` when it names
+none. When a signal holds and the spawn prompt names another mode, the signal wins: run the
+`docs-only` gates below, keep the named mode's rules for code, and say so in the return summary.
 
 *   **`standard`** (default): unchanged step-3 mandate verbatim — write failing tests
     first, then implement (`V-TEST-01/02`). No behavior change for the common case.

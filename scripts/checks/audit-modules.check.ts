@@ -6,7 +6,7 @@ import { parseFrontmatterFields, parseMdFrontmatter } from '../lib/build/content
 import { PLANNER_TRACK_MODULE_COUNT, REVIEWER_AUDIT_MODULE_COUNT, REVIEWER_ONDEMAND_AUDIT_MODULE_COUNT } from '../lib/build/facts.ts';
 import { markdownHeadings } from '../lib/markdown-headings.ts';
 import { findOnDemandStubDrift, findPlannerTrackDrift, findStalePlannerSectionCitations, stubBody, stubMatchesSection, type StubModule } from '../lib/on-demand-stubs.ts';
-import { AUDIT_MODULE_TRIGGERS, AUDIT_TRIGGER_GLOBS } from '../lib/audit-module-triggers.ts';
+import { AUDIT_MODULE_TRIGGERS, AUDIT_TRIGGER_GLOBS, DOCS_ONLY_DECLARED_SIGNALS } from '../lib/audit-module-triggers.ts';
 import { parseYamlScalar } from '../lib/doc-status-vocabulary.ts';
 
 // ADR-034 — audit-modules.check.ts: V-AUDIT-01 keeps the reviewer's audit-module registry and
@@ -15,7 +15,7 @@ import { parseYamlScalar } from '../lib/doc-status-vocabulary.ts';
 // directory. Each
 // module declares the codes it enforces in `vcodes:` frontmatter; nothing else in the build
 // reads that field, so without this check a code could be renamed, retired, or moved between
-// modules and no compiled artifact would change. Six independently-fallible legs:
+// modules and no compiled artifact would change. Seven independently-fallible legs:
 //   Leg A (coverage): every code whose table row names `reviewer.md` as its primary enforcement
 //   site is claimed by exactly one module — an unclaimed code is an audit that silently stopped
 //   being anybody's job; a twice-claimed one is two modules disagreeing about ownership.
@@ -36,6 +36,9 @@ import { parseYamlScalar } from '../lib/doc-status-vocabulary.ts';
 //   same files, so a module added without a predicate cannot be skipped unnoticed.
 //   Leg F (uncoded findings): a module that asks for BLOCK or WARN findings declares a V-code, or
 //   states in `no_vcodes_reason:` why it has none.
+//   Leg G (docs-only signals): the implementer gate states every signal module 08 declares
+//   docs-only by (`DOCS_ONLY_DECLARED_SIGNALS`), so no declared signal blocks a pull request whose
+//   worker never learned it was in docs-only mode.
 
 export const AUDIT_MODULE_DIR = 'src/references/audits';
 export const ONDEMAND_AUDIT_MODULE_DIR = 'src/references/audit-modules';
@@ -163,6 +166,23 @@ export const findTriggerGlobDrift = (
   });
 };
 
+const DOCS_ONLY_GATE = 'src/references/gates/06-execution-mode.md';
+const DOCS_ONLY_MODULE_FILE = '08-docs-only-execution-mode.md';
+
+// Leg G. Only the gate's text before its first mode bullet counts: that is where the trigger is
+// stated, and a mention inside a mode's own rules triggers nothing.
+export const findDocsOnlySignalDrift = (gateSrc: string, moduleSrc: string): string[] => {
+  const trigger = gateSrc.split(/^\*\s+\*\*`standard`\*\*/m)[0];
+  const detection = moduleSrc.split('\n').find((line) => line.includes('**Detection')) ?? '';
+  return [
+    ...(trigger.includes(DOCS_ONLY_MODULE_FILE) ? [] : [`${DOCS_ONLY_GATE}: trigger does not name ${DOCS_ONLY_MODULE_FILE}`]),
+    ...DOCS_ONLY_DECLARED_SIGNALS.flatMap((s) => [
+      ...(trigger.includes(s.gate) ? [] : [`${DOCS_ONLY_GATE}: trigger does not state the docs-only signal ${s.gate}`]),
+      ...(detection.includes(s.reviewer) ? [] : [`${DOCS_ONLY_MODULE_FILE}: § Detection no longer declares ${s.reviewer}`]),
+    ]),
+  ];
+};
+
 const checkAuditModules = (): CheckResult => {
   const inline = loadAuditModules(path.join(root, AUDIT_MODULE_DIR));
   const onDemand = loadAuditModules(path.join(root, ONDEMAND_AUDIT_MODULE_DIR));
@@ -175,6 +195,7 @@ const checkAuditModules = (): CheckResult => {
     ...findOnDemandStubDrift(fs.readFileSync(path.join(root, 'src/agents/reviewer.md'), 'utf-8'), onDemand),
     ...findTriggerTableDrift(onDemand),
     ...findTriggerGlobDrift(fs.readFileSync(path.join(root, 'src/agents/reviewer.md'), 'utf-8'), onDemand),
+    ...findDocsOnlySignalDrift(read(DOCS_ONLY_GATE), read(`${ONDEMAND_AUDIT_MODULE_DIR}/${DOCS_ONLY_MODULE_FILE}`)),
   ];
   return errors.length ? { id: 'V-AUDIT-01', ok: false, detail: errors.join('; ') } : { id: 'V-AUDIT-01', ok: true };
 };
