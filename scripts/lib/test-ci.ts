@@ -37,16 +37,27 @@ export const DEFAULT_WORKERS = 4;
 export const PASS_TIMEOUT_MS = 600_000;
 
 /**
- * Wall-clock bound on an unsharded parallel pass (20 minutes). Running the whole parallel suite
- * in one job (as `verify-macos` does on the shared Mac mini) takes 7-10 min under normal load,
- * so the 10-minute sharded limit leaves no margin when the machine is busy; 20 minutes gives ~2x
- * headroom while still killing a genuine stall well below the 25-minute job `timeout-minutes`.
+ * Fixed upper bound on an unsharded parallel pass (35 minutes, #4137). Running the whole parallel
+ * suite in one job (as `verify-macos` does on the shared Mac mini) can exceed 20 min when several
+ * jobs share the host; paired with `UNSHARDED_PARALLEL_IDLE_TIMEOUT_MS`, active passes are allowed
+ * up to 35 minutes while still staying strictly below `verify-macos`'s 50-minute job timeout.
  */
-export const UNSHARDED_PARALLEL_TIMEOUT_MS = 1_200_000;
+export const UNSHARDED_PARALLEL_TIMEOUT_MS = 2_100_000;
+
+/**
+ * Silence bound on an unsharded parallel pass (3 minutes, #4137). A wedged pass that prints no
+ * stdout or stderr output for 3 minutes is killed with exit 124 and a process dump long before the
+ * 35-minute upper bound.
+ */
+export const UNSHARDED_PARALLEL_IDLE_TIMEOUT_MS = 180_000;
 
 /** Chooses the pass timeout: unsharded parallel passes get `UNSHARDED_PARALLEL_TIMEOUT_MS`, sharded parallel and serial passes keep `PASS_TIMEOUT_MS`. */
 export const passTimeoutMs = (pass: 'parallel' | 'serial', shard?: string): number =>
   pass === 'parallel' && shard === undefined ? UNSHARDED_PARALLEL_TIMEOUT_MS : PASS_TIMEOUT_MS;
+
+/** Chooses the pass idle timeout: unsharded parallel passes get `UNSHARDED_PARALLEL_IDLE_TIMEOUT_MS`; sharded parallel and serial passes have no idle watchdog. */
+export const passIdleTimeoutMs = (pass: 'parallel' | 'serial', shard?: string): number | undefined =>
+  pass === 'parallel' && shard === undefined ? UNSHARDED_PARALLEL_IDLE_TIMEOUT_MS : undefined;
 
 /**
  * Test files that mutate the repo checkout tree in-place and must never overlap with parallel
@@ -143,17 +154,20 @@ const selectionError = (pass: string | true | undefined, shard: string | true | 
 };
 
 export interface RunTestCiDeps {
-  spawn?: (cmd: string[], timeoutMs: number) => Promise<number> | number;
+  spawn?: (cmd: string[], timeoutMs: number, idleTimeoutMs?: number) => Promise<number> | number;
   env?: Record<string, string | undefined>;
   log?: (line: string) => void;
   error?: (line: string) => void;
 }
 
 export const runTestCi = async (argv: string[], deps: RunTestCiDeps = {}): Promise<number> => {
-  const spawn = deps.spawn ?? spawnBounded;
   const env = deps.env ?? process.env;
   const log = deps.log ?? console.log;
   const error = deps.error ?? console.error;
+  const spawn =
+    deps.spawn ??
+    ((cmd: string[], timeoutMs: number, idleTimeoutMs?: number) =>
+      spawnBounded(cmd, timeoutMs, error, idleTimeoutMs === undefined ? {} : { idleTimeoutMs }));
 
   const flags = parseFlags(argv);
   const unknown = unknownFlagKeys(flags, KNOWN_FLAGS);
@@ -192,13 +206,13 @@ export const runTestCi = async (argv: string[], deps: RunTestCiDeps = {}): Promi
   if (pass !== 'serial') {
     const parallelCmd = buildParallelCommand(workers, SERIAL_TEST_FILES, TEST_TIMEOUT_MS, shardArg);
     log(`[test-ci] pass 1/2 (parallel=${workers}): ${parallelCmd.join(' ')}`);
-    const parallelCode = await spawn(parallelCmd, passTimeoutMs('parallel', shardArg));
+    const parallelCode = await spawn(parallelCmd, passTimeoutMs('parallel', shardArg), passIdleTimeoutMs('parallel', shardArg));
     if (parallelCode !== 0 || pass === 'parallel') return parallelCode;
   }
 
   const serialCmd = buildSerialCommand();
   log(`[test-ci] pass 2/2 (serial): ${serialCmd.join(' ')}`);
-  return spawn(serialCmd, passTimeoutMs('serial'));
+  return spawn(serialCmd, passTimeoutMs('serial'), passIdleTimeoutMs('serial'));
 };
 
 if (import.meta.main) {

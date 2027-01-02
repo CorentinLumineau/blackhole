@@ -228,7 +228,8 @@ jobs:
       actions: read
       checks: read
       pull-requests: read
-    timeout-minutes: 25
+    # 35-minute parallel pass upper bound (with 3-minute idle watchdog) + 10-minute serial pass + build/verify (#4137).
+    timeout-minutes: 50
     env:
       GIT_AUTHOR_NAME: blackhole-ci
       GIT_AUTHOR_EMAIL: ci@blackhole.local
