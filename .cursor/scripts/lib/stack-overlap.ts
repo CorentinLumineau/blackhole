@@ -244,7 +244,13 @@ export const sharedFiles = (a: { files?: readonly string[] | null }, b: { files?
   return new Set(a.files.filter((f) => other.has(f)));
 };
 
-/** `git rev-parse` of both PR refs must equal the snapshot heads, else the verdict would read a stale fetch. */
+/** True when the local ref of a PR is at the head the snapshot reports; a ref left by an earlier fetch is not. */
+export const prRefAtHead = (git: (args: string[]) => GitResult, refPrefix: string, pr: { number: number; headSha: string }): boolean => {
+  const r = git(['rev-parse', '--verify', '--quiet', `${refPrefix}${pr.number}^{commit}`]);
+  return r.code === 0 && r.stdout.trim() === pr.headSha;
+};
+
+/** `unknown` unless both PR refs pass `prRefAtHead`. */
 export const verifiedPrMergeTree = (
   git: (args: string[]) => GitResult,
   refPrefix: string,
@@ -253,10 +259,7 @@ export const verifiedPrMergeTree = (
   baseRevsOf: (pr: number) => readonly string[],
   buildOutput = false,
 ): ConflictVerdict => {
-  for (const pr of [me, other]) {
-    const r = git(['rev-parse', '--verify', '--quiet', `${refPrefix}${pr.number}^{commit}`]);
-    if (r.code !== 0 || r.stdout.trim() !== pr.headSha) return 'unknown';
-  }
+  if (![me, other].every((pr) => prRefAtHead(git, refPrefix, pr))) return 'unknown';
   return mergeTreeVerdict(git, `${refPrefix}${me.number}`, `${refPrefix}${other.number}`, REGENERATED_PATHS, APPEND_ONLY_PATHS, buildOutput, sharedFiles(me, other), [
     baseRevsOf(me.number),
     baseRevsOf(other.number),
