@@ -432,23 +432,18 @@ dropped.
 `V-AUTO-03` (`reviewer.md` § Staged Artifact Carry Audit) is checked against the authoring lane's
 campaign state, so the reviewing lane skips it for a PR of another lane that it has not adopted.
 
-**Whose PR it is** follows the ownership rule of `forge-sync.md`; take the first line that applies.
-The own lane is the configured one (`catchup.lane` or `--lane`); with none set, `claude` and
-`blackhole` are both own.
+**Whose PR it is** is what `forge-sync.ts` recorded in the reviewing lane's `queue.json`. Read it from
+the linked issue's entry; never derive it again from labels or branch names, which `forge-sync.ts`
+already weighed against leases, claim refs and the configured lane.
 
-1. The linked issue carries the own lane label (`in-progress:<lane>` or `agent:<lane>`): own-lane,
-   also beside another lane's label.
-2. It carries only other lanes' labels, or the queue entry is held with an `another lane:` note: foreign.
-3. It carries no lane label: the PR head branch decides, own for an own `<lane>/` prefix, foreign
-   for the prefix of another known lane (with a lane configured, legacy `claude/` and `blackhole/`
-   prefixes do not count).
-4. Fail closed: when lane ownership cannot be determined from these signals, treat the PR as own-lane
-   and apply `V-AUTO-03`.
-
-It is non-adopted when the reviewing lane's `queue.json` has no live `adopted` record for that PR.
+1. The entry has a live `adopted` record (`adopted.pr` is this PR): adopted, whatever its notes say.
+2. The entry is `blocked` with a note that starts with `another lane:` or `open PR:`: foreign and
+   non-adopted.
+3. Anything else, a missing entry or an empty note included: own-lane. This fails closed, so a
+   foreign PR whose hold is not recorded yet needs a `forge-sync.ts` run first, not an exception.
 
 **Foreign and non-adopted**: skip `route-artifacts.ts --phase pr`, emit no `V-AUTO-03` finding, and
-record why in `verification_legs[]` (`mode: "reasoned"`, citing the ownership signal and the missing
+record why in `verification_legs[]` (`mode: "reasoned"`, quoting the note and the missing
 adoption). **Adopted** (`phase-catchup.md` § Adopting another lane's PR, ADR-084): `V-AUTO-03`
 applies unwaived, whatever the labels say. **Own-lane**: `V-AUTO-03` remains unwaivable; an absent
 route goes through `phase-review.md` § Own-lane PR with no recorded route.
