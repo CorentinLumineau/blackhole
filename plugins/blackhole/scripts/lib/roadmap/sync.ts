@@ -4,7 +4,7 @@ import { ownerGateLabelOf, ownerHoldLabelsOf } from '../campaign-status/blocked-
 import type { QueueJson } from '../campaign-status/types.ts';
 import { appendIndexRowIfAbsent } from '../check-common.ts';
 import { resolveDocContract } from '../doc-contract.ts';
-import { ROOT_DOC_INDEX_PATH, isRegenerableRootIndex, rootIndexRowFor } from '../doc-index-generate.ts';
+import { ROOT_DOC_INDEX_PATH, isRegenerableRootIndex, rootIndexRowFor, subfolderIndexForRelPath } from '../doc-index-generate.ts';
 import { writeGovernanceActive } from '../merge-gate/review-artifact.ts';
 import { GENERATED_MARKER, buildRoadmap, renderRoadmapBody } from './render.ts';
 
@@ -77,13 +77,18 @@ export type RoadmapSync =
  */
 function upsertIndexRow(repoRoot: string, rel: string, text: string): IndexOutcome {
   const docsPrefix = 'documentation/';
-  const indexAbs = path.join(repoRoot, ROOT_DOC_INDEX_PATH);
-  if (!rel.startsWith(docsPrefix) || !fs.existsSync(indexAbs)) return 'none';
+  if (!rel.startsWith(docsPrefix)) return 'none';
+  const relUnderDocs = rel.slice(docsPrefix.length);
+  const docsDir = path.join(repoRoot, 'documentation');
+  const sub = subfolderIndexForRelPath(docsDir, relUnderDocs);
+  const indexAbs = path.join(repoRoot, sub ? sub.repoPath : ROOT_DOC_INDEX_PATH);
+  if (!fs.existsSync(indexAbs)) return 'none';
   const existing = fs.readFileSync(indexAbs, 'utf-8');
   if (!isRegenerableRootIndex(existing)) return 'skipped';
-  const row = rootIndexRowFor(rel.slice(docsPrefix.length), text, resolveDocContract(repoRoot).contract.archive);
+  const row = rootIndexRowFor(relUnderDocs, text, resolveDocContract(repoRoot).contract.archive);
   if (row === null) return 'none';
-  const { content, appended } = appendIndexRowIfAbsent(existing, row);
+  const targetRow = sub ? { ...row, path: relUnderDocs.slice(sub.folder.length + 1) } : row;
+  const { content, appended } = appendIndexRowIfAbsent(existing, targetRow);
   if (appended) fs.writeFileSync(indexAbs, content);
   return appended ? 'added' : 'present';
 }

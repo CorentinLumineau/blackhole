@@ -4,7 +4,7 @@ summary: "A path regenerated wholesale from the merged tree, with a blocking sta
 status: accepted
 review_trigger: "on a change to the V-STACK-02 overlap predicate, or a request to exempt another path from it"
 created: 2026-11-18
-last_updated: 2026-12-28
+last_updated: 2027-01-02
 related:
   - documentation/decisions/ADR-051-stacking-only-overlap-strategy.md
   - documentation/decisions/ADR-031-generate-documentation-index.md
@@ -272,3 +272,10 @@ All three scorers pick Option A unanimously, but the two critics' margins are be
   different parts would always share it. It joins `GENERATED_BUILD_PATHS` as a second file outside the
   target trees, next to the root `SKILL.md`, under the terms of the 2026-11-26 amendment: the build
   rewrites it wholesale and V-BUILD-01 fails when it is stale. A shared part stays an overlap.
+- **2027-01-02 - generated per-folder indexes `documentation/plans/INDEX.md` and `documentation/reviews/INDEX.md` (#4047).**
+  Under the ADR-031 amendment, plans and reviews are split into generated per-folder indexes built
+  wholesale from frontmatter by `scripts/generate-doc-index.ts` and guarded by blocking
+  `V-DOCHEALTH-01`/`-02`/`-04`. Both paths join `REGENERATED_PATHS` via `GENERATED_DOC_INDEX_PATHS`
+  (`scripts/lib/doc-index-generate.ts`) under the same qualification bar as `documentation/INDEX.md`:
+  regenerated wholesale from the merged tree, blocking staleness check, and mechanical resolution
+  via `bun run scripts/generate-doc-index.ts --write`.

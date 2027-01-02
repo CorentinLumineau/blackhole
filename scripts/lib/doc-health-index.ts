@@ -3,23 +3,56 @@ import * as path from 'path';
 import type { CheckResult } from '../checks/check-utils.ts';
 import { parseIndexTableRows } from './check-common.ts';
 import type { ArchiveRule } from './doc-contract.ts';
-import { buildDocIndexRows, diffDocIndex, MISORDERED_INDEX, type DocIndexDiff } from './doc-index-generate.ts';
+import {
+  activeSubfolderIndexes,
+  buildDocIndexRows,
+  buildSubfolderIndexRows,
+  diffDocIndex,
+  MISORDERED_INDEX,
+  type DocIndexDiff,
+} from './doc-index-generate.ts';
 
-// Pure root INDEX.md parity evaluators (V-DOCHEALTH-01 dangling rows, V-DOCHEALTH-02 orphan
-// docs, V-DOCHEALTH-04 stale/misordered rows) used by scripts/checks/doc-health.check.ts.
+// Pure root + per-folder INDEX.md parity evaluators (V-DOCHEALTH-01 dangling rows, V-DOCHEALTH-02
+// orphan docs, V-DOCHEALTH-04 stale/misordered rows) used by scripts/checks/doc-health.check.ts.
 
 // Shared root-INDEX row parser (V-DOCHEALTH-01, V-DOCHEALTH-02, V-DOCHEALTH-03).
 export const parseRootIndexRows = parseIndexTableRows;
 
+const prefixFolder = (folder: string, paths: string[]): string[] => paths.map((p) => `${folder}/${p}`);
+
 // V-DOCHEALTH-01, V-DOCHEALTH-02, and V-DOCHEALTH-04 all consume one shared diff
-// (`diffDocIndex`, doc-index-generate.ts) between the committed INDEX.md rows and the
-// generator's own frontmatter-derived rows, computed once per call — so a doc's frontmatter
-// is the single source of truth for what its INDEX.md row should say. `null` (INDEX.md absent)
-// is the SKIP branch.
+// (`diffDocIndex`, doc-index-generate.ts) across the root INDEX.md and any active per-folder
+// indexes (plans/INDEX.md, reviews/INDEX.md) vs. their frontmatter-derived rows — so every doc's
+// frontmatter is the single source of truth for its owning index row. `null` (no generated index
+// present) is the SKIP branch.
 const docIndexDiff = (docsDir: string, rule?: ArchiveRule): DocIndexDiff | null => {
   const indexAbs = path.join(docsDir, 'INDEX.md');
-  if (!fs.existsSync(indexAbs)) return null;
-  return diffDocIndex(fs.readFileSync(indexAbs, 'utf-8'), buildDocIndexRows(docsDir, rule));
+  const activeSubs = activeSubfolderIndexes(docsDir);
+  if (!fs.existsSync(indexAbs) && activeSubs.length === 0) return null;
+
+  const dangling: string[] = [];
+  const orphan: string[] = [];
+  const stale: string[] = [];
+  let misordered = false;
+
+  if (fs.existsSync(indexAbs)) {
+    const rootDiff = diffDocIndex(fs.readFileSync(indexAbs, 'utf-8'), buildDocIndexRows(docsDir, rule));
+    dangling.push(...rootDiff.dangling);
+    orphan.push(...rootDiff.orphan);
+    stale.push(...rootDiff.stale);
+    if (rootDiff.misordered) misordered = true;
+  }
+
+  for (const spec of activeSubs) {
+    const subAbs = path.join(docsDir, spec.relPath);
+    const subDiff = diffDocIndex(fs.readFileSync(subAbs, 'utf-8'), buildSubfolderIndexRows(docsDir, spec.folder, rule));
+    dangling.push(...prefixFolder(spec.folder, subDiff.dangling));
+    orphan.push(...prefixFolder(spec.folder, subDiff.orphan));
+    stale.push(...prefixFolder(spec.folder, subDiff.stale));
+    if (subDiff.misordered) misordered = true;
+  }
+
+  return misordered ? { dangling, orphan, stale, misordered: true } : { dangling, orphan, stale };
 };
 
 // V-DOCHEALTH-01 (blocking): every INDEX.md row resolves to an existing, eligible file.

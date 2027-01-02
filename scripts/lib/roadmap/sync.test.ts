@@ -168,6 +168,21 @@ describe('syncRoadmap', () => {
       expect(run(r, queue(), '2026-11-26')).toMatchObject({ status: 'written', index: 'skipped' });
       expect(fs.readFileSync(indexPath(r), 'utf-8')).toBe(foreign);
     });
+
+    test('upserts into documentation/plans/INDEX.md with folder-relative path when present (#4047)', () => {
+      const r = root();
+      seed(r, ['| plans/INDEX.md | Per-folder index of durable implementation plans | reference | current | on file change |']);
+      const plansIdx = path.join(r, 'documentation/plans/INDEX.md');
+      fs.mkdirSync(path.dirname(plansIdx), { recursive: true });
+      fs.writeFileSync(
+        plansIdx,
+        ['# Plans Index', '', '| path | summary | type | status | review_trigger |', '|------|---------|------|--------|----------------|', '| a.md | A | plan | current | x |', ''].join('\n'),
+      );
+      const rootBefore = fs.readFileSync(indexPath(r), 'utf-8');
+      expect(run(r, queue(), '2026-11-26')).toMatchObject({ status: 'written', index: 'added' });
+      expect(fs.readFileSync(plansIdx, 'utf-8')).toContain('| roadmap.md | Ranked roadmap of every open issue');
+      expect(fs.readFileSync(indexPath(r), 'utf-8')).toBe(rootBefore);
+    });
   });
 
   test('absent path or a disabled switch writes nothing', () => {

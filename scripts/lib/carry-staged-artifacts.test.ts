@@ -1949,6 +1949,40 @@ describe('carryManifest — normalized target_path dispatch for append_row and n
     });
   });
 
+  test.each([
+    ['documentation/plans/INDEX.md', 'documentation/plans/INDEX.md'],
+    ['./documentation/plans/INDEX.md', 'documentation/plans/INDEX.md'],
+    ['documentation/reviews/INDEX.md', 'documentation/reviews/INDEX.md'],
+  ])(
+    'per-folder generated index append_row (%s) is skipped as retired and leaves the file byte-identical (#4047)',
+    (targetPath, canonicalPath) => {
+      withTempDir('carry-subfolder-index-retired', (repoRoot) => {
+        const stagedRel = '.blackhole/staged/4047/sub-index-row.md';
+        fs.mkdirSync(path.join(repoRoot, path.dirname(stagedRel)), { recursive: true });
+        fs.writeFileSync(path.join(repoRoot, stagedRel), '| item.md | s | plan | current | on release |');
+
+        const indexAbs = path.join(repoRoot, canonicalPath);
+        const initialIndex =
+          '# Subfolder Index\n\n| path | summary | type | status | review_trigger |\n|------|---------|------|--------|----------------|\n';
+        fs.mkdirSync(path.dirname(indexAbs), { recursive: true });
+        fs.writeFileSync(indexAbs, initialIndex);
+
+        const manifest: Manifest = {
+          issue: 4047,
+          updated_at: '2026-12-26T00:00:00.000Z',
+          entries: [appendEntry(stagedRel, targetPath)],
+        };
+
+        const outcome = carryManifest(manifest, repoRoot, { today: '2026-12-26' });
+        expect(outcome.carriedPaths).toEqual([]);
+        expect(outcome.skippedEntries).toHaveLength(1);
+        expect(outcome.skippedEntries[0]!.reason).toContain(canonicalPath);
+        expect(outcome.skippedEntries[0]!.reason).toContain('regenerated automatically');
+        expect(fs.readFileSync(indexAbs, 'utf-8')).toBe(initialIndex);
+      });
+    },
+  );
+
   test('./documentation/ new_file still validates index renderability and regenerates root documentation/INDEX.md', () => {
     withTempDir('carry-dot-doc-new-file', (repoRoot) => {
       const stagedRel = '.blackhole/staged/3530/doc.md';

@@ -263,29 +263,37 @@ Row `path` values are **relative to `documentation/`** (e.g. `decisions/ADR-021-
 filenames relative to its own directory (a per-folder index, unambiguous within one folder
 alone; the root index spans many folders and needs the folder-prefixed form).
 
-**Generated, not hand-appended (issue #832, ADR-031 Phase 2)**: the root `documentation/INDEX.md`
-is a **purely generated artifact** — every row is derived from its own doc's frontmatter
-(`type`/`status`/`review_trigger`, plus the optional `summary`, which falls back to the doc's first H1), never hand-appended from a staged row fragment.
+**Generated, not hand-appended (issue #832, ADR-031 Phase 2; per-folder split #4047)**: the root
+`documentation/INDEX.md` — and, when present on disk, the per-folder `documentation/plans/INDEX.md`
+and `documentation/reviews/INDEX.md` — are **purely generated artifacts** — every row is derived
+from its own doc's frontmatter (`type`/`status`/`review_trigger`, plus the optional `summary`, which
+falls back to the doc's first H1), never hand-appended from a staged row fragment.
 `scripts/lib/doc-index-generate.ts`'s `buildDocIndexRows` walks `documentation/` (excluding
-`decisions/**`, `_archive/**` at any depth, the legacy `milestones/_archived/**`, and `INDEX.md`
-itself) and reads each doc's
-frontmatter directly; `renderFullIndexFile` renders the resulting table, sorted by
+`decisions/**`, `_archive/**` at any depth, the legacy `milestones/_archived/**`, `INDEX.md`
+itself, and any split folder whose own `INDEX.md` exists on disk — replacing that folder's entries
+with one static pointer row `<folder>/INDEX.md`), while `buildSubfolderIndexRows` builds each active
+per-folder index using folder-relative bare paths (same convention as `decisions/INDEX.md`);
+`renderFullIndexFile` / `renderSubfolderIndexFile` render the resulting tables, sorted by
 `byPathByteOrder` (path order, not append/chronological order — the same sort a hand-appended
 insert used to apply per-row, now applied once to the whole tree). The implementer carry-step
-(`implementer.md` § Carry Staged Artifacts) calls this regenerator and overwrites
-`documentation/INDEX.md` wholesale whenever it carries a `new_file` entry into `documentation/`
-(excluding `decisions/**`) — mirroring this repo's own build-target pattern (regenerate the whole
-artifact from source, never patch it incrementally). A producer that wants a correct row need
-only author `summary` on the doc's own frontmatter (or on the staging manifest's `new_file` entry
-for an investigator note — the carry-step writes it onto the promoted note's frontmatter); there
-is no second staged row file and no `append_row` manifest entry for this file to author.
+(`implementer.md` § Carry Staged Artifacts) regenerates the owning index wholesale whenever it
+carries a `new_file` entry into `documentation/` (excluding `decisions/**`): `plans/INDEX.md` or
+`reviews/INDEX.md` when that per-folder index exists on disk, else root `documentation/INDEX.md`
+(so a consumer repo with only a root index works unchanged). A producer that wants a correct row
+need only author `summary` on the doc's own frontmatter (or on the staging manifest's `new_file`
+entry for an investigator note — the carry-step writes it onto the promoted note's frontmatter);
+there is no second staged row file and no `append_row` manifest entry for any generated index to
+author.
 `bun run scripts/generate-doc-index.ts --check` (wired into `bun run verify` as
-`V-DOCHEALTH-01`/`V-DOCHEALTH-02`/`V-DOCHEALTH-04`, all blocking) fails the build the moment the
-committed file and the live tree's frontmatter disagree, so there is no drift window for a
+`V-DOCHEALTH-01`/`V-DOCHEALTH-02`/`V-DOCHEALTH-04`, all blocking) validates the root index and
+every active per-folder index against its own directory and fails the build the moment any
+committed index and the live tree's frontmatter disagree, so there is no drift window for a
 hand-edit to introduce.
-Because the file is a pure function of the merged tree, two open PRs that both regenerate it
-are not a V-STACK-02 overlap (ADR-055, `REGENERATED_PATHS`): a PR that later goes conflicting on
-it resolves the conflict by running `bun run scripts/generate-doc-index.ts --write`
+Because every generated index is a pure function of the merged tree, two open PRs that both
+regenerate any of them (`documentation/INDEX.md`, `documentation/plans/INDEX.md`,
+`documentation/reviews/INDEX.md`) are not a V-STACK-02 overlap (ADR-055, `REGENERATED_PATHS`):
+a PR that later goes conflicting on one resolves the conflict by running
+`bun run scripts/generate-doc-index.ts --write`
 (`merge-conflict-protocol.md` § Classification rule, item 1).
 
 **Row order (issue #743) — `documentation/decisions/INDEX.md` only**: that file (untouched by
@@ -309,8 +317,9 @@ instead of the same anchor line. Since ADR filenames are zero-padded to a fixed 
 path order and ADR-sequence order coincide for the decisions index — no separate ordering rule
 is needed for that file.
 
-**Foreign root index (issue #1388, #4032)**: the carry step regenerates the root
-`documentation/INDEX.md` only when it is absent or a blackhole-generated index without merge
+**Foreign generated index (issue #1388, #4032, #4047)**: the carry step regenerates a target
+index (`documentation/INDEX.md`, or `documentation/plans/INDEX.md` / `documentation/reviews/INDEX.md`
+when present) only when it is absent or a blackhole-generated index without merge
 conflict markers (`isRegenerableRootIndex`, `scripts/lib/doc-index-generate.ts`). Otherwise it
 leaves the file byte-identical and classifies the outcome in three ways:
 

@@ -319,4 +319,125 @@ describe('executeCarryPlan', () => {
       expect(fs.readFileSync(archAbs, 'utf-8')).toBe('# ARCHITECTURE\n');
     });
   });
+
+  test('in a repo with plans/INDEX.md and reviews/INDEX.md, carrying a plan or review regenerates its folder index instead of root (#4047)', () => {
+    withTempDir('carry-writer-exec-split', (repoRoot) => {
+      const rootIndex = path.join(repoRoot, 'documentation/INDEX.md');
+      const plansIndex = path.join(repoRoot, 'documentation/plans/INDEX.md');
+      const reviewsIndex = path.join(repoRoot, 'documentation/reviews/INDEX.md');
+      fs.mkdirSync(path.dirname(plansIndex), { recursive: true });
+      fs.mkdirSync(path.dirname(reviewsIndex), { recursive: true });
+      const initialRoot =
+        '# Documentation Index\n\n| path | summary | type | status | review_trigger |\n|------|---------|------|--------|----------------|\n| plans/INDEX.md | Per-folder index of durable implementation plans | reference | current | on file change |\n| reviews/INDEX.md | Per-folder index of promoted PR review artifacts | reference | current | on file change |\n';
+      fs.writeFileSync(rootIndex, initialRoot);
+      fs.writeFileSync(
+        plansIndex,
+        '# Plans Index\n\n| path | summary | type | status | review_trigger |\n|------|---------|------|--------|----------------|\n',
+      );
+      fs.writeFileSync(
+        reviewsIndex,
+        '# Reviews Index\n\n| path | summary | type | status | review_trigger |\n|------|---------|------|--------|----------------|\n',
+      );
+
+      const planAbs = path.join(repoRoot, 'documentation/plans/plan-new.md');
+      const reviewAbs = path.join(repoRoot, 'documentation/reviews/review-new.md');
+      const planned: PlannedCarryEntry[] = [
+        { index: 0, target_path: 'documentation/plans/plan-new.md', target_kind: 'new_file', targetAbs: planAbs },
+        { index: 1, target_path: 'documentation/reviews/review-new.md', target_kind: 'new_file', targetAbs: reviewAbs },
+      ];
+      const pendingContent = new Map([
+        [planAbs, '---\ntype: plan\nsummary: "New plan"\nstatus: archived\nreview_trigger: "on issue-close #1"\n---\n# Plan\n'],
+        [reviewAbs, '---\ntype: review\nsummary: "New review"\nstatus: current\nreview_trigger: "on release"\n---\n# Review\n'],
+      ]);
+
+      const result = executeCarryPlan(planned, pendingContent, { repoRoot, archiveRule: DEFAULT_ARCHIVE_RULE });
+
+      expect(result.skippedEntries).toEqual([]);
+      expect(result.notes).toEqual([]);
+      expect(result.carriedPaths).toEqual([
+        'documentation/plans/plan-new.md',
+        'documentation/reviews/review-new.md',
+        'documentation/plans/INDEX.md',
+        'documentation/reviews/INDEX.md',
+      ]);
+      expect(fs.readFileSync(plansIndex, 'utf-8')).toContain('| plan-new.md | New plan | plan | archived | on issue-close #1 |');
+      expect(fs.readFileSync(reviewsIndex, 'utf-8')).toContain('| review-new.md | New review | review | current | on release |');
+      expect(fs.readFileSync(rootIndex, 'utf-8')).toBe(initialRoot);
+    });
+  });
+
+  test('in a generic consumer repo without plans/INDEX.md, carrying a plan regenerates root INDEX.md and creates no plans/INDEX.md (#4047)', () => {
+    withTempDir('carry-writer-exec-consumer', (repoRoot) => {
+      const planAbs = path.join(repoRoot, 'documentation/plans/plan-1.md');
+      const planned: PlannedCarryEntry[] = [
+        { index: 0, target_path: 'documentation/plans/plan-1.md', target_kind: 'new_file', targetAbs: planAbs },
+      ];
+      const pendingContent = new Map([
+        [planAbs, '---\ntype: plan\nsummary: "Consumer plan"\nstatus: archived\nreview_trigger: "on issue-close #2"\n---\n# Plan\n'],
+      ]);
+
+      const result = executeCarryPlan(planned, pendingContent, { repoRoot, archiveRule: DEFAULT_ARCHIVE_RULE });
+
+      expect(result.skippedEntries).toEqual([]);
+      expect(result.carriedPaths).toEqual(['documentation/plans/plan-1.md', 'documentation/INDEX.md']);
+      expect(fs.existsSync(path.join(repoRoot, 'documentation/plans/INDEX.md'))).toBe(false);
+      expect(fs.readFileSync(path.join(repoRoot, 'documentation/INDEX.md'), 'utf-8')).toContain('| plans/plan-1.md |');
+    });
+  });
+
+  test('a foreign plans/INDEX.md stays byte-identical and root documentation/INDEX.md retains and indexes plans/* rows on carry (#4047)', () => {
+    withTempDir('carry-writer-exec-foreign-sub', (repoRoot) => {
+      const rootIndex = path.join(repoRoot, 'documentation/INDEX.md');
+      const plansIndex = path.join(repoRoot, 'documentation/plans/INDEX.md');
+      const existingPlan = path.join(repoRoot, 'documentation/plans/plan-a.md');
+      fs.mkdirSync(path.dirname(plansIndex), { recursive: true });
+      const foreign = '# Custom Plans\n\n| File | Notes |\n|---|---|\n| [p](./plan-a.md) | note |\n';
+      fs.writeFileSync(plansIndex, foreign);
+      fs.writeFileSync(
+        existingPlan,
+        '---\ntype: plan\nsummary: "Existing Plan A"\nstatus: current\nreview_trigger: "on release"\n---\n# Plan A\n',
+      );
+      fs.writeFileSync(
+        rootIndex,
+        '# Documentation Index\n\n| path | summary | type | status | review_trigger |\n|------|---------|------|--------|----------------|\n| plans/plan-a.md | Existing Plan A | plan | current | on release |\n',
+      );
+
+      // 1. Carrying a new plan leaves foreign plans/INDEX.md untouched and writes both plans to root INDEX.md.
+      const planBAbs = path.join(repoRoot, 'documentation/plans/plan-b.md');
+      const planResult = executeCarryPlan(
+        [{ index: 0, target_path: 'documentation/plans/plan-b.md', target_kind: 'new_file', targetAbs: planBAbs }],
+        new Map([
+          [planBAbs, '---\ntype: plan\nsummary: "New Plan B"\nstatus: current\nreview_trigger: "on release"\n---\n# Plan B\n'],
+        ]),
+        { repoRoot, archiveRule: DEFAULT_ARCHIVE_RULE },
+      );
+
+      expect(planResult.skippedEntries).toEqual([]);
+      expect(planResult.notes).toEqual([]);
+      expect(planResult.carriedPaths).toEqual(['documentation/plans/plan-b.md', 'documentation/INDEX.md']);
+      expect(fs.readFileSync(plansIndex, 'utf-8')).toBe(foreign);
+      const rootAfterPlan = fs.readFileSync(rootIndex, 'utf-8');
+      expect(rootAfterPlan).toContain('| plans/plan-a.md | Existing Plan A | plan | current | on release |');
+      expect(rootAfterPlan).toContain('| plans/plan-b.md | New Plan B | plan | current | on release |');
+
+      // 2. Carrying an unrelated runbook keeps foreign plans/INDEX.md untouched and retains all plans/* rows in root INDEX.md.
+      const runbookAbs = path.join(repoRoot, 'documentation/runbooks/r.md');
+      const runbookResult = executeCarryPlan(
+        [{ index: 0, target_path: 'documentation/runbooks/r.md', target_kind: 'new_file', targetAbs: runbookAbs }],
+        new Map([
+          [runbookAbs, '---\ntype: runbook\nsummary: "Runbook R"\nstatus: current\nreview_trigger: "on file change"\n---\n# Runbook R\n'],
+        ]),
+        { repoRoot, archiveRule: DEFAULT_ARCHIVE_RULE },
+      );
+
+      expect(runbookResult.skippedEntries).toEqual([]);
+      expect(runbookResult.notes).toEqual([]);
+      expect(runbookResult.carriedPaths).toEqual(['documentation/runbooks/r.md', 'documentation/INDEX.md']);
+      expect(fs.readFileSync(plansIndex, 'utf-8')).toBe(foreign);
+      const rootAfterRunbook = fs.readFileSync(rootIndex, 'utf-8');
+      expect(rootAfterRunbook).toContain('| plans/plan-a.md | Existing Plan A | plan | current | on release |');
+      expect(rootAfterRunbook).toContain('| plans/plan-b.md | New Plan B | plan | current | on release |');
+      expect(rootAfterRunbook).toContain('| runbooks/r.md | Runbook R | runbook | current | on file change |');
+    });
+  });
 });

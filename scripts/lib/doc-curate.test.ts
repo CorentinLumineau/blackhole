@@ -2,7 +2,7 @@ import { afterEach, describe, expect, spyOn, test } from 'bun:test';
 import * as fs from 'fs';
 import * as path from 'path';
 import { BUNDLED_DOC_CONTRACT } from './doc-contract.ts';
-import { renderRootIndexFile } from './doc-index-generate.ts';
+import { renderRootIndexFile, renderSubfolderIndexFile, SUBFOLDER_DOC_INDEXES } from './doc-index-generate.ts';
 import { makeTempDir } from './fs.ts';
 import { applyArchive, planArchive, unreadNotice } from './doc-curate.ts';
 
@@ -525,5 +525,29 @@ describe('doc-curate refusals and reference rewrites', () => {
       { path: 'notes/taken.md', reason: 'destination already exists: documentation/_archive/notes/taken.md' },
     ]);
     expect(readFile(repo, 'documentation/_archive/notes/taken.md')).toBe('y');
+  });
+
+  test('archiving a deprecated plan updates documentation/plans/INDEX.md when present (#4047)', () => {
+    const repo = makeRepo();
+    write(
+      repo,
+      'documentation/plans/old.md',
+      makeDoc({ type: 'plan', summary: '"Old plan"', status: 'deprecated', review_trigger: '"on release"', created: '2026-01-01', last_updated: stale }),
+    );
+    write(
+      repo,
+      'documentation/plans/live.md',
+      makeDoc({ type: 'plan', summary: '"Live plan"', status: 'current', review_trigger: '"on release"', created: '2026-01-01', last_updated: stale }),
+    );
+    const docsDir = path.join(repo, 'documentation');
+    const plansSpec = SUBFOLDER_DOC_INDEXES[0]!;
+    write(repo, plansSpec.repoPath, renderSubfolderIndexFile(null, docsDir, plansSpec));
+    write(repo, 'documentation/INDEX.md', renderRootIndexFile(null, docsDir));
+
+    const outcome = applyArchive(repo, planArchive(repo, now), now);
+    expect(outcome.moved).toEqual(['plans/old.md']);
+    expect(outcome.index_regenerated).toBe(true);
+    expect(readFile(repo, 'documentation/plans/INDEX.md')).not.toContain('old.md');
+    expect(readFile(repo, 'documentation/plans/INDEX.md')).toContain('| live.md |');
   });
 });

@@ -6,7 +6,7 @@ import { writeGovernanceActive, type DocsGovernanceConfig } from './merge-gate/r
 import { archivePlanInContent, isAdrPath, normalizeStatusInContent } from './doc-status-vocabulary.ts';
 import type { TargetOwnership } from './carry-target-ownership.ts';
 import { resolveDocContract, type ArchiveRule } from './doc-contract.ts';
-import { ROOT_DOC_INDEX_PATH, rootIndexRowFor } from './doc-index-generate.ts';
+import { GENERATED_DOC_INDEX_PATHS, ROOT_DOC_INDEX_PATH, rootIndexRowFor } from './doc-index-generate.ts';
 import {
   parseManifestFile,
   refusedManifestEntries,
@@ -181,11 +181,17 @@ const planAppendRowEntry = (
   pendingContent: ReadonlyMap<string, string>,
 ): CarryEntryDecision => {
   const normalizedTarget = normalizeCarryTargetPath(entry.target_path);
-  // Issue #832 (ADR-031 Phase 2, Task 7a): root documentation/INDEX.md row appends are retired.
+  // Issue #832 (ADR-031 Phase 2, Task 7a) & #4047: generated doc index row appends are retired.
   if (normalizedTarget === ROOT_DOC_INDEX_PATH) {
     return {
       kind: 'skip',
       reason: 'root documentation/INDEX.md row appends are retired — regenerated automatically (ADR-031 Phase 2, issue #832)',
+    };
+  }
+  if (GENERATED_DOC_INDEX_PATHS.includes(normalizedTarget)) {
+    return {
+      kind: 'skip',
+      reason: `${normalizedTarget} row appends are retired — regenerated automatically (ADR-031 amendment, issue #4047)`,
     };
   }
   const fragment = fs.readFileSync(stagedAbs, 'utf-8').trim();

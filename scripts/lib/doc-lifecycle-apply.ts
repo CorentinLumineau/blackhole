@@ -2,9 +2,14 @@ import * as fs from 'fs';
 import * as path from 'path';
 import { runGhApiRestJson } from './forge-adapter/cli.ts';
 import {
+  activeSubfolderIndexes,
   isRegenerableRootIndex,
   renderRootIndexFile,
+  renderSubfolderIndexFile,
   setIndexStatusCell,
+  SUBFOLDER_DOC_INDEXES,
+  subfolderIndexForRelPath,
+  type SubfolderDocIndex,
 } from './doc-index-generate.ts';
 import { resolveDocContract } from './doc-contract.ts';
 import { sweepDocLifecycle, type StaleCurrentEntry } from './doc-lifecycle-sweep.ts';
@@ -71,6 +76,17 @@ const writeAtomic = (file: string, content: string): void => {
 const describeReason = (reason: string | null | undefined, listed: boolean): string =>
   listed ? `forge close reason: ${reason ?? 'none'}` : `not found in the forge closed-issue list (at most ${CLOSED_ISSUES_MAX_PAGES} pages read)`;
 
+const isRegularSubfolderIndexFile = (docsDir: string, spec: SubfolderDocIndex): boolean => {
+  try {
+    return (
+      fs.lstatSync(path.join(docsDir, spec.folder)).isDirectory() &&
+      fs.lstatSync(path.join(docsDir, spec.relPath)).isFile()
+    );
+  } catch {
+    return false;
+  }
+};
+
 /**
  * Archives, in place, the stale `current` docs whose single issue the forge confirms closed, sets
  * `outcome` from the close reason and updates each doc's INDEX Status cell. The forge is read
@@ -110,30 +126,69 @@ export const applyLifecycle = (
     return next === raw ? [] : [{ entry, outcome, file, next }];
   });
 
-  const indexFile = path.join(docsDir, 'INDEX.md');
-  const indexRaw = fs.existsSync(indexFile) ? fs.readFileSync(indexFile, 'utf-8') : null;
-  const index: ApplyIndexResult = { mode: 'absent', changed: false };
+  const docsByIndex = new Map<string, { file: string; spec: SubfolderDocIndex | null; entries: typeof docs }>();
+  const rootFile = path.join(docsDir, 'INDEX.md');
+  if (fs.existsSync(rootFile)) {
+    docsByIndex.set('INDEX.md', { file: rootFile, spec: null, entries: [] });
+  }
+  const activeSubs = activeSubfolderIndexes(docsDir);
+  const activeRelPaths = new Set(activeSubs.map((s) => s.relPath));
+  for (const spec of SUBFOLDER_DOC_INDEXES) {
+    if (activeRelPaths.has(spec.relPath) || isRegularSubfolderIndexFile(docsDir, spec)) {
+      docsByIndex.set(spec.relPath, { file: path.join(docsDir, spec.relPath), spec, entries: [] });
+    }
+  }
+  for (const docItem of docs) {
+    const sub = subfolderIndexForRelPath(docsDir, docItem.entry.path);
+    if (sub) {
+      docsByIndex.get(sub.relPath)?.entries.push(docItem);
+    } else {
+      docsByIndex.get('INDEX.md')?.entries.push(docItem);
+      const foreignSpec = SUBFOLDER_DOC_INDEXES.find(
+        (s) => !activeRelPaths.has(s.relPath) && docItem.entry.path.startsWith(`${s.folder}/`),
+      );
+      if (foreignSpec) docsByIndex.get(foreignSpec.relPath)?.entries.push(docItem);
+    }
+  }
 
-  if (indexRaw !== null && !isRegenerableRootIndex(indexRaw)) {
-    index.mode = 'foreign';
-    let content = indexRaw;
-    for (const { entry } of docs) content = setIndexStatusCell(content, entry.path, 'archived').content;
-    if (content !== indexRaw) {
-      writeAtomic(indexFile, content);
-      index.changed = true;
+  const index: ApplyIndexResult = { mode: 'absent', changed: false };
+  const rawByKey = new Map<string, string>();
+  const foreignKeys = new Set<string>();
+
+  for (const [key, group] of docsByIndex) {
+    const raw = fs.readFileSync(group.file, 'utf-8');
+    rawByKey.set(key, raw);
+    const regenerable = group.spec ? activeRelPaths.has(key) : isRegenerableRootIndex(raw);
+    if (!regenerable) {
+      foreignKeys.add(key);
+      if (index.mode === 'absent') index.mode = 'foreign';
+      let content = raw;
+      for (const { entry } of group.entries) {
+        const subPath = group.spec ? entry.path.slice(group.spec.folder.length + 1) : entry.path;
+        const updated = setIndexStatusCell(content, subPath, 'archived');
+        content = updated.changed || !group.spec ? updated.content : setIndexStatusCell(content, entry.path, 'archived').content;
+      }
+      if (content !== raw) {
+        writeAtomic(group.file, content);
+        index.changed = true;
+      }
     }
   }
 
   for (const { file, next } of docs) writeAtomic(file, next);
 
-  if (indexRaw !== null && index.mode !== 'foreign') {
+  const archiveRule = docs.length > 0 ? resolveDocContract(repoRoot).contract.archive : undefined;
+  for (const [key, group] of docsByIndex) {
+    if (foreignKeys.has(key)) continue;
     index.mode = 'regenerated';
-    if (docs.length > 0) {
-      const regenerated = renderRootIndexFile(indexRaw, docsDir, resolveDocContract(repoRoot).contract.archive);
-      if (regenerated !== indexRaw) {
-        writeAtomic(indexFile, regenerated);
-        index.changed = true;
-      }
+    if (group.entries.length === 0) continue;
+    const raw = rawByKey.get(key)!;
+    const regenerated = group.spec
+      ? renderSubfolderIndexFile(raw, docsDir, group.spec, archiveRule)
+      : renderRootIndexFile(raw, docsDir, archiveRule);
+    if (regenerated !== raw) {
+      writeAtomic(group.file, regenerated);
+      index.changed = true;
     }
   }
 

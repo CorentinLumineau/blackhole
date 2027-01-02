@@ -1,6 +1,6 @@
 import { isGeneratedBuildPath } from './build/paths.ts';
 import { isSameRepoKey } from './campaign-status/queue.ts';
-import { ROOT_DOC_INDEX_PATH } from './doc-index-generate.ts';
+import { GENERATED_DOC_INDEX_PATHS } from './doc-index-generate.ts';
 import type { GitResult, OpenPrSnapshot, SnapshotPr } from './open-pr-snapshot.ts';
 import { guardNativeMember } from './native-member-guard.ts';
 
@@ -16,7 +16,7 @@ export const STACK_DEPTH_CAP = 4;
  * tree, and a blocking verify check fails when it is stale, so a conflict confined to them is
  * resolved by regenerating, never by ordering the PRs. A constant, like `STACK_DEPTH_CAP`.
  */
-export const REGENERATED_PATHS: ReadonlySet<string> = new Set([ROOT_DOC_INDEX_PATH]);
+export const REGENERATED_PATHS: ReadonlySet<string> = new Set(GENERATED_DOC_INDEX_PATHS);
 
 /**
  * Row tables whose conflict is not a stack overlap while both PRs only add rows
