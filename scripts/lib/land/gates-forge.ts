@@ -20,7 +20,7 @@ import type { StackApiStatus } from '../native-stack.ts';
 import { prBaseRevs, PR_REF_PREFIX, type GitResult, type OpenPrSnapshot, type SnapshotPr } from '../open-pr-snapshot.ts';
 import { olderOnly } from '../stack-lifecycle.ts';
 import { pickParent, verifiedPrMergeTree } from '../stack-overlap.ts';
-import { deriveParentTips, findStackedChildren, planRepair } from '../stack-repair/plan.ts';
+import { deriveParentTips, findStackedChildren, planRepair, resolveIssueBranch, type StackedChild } from '../stack-repair/plan.ts';
 import { evaluateGuard } from '../../native-stack.ts';
 import type { Gate, Outcome } from './evaluate.ts';
 
@@ -124,14 +124,47 @@ const childrenGate = (input: ForgeGateInput): Outcome => {
     .map(Number)
     .filter((n) => !members.includes(n));
   const landed = [...members, ...folded];
+  const landedSet = new Set(landed);
   const fetchRow: PrRowFetcher =
     input.fetchPrRow ??
     ((_forge, _repo, prNum) =>
       prNum === input.pr.number ? { head: { sha: input.head, ref: input.pr.headRefName } } : null);
-  const children = landed.flatMap((parentIssue) => {
-    const found = findStackedChildren(issues, parentIssue);
-    return found.length ? deriveParentTips(found, issues, parentIssue, input.forge, input.repo, fetchRow) : [];
-  });
+  const seen = new Set<number>();
+  const children: StackedChild[] = [];
+  for (const parentIssue of landed) {
+    const found = findStackedChildren(issues, parentIssue).filter((c) => !seen.has(c.issue));
+    if (found.length === 0) continue;
+    for (const child of deriveParentTips(found, issues, parentIssue, input.forge, input.repo, fetchRow)) {
+      seen.add(child.issue);
+      children.push(child);
+    }
+  }
+  const directByPr: StackedChild[] = Object.entries(issues)
+    .filter(([key, issue]) => {
+      if (!isSameRepoKey(key)) return false;
+      const issueId = Number(key);
+      if (seen.has(issueId) || landedSet.has(issueId)) return false;
+      if (DONE_STATUSES.includes(issue.status ?? '')) return false;
+      if (issue.stacked_on_pr !== input.pr.number) return false;
+      if (issue.stacked_on != null) {
+        const parent = issues[String(issue.stacked_on)];
+        if (parent && !DONE_STATUSES.includes(parent.status ?? '')) {
+          const parentPr = parent.pr ?? parent.folded_into ?? null;
+          if (parentPr !== null && parentPr !== input.pr.number) return false;
+        }
+      }
+      return true;
+    })
+    .map(([key, issue]) => ({
+      issue: Number(key),
+      pr: issue.pr ?? null,
+      branch: resolveIssueBranch({ issueId: Number(key), entry: issue }),
+      parentTipSha: issue.parent_tip_sha ?? null,
+    }))
+    .sort((a, b) => a.issue - b.issue);
+  if (directByPr.length > 0) {
+    children.push(...deriveParentTips(directByPr, issues, landed[0] ?? 0, input.forge, input.repo, fetchRow));
+  }
   if (children.length === 0) return PASS;
 
   for (const child of children) {
