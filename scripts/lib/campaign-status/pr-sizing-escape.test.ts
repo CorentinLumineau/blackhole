@@ -167,4 +167,33 @@ describe('computePrSizingEscapeRate', () => {
     );
     expect(mixed.singleton).toEqual({ merged_prs: 2, post_merge_regressions: 1, escape_rate: 0.5 });
   });
+
+  test('counts post-merge BLOCK finding on queue-linked sibling issue omitted from pr.closes (#4179)', () => {
+    const queue = {
+      issues: {
+        '1': { status: 'merged', pr: 50 },
+        '2': { status: 'merged', pr: 50 },
+      },
+    };
+    const ledger = {
+      findings: [block({ issue_ref: 2 })],
+    };
+    const rate = computePrSizingEscapeRate(queue, ledger, [pr(50, [1])], started);
+    expect(rate.grouped).toEqual({ merged_prs: 1, post_merge_regressions: 1, escape_rate: 1 });
+    expect(rate.singleton).toEqual({ merged_prs: 0, post_merge_regressions: 0, escape_rate: null });
+  });
+
+  test('does not misclassify a singleton PR with duplicate pr.closes entries as grouped (#4179)', () => {
+    const queue = {
+      issues: {
+        '11': { status: 'merged', pr: 51 },
+      },
+    };
+    const ledger = {
+      findings: [block({ issue_ref: 11 })],
+    };
+    const rate = computePrSizingEscapeRate(queue, ledger, [pr(51, [11, 11])], started);
+    expect(rate.singleton).toEqual({ merged_prs: 1, post_merge_regressions: 1, escape_rate: 1 });
+    expect(rate.grouped).toEqual({ merged_prs: 0, post_merge_regressions: 0, escape_rate: null });
+  });
 });
