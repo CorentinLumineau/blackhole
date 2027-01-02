@@ -810,6 +810,55 @@ describe('checkStateProtection (D-SANDBOX-01)', () => {
     }
   });
 
+  test('reads the settings of CLAUDE_CONFIG_DIR when it is set, and of the home directory when it is unset or empty', () => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'doctor-sandbox-profile-'));
+    try {
+      const repo = path.join(dir, 'repo');
+      const profile = path.join(dir, 'profile');
+      fs.mkdirSync(path.join(repo, '.blackhole'), { recursive: true });
+      fs.writeFileSync(path.join(repo, '.blackhole', 'queue.json'), '{}\n');
+      const realQueue = path.join(fs.realpathSync(path.join(repo, '.blackhole')), 'queue.json');
+      fs.mkdirSync(profile);
+      fs.writeFileSync(
+        path.join(profile, 'settings.json'),
+        JSON.stringify({
+          sandbox: { enabled: true, allowUnsandboxedCommands: false, filesystem: { denyWrite: [realQueue] } },
+          permissions: { deny: [`Edit(/${realQueue})`] },
+        }),
+      );
+      const ok = (env: NodeJS.ProcessEnv): boolean =>
+        checkStateProtection(repo, { homeDir: path.join(dir, 'home'), env, platform: 'darwin', peerWorktrees: [] }).ok;
+
+      expect(ok({ CLAUDE_CONFIG_DIR: profile })).toBe(true);
+      expect(ok({ CLAUDE_CONFIG_DIR: '' })).toBe(false);
+      expect(ok({})).toBe(false);
+    } finally {
+      fs.rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  test('a home directory given to runDoctorChecks wins over CLAUDE_CONFIG_DIR', () => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'doctor-sandbox-home-'));
+    const before = process.env.CLAUDE_CONFIG_DIR;
+    try {
+      const repo = path.join(dir, 'repo');
+      const profile = path.join(dir, 'profile');
+      fs.mkdirSync(path.join(repo, '.blackhole'), { recursive: true });
+      fs.writeFileSync(path.join(repo, '.blackhole', 'queue.json'), '{}\n');
+      fs.mkdirSync(profile);
+      fs.writeFileSync(path.join(profile, 'settings.json'), '{not json');
+      process.env.CLAUDE_CONFIG_DIR = profile;
+
+      const check = runDoctorChecks(repo, { homeDir: path.join(dir, 'home') }).find((c) => c.id === 'D-SANDBOX-01');
+      expect(check?.detail).toContain('state path(s)');
+      expect(check?.detail).not.toContain('unreadable sandbox settings');
+    } finally {
+      if (before === undefined) delete process.env.CLAUDE_CONFIG_DIR;
+      else process.env.CLAUDE_CONFIG_DIR = before;
+      fs.rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
   test('reports detect-only or unavailable as non-blocking WARN when unprotected', () => {
     const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'doctor-sandbox-warn-'));
     try {

@@ -170,7 +170,7 @@ export function checkStateProtection(
   const protectedPaths = resolveProtectedStatePaths(collectCampaignDirs(repoRoot, { peerWorktrees }));
   if (protectedPaths.length === 0) return result(true, 'no .blackhole state files present');
 
-  const { settings, error } = readSandboxSettings(path.join(homeDir, '.claude', 'settings.json'));
+  const { settings, error } = readSandboxSettings(path.join(env.CLAUDE_CONFIG_DIR || path.join(homeDir, '.claude'), 'settings.json'));
   const evaluation = evaluateStateProtection({ protectedPaths, settings, settingsError: error, env, platform: opts.platform, homeDir });
   return result(
     evaluation.posture === 'kernel-protected',

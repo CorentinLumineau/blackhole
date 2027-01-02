@@ -158,7 +158,7 @@ export function runDoctorChecks(
   const env = opts.homeDir === undefined ? process.env : {};
   checks.push(
     checkDispatchWaiver(repoRoot),
-    checkStateProtection(repoRoot, { homeDir }),
+    checkStateProtection(repoRoot, { homeDir, env }),
     checkAttributionSetting(repoRoot, homeDir, env),
     checkPluginRootScripts(repoRoot, env),
   );
