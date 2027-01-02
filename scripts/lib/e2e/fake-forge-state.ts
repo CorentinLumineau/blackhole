@@ -109,6 +109,7 @@ export const issueRow = (partial: ForgeState['issues'][number]): RestIssueRow =>
   labels: (partial.labels ?? []).map((l) => (typeof l === 'string' ? { name: l } : l)),
   milestone: partial.milestone ?? null,
   state: partial.state ?? 'open',
+  ...(partial.state_reason !== undefined ? { state_reason: partial.state_reason } : {}),
   updated_at: partial.updated_at ?? FIXED_TIME,
   assignees: partial.assignees ?? [],
   ...authorOf(partial),

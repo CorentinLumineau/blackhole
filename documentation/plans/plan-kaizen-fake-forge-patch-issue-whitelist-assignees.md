@@ -15,12 +15,13 @@ Issue #4182. `patchIssue` in `scripts/lib/e2e/fake-forge-routes.ts` previously s
 
 ## Touch-Paths
 - `scripts/lib/e2e/fake-forge-routes.ts`
+- `scripts/lib/e2e/fake-forge-state.ts`
 - `scripts/lib/e2e/fake-forge-routes.test.ts`
 - `documentation/plans/plan-kaizen-fake-forge-patch-issue-whitelist-assignees.md`
 - `documentation/INDEX.md`
 
 ## Changes
-1. Mirror `patchPull`'s whitelist pattern in `patchIssue` (`scripts/lib/e2e/fake-forge-routes.ts`), permitting only `title`, `body`, `state`, `labels`, `assignees`, and `milestone`, and never overwriting `number` or arbitrary unknown keys.
-2. Normalize `assignees` entries (`string` or `{ login: string }` → `{ login: string }`), `labels` entries (`string` or `{ name: string }` → `{ name: string }`), and `milestone` (`null` or `{ title: string, ... }`) before writing into `ForgeState`.
-3. Add falsifiable unit tests in `scripts/lib/e2e/fake-forge-routes.test.ts` verifying string and object assignee normalization, preservation across subsequent `POST /assignees`, primary key protection (`number`), unknown-key rejection, and editable field updates.
-4. Regenerate `documentation/INDEX.md` and run narrow verification checks (`bun run build`, `bun run scripts/generate-doc-index.ts --check`, targeted `bun test`, `bun run typecheck`).
+1. Mirror `patchPull`'s whitelist pattern in `patchIssue` (`scripts/lib/e2e/fake-forge-routes.ts`), permitting only `title`, `body`, `state`, `state_reason`, `labels`, `assignees`, and `milestone`, preserving `state_reason` through `issueRow` (`scripts/lib/e2e/fake-forge-state.ts`), logging only applied fields in `write.fields`, and never overwriting `number` or arbitrary unknown keys.
+2. Deduplicate list normalization into a single parameterized helper `normalizeNamedList(raw, key)` (`'login'` / `'name'`) rejecting arrays with invalid entries rather than emptying existing values, and normalize `milestone` per GitHub's REST API shape (finite positive integer → `{ number, title: String(number) }` or `null`).
+3. Add falsifiable unit tests in `scripts/lib/e2e/fake-forge-routes.test.ts` asserting directly on stored `ForgeState` (`labels`, `assignees`, `milestone`, `state_reason`) plus invalid-entry rejection, preservation across subsequent `POST /assignees`, primary key protection (`number`), unknown-key rejection, and applied-fields logging.
+4. Verify `documentation/INDEX.md` and run narrow verification checks (`bun run scripts/generate-doc-index.ts --check`, targeted `bun test`, `bun run typecheck`).

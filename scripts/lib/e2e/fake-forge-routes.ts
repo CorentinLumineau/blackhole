@@ -1,4 +1,4 @@
-import type { RestCheckRun, RestIssueRow } from '../forge-adapter/github-rest.ts';
+import type { RestCheckRun } from '../forge-adapter/github-rest.ts';
 import { unscripted, type ParsedApiArgv } from './fake-forge-argv.ts';
 import {
   FIXED_TIME,
@@ -62,35 +62,23 @@ const getIssue: RouteHandler = ({ state, segments }) => {
   return idx < 0 ? notFound(state) : ok(state, issueRow(state.issues[idx]));
 };
 
-const normalizeAssignees = (raw: unknown): Array<{ login: string }> | undefined => {
+const normalizeNamedList = <K extends 'login' | 'name'>(raw: unknown, key: K): Array<Record<K, string>> | undefined => {
   if (!Array.isArray(raw)) return undefined;
-  const out: Array<{ login: string }> = [];
+  const out: Array<Record<K, string>> = [];
   for (const entry of raw) {
-    if (typeof entry === 'string') out.push({ login: entry });
-    else if (typeof entry === 'object' && entry !== null && typeof (entry as { login?: unknown }).login === 'string') {
-      out.push({ login: (entry as { login: string }).login });
+    if (typeof entry === 'string') out.push({ [key]: entry } as Record<K, string>);
+    else if (typeof entry === 'object' && entry !== null && typeof (entry as Record<string, unknown>)[key] === 'string') {
+      out.push({ [key]: (entry as Record<string, string>)[key] } as Record<K, string>);
+    } else {
+      return undefined;
     }
   }
   return out;
 };
 
-const normalizeLabels = (raw: unknown): Array<{ name: string }> | undefined => {
-  if (!Array.isArray(raw)) return undefined;
-  const out: Array<{ name: string }> = [];
-  for (const entry of raw) {
-    if (typeof entry === 'string') out.push({ name: entry });
-    else if (typeof entry === 'object' && entry !== null && typeof (entry as { name?: unknown }).name === 'string') {
-      out.push({ name: (entry as { name: string }).name });
-    }
-  }
-  return out;
-};
-
-const normalizeMilestone = (raw: unknown): RestIssueRow['milestone'] | undefined => {
+const normalizeMilestone = (raw: unknown): ({ number: number; title: string } | null) | undefined => {
   if (raw === null) return null;
-  if (typeof raw === 'object' && raw !== null && typeof (raw as { title?: unknown }).title === 'string') {
-    return raw as RestIssueRow['milestone'];
-  }
+  if (typeof raw === 'number' && Number.isSafeInteger(raw) && raw > 0) return { number: raw, title: String(raw) };
   return undefined;
 };
 
@@ -98,20 +86,25 @@ const patchIssue: RouteHandler = ({ state, input, segments }) => {
   const idx = findIssueIndex(state, segments.id);
   if (idx < 0) return notFound(state);
   const patch = input();
-  const labels = normalizeLabels(patch.labels);
-  const assignees = normalizeAssignees(patch.assignees);
+  const labels = normalizeNamedList(patch.labels, 'name');
+  const assignees = normalizeNamedList(patch.assignees, 'login');
   const milestone = normalizeMilestone(patch.milestone);
-  const updated: ForgeState['issues'][number] = {
-    ...state.issues[idx],
+  const changes = {
     ...(typeof patch.title === 'string' ? { title: patch.title } : {}),
     ...(typeof patch.body === 'string' || patch.body === null ? { body: patch.body } : {}),
     ...(typeof patch.state === 'string' ? { state: patch.state } : {}),
+    ...(typeof patch.state_reason === 'string' || patch.state_reason === null ? { state_reason: patch.state_reason } : {}),
     ...(labels !== undefined ? { labels } : {}),
     ...(assignees !== undefined ? { assignees } : {}),
     ...(milestone !== undefined ? { milestone } : {}),
   };
+  const updated: ForgeState['issues'][number] = { ...state.issues[idx], ...changes };
   const issues = state.issues.map((i, n) => (n === idx ? updated : i));
-  return ok({ ...state, issues }, issueRow(updated), { op: 'issue-edit', number: Number(segments.id), fields: Object.keys(patch) });
+  return ok({ ...state, issues }, issueRow(updated), {
+    op: 'issue-edit',
+    number: Number(segments.id),
+    fields: Object.keys(changes),
+  });
 };
 
 // Answers the adapter's owner-decision read (`issueComments`); posted comments are only logged, so a scenario seeds what a read returns.
