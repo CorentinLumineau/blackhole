@@ -345,9 +345,32 @@ const joinChecks = (runs: RestCheckRun[], statuses: RestStatus[], suites: Map<nu
   ...statuses.map(mapRestStatus),
 ];
 
-/** Every `check_runs[]` row of a head, with the count they were checked against; a read short of its total throws. */
+/**
+ * GitHub serves a commit's check runs from its 1000 most recent check suites only, and `total_count`
+ * is not known to count the omitted ones. A list this long is therefore accepted only once the
+ * commit's suite count is within the limit; suites without runs count, so the rows cannot tell.
+ */
+const CHECK_SUITES_MAX = 1000;
+
+const checkSuitesPath = (repo: string, sha: string): string => `repos/${repo}/commits/${sha}/check-suites?per_page=1`;
+
+const assertEverySuiteServed = (sha: string, body: Record<string, unknown> | null): void => {
+  const count = body ? integerTotal(body) : null;
+  if (count === null) throw new Error(`check suites of ${sha}: body has no total_count`);
+  if (count > CHECK_SUITES_MAX) {
+    throw new Error(`check runs of ${sha}: ${count} check suites, over the REST limit of ${CHECK_SUITES_MAX}; older runs may be missing`);
+  }
+};
+
+const listCheckRuns = (repo: string, sha: string): RestCheckRun[] => {
+  const runs = listCommitPages<RestCheckRun>(checkRunsSpec(repo, sha));
+  if (runs.length >= CHECK_SUITES_MAX) assertEverySuiteServed(sha, runGhApiRestJson('GET', checkSuitesPath(repo, sha)));
+  return runs;
+};
+
+/** Every `check_runs[]` row of a head, with the count they were checked against; a read short of its total, or past the suite limit, throws. */
 export const listCheckRunsSnapshot = (repo: string, sha: string): { check_runs: RestCheckRun[]; check_runs_total_count: number } => {
-  const check_runs = listCommitPages<RestCheckRun>(checkRunsSpec(repo, sha));
+  const check_runs = listCheckRuns(repo, sha);
   return { check_runs, check_runs_total_count: check_runs.length };
 };
 
@@ -553,9 +576,15 @@ const listCommitPagesAsync = async <Row>(spec: CommitPagesSpec): Promise<Row[]> 
   throw commitPagesOverrun(spec, out.length, body);
 };
 
+const listCheckRunsAsync = async (repo: string, sha: string): Promise<RestCheckRun[]> => {
+  const runs = await listCommitPagesAsync<RestCheckRun>(checkRunsSpec(repo, sha));
+  if (runs.length >= CHECK_SUITES_MAX) assertEverySuiteServed(sha, await runGhApiRestJsonAsync('GET', checkSuitesPath(repo, sha)));
+  return runs;
+};
+
 /** Async counterpart to `listCheckRunsSnapshot`. */
 export const listCheckRunsSnapshotAsync = async (repo: string, sha: string): Promise<{ check_runs: RestCheckRun[]; check_runs_total_count: number }> => {
-  const check_runs = await listCommitPagesAsync<RestCheckRun>(checkRunsSpec(repo, sha));
+  const check_runs = await listCheckRunsAsync(repo, sha);
   return { check_runs, check_runs_total_count: check_runs.length };
 };
 
@@ -565,7 +594,7 @@ export const listWorkflowRunsForShaAsync = async (repo: string, sha: string): Pr
 
 /** Every check run and legacy status of a head, as `ForgeCheck` rows. */
 export const listChecksAsync = async (repo: string, sha: string): Promise<ForgeCheck[]> => {
-  const runs = await listCommitPagesAsync<RestCheckRun>(checkRunsSpec(repo, sha));
+  const runs = await listCheckRunsAsync(repo, sha);
   const statuses = await listCommitPagesAsync<RestStatus>(statusesSpec(repo, sha));
   let suites: Map<number, string>;
   try {
