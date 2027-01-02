@@ -10,10 +10,10 @@ import { readDecisions } from './lib/campaign-status/record.ts';
 import type { QueueJson } from './lib/campaign-status/types.ts';
 import { claimHolder, gitClaimStore, type ClaimHolder, type ClaimStore } from './lib/claim-ref.ts';
 import { adapterForCampaign } from './lib/forge-adapter/for-campaign.ts';
-import { listCheckRunsSnapshot, listWorkflowRunsForSha, viewBranchHeadSha, viewCommitSummary } from './lib/forge-adapter/github-rest.ts';
+import { listCheckRunsSnapshot, listWorkflowRunsForSha, listWorkflowRunsForShaAsync, viewBranchHeadSha, viewCommitSummary, type RestWorkflowRunRow } from './lib/forge-adapter/github-rest.ts';
 import { createForgeAdapter } from './lib/forge-adapter/index.ts';
 import { readRepoMergeSettings } from './lib/forge-adapter/merge-settings.ts';
-import type { ForgeAdapter, ForgePr, ForgeType, RepoMergeSettings } from './lib/forge-adapter/types.ts';
+import type { ForgeAdapter, ForgeCheck, ForgePr, ForgeType, RepoMergeSettings } from './lib/forge-adapter/types.ts';
 import { readJsonFile } from './lib/fs.ts';
 import { gitFailureText, gitSpawnGuard } from './lib/git-network.ts';
 import { readLoops } from './lib/improvement-loop/read-loops.ts';
@@ -22,7 +22,8 @@ import { readLaneConfig } from './lib/lane.ts';
 import { evaluateLand, type LandAnswer } from './lib/land/evaluate.ts';
 import { forgeGates } from './lib/land/gates-forge.ts';
 import { localGates, type LocalGateConfig } from './lib/land/gates-local.ts';
-import { cancelledClearsOnLaterSkipFromConfig, ignoredChecksFromConfig } from './lib/merge-gate/merge-ready-config.ts';
+import { gateCheck, withoutCancelledDuplicates } from './lib/merge-gate/check-dedup.ts';
+import { cancelledClearsOnLaterSkipFromConfig, ignoredChecksFromConfig, requiredChecksFromConfig } from './lib/merge-gate/merge-ready-config.ts';
 import type { TargetHealthReader } from './lib/merge-gate/merge-train-target.ts';
 import { githubReadinessReader, prReadiness, type PrReadiness, type ReadinessGate } from './lib/merge-gate/pr-readiness.ts';
 import { promotionGap } from './lib/merge-gate/review-independence.ts';
@@ -75,6 +76,7 @@ export type LandDeps = {
   stackApi: StackApiStatus;
   mergeSettings: () => RepoMergeSettings | null;
   readiness?: ((gate: ReadinessGate) => PrReadiness | Promise<PrReadiness>) | null;
+  listWorkflowRuns?: ((sha: string) => RestWorkflowRunRow[] | Promise<RestWorkflowRunRow[]>) | null;
   targetHealthReader?: TargetHealthReader | null;
   snapshotIo?: (listOpenPrs: (limit: number) => Promise<ForgePr[]>) => SnapshotIo;
 };
@@ -162,6 +164,7 @@ const defaultDeps = (opts: LandOptions, parsed: ReturnType<typeof parseConfig>):
       forge === 'github'
         ? (gate) => prReadiness({ repo, pr: opts.pr, gate }, githubReadinessReader)
         : null,
+    listWorkflowRuns: forge === 'github' ? (sha) => listWorkflowRunsForShaAsync(repo, sha) : null,
     targetHealthReader:
       forge === 'github'
         ? { viewBranchHeadSha, listCheckRunsSnapshot, listWorkflowRunsForSha, viewCommitSummary }
@@ -217,13 +220,20 @@ export async function runLand(opts: LandOptions, depsOverride?: Partial<LandDeps
   };
 
   const owner = ownerGateConfig(config);
+  const requiredChecks = requiredChecksFromConfig(config);
+  const clearsOnLaterSkip = cancelledClearsOnLaterSkipFromConfig(config);
+  const gateWorkflows =
+    owner && !('invalid' in owner)
+      ? [...(owner.gate_workflow ? [owner.gate_workflow] : []), ...(owner.gate_workflows ?? [])]
+      : [];
+  const isGate = gateCheck(gateWorkflows);
   const readinessGate: ReadinessGate | null =
     owner && !('invalid' in owner) && (owner.gate_workflow || owner.gate_workflows?.[0])
       ? {
           ...owner,
           gate_workflow: (owner.gate_workflow ?? owner.gate_workflows![0])!,
           ignored_checks: ignoredChecksFromConfig(config),
-          cancelled_clears_on_later_skip: cancelledClearsOnLaterSkipFromConfig(config),
+          cancelled_clears_on_later_skip: clearsOnLaterSkip,
         }
       : null;
 
@@ -273,7 +283,22 @@ export async function runLand(opts: LandOptions, depsOverride?: Partial<LandDeps
         snapshot,
         git: deps.git,
         mergeSettings: () => deps.mergeSettings(),
-        readChecks: () => deps.adapter.prChecks(opts.pr),
+        readChecks: async (): Promise<ForgeCheck[]> => {
+          const checks = await deps.adapter.prChecks(opts.pr);
+          if (forge !== 'github' || !deps.listWorkflowRuns || !checks.some((c) => c.conclusion === 'CANCELLED')) {
+            return checks;
+          }
+          let runs: RestWorkflowRunRow[];
+          try {
+            runs = await deps.listWorkflowRuns(head);
+          } catch (error) {
+            console.error(
+              `land: workflow-runs read failed (${error instanceof Error ? error.message : String(error)}); every check run is judged on its own`,
+            );
+            return checks;
+          }
+          return withoutCancelledDuplicates(checks, runs, (name) => isGate(name) || requiredChecks.includes(name), clearsOnLaterSkip);
+        },
         recheckPrHead: async () => (await deps.adapter.prView(opts.pr)).headRefOid,
         readiness: readinessGate && deps.readiness ? () => deps.readiness!(readinessGate) : null,
         targetHealthReader: deps.targetHealthReader,

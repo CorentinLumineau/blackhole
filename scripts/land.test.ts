@@ -1,7 +1,8 @@
 import { afterEach, beforeEach, describe, expect, test } from 'bun:test';
 import * as fs from 'fs';
 import * as path from 'path';
-import type { ForgeAdapter, ForgeCheck, ForgePr } from './lib/forge-adapter/types.ts';
+import type { RestWorkflowRunRow } from './lib/forge-adapter/github-rest.ts';
+import type { ForgeAdapter, ForgeCheck, ForgePr, ForgeType } from './lib/forge-adapter/types.ts';
 import { makeTempDir } from './lib/fs.ts';
 import { GATE_ORDER } from './lib/land/evaluate.ts';
 import type { TargetHealthReader } from './lib/merge-gate/merge-train-target.ts';
@@ -36,6 +37,7 @@ const basePr = (over: Partial<ForgePr> = {}): ForgePr => ({
 });
 
 const readOnlyAdapter = (opts: {
+  forge?: ForgeType;
   pr?: ForgePr;
   open?: ForgePr[];
   checks?: ForgeCheck[];
@@ -48,7 +50,7 @@ const readOnlyAdapter = (opts: {
     throw new Error(`unexpected forge write: ${name}`);
   };
   return {
-    forge: 'github',
+    forge: opts.forge ?? 'github',
     repo: 'owner/repo',
     prView: async () => pr,
     prList: async () => {
@@ -106,6 +108,7 @@ const baseDeps = (adapter: ForgeAdapter, over: Partial<LandDeps> = {}): Partial<
   stackApi: 'unknown',
   mergeSettings: () => ({ allow_merge_commit: true, allow_squash_merge: true, allow_rebase_merge: true }),
   readiness: null,
+  listWorkflowRuns: () => [],
   targetHealthReader: greenTarget,
   snapshotIo: (listOpenPrs): SnapshotIo => ({
     listOpenPrs,
@@ -117,13 +120,18 @@ const baseDeps = (adapter: ForgeAdapter, over: Partial<LandDeps> = {}): Partial<
   ...over,
 });
 
-const seedCampaign = (mode: 'immediate' | 'gated-batch' | 'leave-open' = 'immediate', queueExtra: Record<string, unknown> = {}): void => {
+const seedCampaign = (
+  mode: 'immediate' | 'gated-batch' | 'leave-open' = 'immediate',
+  queueExtra: Record<string, unknown> = {},
+  configExtra: Record<string, unknown> = {},
+): void => {
   writeJson(path.join(campaignDir, 'config.json'), {
     repo: 'owner/repo',
     forge: 'github',
     target_branch: 'main',
     merge_mode: mode,
     merge_ready: { required_checks: ['verify'] },
+    ...configExtra,
   });
   writeJson(path.join(campaignDir, 'queue.json'), {
     issues: {
@@ -328,5 +336,162 @@ describe('land command (T5)', () => {
     const res = await runLand({ pr: 12, campaignDir, repoRoot: dir }, baseDeps(movingAdapter));
     expect(res).toMatchObject({ answer: 'wait', gate: 'ci' });
     expect(res.gates.find((g) => g.gate === 'ci')).toMatchObject({ answer: 'wait', code: 'head-moved' });
+  });
+
+  test('Gate 8 on GitHub filters concurrency-cancelled duplicate suites and unexpanded matrix placeholders', async () => {
+    seedCampaign('immediate');
+    const producer = 'actions:42:pull_request:claude/issue-7:12:main';
+    const workflowRuns: RestWorkflowRunRow[] = [
+      {
+        id: 200,
+        name: 'CI',
+        status: 'completed',
+        conclusion: 'cancelled',
+        check_suite_id: 1001,
+        workflow_id: 42,
+        event: 'pull_request',
+        head_branch: 'claude/issue-7',
+        pull_requests: [{ number: 12, base: { ref: 'main' } }],
+      },
+      {
+        id: 201,
+        name: 'CI',
+        status: 'completed',
+        conclusion: 'success',
+        check_suite_id: 1002,
+        workflow_id: 42,
+        event: 'pull_request',
+        head_branch: 'claude/issue-7',
+        pull_requests: [{ number: 12, base: { ref: 'main' } }],
+      },
+    ];
+    const checks: ForgeCheck[] = [
+      { name: 'verify', status: 'COMPLETED', conclusion: 'CANCELLED', producer, suiteId: 1001, runId: 500 },
+      { name: 'test (${{ matrix.os }})', status: 'COMPLETED', conclusion: 'CANCELLED', producer, suiteId: 1001, runId: 501 },
+      { name: 'verify', status: 'COMPLETED', conclusion: 'SUCCESS', producer, suiteId: 1002, runId: 502 },
+      { name: 'test (ubuntu-latest)', status: 'COMPLETED', conclusion: 'SUCCESS', producer, suiteId: 1002, runId: 503 },
+    ];
+    const res = await runLand(
+      { pr: 12, campaignDir, repoRoot: dir },
+      baseDeps(readOnlyAdapter({ checks }), { listWorkflowRuns: () => workflowRuns }),
+    );
+    expect(res.answer).toBe('merge');
+    expect(res.gates.find((g) => g.gate === 'ci')).toMatchObject({ answer: 'pass' });
+  });
+
+  test('Gate 8 on GitHub clears a cancelled check when merge_ready.cancelled_clears_on_later_skip matches a later skipped suite', async () => {
+    seedCampaign('immediate', {}, {
+      merge_ready: {
+        required_checks: ['verify'],
+        cancelled_clears_on_later_skip: ['optional-e2e'],
+      },
+    });
+    const producer = 'actions:42:pull_request:claude/issue-7:12:main';
+    const workflowRuns: RestWorkflowRunRow[] = [
+      {
+        id: 200,
+        name: 'CI',
+        status: 'completed',
+        conclusion: 'cancelled',
+        check_suite_id: 1001,
+        workflow_id: 42,
+        event: 'pull_request',
+        head_branch: 'claude/issue-7',
+        pull_requests: [{ number: 12, base: { ref: 'main' } }],
+      },
+      {
+        id: 201,
+        name: 'CI',
+        status: 'completed',
+        conclusion: 'success',
+        check_suite_id: 1002,
+        workflow_id: 42,
+        event: 'pull_request',
+        head_branch: 'claude/issue-7',
+        pull_requests: [{ number: 12, base: { ref: 'main' } }],
+      },
+    ];
+    const checks: ForgeCheck[] = [
+      { name: 'optional-e2e', status: 'COMPLETED', conclusion: 'CANCELLED', producer, suiteId: 1001, runId: 500 },
+      { name: 'optional-e2e', status: 'COMPLETED', conclusion: 'SKIPPED', producer, suiteId: 1002, runId: 502 },
+      { name: 'verify', status: 'COMPLETED', conclusion: 'SUCCESS', producer, suiteId: 1002, runId: 503 },
+    ];
+    const res = await runLand(
+      { pr: 12, campaignDir, repoRoot: dir },
+      baseDeps(readOnlyAdapter({ checks }), { listWorkflowRuns: () => workflowRuns }),
+    );
+    expect(res.answer).toBe('merge');
+    expect(res.gates.find((g) => g.gate === 'ci')).toMatchObject({ answer: 'pass' });
+  });
+
+  test('Gate 8 still returns delegate (ci-red) for a cancelled or failed check with no superseding green run', async () => {
+    seedCampaign('immediate');
+    const producer = 'actions:42:pull_request:claude/issue-7:12:main';
+    const workflowRuns: RestWorkflowRunRow[] = [
+      {
+        id: 200,
+        name: 'CI',
+        status: 'completed',
+        conclusion: 'cancelled',
+        check_suite_id: 1001,
+        workflow_id: 42,
+        event: 'pull_request',
+        head_branch: 'claude/issue-7',
+        pull_requests: [{ number: 12, base: { ref: 'main' } }],
+      },
+    ];
+    const cancelledOnly = await runLand(
+      { pr: 12, campaignDir, repoRoot: dir },
+      baseDeps(
+        readOnlyAdapter({
+          checks: [
+            { name: 'verify', status: 'COMPLETED', conclusion: 'SUCCESS', producer, suiteId: 1001, runId: 500 },
+            { name: 'lint', status: 'COMPLETED', conclusion: 'CANCELLED', producer, suiteId: 1001, runId: 501 },
+          ],
+        }),
+        { listWorkflowRuns: () => workflowRuns },
+      ),
+    );
+    expect(cancelledOnly).toMatchObject({ answer: 'delegate', gate: 'ci' });
+    expect(cancelledOnly.gates.find((g) => g.gate === 'ci')).toMatchObject({ answer: 'delegate', code: 'ci-red' });
+
+    const failedCheck = await runLand(
+      { pr: 12, campaignDir, repoRoot: dir },
+      baseDeps(
+        readOnlyAdapter({
+          checks: [
+            { name: 'verify', status: 'COMPLETED', conclusion: 'SUCCESS', producer, suiteId: 1001, runId: 500 },
+            { name: 'lint', status: 'COMPLETED', conclusion: 'FAILURE', producer, suiteId: 1001, runId: 501 },
+          ],
+        }),
+        { listWorkflowRuns: () => workflowRuns },
+      ),
+    );
+    expect(failedCheck).toMatchObject({ answer: 'delegate', gate: 'ci' });
+    expect(failedCheck.gates.find((g) => g.gate === 'ci')).toMatchObject({ answer: 'delegate', code: 'ci-red' });
+  });
+
+  test('Gate 8 on non-GitHub forges uses adapter.prChecks directly without calling listWorkflowRuns', async () => {
+    seedCampaign('immediate', {}, { forge: 'gitea' });
+    let workflowRunsCalls = 0;
+    const adapter = readOnlyAdapter({
+      forge: 'gitea',
+      checks: [
+        { name: 'verify', status: 'COMPLETED', conclusion: 'SUCCESS' },
+        { name: 'lint', status: 'COMPLETED', conclusion: 'CANCELLED' },
+      ],
+    });
+    const res = await runLand(
+      { pr: 12, campaignDir, repoRoot: dir },
+      baseDeps(adapter, {
+        listWorkflowRuns: () => {
+          workflowRunsCalls += 1;
+          return [];
+        },
+      }),
+    );
+    expect(workflowRunsCalls).toBe(0);
+    expect(res).toMatchObject({ answer: 'delegate', gate: 'ci' });
+    expect(res.gates.find((g) => g.gate === 'ci')).toMatchObject({ answer: 'delegate', code: 'ci-red' });
   });
 });

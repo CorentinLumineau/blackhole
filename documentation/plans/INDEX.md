@@ -394,6 +394,7 @@
 | plan-kaizen-install-hook-sh-crashes-with-not-a-directory-in-any-linked-git-worktree.md | [Kaizen] install-hook.sh: crashes with "Not a directory" in any linked git worktree | plan | archived | on issue-close #3894 |
 | plan-kaizen-land-gate2-author-closed-recheck-scope.md | Scope land Gate 2 independent-recheck enforcement to pr_ref: null and folded-issue author-closed findings (issue #4162) | plan | current | on file change |
 | plan-kaizen-land-gate6-stacked-on-pr-children.md | Catch open stacked_on_pr children in land Gate 6 when effectiveParent does not resolve to an open member (issue 4164) | plan | current | on issue-close #4164 |
+| plan-kaizen-land-gate8-cancelled-check-dedup.md | Apply withoutCancelledDuplicates and cancelled_clears_on_later_skip to GitHub checks in land.ts Gate 8 (issue 4163) | plan | current | on file change |
 | plan-kaizen-launch-summary-says-a-pinned-floor-waits-for-the-line-to-rise-while-its-v.md | [Kaizen] launch summary says a pinned floor waits for the line to rise while its verdict is STOP-CAMPAIGN | plan | archived | on issue-close #3908 |
 | plan-kaizen-lifecycle-check-ts-hand-writes-an-eighth-source-file-not-a-test-filter.md | [Kaizen] lifecycle.check.ts hand-writes an eighth 'source file, not a test' filter | plan | archived | on issue-close #3969 |
 | plan-kaizen-load-staged-input-resolve-campaign-dir.md | Resolve campaignDir before computing repoRoot in loadStagedInput so relative paths like '.' resolve staged files against the repository root (issue 4172) | plan | current | on file change |
