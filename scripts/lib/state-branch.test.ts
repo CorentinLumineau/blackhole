@@ -37,6 +37,7 @@ const MACHINE_ONLY: Record<string, string> = {
   '.blackhole/wave-plan.json': '{}',
   '.blackhole/wave-receipt.json': '{}',
   '.blackhole/agent-wait.json': '{}',
+  '.blackhole/land-shadow.jsonl': '{}',
   '.blackhole/queue.json.tmp': 'partial',
   '.blackhole/archive/queue-1.json': '{}',
   '.blackhole/hook-events/e.json': '{}',

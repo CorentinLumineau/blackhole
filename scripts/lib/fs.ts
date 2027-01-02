@@ -93,6 +93,12 @@ export const readJsonl = <T>(filePath: string, isValid: (v: unknown) => v is T):
   return out;
 };
 
+/** Appends `records` to a JSON-lines log on lines of their own, after a line a crash cut short. */
+export const appendJsonl = (filePath: string, records: unknown[]): void => {
+  const torn = !/(^|\n)$/.test(readTextIfPresent(filePath)?.slice(-1) ?? '');
+  fs.appendFileSync(filePath, `${torn ? '\n' : ''}${records.map((r) => `${JSON.stringify(r)}\n`).join('')}`);
+};
+
 // Atomic JSON-lines rewrite keeping the newest `maxLines` records (pace-log.jsonl, usage-history.jsonl).
 // `records` came from `readJsonl`, so a log that cannot be read is refused here.
 export const writeJsonlCapped = (filePath: string, records: unknown[], maxLines: number): void => {

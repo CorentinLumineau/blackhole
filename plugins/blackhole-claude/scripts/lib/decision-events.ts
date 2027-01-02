@@ -1,7 +1,6 @@
 import { createHash } from 'crypto';
-import * as fs from 'fs';
 import * as path from 'path';
-import { readJsonl } from './fs.ts';
+import { appendJsonl, readJsonl } from './fs.ts';
 import { DONE_STATUSES } from './campaign-status/queue.ts';
 import type { Initiative, QueueIssue, QueueJson } from './campaign-status/types.ts';
 import type { Refusal } from './lifecycle.ts';
@@ -254,12 +253,7 @@ export const readDecisionEvents = (campaignDir: string): DecisionEvent[] => read
 
 const identity = ({ initiative_id, action, reason, base, refs: { seconds: _seconds, ...refs } }: DecisionEvent): string => JSON.stringify([initiative_id, action, reason, base, refs]);
 
-/** Appends `events` on lines of their own, after a line a crash cut short. */
-function appendEvents(campaignDir: string, events: DecisionEvent[]): void {
-  const file = path.join(campaignDir, DECISIONS_LOG);
-  const torn = fs.existsSync(file) && !/(^|\n)$/.test(fs.readFileSync(file, 'utf-8').slice(-1));
-  fs.appendFileSync(file, `${torn ? '\n' : ''}${events.map((e) => `${JSON.stringify(e)}\n`).join('')}`);
-}
+const appendEvents = (campaignDir: string, events: DecisionEvent[]): void => appendJsonl(path.join(campaignDir, DECISIONS_LOG), events);
 
 /** Appends the moves the write guard refused. Like the decisions, a failure to log is reported on stderr and costs nothing else. */
 export function logRefusals(campaignDir: string, refusals: Refusal[], now: Date = new Date()): void {

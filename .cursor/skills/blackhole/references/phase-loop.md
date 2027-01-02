@@ -63,7 +63,7 @@
 0. Evaluate `merge-gate.md` § 1 `mergeEligible(issue)`. If `false`, **STOP** —
    do not proceed to step 1 for this issue (leave it `in-flight`; re-evaluated
    next turn). This step is binding wherever this section is cited or
-   delegated — never skip it to reach step 1 directly.
+   delegated — never skip it to reach step 1 directly. Each time this protocol, step 0 included, leaves a pull request unmerged for now (a STOP, a refused merge, a red CI, a hand-off to a worker), and right before the merge call of step 4, run `bun run "${BLACKHOLE_PLUGIN_ROOT:-.cursor}"/scripts/land-shadow.ts record --pr <n> --at <merge or step> --campaign-dir <abs .blackhole> --repo-root <abs>` (with `--stacked-into <branch>` when step 0.8 passed it; a stop on the review artifact itself is `--at 2.5-promotion`, on the target tip `--at tip`): it only logs, and its output never changes this protocol (ADR-147).
 
 **Step 0.4 — Stack Re-check** (ADR-051): the stack is derived again each time, never trusted from
 the dispatch decision. It runs at four points: (i) right after the implementer opens the PR, (ii)

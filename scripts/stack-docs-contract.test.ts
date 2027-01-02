@@ -139,6 +139,10 @@ describe('per-PR merge after review-artifact promotion (#2903)', () => {
     expect(body).toMatch(/batch[^\n]*`settle`[^\n]*§ 9/);
   });
 
+  test('the dry run of land is logged beside the protocol', () => {
+    expect(body).toMatch(/run `bun run scripts\/land-shadow\.ts record --pr <n> --at <merge or step> --campaign-dir /);
+  });
+
   test('a Gitea or GitLab run finds a merge command pinned to the reviewed head', () => {
     expect(body).toContain('`forge-channels.md` § Gitea and GitLab');
     const merge = section(ref('forge-channels.md'), '## Gitea and GitLab').split('\n').find((l) => l.startsWith('| Merge PR'));

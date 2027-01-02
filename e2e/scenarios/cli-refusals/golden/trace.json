@@ -184,5 +184,18 @@
     "exit": 2,
     "stdout": "",
     "stderr": "Usage: bun run scripts/land.ts --pr <N> [--campaign-dir <dir>] [--repo-root <dir>] [--stacked-into <branch>]\n  runs every gate of ADR-147 § 3 on one PR and prints one JSON answer; merges nothing and writes no campaign state\n  exit: 0 merge, 1 wait/hold/delegate/refuse, 2 bad flags or config\n"
+  },
+  {
+    "step": 16,
+    "kind": "run",
+    "name": "land-shadow",
+    "args": [
+      "record",
+      "--pr",
+      "0"
+    ],
+    "exit": 2,
+    "stdout": "",
+    "stderr": "missing required flag --at\nUsage: bun run scripts/land-shadow.ts record --pr <N> --at <merge or step> --campaign-dir <dir> --repo-root <dir> [--stacked-into <branch>]\n       bun run scripts/land-shadow.ts report --campaign-dir <dir>\n       bun run scripts/land-shadow.ts explain --row <id> --reason <text> --campaign-dir <dir>\n  --at: merge, 0, 0.4, 0.5, 0.6, 0.7, 0.8, 1, 2, 2.5, 2.5-promotion, 2.6, 2.7, 3, 4, tip\n  record exit: 0, 2 bad flags; report exit: 0 exit condition met, 1 not met, 2 bad flags; explain exit: 0, 2 bad flags or row\n"
   }
 ]
