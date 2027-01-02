@@ -254,7 +254,7 @@ export const originMerge =
   };
 
 
-const PR_CONTEXT_VERBS = new Set(['view', 'checks', 'diff']);
+const PR_CONTEXT_VERBS = new Set(['create', 'view', 'checks', 'diff']);
 
 /** The host jq as gh's `--jq` runs it (strings raw, null as an empty line, other values compact JSON); undefined when
  *  the host has none. */
