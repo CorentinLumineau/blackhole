@@ -22,6 +22,7 @@ import {
   labelClaims,
   peerClaims,
   sessionClaims,
+  sessionsReplacedOn,
   type DetectedPeer,
   type LiveProcessInfo,
   type PeerRecord,
@@ -724,5 +725,43 @@ describe('a process scan that is unknown', () => {
     expect(clean.unverified_sessions).toBeUndefined();
     expect(peersUndetermined(clean)).toBe(false);
     expect(peersUndetermined(null)).toBe(false);
+  });
+});
+
+describe('a record whose session was replaced on its host process', () => {
+  const there = (over: Partial<PeerRecord> = {}) => record({ host: self.host, host_pid: 300, heartbeat_at: minutesAgo(90), ...over });
+  const NEXT = 'next-0000-4000-8000-000000000004';
+
+  test('parseRecord keeps replaced_by, reads it absent, and rejects a value that is not a session id', () => {
+    expect(parseRecord(JSON.stringify(record({ replaced_by: NEXT })))?.replaced_by).toBe(NEXT);
+    expect(parseRecord(JSON.stringify(record()))).not.toHaveProperty('replaced_by');
+    expect(parseRecord(JSON.stringify({ ...record(), replaced_by: null }))).not.toHaveProperty('replaced_by');
+    expect(parseRecord(JSON.stringify({ ...record(), replaced_by: '../x' }))).toBeNull();
+  });
+
+  test('is neither pid-verified nor unverified, by either scan', () => {
+    const r = there({ replaced_by: NEXT });
+    const proc = (pid: number): LiveProcessInfo => ({ pid, startedAtMs: NOW - 200 * 60_000, args: `claude --resume ${r.session}` });
+    expect(pidVerifiedSessions([r], self.host, self.session, NOW, () => true, proc, () => true)).toEqual([]);
+    expect(pidUnverifiedSessions([r], self.host, self.session, NOW, () => true, () => 'unknown', () => 'unknown')).toEqual([]);
+  });
+
+  test('sessionsReplacedOn lists the other records of this host on that pid, comparing a recorded start time', () => {
+    const started = NOW - 200 * 60_000;
+    const proc = () => ({ pid: 300, startedAtMs: started, args: 'claude' });
+    const same = there({ session: 'same', host_pid_started_at: new Date(started).toISOString() });
+    const old = there({ session: 'no-start-time' });
+    const records = [
+      same,
+      old,
+      there({ session: 'reused-pid', host_pid_started_at: new Date(started - 60_000).toISOString() }),
+      there({ session: 'other-pid', host_pid: 301 }),
+      there({ session: 'other-host', host: 'elsewhere' }),
+      there({ session: 'marked-already', replaced_by: NEXT }),
+      there({ session: NEXT }),
+    ];
+    expect(sessionsReplacedOn(records, self.host, NEXT, 300, proc)).toEqual(['same', 'no-start-time']);
+    expect(sessionsReplacedOn(records, self.host, NEXT, 300, () => null)).toEqual(['no-start-time']);
+    expect(sessionsReplacedOn(records, self.host, NEXT, 300, () => 'unknown')).toEqual(['no-start-time']);
   });
 });

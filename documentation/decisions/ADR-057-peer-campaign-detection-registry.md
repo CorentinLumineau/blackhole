@@ -288,3 +288,12 @@ Disclosures:
     its units.
   - Cost: where `ps` never works, such a record stays until somebody removes it. Windows has no
     `ps` and keeps pure lease behaviour.
+- 2027-01-02 (issue #4154): `pid-verified` proved the process, not the session. After `/clear`, or a
+  resume from inside a process, the old record stayed live for as long as the process did.
+  - The command line cannot decide it: `--resume A` followed by `/clear` runs B while argv names A.
+  - The SessionStart hook knows the new session id and the pid. `refresh --hook` now writes
+    `replaced_by` into the other records of this host on that process (same recorded start time when
+    there is one). A marked record keeps only its lease. It is not deleted and keeps its claims.
+    The session's next heartbeat or refresh removes the field.
+  - **Limit**: on a host without the hook, or when the new session starts outside this clone, the
+    check still proves the process only.

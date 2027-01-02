@@ -24,6 +24,7 @@ import {
   pidVerifiedSessions,
   SCAN_UNKNOWN,
   sessionClaims,
+  sessionsReplacedOn,
   withForgeLeg,
   type ForgePeer,
   isHostSession,
@@ -49,7 +50,9 @@ import {
 //   detect [--issue <N> | --issues <a,b,c>]       print {verdict, reach, unreadable, peers[]} as JSON; read-only. --issue(s) add
 //                                                 the forge leg for those issues, at most MAX_FORGE_ISSUES (reach "clone+forge",
 //                                                 forge_peers[], forge_checked[], forge_failed[])
-//   refresh [--session <id>] [--pid <n>] [--hook] update an existing record's host_pid on resume; no-op when absent
+//   refresh [--session <id>] [--pid <n>] [--hook] update an existing record's host_pid on resume and clear its
+//                                                 replaced_by; no-op when absent. --hook (SessionStart) also
+//                                                 marks the other records on that process replaced_by this session
 //   release                                       remove this session's record
 //
 // All take --campaign-dir (default ./.blackhole). Records live in
@@ -454,9 +457,10 @@ export function refreshHeartbeatForCampaign(campaignDir: string, deps: RegistryD
 /**
  * Updates an existing registry record's `host_pid` in place when a session is resumed under a new
  * process id, preserving `turn`, `started_at`, `heartbeat_at`, `claims`, `role`, `manager_session`,
- * `host_session`, `worktree` and `campaign_dir`. Never creates a record or mints a token, never
- * modifies another host's record, and is a no-op when no record exists or `host_pid` already
- * matches. Returns true only when the record was rewritten with the new pid.
+ * `host_session`, `worktree` and `campaign_dir`, and drops `replaced_by`, since the session runs
+ * again. Never creates a record or mints a token, never modifies another host's record, and is a
+ * no-op when no record exists, or `host_pid` already matches and there is no `replaced_by`.
+ * Returns true only when the record was rewritten.
  */
 export function refreshSessionPidForCampaign(
   campaignDir: string,
@@ -479,13 +483,58 @@ export function refreshSessionPidForCampaign(
       throw error;
     }
     if (!stat.isFile()) return false;
-    const existing = parseRecord(fs.readFileSync(file, 'utf-8'));
+    const text = fs.readFileSync(file, 'utf-8');
+    const existing = parseRecord(text);
     if (!existing || existing.session !== session || existing.host !== deps.hostname()) return false;
-    if (existing.host_pid === pid) return false;
-    const { host_pid_started_at: _oldStart, host_pid_cmd: _oldCmd, ...rest } = existing;
+    if (existing.host_pid === pid) {
+      if (existing.replaced_by === undefined) return false;
+      const { replaced_by: _cleared, ...raw } = JSON.parse(text) as Record<string, unknown>;
+      writeJsonAtomic(file, raw);
+      return true;
+    }
+    const { host_pid_started_at: _oldStart, host_pid_cmd: _oldCmd, replaced_by: _cleared, ...rest } = existing;
     writeJsonAtomic(file, { ...rest, host_pid: pid, ...hostPidIdentityFields(pid, deps) });
     return true;
   });
+}
+
+/** `deps` that looks each process up once, so one hook call spawns `ps` once at most. */
+function lookingUpOnce(deps: RegistryDeps): RegistryDeps {
+  const seen = new Map<number, LiveProcessInfo | null | ScanUnknown>();
+  return {
+    ...deps,
+    processInfo: (pid) => {
+      if (!seen.has(pid)) seen.set(pid, processAt(pid, deps));
+      return seen.get(pid)!;
+    },
+  };
+}
+
+/** Writes `replaced_by: session` into the records `sessionsReplacedOn` lists, changing no other field. */
+function markReplacedSessions(campaignDir: string, session: string, pid: number, deps: RegistryDeps): void {
+  const clone = resolveClone(campaignDir, deps);
+  if (!clone) return;
+  const records = recordsOf(readRegistry(clone.registry, deps.nowMs()).entries);
+  for (const replaced of sessionsReplacedOn(records, deps.hostname(), session, pid, (p) => processAt(p, deps))) {
+    const file = path.join(clone.registry, `${replaced}.json`);
+    // One record that cannot be rewritten (released meanwhile, read-only) does not stop the others.
+    bestEffort(() => {
+      writeJsonAtomic(file, { ...(JSON.parse(fs.readFileSync(file, 'utf-8')) as object), replaced_by: session });
+      return true;
+    });
+  }
+}
+
+/** The SessionStart hook's work for `session` on process `pid`. Never throws: the hook stays silent. */
+function startSessionOnProcess(campaignDir: string, session: string, pid: number | null, deps: RegistryDeps): void {
+  if (!isPid(pid)) return;
+  try {
+    const once = lookingUpOnce(deps);
+    markReplacedSessions(campaignDir, session, pid, once);
+    refreshSessionPidForCampaign(campaignDir, once, { session, pid });
+  } catch {
+    // A failed hook leaves the records as they were; their lease still applies.
+  }
 }
 
 /**
@@ -709,8 +758,7 @@ export function run(argv: string[], deps: RegistryDeps = realDeps, hookStdin?: s
       const hostSession = deps.hostSessionId();
       const session = sessionFlag.value ?? hook.session ?? (isSessionId(hostSession) ? hostSession : null);
       if (!session) return { code: 0 };
-      const pid = parsedPid !== null ? parsedPid : undefined;
-      refreshSessionPidForCampaign(campaignDir, deps, { session, ...(pid !== undefined ? { pid } : {}) });
+      startSessionOnProcess(campaignDir, session, parsedPid ?? deps.hostPid(), deps);
       return { code: 0 };
     }
     if (!resolveClone(campaignDir, deps)) return { code: 1, err: `peer-campaigns: cannot resolve the git common dir for ${campaignDir}` };

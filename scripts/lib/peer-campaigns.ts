@@ -51,6 +51,12 @@ export type PeerRecord = {
   claims: number[];
   /** The resolved campaign dir this record was written for; absent in a record an older plugin wrote. */
   campaign_dir?: string;
+  /**
+   * The session that started on this record's host process after it (`refresh --hook`): the process
+   * no longer speaks for this record, so no process check keeps it past its lease. Absent again once
+   * this session heartbeats or refreshes.
+   */
+  replaced_by?: string;
 };
 
 /** One `*.json` file of the registry dir: its name, its text (null when it could not be read) and its mtime. */
@@ -179,7 +185,8 @@ export function parseRecord(text: string): PeerRecord | null {
     isIso(r.heartbeat_at) &&
     Array.isArray(r.claims) &&
     r.claims.every(isIssueNumber) &&
-    (r.campaign_dir === undefined || (typeof r.campaign_dir === 'string' && WORKTREE.test(r.campaign_dir)));
+    (r.campaign_dir === undefined || (typeof r.campaign_dir === 'string' && WORKTREE.test(r.campaign_dir))) &&
+    (r.replaced_by === undefined || isNullable(r.replaced_by, isSessionId));
   if (!valid) return null;
   return {
     version: 1,
@@ -197,6 +204,7 @@ export function parseRecord(text: string): PeerRecord | null {
     heartbeat_at: r.heartbeat_at as string,
     claims: r.claims as number[],
     ...(r.campaign_dir === undefined ? {} : { campaign_dir: r.campaign_dir as string }),
+    ...(typeof r.replaced_by === 'string' ? { replaced_by: r.replaced_by } : {}),
   };
 }
 
@@ -330,6 +338,9 @@ export function liveProcessesFromPs(psOutput: string, excludePid?: number): Map<
   return out;
 }
 
+/** Whether a process started at `startedAtMs` is the one recorded as started at `recorded`. */
+const startsAt = (startedAtMs: number, recorded: string): boolean => Math.abs(startedAtMs - Date.parse(recorded)) <= PID_START_TOLERANCE_MS;
+
 /**
  * Whether `proc` (the process currently holding `r.host_pid`) is verified to be the recorded
  * session rather than a reused pid belonging to another process:
@@ -349,7 +360,7 @@ export function isHostProcessVerified(
   const cmdMatches = r.host_pid_cmd !== undefined ? cmd === r.host_pid_cmd : isClaudeProcess(proc.args);
   if (!cmdMatches || proc.startedAtMs === null) return false;
   if (r.host_pid_started_at !== undefined) {
-    return Math.abs(proc.startedAtMs - Date.parse(r.host_pid_started_at)) <= PID_START_TOLERANCE_MS;
+    return startsAt(proc.startedAtMs, r.host_pid_started_at);
   }
   return proc.startedAtMs <= Date.parse(r.heartbeat_at) + PID_START_TOLERANCE_MS;
 }
@@ -440,6 +451,7 @@ function lapsedChecks(records: PeerRecord[], host: string, selfSession: string, 
   const out = new Map<string, true | ScanUnknown>();
   for (const r of records) {
     if (r.session === selfSession || r.host !== host || r.host_pid === null) continue;
+    if (r.replaced_by !== undefined) continue;
     if (tooFuture(r, p.nowMs) || p.nowMs - Date.parse(r.heartbeat_at) <= p.leaseMs) continue;
     const info = p.pidAlive(r.host_pid) ? p.processInfo(r.host_pid) : null;
     if (info !== SCAN_UNKNOWN && isHostProcessVerified(r, info)) {
@@ -487,6 +499,28 @@ export function pidUnverifiedSessions(
   leaseMs = PEER_LEASE_MS,
 ): string[] {
   return sessionsWith(lapsedChecks(records, host, selfSession, { nowMs, pidAlive, processInfo, sessionAlive, leaseMs }), SCAN_UNKNOWN);
+}
+
+/**
+ * The records of this host that `session`, now running on process `pid`, replaced there: every other
+ * one holding that pid. A record with a recorded start time counts only when the process is shown to
+ * have it, so a lookup that finds nothing or is `SCAN_UNKNOWN` leaves it alone.
+ */
+export function sessionsReplacedOn(
+  records: PeerRecord[],
+  host: string,
+  session: string,
+  pid: number,
+  processInfo: LapsedProbes['processInfo'],
+): string[] {
+  const isThatProcess = (recorded: string): boolean => {
+    const proc = processInfo(pid);
+    return proc !== null && proc !== SCAN_UNKNOWN && !proc.zombie && proc.startedAtMs !== null && startsAt(proc.startedAtMs, recorded);
+  };
+  return records
+    .filter((r) => r.session !== session && r.host === host && r.host_pid === pid && r.replaced_by !== session)
+    .filter((r) => r.host_pid_started_at === undefined || isThatProcess(r.host_pid_started_at))
+    .map((r) => r.session);
 }
 
 /** A heartbeat dated more than one lease ahead is not trusted (capped at now + lease). */

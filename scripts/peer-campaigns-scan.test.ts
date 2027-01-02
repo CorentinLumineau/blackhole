@@ -1,5 +1,6 @@
 import { afterAll, beforeAll, beforeEach, describe, expect, test } from 'bun:test';
-import { spawnSync } from 'child_process';
+import { spawn, spawnSync } from 'child_process';
+import { randomUUID } from 'crypto';
 import * as fs from 'fs';
 import * as path from 'path';
 import { makeTempDir } from './lib/fs.ts';
@@ -140,5 +141,119 @@ describe.skipIf(IS_WINDOWS)('a process scan that cannot be read', () => {
     const detected = detectForCampaign(campaign(wt2), empty);
     expect(detected?.verdict).toBe('solo');
     expect(detected?.unverified_sessions).toBeUndefined();
+  });
+});
+
+describe('refresh --hook: a session replaced on its host process', () => {
+  const NEXT = 'next-4444-4000-8000-000000000004';
+  const STARTED = new Date(T0 - 60_000).toISOString();
+
+  const info = (startedAtMs = Date.parse(STARTED)) => ({ pid: HOST_PID, startedAtMs, args: '/usr/local/bin/claude' });
+  /** Every scan sees the recorded process alive and still running WAITING by its argv. */
+  const seeingDeps = (nowMs: number): RegistryDeps => ({
+    ...realDeps,
+    hostSessionId: () => OBSERVER,
+    hostPid: () => process.pid,
+    pidAlive: (p) => p === process.pid || p === HOST_PID,
+    processInfo: (p) => (p === HOST_PID ? info() : null),
+    sessionAlive: (s) => s === WAITING,
+    nowMs: () => nowMs,
+  });
+  const hook = (session: string, deps: RegistryDeps = seeingDeps(T_LEASE), pid = HOST_PID) =>
+    run(['refresh', '--hook', '--pid', String(pid)], { ...deps, hostSessionId: () => null, hostPid: () => null }, JSON.stringify({ session_id: session, cwd: wt1 }));
+
+  test('marks every other record of this host on that process, and changes nothing else', () => {
+    writeRecord(WAITING, { host_pid_started_at: STARTED, extra_field: 'kept' });
+    writeRecord(OBSERVER, { host_pid: HOST_PID + 1 });
+    writeRecord('other-5555-4000-8000-000000000005', { host: 'elsewhere' });
+    const before = [WAITING, OBSERVER, 'other-5555-4000-8000-000000000005'].map(readRecord);
+    expect(hook(NEXT)).toEqual({ code: 0 });
+    expect(readRecord(WAITING)).toEqual({ ...before[0], replaced_by: NEXT });
+    expect(readRecord(OBSERVER)).toEqual(before[1]!);
+    expect(readRecord('other-5555-4000-8000-000000000005')).toEqual(before[2]!);
+    expect(fs.existsSync(recordFile(NEXT))).toBe(false);
+  });
+
+  test('a record whose recorded start time is not that process, or cannot be compared, is left alone', () => {
+    for (const processInfo of [() => info(T0 + 60 * 60_000), () => null, () => 'unknown' as const]) {
+      writeRecord(WAITING, { host_pid_started_at: STARTED });
+      expect(hook(NEXT, { ...seeingDeps(T_LEASE), processInfo })).toEqual({ code: 0 });
+      expect(readRecord(WAITING).replaced_by).toBeUndefined();
+    }
+  });
+
+  test('one process lookup serves the whole hook call', () => {
+    writeRecord(WAITING, { host_pid_started_at: STARTED });
+    writeRecord(OBSERVER, { host_pid_started_at: STARTED });
+    writeRecord(NEXT, { host_pid: HOST_PID + 1 });
+    let lookups = 0;
+    hook(NEXT, { ...seeingDeps(T_LEASE), processInfo: () => (lookups++, info()) });
+    expect(lookups).toBe(1);
+    expect(readRecord(NEXT)).toMatchObject({ host_pid: HOST_PID, host_pid_started_at: STARTED });
+  });
+
+  test('a replaced record lives on its lease only, whatever the scans see, and is not deleted by it', () => {
+    writeRecord(WAITING, { host_pid_started_at: STARTED });
+    expect(detectForCampaign(campaign(wt2), seeingDeps(T_LAPSED))?.verdict).toBe('peers');
+    hook(NEXT);
+    expect(detectForCampaign(campaign(wt2), seeingDeps(T_LEASE))?.verdict).toBe('peers');
+    expect(detectForCampaign(campaign(wt2), seeingDeps(T_LAPSED))?.verdict).toBe('solo');
+    const blind = detectForCampaign(campaign(wt2), blindDeps(T_LAPSED, true));
+    expect(blind?.verdict).toBe('solo');
+    expect(run(['heartbeat', '--campaign-dir', campaign(wt2), '--turn', '0'], seeingDeps(T_LAPSED)).code).toBe(0);
+    expect(readRecord(WAITING)).toMatchObject({ claims: [77], heartbeat_at: new Date(T0).toISOString() });
+  });
+
+  test('the next heartbeat of the replaced session clears the field', () => {
+    writeRecord(WAITING, { replaced_by: NEXT });
+    const deps: RegistryDeps = { ...seeingDeps(T_LEASE), hostSessionId: () => WAITING, hostPid: () => HOST_PID };
+    expect(run(['heartbeat', '--campaign-dir', campaign(wt1), '--turn', '2'], deps).code).toBe(0);
+    expect(readRecord(WAITING).replaced_by).toBeUndefined();
+  });
+
+  test('a refresh for the replaced session clears the field on the same pid and marks the one it replaced', () => {
+    writeRecord(WAITING, { replaced_by: NEXT, host_pid_started_at: STARTED });
+    writeRecord(NEXT, { claims: [] });
+    const before = readRecord(WAITING);
+    hook(WAITING);
+    const { replaced_by: _cleared, ...restored } = before;
+    expect(readRecord(WAITING)).toEqual(restored);
+    expect(readRecord(NEXT).replaced_by).toBe(WAITING);
+  });
+
+  test('the next session of the same worktree on that process still supersedes it and takes its claims', () => {
+    writeRecord(WAITING);
+    hook(NEXT);
+    const deps: RegistryDeps = { ...seeingDeps(T_LEASE), hostSessionId: () => NEXT, hostPid: () => HOST_PID };
+    expect(run(['heartbeat', '--campaign-dir', campaign(wt1), '--turn', '0'], deps).code).toBe(0);
+    expect(fs.existsSync(recordFile(WAITING))).toBe(false);
+    expect(readRecord(NEXT).claims).toEqual([77]);
+  });
+
+  test('stays silent and exits 0 when a lookup throws', () => {
+    writeRecord(WAITING, { host_pid_started_at: STARTED });
+    const broken: RegistryDeps = {
+      ...seeingDeps(T_LEASE),
+      processInfo: () => {
+        throw new TypeError('boom');
+      },
+    };
+    expect(hook(NEXT, broken)).toEqual({ code: 0 });
+  });
+
+  // A real process named by `--resume`, scanned by the real `ps`.
+  test.skipIf(IS_WINDOWS)('a real process keeps its old session lapsed once the hook named another', async () => {
+    const old = `old-${randomUUID()}`;
+    const child = spawn(process.execPath, ['-e', 'setTimeout(() => {}, 30000)', '--', '--resume', old], { stdio: 'ignore' });
+    try {
+      writeRecord(old, { host_pid: child.pid });
+      const observer: RegistryDeps = { ...realDeps, hostSessionId: () => OBSERVER, hostPid: () => process.pid, nowMs: () => T_LAPSED };
+      expect(detectForCampaign(campaign(wt2), observer)?.verdict).toBe('peers');
+      expect(hook(`new-${randomUUID()}`, realDeps, child.pid!)).toEqual({ code: 0 });
+      expect(detectForCampaign(campaign(wt2), observer)?.verdict).toBe('solo');
+    } finally {
+      child.kill('SIGKILL');
+      await new Promise((resolve) => child.once('exit', resolve));
+    }
   });
 });

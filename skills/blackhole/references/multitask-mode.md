@@ -163,7 +163,12 @@ entry exists, is not done and is not held for a peer (`another session:`, [forge
 A unit no live record claims is published by none, and a unit two live records claim stays with the older one
 (`started_at`, then session id). A token-mode session publishes every non-done queue entry that is `in-flight`, or carries a `pr`
 and is not held for a peer, and an older plugin's record does the same, so a mixed-version peer is never narrower than before. It stays live for 40 minutes after its last
-heartbeat, the same lease as § Grant lease; a same-host record with a recorded `host_pid` that is past its lease stays live (`liveness: "pid-verified"`, vs `"lease"` within the lease) while its host process is still running and verified to be that session (matching `host_pid_started_at` + `host_pid_cmd`, or `--resume`/`--session-id` in argv, or for legacy records a `claude` process started at or before `heartbeat_at`). A reused pid belonging to another process is rejected, and records without `host_pid` or from another host keep pure lease expiry. This session's own id is the host session id
+heartbeat, the same lease as § Grant lease; a same-host record with a recorded `host_pid` that is past its lease stays live (`liveness: "pid-verified"`, vs `"lease"` within the lease) while its host process is still running and verified to be that session (matching `host_pid_started_at` + `host_pid_cmd`, or `--resume`/`--session-id` in argv, or for legacy records a `claude` process started at or before `heartbeat_at`). A reused pid belonging to another process is rejected, and records without `host_pid` or from another host keep pure lease expiry.
+A process can go on with another session (`/clear`, a resume from inside it) while its command line still names the old
+one. The plugin's SessionStart hook (`refresh --hook --pid <pid>`) then writes `replaced_by: <new session>` into every
+other record of this host on that process, and nothing else. Such a record is never pid-verified, by either check: it
+lives on its lease and lapses, and it is not deleted for it. Its next heartbeat or refresh removes the field. A host
+without this hook has no such signal, so there the check proves the process only, not the session. This session's own id is the host session id
 (the host-provided session id) where the host sets one, so two sessions running one campaign directory
 keep two records and each sees the other as a peer. Every record carries the host process id
 (`CLAUDE_PID`) when the host sets one, and a host-scoped session writes its id to `.blackhole/.tmp/campaign-last-session.json`.
