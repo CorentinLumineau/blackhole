@@ -263,6 +263,35 @@ describe('runTestCi', () => {
     expect(calls).toEqual([]);
     expect(errs.join('\n')).toContain('Usage:');
   });
+
+  test.skipIf(process.platform === 'win32')(
+    'default spawn enforces idle watchdog on unsharded parallel pass and omits it on sharded passes (#4137)',
+    async () => {
+      const idleErrs: string[] = [];
+      const idleCode = await runTestCi(['--pass', 'parallel'], {
+        env: {},
+        log: () => {},
+        error: (line) => idleErrs.push(line),
+        parallelCommand: () => ['sh', '-c', 'exec sleep 30'],
+        timeoutMs: () => 10_000,
+        idleTimeoutMs: (pass, shard) => (passIdleTimeoutMs(pass, shard) === undefined ? undefined : 300),
+      });
+      expect(idleCode).toBe(PASS_TIMEOUT_EXIT);
+      expect(idleErrs[0]).toContain('produced no output for 300 ms');
+
+      const shardedErrs: string[] = [];
+      const shardedCode = await runTestCi(['--pass', 'parallel', '--shard', '1/2'], {
+        env: {},
+        log: () => {},
+        error: (line) => shardedErrs.push(line),
+        parallelCommand: () => ['sh', '-c', 'sleep 0.5'],
+        timeoutMs: () => 10_000,
+        idleTimeoutMs: (pass, shard) => (passIdleTimeoutMs(pass, shard) === undefined ? undefined : 300),
+      });
+      expect(shardedCode).toBe(0);
+      expect(shardedErrs).toEqual([]);
+    },
+  );
 });
 
 describe('descendantPids', () => {
@@ -433,22 +462,38 @@ describe.skipIf(process.platform === 'win32')('spawnBounded', () => {
     expect(errs[0]).toContain('could not run');
   });
 
-  test('slow-but-active pass survives past idleTimeoutMs and forwards stdout and stderr (#4137)', async () => {
+  test('slow-but-active pass printing only to stdout survives past idleTimeoutMs (#4137)', async () => {
     const errs: string[] = [];
     let out = '';
     let err = '';
-    const script = 'for i in 1 2 3 4 5; do echo "out-$i"; echo "err-$i" >&2; sleep 0.12; done';
-    const code = await spawnBounded(['sh', '-c', script], 5_000, (l) => errs.push(l), {
-      idleTimeoutMs: 300,
+    const script = 'for i in 1 2 3 4 5 6; do echo "out-$i"; sleep 0.15; done';
+    const code = await spawnBounded(['sh', '-c', script], 10_000, (l) => errs.push(l), {
+      idleTimeoutMs: 600,
       stdout: { write: (chunk: Uint8Array | string) => ((out += chunk.toString()), true) },
       stderr: { write: (chunk: Uint8Array | string) => ((err += chunk.toString()), true) },
     });
     expect(code).toBe(0);
     expect(errs).toEqual([]);
     expect(out).toContain('out-1');
-    expect(out).toContain('out-5');
+    expect(out).toContain('out-6');
+    expect(err).toBe('');
+  });
+
+  test('slow-but-active pass printing only to stderr survives past idleTimeoutMs (#4137)', async () => {
+    const errs: string[] = [];
+    let out = '';
+    let err = '';
+    const script = 'for i in 1 2 3 4 5 6; do echo "err-$i" >&2; sleep 0.15; done';
+    const code = await spawnBounded(['sh', '-c', script], 10_000, (l) => errs.push(l), {
+      idleTimeoutMs: 600,
+      stdout: { write: (chunk: Uint8Array | string) => ((out += chunk.toString()), true) },
+      stderr: { write: (chunk: Uint8Array | string) => ((err += chunk.toString()), true) },
+    });
+    expect(code).toBe(0);
+    expect(errs).toEqual([]);
+    expect(out).toBe('');
     expect(err).toContain('err-1');
-    expect(err).toContain('err-5');
+    expect(err).toContain('err-6');
   });
 
   test('silent pass is killed at idleTimeoutMs with PASS_TIMEOUT_EXIT and cleans up descendants (#4137)', async () => {
@@ -456,12 +501,12 @@ describe.skipIf(process.platform === 'win32')('spawnBounded', () => {
     const errs: string[] = [];
     const stuck = `perl -e 'setpgrp(0, 0); sleep 30' ${marker}`;
     const code = await spawnBounded(['sh', '-c', `${stuck} & wait`], 10_000, (l) => errs.push(l), {
-      idleTimeoutMs: 250,
+      idleTimeoutMs: 300,
       stdout: { write: () => true },
       stderr: { write: () => true },
     });
     expect(code).toBe(PASS_TIMEOUT_EXIT);
-    expect(errs[0]).toContain('produced no output for 250 ms');
+    expect(errs[0]).toContain('produced no output for 300 ms');
     expect(errs[1]).toContain(`perl -e setpgrp(0, 0); sleep 30 ${marker}`);
     const left = Bun.spawnSync(['ps', '-eo', 'args'], { stdout: 'pipe' }).stdout.toString();
     expect(left).not.toContain(`sleep 30 ${marker}`);
@@ -470,13 +515,13 @@ describe.skipIf(process.platform === 'win32')('spawnBounded', () => {
   test('noisy-forever pass is still killed at the wall-clock upper bound with PASS_TIMEOUT_EXIT (#4137)', async () => {
     const errs: string[] = [];
     const script = 'while true; do echo tick; sleep 0.05; done';
-    const code = await spawnBounded(['sh', '-c', script], 400, (l) => errs.push(l), {
-      idleTimeoutMs: 300,
+    const code = await spawnBounded(['sh', '-c', script], 900, (l) => errs.push(l), {
+      idleTimeoutMs: 600,
       stdout: { write: () => true },
       stderr: { write: () => true },
     });
     expect(code).toBe(PASS_TIMEOUT_EXIT);
-    expect(errs[0]).toContain('still running after 400 ms');
+    expect(errs[0]).toContain('still running after 900 ms');
     expect(errs[0]).not.toContain('produced no output');
   });
 });

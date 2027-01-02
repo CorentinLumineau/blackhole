@@ -4,6 +4,7 @@ import { spawn as spawnChild, spawnSync } from 'node:child_process';
 import * as fs from 'node:fs';
 import * as os from 'node:os';
 import * as path from 'node:path';
+import { attachIdleWatchdog, type IdleWatchdog, type OutputSink } from './test-ci.watchdog.ts';
 
 /** Exit code of a pass killed by `PASS_TIMEOUT_MS`, the `timeout(1)` convention. */
 export const PASS_TIMEOUT_EXIT = 124;
@@ -143,10 +144,10 @@ export interface SpawnBoundedOptions {
   lostGraceMs?: number;
   /** Kill the pass if it produces no stdout or stderr output for this many ms. Omit to inherit stdio without an idle watchdog. */
   idleTimeoutMs?: number;
-  /** Destination for forwarded stdout chunks when `idleTimeoutMs` is set (defaults to `process.stdout`). */
-  stdout?: { write(chunk: Uint8Array | string): unknown };
-  /** Destination for forwarded stderr chunks when `idleTimeoutMs` is set (defaults to `process.stderr`). */
-  stderr?: { write(chunk: Uint8Array | string): unknown };
+  /** Destination for forwarded stdout chunks when `idleTimeoutMs` is set (defaults to sync writes on fd 1). */
+  stdout?: OutputSink;
+  /** Destination for forwarded stderr chunks when `idleTimeoutMs` is set (defaults to sync writes on fd 2). */
+  stderr?: OutputSink;
 }
 
 /**
@@ -181,8 +182,8 @@ const runBounded = async (
     pollMs = EXIT_POLL_MS,
     lostGraceMs = LOST_EXIT_GRACE_MS,
     idleTimeoutMs,
-    stdout = process.stdout,
-    stderr = process.stderr,
+    stdout,
+    stderr,
   }: SpawnBoundedOptions,
 ): Promise<number> => {
   // A command that does not exist is started bare, so that it fails to start instead of failing inside the shell.
@@ -192,13 +193,12 @@ const runBounded = async (
     stdio: idleTimeoutMs === undefined ? 'inherit' : ['inherit', 'pipe', 'pipe'],
     detached: true,
   });
-  const destroyPipes = (): void => {
-    child.stdout?.destroy();
-    child.stderr?.destroy();
-  };
+  let watchdog: IdleWatchdog | undefined;
   const failed = new Promise<number>((resolve) =>
     child.once('error', (err) => {
-      destroyPipes();
+      watchdog?.destroy();
+      child.stdout?.destroy();
+      child.stderr?.destroy();
       error(`[test-ci] could not run ${cmd.join(' ')}: ${err.message}`);
       resolve(1);
     }),
@@ -216,42 +216,16 @@ const runBounded = async (
   const onTerm = forward('SIGTERM');
   process.once('SIGINT', onInt);
   process.once('SIGTERM', onTerm);
-  let settled = false;
   let timer: ReturnType<typeof setTimeout> | undefined;
   const stalled = new Promise<'stalled'>((resolve) => {
     timer = setTimeout(() => resolve('stalled'), timeoutMs);
   });
-  let idleTimer: ReturnType<typeof setTimeout> | undefined;
-  let idleResolve: ((value: 'idle') => void) | undefined;
-  const idle =
+  watchdog =
     idleTimeoutMs === undefined
-      ? new Promise<never>(() => {})
-      : new Promise<'idle'>((resolve) => {
-          idleResolve = resolve;
-          idleTimer = setTimeout(() => resolve('idle'), idleTimeoutMs);
-        });
-  const resetIdle = (): void => {
-    if (settled || idleTimeoutMs === undefined || idleResolve === undefined) return;
-    clearTimeout(idleTimer);
-    idleTimer = setTimeout(() => idleResolve?.('idle'), idleTimeoutMs);
-  };
-  const forwardStream = (
-    stream: NodeJS.ReadableStream | null,
-    target: { write(chunk: Uint8Array | string): unknown },
-  ): void => {
-    if (!stream) return;
-    stream.on('error', () => {});
-    stream.on('data', (chunk: Buffer | string) => {
-      target.write(chunk);
-      resetIdle();
-    });
-  };
-  if (idleTimeoutMs !== undefined) {
-    forwardStream(child.stdout, stdout);
-    forwardStream(child.stderr, stderr);
-  }
+      ? undefined
+      : attachIdleWatchdog(child, { idleTimeoutMs, stdout, stderr, error });
+  const idle = watchdog?.idle ?? new Promise<never>(() => {});
   const exited = new Promise<number>((resolve) => child.once('exit', (code) => resolve(code ?? 1)));
-  const closed = new Promise<void>((resolve) => child.once('close', () => resolve()));
   const recorded = (): number | undefined => (fs.existsSync(record) ? readRecordedExit(fs.readFileSync(record, 'utf8')) : undefined);
   let poll: ReturnType<typeof setTimeout> | undefined;
   const ended = new Promise<'ended'>((resolve) => {
@@ -262,9 +236,8 @@ const runBounded = async (
     poll = setTimeout(check, pollMs);
   });
   const outcome = await Promise.race([exited, failed, ended, stalled, idle]);
-  settled = true;
+  watchdog?.stop();
   clearTimeout(timer);
-  clearTimeout(idleTimer);
   clearTimeout(poll);
   process.off('SIGINT', onInt);
   process.off('SIGTERM', onTerm);
@@ -273,16 +246,11 @@ const runBounded = async (
   // Without a record the wrapper died before its command did, so the command may still run.
   if (wrapped && code === undefined && !timedOut) killOrphans(pgid, error);
   if (typeof outcome === 'number') {
-    if (idleTimeoutMs !== undefined) {
-      let drain: ReturnType<typeof setTimeout> | undefined;
-      await Promise.race([closed, new Promise<void>((resolve) => (drain = setTimeout(resolve, 50)))]);
-      clearTimeout(drain);
-      destroyPipes();
-    }
+    await watchdog?.drain();
     return outcome;
   }
   if (code !== undefined || outcome === 'ended') {
-    destroyPipes();
+    watchdog?.destroy();
     child.unref();
     const result = code === undefined ? 'no exit code was recorded, so its result is unknown and it fails' : `its recorded exit code is ${code}`;
     error(`[test-ci] the pass ended but its exit event was lost (pid ${pgid}): ${result}`);
@@ -299,7 +267,7 @@ const runBounded = async (
   let grace: ReturnType<typeof setTimeout> | undefined;
   const gone = await Promise.race([exited.then(() => true), new Promise<false>((resolve) => (grace = setTimeout(() => resolve(false), graceMs)))]);
   clearTimeout(grace);
-  destroyPipes();
+  watchdog?.destroy();
   if (!gone) {
     child.unref();
     error(`[test-ci] no exit event ${graceMs} ms after the kill, giving up on pid ${pgid}`);

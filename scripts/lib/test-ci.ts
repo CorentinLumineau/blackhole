@@ -158,12 +158,21 @@ export interface RunTestCiDeps {
   env?: Record<string, string | undefined>;
   log?: (line: string) => void;
   error?: (line: string) => void;
+  parallelCommand?: (workers: number, shard?: string) => string[];
+  serialCommand?: () => string[];
+  timeoutMs?: (pass: 'parallel' | 'serial', shard?: string) => number;
+  idleTimeoutMs?: (pass: 'parallel' | 'serial', shard?: string) => number | undefined;
 }
 
 export const runTestCi = async (argv: string[], deps: RunTestCiDeps = {}): Promise<number> => {
   const env = deps.env ?? process.env;
   const log = deps.log ?? console.log;
   const error = deps.error ?? console.error;
+  const makeParallelCommand =
+    deps.parallelCommand ?? ((w: number, s?: string) => buildParallelCommand(w, SERIAL_TEST_FILES, TEST_TIMEOUT_MS, s));
+  const makeSerialCommand = deps.serialCommand ?? (() => buildSerialCommand());
+  const resolveTimeout = deps.timeoutMs ?? passTimeoutMs;
+  const resolveIdleTimeout = deps.idleTimeoutMs ?? passIdleTimeoutMs;
   const spawn =
     deps.spawn ??
     ((cmd: string[], timeoutMs: number, idleTimeoutMs?: number) =>
@@ -204,15 +213,15 @@ export const runTestCi = async (argv: string[], deps: RunTestCiDeps = {}): Promi
 
   const shardArg = typeof shard === 'string' ? shard : undefined;
   if (pass !== 'serial') {
-    const parallelCmd = buildParallelCommand(workers, SERIAL_TEST_FILES, TEST_TIMEOUT_MS, shardArg);
+    const parallelCmd = makeParallelCommand(workers, shardArg);
     log(`[test-ci] pass 1/2 (parallel=${workers}): ${parallelCmd.join(' ')}`);
-    const parallelCode = await spawn(parallelCmd, passTimeoutMs('parallel', shardArg), passIdleTimeoutMs('parallel', shardArg));
+    const parallelCode = await spawn(parallelCmd, resolveTimeout('parallel', shardArg), resolveIdleTimeout('parallel', shardArg));
     if (parallelCode !== 0 || pass === 'parallel') return parallelCode;
   }
 
-  const serialCmd = buildSerialCommand();
+  const serialCmd = makeSerialCommand();
   log(`[test-ci] pass 2/2 (serial): ${serialCmd.join(' ')}`);
-  return spawn(serialCmd, passTimeoutMs('serial'), passIdleTimeoutMs('serial'));
+  return spawn(serialCmd, resolveTimeout('serial'), resolveIdleTimeout('serial'));
 };
 
 if (import.meta.main) {
