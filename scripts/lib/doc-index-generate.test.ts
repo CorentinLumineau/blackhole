@@ -10,6 +10,7 @@ import {
   hasRootIndexTitleBlock,
   isArchivedDocPath,
   isRegenerableRootIndex,
+  isRootIndexHeader,
   renderDocIndexTable,
   renderFullIndexFile,
   renderRootIndexFile,
@@ -386,6 +387,20 @@ describe('isRegenerableRootIndex (issue #1388)', () => {
     expect(isRegenerableRootIndex(`# Docs\n## Subtitle\n\n${BLACKHOLE_TABLE}| a.md | s | t | current | x |\n`)).toBe(false);
     expect(isRegenerableRootIndex(`\n# Custom Index\n\n${BLACKHOLE_TABLE}| a.md | s | t | current | x |\n`)).toBe(false);
     expect(isRegenerableRootIndex(`|------|---------|------|--------|----------------|\n| a.md | s | t | current | x |\n`)).toBe(false);
+  });
+});
+
+describe('isRootIndexHeader', () => {
+  test('accepts the header line that the generator writes, also indented, with CRLF or without its closing pipe', () => {
+    withFixtureDir((dir) => {
+      const header = renderFullIndexFile(dir).split('\n')[0]!;
+      for (const line of [header, `  ${header}\r`, header.replace(/ \|$/, '')]) expect(isRootIndexHeader(line)).toBe(true);
+    });
+  });
+
+  test('rejects another header, a row and a line without an opening pipe', () => {
+    const others = ['| Path | Summary | Type | Status | Review trigger |', '| path | summary | type | status |', '| a.md | s | t | current | x |', 'path | summary | type | status | review_trigger |', ''];
+    for (const line of others) expect(isRootIndexHeader(line)).toBe(false);
   });
 });
 

@@ -286,9 +286,9 @@ export const expandVcodeTableKey = (key: string): string[] => {
 // Markdown pipe-table and INDEX/ADR-index engine extracted to scripts/lib/markdown-index-table.ts
 // (issue #3315); re-exported here so existing check-common.ts importers keep working unchanged.
 export {
-  IndexFragmentShapeError, UnclassifiableAdrFragmentError, appendAdrIndexRowIfAbsent,
+  BLACKHOLE_INDEX_COLUMNS, IndexFragmentShapeError, UnclassifiableAdrFragmentError, appendAdrIndexRowIfAbsent,
   appendIndexRowIfAbsent, assertIndexFragmentShape, assertNoEmbeddedNewline, byPathByteOrder,
   escapeTableCell, findPipeTableViolations, findTableBlock, isAdrIndexHeader, lookupIndexStatus,
   parseDecisionsIndexStatusMap, parseIndexTableRows, readIndexColumns, renderIndexRowLine,
-  splitUnescapedPipes, unescapeTableCell, type RootIndexRow,
+  splitRowCells, splitUnescapedPipes, unescapeTableCell, type RootIndexRow,
 } from './markdown-index-table.ts';

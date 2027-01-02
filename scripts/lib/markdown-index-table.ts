@@ -213,7 +213,7 @@ export const escapeTableCell = (value: string): string =>
 export const unescapeTableCell = (cell: string): string =>
   cell.replace(/(\\+)\|/g, (_m, bs: string) => `${'\\'.repeat((bs.length - 1) / 2)}|`);
 
-const splitRowCells = (line: string): string[] => {
+export const splitRowCells = (line: string): string[] => {
   const cells = splitUnescapedPipes(line).map((c) => c.trim());
   return cells.slice(1, cells[cells.length - 1] === '' ? -1 : undefined);
 };
@@ -238,7 +238,7 @@ export class IndexFragmentShapeError extends Error {
   override name = 'IndexFragmentShapeError';
 }
 
-const BLACKHOLE_INDEX_COLUMNS = ['path', 'summary', 'type', 'status', 'review_trigger'];
+export const BLACKHOLE_INDEX_COLUMNS = ['path', 'summary', 'type', 'status', 'review_trigger'];
 
 // Refuses a staged row fragment whose shape does not match the blackhole-schema table it is about
 // to be appended to (the target's own header, or blackhole's five columns when it has none).

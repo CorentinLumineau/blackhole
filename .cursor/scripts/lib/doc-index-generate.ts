@@ -3,10 +3,12 @@ import * as fs from 'fs';
 import { parseMdFrontmatter, parseFrontmatterFields } from './build/content.ts';
 import { isArchivedDocPath, type ArchiveRule } from './doc-contract.ts';
 import {
+  BLACKHOLE_INDEX_COLUMNS,
   byPathByteOrder,
   findTableBlock,
   parseIndexTableRows,
   renderIndexRowLine,
+  splitRowCells,
   splitUnescapedPipes,
   walkMdFilesAbs,
   type RootIndexRow,
@@ -93,7 +95,11 @@ export const renderDocIndexTable = (rows: RootIndexRow[]): string => rows.map(re
 // Index` heading + blank line, which this function does not include (this renders the table
 // portion only, exactly matching the CLI's pre-existing default output).
 const INDEX_TABLE_HEADER =
-  '| path | summary | type | status | review_trigger |\n|------|---------|------|--------|----------------|';
+  `| ${BLACKHOLE_INDEX_COLUMNS.join(' | ')} |\n|${BLACKHOLE_INDEX_COLUMNS.map((c) => '-'.repeat(c.length + 2)).join('|')}|`;
+
+/** Whether `line` is blackhole's own index header (case-sensitive), also when its closing pipe is lost. */
+export const isRootIndexHeader = (line: string): boolean =>
+  line.trimStart().startsWith('|') && splitRowCells(line).join('|') === BLACKHOLE_INDEX_COLUMNS.join('|');
 
 export const renderFullIndexFile = (docsDir: string, rule?: ArchiveRule): string =>
   `${INDEX_TABLE_HEADER}\n${renderDocIndexTable(buildDocIndexRows(docsDir, rule))}\n`;
@@ -163,7 +169,8 @@ export const isRegenerableRootIndex = (existing: string | null): boolean => {
   }
   if (preambleEnd >= 2 && (lines[1] ?? '').trim() !== '') return false;
   if (separatorIdx === -1) return true;
-  if (cells(lines[tableStart] ?? '').join(',') !== cells(INDEX_TABLE_HEADER.split('\n')[0]).join(',')) return false;
+  const header = lines[tableStart] ?? '';
+  if (!isRootIndexHeader(header) || !header.trimEnd().endsWith('|')) return false;
   return lines.slice(separatorIdx + 1, blockEnd).every((row) => !/^\[.*\]\(.*\)$/.test(cells(row)[0] ?? ''));
 };
 

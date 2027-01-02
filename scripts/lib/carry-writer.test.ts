@@ -134,6 +134,14 @@ describe('regenerateRootDocIndex', () => {
       '# Docs\n\n=======\n\n| File | Notes |\n|---|---|\n| [a](./a.md) | note |\n',
     ],
     [
+      'leftover ======= on the first line',
+      '=======\n\n| File | Notes |\n|---|---|\n| [a](./a.md) | note |\n',
+    ],
+    [
+      'leftover ======= right after the title',
+      '# Docs\n=======\n\n| File | Notes |\n|---|---|\n| [a](./a.md) | note |\n',
+    ],
+    [
       'conflict-marker-size > 7 (======== after blank line)',
       '# Docs\n\n========\n\n| File | Notes |\n|---|---|\n| [a](./a.md) | note |\n',
     ],
@@ -164,6 +172,10 @@ describe('regenerateRootDocIndex', () => {
     [
       'broken multiline row splitting the table',
       '# Documentation Index\n\n| path | summary | type | status | review_trigger |\n|------|---------|------|--------|----------------|\n| a.md | line one\nline two | doc | current | x |\n| b.md | s | doc | current | x |\n',
+    ],
+    [
+      'blackhole table header without its closing pipe',
+      '# Documentation Index\n\n| path | summary | type | status | review_trigger\n|------|---------|------|--------|----------------|\n| a.md | s | doc | current | x |\n',
     ],
     [
       'missing separator row beneath blackhole table header',

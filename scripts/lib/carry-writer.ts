@@ -3,7 +3,7 @@ import * as path from 'path';
 import { realPathRefusal } from './carry-staged-artifacts.path-guard.ts';
 import { normalizeCarryTargetPath } from './carry-target-allowlist.ts';
 import type { ArchiveRule } from './doc-contract.ts';
-import { ROOT_DOC_INDEX_PATH, isRegenerableRootIndex, renderRootIndexFile } from './doc-index-generate.ts';
+import { ROOT_DOC_INDEX_PATH, isRegenerableRootIndex, isRootIndexHeader, renderRootIndexFile } from './doc-index-generate.ts';
 
 // Disk write pass and post-carry `documentation/INDEX.md` regeneration for `carryManifest`.
 // Strictly acyclic (`carry-staged-artifacts.ts` -> here -> `carry-staged-artifacts.path-guard.ts`).
@@ -61,8 +61,6 @@ export const shouldRegenerateRootIndex = (entry: { target_kind: string; target_p
 const UNAMBIGUOUS_CONFLICT_MARKER_LINE = /^(?:<{7,}|>{7,}|\|{7,})(?:[ \t].*)?$/;
 const CONFLICT_SEPARATOR_LINE = /^={7,}$/;
 
-const BLACKHOLE_INDEX_HEADER_CELLS = 'path,summary,type,status,review_trigger';
-
 const isNonSetextPredecessor = (prev: string | undefined): boolean => {
   if (prev === undefined) return true;
   const trimmed = prev.trim();
@@ -74,14 +72,6 @@ const hasConflictMarker = (content: string): boolean => {
   if (lines.some((line) => UNAMBIGUOUS_CONFLICT_MARKER_LINE.test(line))) return true;
   return lines.some((line, i) => CONFLICT_SEPARATOR_LINE.test(line) && isNonSetextPredecessor(lines[i - 1]));
 };
-
-const pipeRowCells = (line: string): string[] =>
-  line.trim().replace(/^\|/, '').replace(/\|$/, '').split('|').map((c) => c.trim());
-
-const hasBlackholeTableHeader = (content: string): boolean =>
-  content
-    .split(/\r?\n/)
-    .some((line) => line.trimStart().startsWith('|') && pipeRowCells(line).join(',') === BLACKHOLE_INDEX_HEADER_CELLS);
 
 /**
  * Auto-regenerates `documentation/INDEX.md` once after the per-entry write pass, preserving
@@ -123,7 +113,7 @@ export const regenerateRootDocIndex = (
     return null;
   }
   if (!isRegenerableRootIndex(existing)) {
-    if (existing !== null && hasBlackholeTableHeader(existing)) {
+    if (existing !== null && existing.split('\n').some(isRootIndexHeader)) {
       skipped.push({
         index: -1,
         reason: `${ROOT_DOC_INDEX_PATH} has blackhole's table header but damaged or non-regenerable content; regeneration skipped`,
