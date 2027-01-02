@@ -52,7 +52,7 @@ export type ForgeGateInput = {
   fetchPrRow?: PrRowFetcher;
   /** Repository merge settings, read only when open stacked children exist; null when unreadable. */
   mergeSettings: () => RepoMergeSettings | null;
-  /** Checks on `head` (`adapter.prChecks(pr.number)`). */
+  /** Checks on `head` (`adapter.prChecks(pr.number)`, filtered for cancelled duplicates on GitHub). */
   readChecks: () => ForgeCheck[] | Promise<ForgeCheck[]>;
   /** Re-read the PR head SHA after checks to detect pushes during evaluation (`adapter.prView(n).headRefOid`). */
   recheckPrHead: () => (string | undefined) | Promise<string | undefined>;
