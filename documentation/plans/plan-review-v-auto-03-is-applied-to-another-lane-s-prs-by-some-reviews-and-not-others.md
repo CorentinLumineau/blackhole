@@ -33,22 +33,26 @@ This is a retroactive plan for PR #4050, which is already open. The branch was s
 - `e2e/evals/reviewer/auto-03-foreign-non-adopted/covers.json`
 - `e2e/evals/reviewer/auto-03-foreign-non-adopted/prompt.md`
 - `e2e/evals/reviewer/auto-03-foreign-non-adopted/graders/criteria.md`
+- `e2e/evals/reviewer/auto-03-own-lane-no-route/covers.json`
+- `e2e/evals/reviewer/auto-03-own-lane-no-route/prompt.md`
+- `e2e/evals/reviewer/auto-03-own-lane-no-route/graders/criteria.md`
+- `src/references/blackhole-vcodes.md`
 - `fixtures/evals/fixtures.lock.json`
 
 Plus all generated dist trees per `scripts/lib/build/targets.ts`.
 
-Not touched: `scripts/route-artifacts.ts`, `scripts/lib/route-artifacts.ts` and `src/references/blackhole-vcodes.md` (the `V-AUTO-03` row does not mention the exception).
+Not touched: `scripts/route-artifacts.ts` and `scripts/lib/route-artifacts.ts`, which stay strict.
 
 ## Documentation Impact
-The playbook change is the documentation: `review-core.md`, `phase-review.md` and audit module 25. No ADR, `ARCHITECTURE.md` or `DESIGN.md` change belongs to this issue; `V-AUTO-03` keeps its severity and its script.
+The playbook change is the documentation: `review-core.md`, `phase-review.md`, audit module 25 and the `V-AUTO-03` row of `blackhole-vcodes.md`. No ADR, `ARCHITECTURE.md` or `DESIGN.md` change belongs to this issue; `V-AUTO-03` keeps its severity and its script.
 
 ## Task Breakdown
-1. Add the section "Foreign, non-adopted PRs (`V-AUTO-03`)" to `review-core.md`. Another lane is identified by a foreign `in-progress:<lane>` or `agent:<lane>` claim label, a foreign `<lane>/` head branch prefix, or an `another lane:` queue hold. Non-adopted means no live `adopted` record for the PR. Unknown ownership counts as own-lane. A skip is recorded in `verification_legs[]` with `mode: "reasoned"`.
+1. Add the section "Foreign, non-adopted PRs (`V-AUTO-03`)" to `review-core.md`. Ownership follows the existing rule of `forge-sync.md`: the own lane label decides first, even beside another lane's label; then another lane's label or an `another lane:` queue hold; the head branch prefix only when the issue has no lane label. Non-adopted means no live `adopted` record for the PR. Unknown ownership counts as own-lane. A skip is recorded in `verification_legs[]` with `mode: "reasoned"`.
    - **AC**: the playbook says whether `V-AUTO-03` applies to a non-adopted PR of another lane. Test: `scripts/review-docs-contract.test.ts`, "V-AUTO-03 is skipped for a foreign, non-adopted PR and unwaived for own and adopted PRs".
-2. Wire the exception into both enforcement sites of audit module 25 (the vacuous-gate bullet and the route-promised artifact audit) and scope the checklist item of `phase-review.md` to own and adopted PRs.
+2. Wire the exception into both enforcement sites of audit module 25 (the vacuous-gate bullet and the route-promised artifact audit) and scope the checklist item of `phase-review.md` to own and adopted PRs, and name the exception in the `V-AUTO-03` row of `blackhole-vcodes.md`.
    - **AC**: the same test asserts the pointer in `phase-review.md` and at both sites of module 25.
-3. Add the reviewer eval case `auto-03-foreign-non-adopted` (foreign, non-adopted PR with no route in the reviewing lane's queue) and register its tag `vcode:V-AUTO-03#near-miss`.
-   - **AC**: the case exists and its tag is registered. Test: `scripts/lib/e2e/coverage-inputs.test.ts`, "committed reviewer eval pairs tag both halves, so those units are covered and no longer baselined".
+3. Add the reviewer eval case `auto-03-foreign-non-adopted` (foreign, non-adopted PR with no route in the reviewing lane's queue) and its opposite `auto-03-own-lane-no-route` (own claim label beside a leftover foreign one, no route: must be blocked), and register the tags `vcode:V-AUTO-03#near-miss` and `vcode:V-AUTO-03#trigger`.
+   - **AC**: both cases exist and their tags are registered. Test: `scripts/lib/e2e/coverage-inputs.test.ts`, "committed reviewer eval pairs tag both halves, so those units are covered and no longer baselined".
 4. Refresh the eval fixture lock and rebuild the generated trees.
    - **AC**: no named test covers this step. The PR body reports `eval-lock.ts check` (lock fresh) and `verify.ts --skip-build` (no failure); neither was re-run for this plan. The PR's checks are green on the forge.
 
@@ -60,9 +64,9 @@ The playbook change is the documentation: `review-core.md`, `phase-review.md` an
 | A reviewer test or eval case covers a foreign, non-adopted PR with no route in the reviewing lane's queue | Eval case `e2e/evals/reviewer/auto-03-foreign-non-adopted/` |
 
 Limits of that coverage:
-- The eval case is graded by a model. The test suite checks its tag, not its verdict, and the PR body records no run of it.
-- The case tells the reviewer that the PR is foreign and not adopted, so it does not test how ownership is derived from the signals, nor the fail-closed fallback.
-- No eval case covers the opposite half (an own-lane or adopted PR that must be blocked).
+- The eval cases are graded by a model. The test suite checks their tags, not their verdicts, and the PR body records no run of them.
+- The foreign case tells the reviewer that the PR is foreign and not adopted. Only the own-lane case makes the reviewer derive ownership from the labels.
+- No eval case covers an adopted PR or the fail-closed fallback; the contract test pins their wording.
 
 ## Execution Strategy
 One pull request, already open. No schema, script or public API change. If a check fails on the head, fix it within the Touch-Paths above.

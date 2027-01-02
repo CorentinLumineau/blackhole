@@ -35,13 +35,17 @@ describe('reviewer audit prose', () => {
 
   test('V-AUTO-03 is skipped for a foreign, non-adopted PR and unwaived for own and adopted PRs', () => {
     const section = flat('references/review-core.md').split('## Foreign, non-adopted PRs')[1]?.split('## Revisit condition')[0] ?? '';
-    expect(section).toContain('authoring lane');
-    expect(section).toContain('not adopted');
-    expect(section).toContain('`in-progress:<lane>`');
-    expect(section).toContain('`<lane>/`');
-    expect(section).toContain('when lane ownership cannot be determined');
-    expect(section).toContain('live `adopted`');
-    expect(section).toContain('`verification_legs[]`');
+    expect(section).toContain('the reviewing lane skips it for a PR of another lane that it has not adopted');
+    expect(section).toContain('follows the ownership rule of `forge-sync.md`');
+    expect(section).toContain('with none set, `claude` and `blackhole` are both own');
+    expect(section).toContain("carries the own lane label (`in-progress:<lane>` or `agent:<lane>`): own-lane, also beside another lane's label");
+    expect(section).toContain('carries no lane label: the PR head branch decides');
+    expect(section).toContain('with a lane configured, legacy `claude/` and `blackhole/` prefixes do not count');
+    expect(section).toContain('when lane ownership cannot be determined from these signals, treat the PR as own-lane and apply `V-AUTO-03`');
+    expect(section).toContain('no live `adopted` record');
+    expect(section).toContain('**Foreign and non-adopted**: skip `route-artifacts.ts --phase pr`, emit no `V-AUTO-03` finding, and record why in `verification_legs[]`');
+    expect(section).toContain('`V-AUTO-03` applies unwaived');
+    expect(section).toContain('**Own-lane**: `V-AUTO-03` remains unwaivable');
     expect(section).toContain("Adopting another lane's PR");
     expect(section).toContain('Own-lane PR with no recorded route');
     const phaseReviewAudit = flat('references/phase-review.md').split('**Staged Artifact Carry Audit')[1]?.split('## Gating')[0] ?? '';
@@ -53,9 +57,13 @@ describe('reviewer audit prose', () => {
     const auto03Section = mod25.split('### Route-Promised Artifact Audit (`V-AUTO-03`)')[1] ?? '';
     expect(auto03Section).toContain('**Foreign, non-adopted PRs**');
     expect(auto03Section).toContain('`review-core.md` § Foreign, non-adopted PRs (`V-AUTO-03`)');
+    expect(auto03Section).toContain('**Foreign, non-adopted PRs**: skip `V-AUTO-03`');
+    expect(auto03Section).toContain('**Check**: on own-lane and adopted PRs (or when lane ownership cannot be determined), run');
     const findingBullet = auto03Section.split('**Finding**:')[1] ?? '';
-    expect(findingBullet).toContain('when lane ownership cannot be determined');
+    expect(findingBullet).toContain('on own-lane and adopted PRs (and fail-closed when lane ownership cannot be determined), exit 1');
     expect(findingBullet).toContain('`review-core.md` § Foreign, non-adopted PRs (`V-AUTO-03`)');
+    const row = flat('references/blackhole-vcodes.md').split('| V-AUTO-03 |')[1]?.split('| BLOCK |')[0] ?? '';
+    expect(row).toContain("the reviewer audit alone skips another lane's PR that this lane has not adopted");
   });
 });
 
