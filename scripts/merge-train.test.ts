@@ -241,6 +241,31 @@ describe('merge-train step', () => {
     expect(entryOf(2).status).toBe('merging');
   });
 
+  test('a queued, merging, or blocked PR whose landing is folded-into is dropped with zero readiness reads (#4073)', () => {
+    writeQueue([
+      { pr: 1 },
+      { pr: 2 },
+      { pr: 3, status: 'merging', merging_head: sha(3) },
+      { pr: 4, status: 'merging', merging_head: sha(4) },
+      { pr: 5, status: 'blocked', merging_head: sha(5), last_reason: 'gate-failure' },
+    ]);
+    const h = harness();
+    h.state.landing[1] = { state: 'folded-into', mergedAt: null, mergeCommitSha: null, foldedIntoPr: 99 };
+    h.state.landing[2] = { state: 'folded-into', mergedAt: null, mergeCommitSha: null, foldedIntoPr: null };
+    h.state.landing[3] = { state: 'folded-into', mergedAt: null, mergeCommitSha: null, foldedIntoPr: 100 };
+    h.state.landing[4] = { state: 'folded-into', mergedAt: null, mergeCommitSha: null };
+    h.state.landing[5] = { state: 'folded-into', mergedAt: null, mergeCommitSha: null, foldedIntoPr: 101 };
+    const run = runStep(queuePath, h.deps) as Extract<StepRun, { exitCode: 0 }>;
+    expect(run.result.action).toBe('none');
+    expect(h.merged).toEqual([]);
+    expect(h.events.filter((e) => e.startsWith('readiness:'))).toEqual([]);
+    expect(entryOf(1)).toMatchObject({ status: 'dropped', merging_head: null, last_reason: 'folded into #99' });
+    expect(entryOf(2)).toMatchObject({ status: 'dropped', merging_head: null, last_reason: 'folded into another PR' });
+    expect(entryOf(3)).toMatchObject({ status: 'dropped', merging_head: null, last_reason: 'folded into #100' });
+    expect(entryOf(4)).toMatchObject({ status: 'dropped', merging_head: null, last_reason: 'folded into another PR' });
+    expect(entryOf(5)).toMatchObject({ status: 'dropped', merging_head: null, last_reason: 'folded into #101' });
+  });
+
   test('a blocked entry whose PR was merged or closed by hand is reconciled to merged or dropped', () => {
     writeQueue([{ pr: 1, status: 'blocked', last_reason: 'x' }, { pr: 2, status: 'blocked' }, { pr: 3, status: 'blocked' }]);
     const h = harness();

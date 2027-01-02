@@ -128,24 +128,20 @@ The full 6-step form follows:
    onto the existing `parallel_max` field (`config-template.md`) — do not
    invent a new field name.
 
-   Then the usage caps, asked when the Budget card is answered "Set usage
-   caps" or "Adjust" (never when it is "Accept" or "Run with no limit"). Show
-   the current `usage_budget` values and suggest no numbers: (a) `enabled`,
-   yes or no; (b) the 5-hour stop line `five_hour.stop_workers_at`, a percent
-   from 6 to 100, skipped when the plan has no 5-hour window (weekly-only);
-   (c) the weekly `weekly.target_at_reset`, a percent in (0, 100] or none. Free
-   numbers use a text question. Turn the answers into the block with
-   `bun run "${BLACKHOLE_PLUGIN_ROOT:-.agents/skills/blackhole}"/scripts/campaign-status.ts usage-caps --enabled <true|false>
-   [--stop-workers-at <n>] [--target-at-reset <n|none>]`: it derives
-   `five_hour.no_spawn_at` as the stop line minus 5, keeps `rates` and
-   `coordination`, prints the merged `usage_budget` block and exits 2 with the
-   reason when the block is invalid (ask again). Step 6 writes that block.
-   When the error names a key the owner did not just answer (an existing
-   `usage_budget` value that is invalid, or a weekly line below the new
-   target), report it and offer "Run with no limit" or "Fix config.json by
-   hand", never a loop of the same questions. "Run with no limit" writes
-   nothing: `usage_budget` stays exactly as it is, and the coordinator records
-   `usage limit: none (owner accepted)` as a decision.
+   Then the usage caps, asked when the Budget card is answered "Set usage caps" or "Adjust" (never
+   "Accept" or "Run with no limit"). Stop lines are always on (five-hour 85/90%, weekly 92/95%
+   default) even when `enabled` is `false`; `enabled: true` turns on quota sizing and
+   `weekly.target_at_reset`. Show current `usage_budget` values and suggest no numbers: (a)
+   `enabled` (sizing), yes/no; (b) `five_hour.stop_workers_at` (6-100%, skipped on weekly-only
+   plans); (c) `weekly.target_at_reset` ((0, 100]% or none). Free numbers use a text question.
+   Build the block with `bun run "${BLACKHOLE_PLUGIN_ROOT:-.agents/skills/blackhole}"/scripts/campaign-status.ts usage-caps --enabled <true|false>
+   [--stop-workers-at <n>] [--target-at-reset <n|none>]`: it sets `no_spawn_at = stop - 5`, keeps
+   existing weekly lines (missing-line rule, never deleting owner lines), `rates` and
+   `coordination`, prints the merged block, and exits 2 on invalid config (ask again). Step 6
+   writes it. If the error names a key the owner did not answer (invalid existing value or weekly
+   line below the new target), report it and offer "Run with no limit" or "Fix config.json by
+   hand". "Run with no limit" (unreadable usage or invalid `usage_budget`) writes nothing and
+   records `usage limit: none (owner accepted)`.
 
 5. **Kaizen** — use `AskQuestion` to confirm the `kaizen` block
    (`config-template.md`), with the current config value (or the template

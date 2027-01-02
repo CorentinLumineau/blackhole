@@ -156,8 +156,9 @@ them.
 
 Not a fourth tier: the drain tier above, started by the spawn-round usage gate
 (`orchestrator-runtime.md` § Background worker barrier, Spawn step 1, `scripts/usage-budget.ts`)
-instead of the owner. `STOP-WORKERS` and `PACE-WAIT` are a drain-and-wake pause; `STOP-CAMPAIGN` is
-the same drain with no wake, and the list at the end of this section holds for all three.
+instead of the owner. `NO-SPAWN`, `STOP-WORKERS`, `PACE-WAIT`, and `NO-NEW-STARTS` (once nothing
+is left to continue) are a drain-and-wake pause; `STOP-CAMPAIGN` is the same drain with no wake,
+and the list at the end of this section holds for all of them.
 
 1. **Drain** — run § Drain tier steps 2-4 unchanged: spawn nothing, let every in-flight worker
    return, triage each return as usual, run the Exit Invariants checklist.
@@ -221,7 +222,8 @@ Never on a usage stop:
   (ADR-057, `multitask-mode.md` § Peer campaign registry), so a peer campaign's next bootstrap
   does not wait out the 40-minute lease; every tier. In the same step the keep-awake hold is
   released with `bun "${BLACKHOLE_PLUGIN_ROOT:-.}"/scripts/campaign-record.ts keep-awake --workers 0` (`keep-awake.md`), except
-  a drain-and-wake usage stop (`STOP-WORKERS`, `PACE-WAIT`), which keeps it with `--wake-armed`
+  a drain-and-wake usage stop (`NO-SPAWN`, `STOP-WORKERS`, `PACE-WAIT`, or `NO-NEW-STARTS` with
+  nothing left to continue), which keeps it with `--wake-armed`
   until the wake
 - [ ] With `claim_labels` configured, `scripts/release-claims.ts` ran (every tier) and the report
   lists its `released` and `kept` claims; a queue issue with no open PR in flight carries no

@@ -124,6 +124,15 @@ describe('settleInitiatives', () => {
     expect(settleInitiatives(forever, { '1': done() }).replan).toEqual([]);
     const held = { '1': done(), '2': { status: 'ready', labels: ['wait'] } as QueueIssue };
     expect(settleInitiatives(forever, held, undefined, ['wait']).replan).toEqual([]);
+    const judged = { '1': done(), '2': { status: 'ready', notes: 'awaiting-user: PD-1 hold' } as QueueIssue };
+    expect(settleInitiatives(forever, { '1': done(), '2': { status: 'ready' } }, undefined, [], judged).replan).toEqual([]);
+  });
+
+  test('judged holds do not mask a foreign-lane note when deciding whether an in-flight milestone is abandoned', () => {
+    const raw = { '1': { status: 'blocked', notes: 'another lane: in-progress:cursor', labels: ['in-progress:cursor'] } as QueueIssue };
+    const judged = { '1': { ...raw['1'], notes: `${raw['1'].notes}; awaiting-user: PD-1 hold` } };
+    const r = settleInitiatives(initiative([milestone('M1', [1])]), raw, undefined, [], judged);
+    expect(r.moved).toEqual([{ initiative: 'a', milestone: 'M1', status: 'pending' }]);
   });
 
   test('a paused initiative still closes its milestones and stays paused; a proposed one is not touched', () => {
@@ -157,5 +166,26 @@ describe('releaseMilestone', () => {
 
   test('after its last merge the milestone is merged', () => {
     expect(statusOf(releaseMilestone({ '1': claimed(done()) }, initiative([milestone('M1', [1])]), 'a', 'M1'))).toEqual(['active', 'merged']);
+  });
+});
+
+describe('repairOrphans cross-repo entries (#4077)', () => {
+  test('leaves cross-repo in-flight entries untouched and never reports NaN in orphans or unproven', () => {
+    const bare: QueueIssue = { status: 'in-flight', pr: null };
+    const stamped: QueueIssue = {
+      status: 'in-flight',
+      pr: null,
+      dispatch: { receipt_id: 'r', role: 'implementer', step: 'implement', at: '2026-11-17T00:00:00Z' },
+    };
+    const issues: Record<string, QueueIssue> = {
+      '1': { status: 'ready', pr: null },
+      'other/repo#42': bare,
+      'other/repo#43': stamped,
+    };
+    const res = repairOrphans(issues, { now: '2026-11-17T12:00:00Z', activityAt: () => null });
+    expect(res.orphans).toEqual([]);
+    expect(res.unproven).toEqual([]);
+    expect(res.issues['other/repo#42']).toEqual(bare);
+    expect(res.issues['other/repo#43']).toEqual(stamped);
   });
 });

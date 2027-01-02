@@ -51,15 +51,42 @@ export type WeeklyForecast = {
   reaches_at_pct: { no_new_starts_at: number | null; stop_campaign_at: number | null };
 };
 
+/** Default gap between the first and second stop line of each window (ADR-148 § 1). */
+export const FIVE_HOUR_DEFAULT_GAP = 5;
+export const WEEKLY_DEFAULT_GAP = 3;
+
 export const DEFAULT_USAGE_BUDGET: UsageBudgetConfig = {
   enabled: false,
   windows: null,
   five_hour: { no_spawn_at: 85, stop_workers_at: 90 },
-  weekly: { no_new_starts_at: 78, stop_campaign_at: 80, target_at_reset: null },
+  weekly: { no_new_starts_at: 92, stop_campaign_at: 95, target_at_reset: null },
   // Weekly rates are starting points for a plan where ~1.2M subagent tokens moved the weekly % by
   // under a point; probe calibration replaces them.
   rates: { orchestrator_pct_per_hour: 6, worker_pct_per_hour: 7, orchestrator_weekly_pct_per_hour: 0.1, worker_weekly_pct_per_hour: 0.15 },
   coordination: { role: 'solo', manager_session: null, peer_floor: 1 },
+};
+
+/**
+ * Resolves a window's first/second stop-line pair when either line may be omitted (ADR-148 § 1):
+ * - When one line is set, the missing line takes its default if that keeps `first < second`.
+ * - Otherwise a missing first line is `Math.max(0, second - gap)` and a missing second line is `Math.min(100, first + gap)`.
+ * - Lines written by the owner are never mutated.
+ */
+export const resolveLinePair = (
+  first: number | undefined,
+  second: number | undefined,
+  defaultFirst: number,
+  defaultSecond: number,
+  gap: number,
+): { first: number; second: number } => {
+  if (first !== undefined && second !== undefined) return { first, second };
+  if (first !== undefined) {
+    return { first, second: first < defaultSecond ? defaultSecond : Math.min(100, first + gap) };
+  }
+  if (second !== undefined) {
+    return { first: defaultFirst < second ? defaultFirst : Math.max(0, second - gap), second };
+  }
+  return { first: defaultFirst, second: defaultSecond };
 };
 
 const ROLES = ['manager', 'peer', 'solo'];
@@ -104,22 +131,31 @@ export const resolveUsageBudget = (config: Record<string, unknown>): UsageBudget
   const rates = section(block, 'rates');
   const coord = section(block, 'coordination');
   const P = 'usage_budget';
+  const enabled = pick(block, 'enabled', `${P}.enabled`, d.enabled, (v) => typeof v === 'boolean', 'a boolean');
   // null is the same as absent: no weekly pacing.
   const target = pick<number | null>(weekly, 'target_at_reset', `${P}.weekly.target_at_reset`, d.weekly.target_at_reset, (v) => v === null || isPct(v), 'a number in (0, 100] or null');
-  // With a target, unset weekly lines default to the target itself, so usage can land on it.
-  const stopCampaignAt = pick(weekly, 'stop_campaign_at', `${P}.weekly.stop_campaign_at`, target ?? d.weekly.stop_campaign_at, isPct, 'a number in (0, 100]');
-  const noNewDefault = target ?? d.weekly.no_new_starts_at;
+  const rawNoSpawn = pick<number | undefined>(five, 'no_spawn_at', `${P}.five_hour.no_spawn_at`, undefined, isPct, 'a number in (0, 100]');
+  const rawStopWorkers = pick<number | undefined>(five, 'stop_workers_at', `${P}.five_hour.stop_workers_at`, undefined, isPct, 'a number in (0, 100]');
+  const fivePair = resolveLinePair(rawNoSpawn, rawStopWorkers, d.five_hour.no_spawn_at, d.five_hour.stop_workers_at, FIVE_HOUR_DEFAULT_GAP);
+
+  const rawNoNew = pick<number | undefined>(weekly, 'no_new_starts_at', `${P}.weekly.no_new_starts_at`, undefined, isPct, 'a number in (0, 100]');
+  const rawStopCampaign = pick<number | undefined>(weekly, 'stop_campaign_at', `${P}.weekly.stop_campaign_at`, undefined, isPct, 'a number in (0, 100]');
+  // Weekly target belongs to sizing (enabled: true): only then do unset weekly lines default to the target (ADR-148 § 2).
+  const useTargetLines = enabled && target !== null;
+  const weeklyPair = useTargetLines
+    ? { first: rawNoNew ?? target, second: rawStopCampaign ?? target }
+    : resolveLinePair(rawNoNew, rawStopCampaign, d.weekly.no_new_starts_at, d.weekly.stop_campaign_at, WEEKLY_DEFAULT_GAP);
 
   const resolved: UsageBudgetConfig = {
-    enabled: pick(block, 'enabled', `${P}.enabled`, d.enabled, (v) => typeof v === 'boolean', 'a boolean'),
+    enabled,
     windows: resolveUsageWindows(config),
     five_hour: {
-      no_spawn_at: pick(five, 'no_spawn_at', `${P}.five_hour.no_spawn_at`, d.five_hour.no_spawn_at, isPct, 'a number in (0, 100]'),
-      stop_workers_at: pick(five, 'stop_workers_at', `${P}.five_hour.stop_workers_at`, d.five_hour.stop_workers_at, isPct, 'a number in (0, 100]'),
+      no_spawn_at: fivePair.first,
+      stop_workers_at: fivePair.second,
     },
     weekly: {
-      no_new_starts_at: pick(weekly, 'no_new_starts_at', `${P}.weekly.no_new_starts_at`, noNewDefault, isPct, 'a number in (0, 100]'),
-      stop_campaign_at: stopCampaignAt,
+      no_new_starts_at: weeklyPair.first,
+      stop_campaign_at: weeklyPair.second,
       target_at_reset: target,
     },
     rates: {
@@ -143,9 +179,11 @@ export const resolveUsageBudget = (config: Record<string, unknown>): UsageBudget
       throw new Error(`${P}.weekly.no_new_starts_at must be less than ${P}.weekly.stop_campaign_at`);
     }
   } else {
-    // A weekly line below the target would stop the campaign before it lands; both may equal it.
-    for (const key of ['stop_campaign_at', 'no_new_starts_at'] as const) {
-      if (resolved.weekly[key] < target) throw new Error(`${P}.weekly.${key} must be >= ${P}.weekly.target_at_reset`);
+    if (useTargetLines) {
+      // A weekly line below the target would stop the campaign before it lands; both may equal it.
+      for (const key of ['stop_campaign_at', 'no_new_starts_at'] as const) {
+        if (resolved.weekly[key] < target) throw new Error(`${P}.weekly.${key} must be >= ${P}.weekly.target_at_reset`);
+      }
     }
     if (resolved.weekly.no_new_starts_at > resolved.weekly.stop_campaign_at) {
       throw new Error(`${P}.weekly.no_new_starts_at must be at most ${P}.weekly.stop_campaign_at`);
@@ -182,12 +220,14 @@ const weeklyLeg = (week: { used_percentage: number; resets_at: number }, now: nu
 };
 
 /** The verdict for the current usage. First match wins: weekly stop, 5-hour stop, weekly
- * no-new-starts (PACE-WAIT until the reset when a target is set), 5-hour no-spawn, else GO with a
- * worker count sized to the tokens left — the smaller of the 5-hour fit and the weekly fit, and
- * PACE-WAIT when the weekly fit is below one. Without a five_hour window (a weekly-only plan) the
- * weekly rules alone gate: the weekly fit sizes the round when a target is set, else the ceiling
- * does. With neither window usage is unavailable. `now` is epoch seconds;
- * `parallelMax` is the count returned when usage cannot be read and a ceiling on every count. */
+ * PACE-WAIT (when sizing is enabled with a target and the weekly first line is crossed), 5-hour
+ * no-spawn, weekly no-new-starts, else GO — returning `parallelMax` when sizing is off, or a
+ * worker count sized to the tokens left when `budget.enabled` is true (the smaller of the 5-hour
+ * fit and the weekly fit, and PACE-WAIT when the weekly fit is below one). Without a five_hour
+ * window (a weekly-only plan) the weekly rules alone gate: the weekly fit sizes the round when
+ * sizing is enabled with a target, else the ceiling does. With neither window usage is
+ * unavailable. `now` is epoch seconds; `parallelMax` is the count returned when usage cannot be
+ * read and a ceiling on every count. */
 export const workersAllowed = (
   usage: RateLimits | null,
   now: number,
@@ -200,7 +240,7 @@ export const workersAllowed = (
   const five = usage.five_hour && usage.five_hour.resets_at > now ? usage.five_hour : undefined;
   const week = usage.seven_day && usage.seven_day.resets_at > now ? usage.seven_day : undefined;
   const target = budget.weekly.target_at_reset;
-  const paced = week !== undefined && target !== null;
+  const paced = budget.enabled && week !== undefined && target !== null;
   if (!five && !week) return unavailable(parallelMax, ['usage unavailable: no current five_hour or seven_day window']);
   const reasons: string[] = [];
   // A measured rate that is not a finite number > 0 is ignored in favour of the configured one.
@@ -237,13 +277,18 @@ export const workersAllowed = (
   if (five && five.used_percentage >= budget.five_hour.stop_workers_at) {
     return { ...base, verdict: 'STOP-WORKERS', workers: 0, wake_at: five.resets_at, reasons: [`five_hour ${five.used_percentage}% >= ${budget.five_hour.stop_workers_at}%`, ...reasons] };
   }
-  if (week && week.used_percentage >= budget.weekly.no_new_starts_at) {
-    const reason = `seven_day ${week.used_percentage}% >= ${budget.weekly.no_new_starts_at}%`;
-    if (paced) return { ...base, verdict: 'PACE-WAIT', workers: 0, wake_at: week.resets_at, reasons: [`${reason}: waiting for the weekly reset`, ...reasons] };
-    return { ...base, verdict: 'NO-NEW-STARTS', workers: 0, wake_at: null, reasons: [reason, ...reasons] };
+  // With a weekly target, PACE-WAIT at the weekly first line keeps its later weekly-reset wake (ADR-148 § 1).
+  if (paced && week && week.used_percentage >= budget.weekly.no_new_starts_at) {
+    return { ...base, verdict: 'PACE-WAIT', workers: 0, wake_at: week.resets_at, reasons: [`seven_day ${week.used_percentage}% >= ${budget.weekly.no_new_starts_at}%: waiting for the weekly reset`, ...reasons] };
   }
   if (five && five.used_percentage >= budget.five_hour.no_spawn_at) {
-    return { ...base, verdict: 'NO-SPAWN', workers: 0, wake_at: null, reasons: [`five_hour ${five.used_percentage}% >= ${budget.five_hour.no_spawn_at}%`, ...reasons] };
+    return { ...base, verdict: 'NO-SPAWN', workers: 0, wake_at: five.resets_at, reasons: [`five_hour ${five.used_percentage}% >= ${budget.five_hour.no_spawn_at}%`, ...reasons] };
+  }
+  if (week && week.used_percentage >= budget.weekly.no_new_starts_at) {
+    return { ...base, verdict: 'NO-NEW-STARTS', workers: 0, wake_at: week.resets_at, reasons: [`seven_day ${week.used_percentage}% >= ${budget.weekly.no_new_starts_at}%`, ...reasons] };
+  }
+  if (!budget.enabled) {
+    return { ...base, verdict: 'GO', workers: ceiling, wake_at: null, reasons: ['stop lines clear; usage sizing off (parallel_max)', ...reasons] };
   }
   if (leg && leg.fit < 1) {
     return { ...base, verdict: 'PACE-WAIT', workers: 0, wake_at: leg.wakeAt, reasons: [`0 workers fit the weekly pace to ${target}% at reset`, ...reasons] };

@@ -6,6 +6,8 @@ import { root } from './checks/check-utils.ts';
 import {
   AUDIT_MODULE_DIR,
   ONDEMAND_AUDIT_MODULE_DIR,
+  checkPlannerTracks,
+  collectPlannerCitationTexts,
   documentedCodes,
   findTriggerGlobDrift,
   findTriggerTableDrift,
@@ -19,6 +21,7 @@ import {
 } from './checks/audit-modules.check.ts';
 import { PLANNER_TRACK_MODULE_COUNT, REVIEWER_AUDIT_MODULE_COUNT, REVIEWER_ONDEMAND_AUDIT_MODULE_COUNT } from './lib/build/facts.ts';
 import { PLANNER_TRACK_MODULE_DIR } from './lib/check-common.ts';
+import { makeTempDir } from './lib/fs.ts';
 import { findOnDemandStubDrift, findPlannerTrackDrift, findStalePlannerSectionCitations } from './lib/on-demand-stubs.ts';
 
 // ADR-034 / V-AUDIT-01. Every leg below is driven first with a registry that is deliberately
@@ -436,6 +439,42 @@ describe('findUncodedSeverityFindings (leg F)', () => {
     (line) => expect(findingsForReason(line)).toEqual([]),
   );
 
+  test('loadAuditModules preserves # inside quoted no_vcodes_reason values and strips only unquoted trailing comments (#4127)', () => {
+    const loadReason = (reasonLine: string): string | undefined => {
+      const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'audit-modules-'));
+      try {
+        fs.writeFileSync(path.join(dir, '08-docs.md'), `---\nsection: Docs\nvcodes: []\n${reasonLine}\n---\nMismatch — severity \`BLOCK\`.\n`);
+        return loadAuditModules(dir)[0]?.noVcodesReason;
+      } finally {
+        fs.rmSync(dir, { recursive: true, force: true });
+      }
+    };
+    expect(loadReason('no_vcodes_reason: "delegates to issue #1387"')).toBe('delegates to issue #1387');
+    expect(loadReason('no_vcodes_reason: "delegates to issue #1387" # trailing comment')).toBe('delegates to issue #1387');
+    expect(loadReason("no_vcodes_reason: 'delegates to issue #1387' # trailing comment")).toBe('delegates to issue #1387');
+    expect(loadReason('no_vcodes_reason: " #only"')).toBe('#only');
+    expect(loadReason('no_vcodes_reason: "escaped \\"quote\\" #1387" # note')).toBe('escaped "quote" #1387');
+    expect(loadReason("no_vcodes_reason: 'it''s #1387' # note")).toBe("it's #1387");
+    expect(loadReason('no_vcodes_reason: "   " # trailing')).toBe('');
+    expect(findingsForReason('no_vcodes_reason: "   " # trailing')).toHaveLength(1);
+    for (const malformed of [
+      'no_vcodes_reason: "',
+      'no_vcodes_reason: \'',
+      'no_vcodes_reason: "   # todo',
+      "no_vcodes_reason: ' # todo",
+      'no_vcodes_reason: ""#todo',
+      "no_vcodes_reason: ''#todo",
+      'no_vcodes_reason: "" junk',
+      'no_vcodes_reason: "abc\\"',
+      'no_vcodes_reason: "\\t"',
+      'no_vcodes_reason: "\\n"',
+    ]) {
+      expect(loadReason(malformed)).toBe('');
+      expect(findingsForReason(malformed)).toHaveLength(1);
+    }
+    expect(loadReason('no_vcodes_reason: "line1\\nline2"')).toBe('line1\nline2');
+  });
+
   test('red — declaring both vcodes and a stale no_vcodes_reason fails', () => {
     const errors = findUncodedSeverityFindings([
       { file: '08-docs.md', vcodes: ['V-DOC-08'], body: 'Missing table — `V-DOC-08`, severity `BLOCK`.', noVcodesReason: 'old reason' },
@@ -550,5 +589,96 @@ describe('findStalePlannerSectionCitations (V-AUDIT-02)', () => {
 
   test('green — the module path citation and a planner.md step citation report nothing', () => {
     expect(findStalePlannerSectionCitations({ 'a.md': '`planner-tracks/04-design-track.md` §4.8 and `planner.md` Step 4 Trigger B' })).toEqual([]);
+  });
+});
+
+// Issue #4105 — V-AUDIT-02 must recursively walk nested subdirectories under `src/agents` and
+// `src/references` and key collected files by repo-root-relative POSIX paths.
+const makeCleanPlannerTree = (): string => {
+  const tmpRoot = makeTempDir('audit-modules-planner');
+  const agentsDir = path.join(tmpRoot, 'src/agents');
+  const tracksDir = path.join(tmpRoot, PLANNER_TRACK_MODULE_DIR);
+  fs.mkdirSync(agentsDir, { recursive: true });
+  fs.mkdirSync(tracksDir, { recursive: true });
+
+  const stubs: string[] = ['# Planner'];
+  for (let i = 1; i <= PLANNER_TRACK_MODULE_COUNT; i += 1) {
+    const file = `${String(i).padStart(2, '0')}-track.md`;
+    const section = `${i}. Track ${i}`;
+    fs.writeFileSync(path.join(tracksDir, file), `---\nsection: ${section}\nvcodes: []\n---\n### ${section}\nBody.\n`);
+    stubs.push(
+      `### ${section}`,
+      `*   **Load when**: Track ${i} applies.`,
+      `*   **Read**: \`{{AGENT_DIR}}/skills/blackhole/references/planner-tracks/${file}\``,
+    );
+  }
+  fs.writeFileSync(path.join(agentsDir, 'planner.md'), `${stubs.join('\n')}\n`);
+  return tmpRoot;
+};
+
+describe('collectPlannerCitationTexts / checkPlannerTracks nested scan (V-AUDIT-02, #4105)', () => {
+  test('recursively collects markdown files with repo-root-relative POSIX paths and skips non-md files', () => {
+    const tmpRoot = makeCleanPlannerTree();
+    try {
+      const nestedAuditModule = path.join(tmpRoot, 'src/references/audit-modules/foo.md');
+      const deepRef = path.join(tmpRoot, 'src/references/hunt/nested/bar.md');
+      const nestedAgent = path.join(tmpRoot, 'src/agents/sub/extra.md');
+      const ignoredTxt = path.join(tmpRoot, 'src/references/audit-modules/notes.txt');
+      fs.mkdirSync(path.dirname(nestedAuditModule), { recursive: true });
+      fs.mkdirSync(path.dirname(deepRef), { recursive: true });
+      fs.mkdirSync(path.dirname(nestedAgent), { recursive: true });
+      fs.writeFileSync(nestedAuditModule, 'nested audit module\n');
+      fs.writeFileSync(deepRef, 'deep reference\n');
+      fs.writeFileSync(nestedAgent, 'nested agent\n');
+      fs.writeFileSync(ignoredTxt, '`planner.md` §4.8 ignored non-markdown\n');
+
+      const texts = collectPlannerCitationTexts(tmpRoot);
+      const keys = Object.keys(texts);
+      expect(keys).toContain('src/agents/planner.md');
+      expect(keys).toContain('src/agents/sub/extra.md');
+      expect(keys).toContain('src/references/audit-modules/foo.md');
+      expect(keys).toContain('src/references/hunt/nested/bar.md');
+      expect(keys).not.toContain('src/references/audit-modules/notes.txt');
+      expect(keys.every((k) => !k.includes('\\') && !path.isAbsolute(k))).toBe(true);
+    } finally {
+      fs.rmSync(tmpRoot, { recursive: true, force: true });
+    }
+  });
+
+  test('red — a stale `planner.md` §4.8 citation in a nested reference subdirectory fails V-AUDIT-02', () => {
+    const tmpRoot = makeCleanPlannerTree();
+    try {
+      const nestedFile = path.join(tmpRoot, 'src/references/audit-modules/foo.md');
+      fs.mkdirSync(path.dirname(nestedFile), { recursive: true });
+      fs.writeFileSync(nestedFile, 'See `planner.md` §4.8 for the gating rule.\n');
+
+      const result = checkPlannerTracks(tmpRoot);
+      expect(result.id).toBe('V-AUDIT-02');
+      expect(result.ok).toBe(false);
+      expect(result.detail).toContain('src/references/audit-modules/foo.md');
+      expect(result.detail).toContain('`planner.md` §4.8');
+      expect(result.detail).toContain('`planner-tracks/04-design-track.md` §4.8');
+    } finally {
+      fs.rmSync(tmpRoot, { recursive: true, force: true });
+    }
+  });
+
+  test('green — a clean temp tree with nested reference markdown files passes V-AUDIT-02', () => {
+    const tmpRoot = makeCleanPlannerTree();
+    try {
+      const nestedFile = path.join(tmpRoot, 'src/references/audit-modules/foo.md');
+      fs.mkdirSync(path.dirname(nestedFile), { recursive: true });
+      fs.writeFileSync(nestedFile, 'See `planner-tracks/04-design-track.md` §4.8 for the gating rule.\n');
+
+      expect(checkPlannerTracks(tmpRoot)).toEqual({ id: 'V-AUDIT-02', ok: true });
+    } finally {
+      fs.rmSync(tmpRoot, { recursive: true, force: true });
+    }
+  });
+
+  test('live tree collection includes nested src/references subdirectories', () => {
+    const keys = Object.keys(collectPlannerCitationTexts(root));
+    expect(keys.some((k) => k.startsWith('src/references/audit-modules/'))).toBe(true);
+    expect(keys.some((k) => k.startsWith('src/references/planner-tracks/'))).toBe(true);
   });
 });

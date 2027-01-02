@@ -3,14 +3,60 @@ import * as fs from 'fs';
 import * as path from 'path';
 import * as ghCli from '../forge-adapter/cli.ts';
 import type { GitRunner } from '../stack-merge.ts';
-import { withTempDir } from '../test-fixtures.ts';
+import { runGit, withTempDir } from '../test-fixtures.ts';
 import type { RepairPlan } from './plan.ts';
 import { applyOneRepair, handleReplayOutcome, repair, type RepairApplyContext } from './repair-cmd.ts';
+
+const gitCommitFlags = ['-c', 'user.name=campaign', '-c', 'user.email=campaign@example.invalid', '-c', 'commit.gpgsign=false'];
 
 const samplePlan: RepairPlan = {
   child: { issue: 2, pr: 20, branch: 'blackhole/issue-2', parentTipSha: 'a'.repeat(40) },
   commands: [],
   refusal: null,
+};
+
+/** Open child PR #20 on the API, and a git runner whose replay succeeds with `tip` as the recorded parent tip. */
+const cleanReplayStubs = (tip: string) => ({
+  apiSpy: spyOn(ghCli, 'runGhApi').mockReturnValue({
+    status: 0,
+    stdout: JSON.stringify({
+      number: 20,
+      title: 'child',
+      state: 'open',
+      head: { ref: 'blackhole/issue-2', sha: 'b'.repeat(40) },
+      base: { ref: 'main' },
+    }),
+    stderr: '',
+    error: null,
+  }),
+  git: ((_r, args) => {
+    if (args[0] === 'rev-parse') return { ok: true, code: 0, stdout: `${tip}\n`, stderr: '' };
+    if (args[0] === 'diff') return { ok: true, code: 0, stdout: 'a.ts\n', stderr: '' };
+    return { ok: true, code: 0, stdout: '', stderr: '' };
+  }) as GitRunner,
+});
+
+/** `repair --apply` flags for child #2 of parent #1, run from the child worktree. */
+const repairFlags = (queue: string, worktree: string) => ({
+  queue,
+  'repo-root': worktree,
+  'repo-slug': 'o/r',
+  base: 'main',
+  'parent-issue': '1',
+  'child-issue': '2',
+  apply: true,
+});
+
+/** PR lookup answering open child PR #20 plus `parents`, recording each queried number. */
+const prRows = (queried: number[], parents: Record<number, object>) => {
+  const rows: Record<number, object> = {
+    20: { state: 'open', head: { ref: 'blackhole/issue-2', sha: 'b'.repeat(40) } },
+    ...parents,
+  };
+  return ((_forge, _repo, pr) => {
+    queried.push(pr);
+    return rows[pr] ?? null;
+  }) as NonNullable<Parameters<typeof repair>[1]>;
 };
 
 describe('applyOneRepair', () => {
@@ -144,22 +190,211 @@ describe('repair', () => {
       };
       try {
         const code = repair(
-          {
-            queue: queuePath,
-            'repo-root': worktree,
-            'repo-slug': 'o/r',
-            base: 'main',
-            'parent-issue': '1',
-            'child-issue': '2',
-            'parent-state': 'merged',
-            apply: true,
-          },
+          { ...repairFlags(queuePath, worktree), 'parent-state': 'merged' },
           () => null,
           git,
         );
         expect(code).toBe(1);
         expect(ghCalls).toEqual(['GET repos/o/r/stacks']);
         expect(errs.join('\n')).toContain('native stack #7');
+      } finally {
+        for (const s of spies) s.mockRestore();
+      }
+    });
+  });
+
+  test('--apply writes queue.json through installStateFile with an archive snapshot and clears stack edge', () => {
+    withTempDir('repair-apply-archive-', (dir) => {
+      const campaignDir = path.join(dir, 'campaign', '.blackhole');
+      const worktree = path.join(dir, 'child-worktree');
+      fs.mkdirSync(campaignDir, { recursive: true });
+      fs.mkdirSync(worktree, { recursive: true });
+      const tip = 'a'.repeat(40);
+      const queuePath = path.join(campaignDir, 'queue.json');
+      const initial = JSON.stringify({
+        issues: {
+          '1': { status: 'merged', pr: 10 },
+          '2': { status: 'ready', pr: 20, stacked_on: 1, stacked_on_pr: 10, parent_branch: 'blackhole/issue-1', parent_tip_sha: tip },
+        },
+      });
+      fs.writeFileSync(queuePath, initial);
+
+      const replay = cleanReplayStubs(tip);
+      const spies = [
+        spyOn(console, 'log').mockImplementation(() => {}),
+        spyOn(console, 'error').mockImplementation(() => {}),
+        replay.apiSpy,
+      ];
+      try {
+        const code = repair(
+          { ...repairFlags(queuePath, worktree), 'parent-state': 'merged' },
+          () => null,
+          replay.git,
+        );
+        expect(code).toBe(0);
+        expect(JSON.parse(fs.readFileSync(queuePath, 'utf-8')).issues['2']).toMatchObject({
+          stacked_on: null,
+          stacked_on_pr: null,
+          parent_branch: null,
+          parent_tip_sha: null,
+        });
+        const archiveDir = path.join(campaignDir, 'archive');
+        const snaps = fs.readdirSync(archiveDir).filter((name) => /^queue-.*\.json$/.test(name));
+        expect(snaps).toHaveLength(1);
+        expect(fs.readFileSync(path.join(archiveDir, snaps[0]!), 'utf-8')).toBe(initial);
+      } finally {
+        for (const s of spies) s.mockRestore();
+      }
+    });
+  });
+
+  test('--apply fails and leaves queue.json unchanged when installStateFile refuses a stale tracked .blackhole checkout', () => {
+    withTempDir('repair-apply-stale-', (dir) => {
+      const origin = path.join(dir, 'origin.git');
+      const repo = path.join(dir, 'repo');
+      const other = path.join(dir, 'other');
+      const worktree = path.join(dir, 'child-worktree');
+      fs.mkdirSync(origin, { recursive: true });
+      fs.mkdirSync(repo, { recursive: true });
+      fs.mkdirSync(worktree, { recursive: true });
+      runGit(origin, ['init', '-q', '--bare', '-b', 'main']);
+      runGit(repo, ['init', '-q', '-b', 'main']);
+      runGit(repo, ['remote', 'add', 'origin', origin]);
+      const stateDir = path.join(repo, '.blackhole');
+      const queuePath = path.join(stateDir, 'queue.json');
+      const tip = 'a'.repeat(40);
+      const initial = JSON.stringify({
+        issues: {
+          '1': { status: 'merged', pr: 10 },
+          '2': { status: 'ready', pr: 20, stacked_on: 1, stacked_on_pr: 10, parent_branch: 'blackhole/issue-1', parent_tip_sha: tip },
+        },
+      });
+      fs.mkdirSync(stateDir, { recursive: true });
+      fs.writeFileSync(queuePath, initial);
+      runGit(repo, ['add', '.blackhole']);
+      runGit(repo, [...gitCommitFlags, 'commit', '-q', '-m', 'track state']);
+      runGit(repo, ['push', '-q', 'origin', 'main']);
+
+      runGit(dir, ['clone', '-q', origin, other]);
+      fs.writeFileSync(
+        path.join(other, '.blackhole', 'queue.json'),
+        JSON.stringify({
+          issues: {
+            '1': { status: 'merged', pr: 10 },
+            '2': { status: 'ready', pr: 20, stacked_on: 1, parent_tip_sha: tip },
+            '3': { status: 'ready' },
+          },
+        }),
+      );
+      runGit(other, [...gitCommitFlags, 'commit', '-q', '-am', 'advance state']);
+      runGit(other, ['push', '-q', 'origin', 'main']);
+
+      const errs: string[] = [];
+      const replay = cleanReplayStubs(tip);
+      const spies = [
+        spyOn(console, 'log').mockImplementation(() => {}),
+        spyOn(console, 'error').mockImplementation((m: string) => void errs.push(m)),
+        replay.apiSpy,
+      ];
+      try {
+        const code = repair(
+          { ...repairFlags(queuePath, worktree), 'parent-state': 'merged' },
+          () => null,
+          replay.git,
+        );
+        expect(code).toBe(1);
+        expect(fs.readFileSync(queuePath, 'utf-8')).toBe(initial);
+        expect(errs.join('\n')).toContain('state-write-guard refused install:');
+        expect(errs.join('\n')).toContain('behind origin/main');
+      } finally {
+        for (const s of spies) s.mockRestore();
+      }
+    });
+  });
+
+  test('prefers child stacked_on_pr over parentIssue.pr when resolving parent state', () => {
+    withTempDir('repair-parent-pr-precedence-', (dir) => {
+      const campaignDir = path.join(dir, 'campaign', '.blackhole');
+      const worktree = path.join(dir, 'child-worktree');
+      fs.mkdirSync(campaignDir, { recursive: true });
+      fs.mkdirSync(worktree, { recursive: true });
+      const tip = 'a'.repeat(40);
+      const queuePath = path.join(campaignDir, 'queue.json');
+      fs.writeFileSync(
+        queuePath,
+        JSON.stringify({
+          issues: {
+            '1': { status: 'in_progress', pr: 150 },
+            '2': { status: 'ready', pr: 20, stacked_on: 1, stacked_on_pr: 100, parent_tip_sha: tip },
+          },
+        }),
+      );
+
+      const queriedPrs: number[] = [];
+      const logs: string[] = [];
+      const errs: string[] = [];
+      const replay = cleanReplayStubs(tip);
+      const spies = [
+        spyOn(console, 'log').mockImplementation((m: string) => void logs.push(m)),
+        spyOn(console, 'error').mockImplementation((m: string) => void errs.push(m)),
+        replay.apiSpy,
+      ];
+      try {
+        repair(
+          repairFlags(queuePath, worktree),
+          prRows(queriedPrs, {
+            100: { state: 'closed', merged: false, merged_at: null, head: { sha: tip } },
+            150: { state: 'open', merged: false, merged_at: null },
+          }),
+          replay.git,
+        );
+        expect(queriedPrs).toContain(100);
+        expect(queriedPrs).not.toContain(150);
+        expect(logs.join('\n')).toContain('parent landing is "abandoned"');
+        expect(errs.join('\n')).not.toContain('parent #1 is still open');
+      } finally {
+        for (const s of spies) s.mockRestore();
+      }
+    });
+  });
+
+  test('falls back to parentIssue.pr when child has no stacked_on_pr', () => {
+    withTempDir('repair-parent-pr-fallback-', (dir) => {
+      const campaignDir = path.join(dir, 'campaign', '.blackhole');
+      const worktree = path.join(dir, 'child-worktree');
+      fs.mkdirSync(campaignDir, { recursive: true });
+      fs.mkdirSync(worktree, { recursive: true });
+      const tip = 'a'.repeat(40);
+      const queuePath = path.join(campaignDir, 'queue.json');
+      fs.writeFileSync(
+        queuePath,
+        JSON.stringify({
+          issues: {
+            '1': { status: 'merged', pr: 150 },
+            '2': { status: 'ready', pr: 20, stacked_on: 1, parent_tip_sha: tip },
+          },
+        }),
+      );
+
+      const queriedPrs: number[] = [];
+      const logs: string[] = [];
+      const replay = cleanReplayStubs(tip);
+      const spies = [
+        spyOn(console, 'log').mockImplementation((m: string) => void logs.push(m)),
+        spyOn(console, 'error').mockImplementation(() => {}),
+        replay.apiSpy,
+      ];
+      try {
+        const code = repair(
+          repairFlags(queuePath, worktree),
+          prRows(queriedPrs, {
+            150: { state: 'closed', merged: true, merged_at: '2026-01-01T00:00:00Z', head: { sha: tip } },
+          }),
+          replay.git,
+        );
+        expect(code).toBe(0);
+        expect(queriedPrs).toContain(150);
+        expect(logs.join('\n')).toContain('parent landing is "merge-commit"');
       } finally {
         for (const s of spies) s.mockRestore();
       }

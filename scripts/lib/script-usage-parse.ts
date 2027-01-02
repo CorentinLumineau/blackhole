@@ -1,7 +1,7 @@
 // Pure parser for a script's usage text and for the `bun run scripts/<name>.ts ...` calls the
 // playbooks quote (V-SCRIPTCALL-01). Content-first: no filesystem, so fixture strings drive the tests.
 // Deliberately conservative: a shape this parser cannot read is skipped, never reported.
-import { CWD_CLAUSE } from './script-invocations.ts';
+import { CWD_CLAUSE, CWD_FLAG } from './script-invocations.ts';
 
 export type UsageForm = { subcommands: string[]; flags: string[]; requiredFlags: string[] };
 export type ScriptCall = { script: string; subcommand: string | null; flags: string[]; complete: boolean; line: number };
@@ -134,72 +134,296 @@ export const parseScriptUsage = (content: string): UsageForm[] => {
 const FENCE = /^\s*(?:[*>-]\s+)?```/;
 const CALL = new RegExp(String.raw`bun run(?:\s+${CWD_CLAUSE})? (?:"[^"]*"|\S)*?scripts\/([a-z0-9-]+)\.ts(?![\w-])`, 'g');
 
-/** The level of a character that opens or closes a nested text; it belongs to neither side. */
-const EDGE = Number.POSITIVE_INFINITY;
+/** A text to read as a command, with the place of each of its characters in the markdown text. */
+type Layer = { text: string; at: number[] };
+/** A layer that was read: `own` is its text with everything nested deeper blanked. */
+type Command = Layer & { own: string };
+/** What the texts of one line share: whether a backtick nests a command (in a code block), and the steps taken so far. */
+type Line = { ticks: boolean; steps: number };
+type Closer = '"' | '\\"' | ')' | '`';
 
-/** A mark that can open or close a nested text, with its backslashes. */
-const MARK = /(\\*)(\$\(|["'()])/g;
+/** What stands before the value of a JSON or YAML string, and what follows it. */
+const DATA_KEY = /(?:"\s*:\s*|[[,]\s*|^\s*(?:- )?[\w-]+:\s+)$/;
+const DATA_END = /^\s*(?:[,}\]:]|#|$)/;
+/** What stands right after a quoted text that is an item of a list, or part of a sentence. After any other mark the shell word goes on. */
+const QUOTED_TEXT_ENDS = /^(?:[\]},\u0080-\uffff]|:[[{]*\\?['"]|\\n|\.\w+\(|[^a-zA-Z0-9\s'"$`\\]+(?:[\s;|&<>()]|$))/;
+const MAX_DEPTH = 50;
+/** Bounds the time on a line of marks that never close. No call is read from a line that needs more. */
+const MAX_STEPS = 2_000_000;
 
-/**
- * The nesting level of each character: 0 outside, and a higher number of its own for each quoted text and `$(...)`. Marks pair as
- * they are written, not as one shell would read them, because a line can hold a command inside a command: `\"` closes only `\"`.
- * A mark opens only when its closer follows before the next backtick and, for a quote, before a quoted text around it ends, so an
- * apostrophe or a stray quote in prose nests nothing.
- */
-const nestingLevels = (text: string): number[] => {
-  const marks = [...text.matchAll(MARK)].map((match) => {
-    const slashes = match[1]!;
-    const mark = match[2]!;
-    // An outer text doubles the backslash of `\(` but adds none to a bare parenthesis, so any backslash makes one plain.
-    const escaped = mark !== '$(' && (/[()]/.test(mark) ? slashes !== '' : slashes.length % 2 === 1);
-    return { mark, at: match.index + slashes.length, name: escaped ? match[0] : mark };
-  });
-  type Mark = (typeof marks)[number];
-  // Single quotes know no escape, so a backslash before their closer is part of the text.
-  const closes = ({ name, mark }: Mark, closer: string): boolean => name === closer || (closer === "'" && mark === "'");
-  const opens = (m: Mark, n: number, around: string): boolean => {
-    if (/[()]$/.test(m.name) && m.name !== '$(') return false;
-    if (m.mark === "'" && /\w/.test(text[m.at - 1] ?? '')) return false;
-    const span = text.indexOf('`', m.at);
-    const ahead = marks.slice(n + 1).filter((x) => span < 0 || x.at < span);
-    if (m.name === '$(') return ahead.some((x) => closes(x, ')'));
-    // A `)` is plain text inside quotes, so it does not bound a quote that opens in `$(...)`.
-    const next = ahead.find((x) => closes(x, m.name) || (around !== ')' && closes(x, around)));
-    return next !== undefined && closes(next, m.name);
-  };
-  const levels: number[] = [];
-  const open = [{ level: 0, closer: '' }];
-  let last = 0;
-  marks.forEach((m, n) => {
-    const { level, closer } = open.at(-1)!;
-    while (levels.length < m.at) levels.push(level);
-    let own = level;
-    if (closes(m, closer)) {
-      open.pop();
-      // A subshell inside `$(...)` shares its level, so its closer is not an edge.
-      own = open.at(-1)!.level === level ? level : EDGE;
-    } else if (m.name === '(' && closer === ')') open.push({ level, closer });
-    else if (opens(m, n, closer)) {
-      last += 1;
-      open.push({ level: last, closer: m.name === '$(' ? ')' : m.name });
-      own = EDGE;
-    }
-    levels.push(...Array<number>(m.mark.length).fill(own));
-  });
-  while (levels.length < text.length) levels.push(open.at(-1)!.level);
-  return levels;
+const slice = ({ text, at }: Layer, from: number, to: number): Layer => ({ text: text.slice(from, to), at: at.slice(from, to) });
+
+/** The text without one layer of backslashes: each one before a character of `escaped` is dropped. */
+const unescaped = (layer: Layer, escaped: string): Layer => {
+  const kept: number[] = [];
+  for (let i = 0; i < layer.text.length; i += 1) {
+    if (layer.text[i] === '\\' && escaped.includes(layer.text[i + 1] ?? ' ')) i += 1;
+    kept.push(i);
+  }
+  return { text: kept.map((i) => layer.text[i]).join(''), at: kept.map((i) => layer.at[i]!) };
 };
 
-/** The text from `from` to the end of the nesting level `level`, with everything nested deeper blanked. */
-const ownText = (text: string, levels: number[], level: number, from: number): string => {
-  let own = '';
-  for (let i = from; i < text.length && levels[i]! >= level; i += 1) own += levels[i] === level ? text[i]! : ' ';
-  return own;
+/** A quote with its neighbours that can be an apostrophe, as in `don't`. */
+const APOSTROPHE = /^\w'(?:s|t|re|ve|ll|d|m)\b/;
+/** A quote with its neighbours that can end a text: it stands after a word or at the start (`^`), and nothing is glued to it. */
+const CLOSING_QUOTE = /^[\^\w}\])/;.!?]['"][\s;|&<>)]?$/;
+/** A quote with its neighbours that can open a text which goes on in the next line. */
+const OPENING_QUOTE = /^[\s=(:,[{^]['"][^\s;|&)]?$/;
+
+const around = (text: string, i: number, after: number): string => (text[i - 1] ?? '^') + text.slice(i, i + after);
+const canBeApostrophe = (text: string, i: number): boolean => APOSTROPHE.test(around(text, i, 4));
+/** The apostrophe of a placeholder, as in `<the owner's file>` or `<the owners' file>`. */
+const inPlaceholder = (text: string, i: number): boolean =>
+  (canBeApostrophe(text, i) || /^s' \w/.test(around(text, i, 3))) &&
+  /<[^<>'"]*$/.test(text.slice(Math.max(0, i - 80), i)) &&
+  /^'[^<>'"]*\w>/.test(text.slice(i, i + 80));
+
+type Quotes = {
+  /** The end of the quoted text that opens at `i`, without regard for what nests in it, or -1. In `$'...'` a backslash escapes. */
+  end: (i: number) => number;
+  /** Whether the quote at `i` is a character. `closing`: it can also be the end of a text of an earlier line. */
+  isCharacter: (i: number, closing?: boolean) => boolean;
+};
+
+/**
+ * Tells a quote that opens a text from an apostrophe or the end of a text of an earlier line. Both readings are tried on the rest
+ * of the text, and the one that leaves no quote open holds. When that does not decide, it is a
+ * character in a comment, and where the quoted text would hide a call.
+ */
+const quotesOf = (text: string): Quotes => {
+  /** Whether `'...\'` would end the text at `i`: right for bash, but such a quote is nearly always an escaped one outside quotes. */
+  const endsAtEscape = (i: number, end: number): boolean => text[i] === "'" && text[i - 1] !== '$' && text[end - 1] === '\\' && (end > i + 2 || text[end + 1] === "'");
+  let table: { ends: Int32Array; closes: Uint8Array } | undefined;
+  const build = (): { ends: Int32Array; closes: Uint8Array } => {
+    const size = text.length;
+    const ends = new Int32Array(size + 2).fill(-1);
+    const closes = new Uint8Array(size + 2).fill(1);
+    let nextSingle = -1;
+    /** The next `'` and `"` that no backslash escapes, from each place on. */
+    const single = new Int32Array(size + 2).fill(-1);
+    const double = new Int32Array(size + 2).fill(-1);
+    for (let i = size - 1; i >= 0; i -= 1) {
+      const ch = text[i]!;
+      const step = ch === '\\' ? 2 : 1;
+      single[i] = ch === "'" ? i : single[i + step]!;
+      double[i] = ch === '"' ? i : double[i + step]!;
+      closes[i] = closes[Math.min(i + step, size)]!;
+      if (ch === '"' || (ch === "'" && !inPlaceholder(text, i))) {
+        const end = ch === '"' ? double[i + 1]! : text[i - 1] === '$' ? single[i + 1]! : nextSingle;
+        ends[i] = end;
+        const asCharacter = canBeApostrophe(text, i) && closes[i + 1] === 1;
+        closes[i] = asCharacter || (end < 0 ? OPENING_QUOTE.test(around(text, i, 2)) : closes[end + 1] === 1 && !endsAtEscape(i, end)) ? 1 : 0;
+        if (ch === "'") nextSingle = i;
+      }
+    }
+    return { ends, closes };
+  };
+  const end = (i: number): number => (table ??= build()).ends[i]!;
+  return {
+    end,
+    isCharacter: (i, closing = false) => {
+      if (end(i) < 0) return true;
+      if (!closing && !canBeApostrophe(text, i)) return false;
+      const asQuote = table!.closes[end(i) + 1] === 1 && !endsAtEscape(i, end(i));
+      const asCharacter = table!.closes[i + 1] === 1;
+      return asQuote === asCharacter ? /^\s*#/.test(text) || text.slice(i, end(i)).includes('scripts/') : asCharacter;
+    },
+  };
+};
+
+/**
+ * Finds where a nested text of a shell command ends: the index of its closer, or -1 when it never closes. Whatever opens inside
+ * it is skipped as a whole, and a mark inside it that never closes is a character.
+ */
+const closerFinder = (text: string, line: Line, quotes = quotesOf(text)): ((closer: Closer, from: number) => number) => {
+  const known = new Map<string, number>();
+  const find = (closer: Closer, from: number, depth: number): number => {
+    const key = closer + from;
+    if (known.has(key)) return known.get(key)!;
+    let found = -1;
+    const skip = (inner: Closer, start: number): number => {
+      const end = depth < MAX_DEPTH ? find(inner, start, depth + 1) : -1;
+      return end < 0 ? start - 1 : end;
+    };
+    for (let i = from; i < text.length && (line.steps += 1) < MAX_STEPS; i += 1) {
+      const ch = text[i]!;
+      if (closer === '\\"' ? ch === '\\' && text[i + 1] === '"' : ch === closer) {
+        found = i;
+        break;
+      }
+      // An unescaped quote ends the text around a pair of escaped ones.
+      if (closer === '\\"' && ch === '"') break;
+      if (ch === '\\') i += closer === '\\"' && text.startsWith('\\\\\\"', i) ? 3 : 1;
+      else if (closer === '`' || closer === '\\"') continue;
+      else if (ch === '$' && text[i + 1] === '(') i = skip(')', i + 2);
+      else if (ch === '`' && line.ticks) i = skip('`', i + 1);
+      else if (closer === ')' && ch === '(') i = skip(')', i + 1);
+      else if (closer === ')' && ch === '"') i = skip('"', i + 1);
+      else if (closer === ')' && ch === "'") i = quotes.isCharacter(i) ? i : quotes.end(i);
+    }
+    known.set(key, found);
+    return found;
+  };
+  return (closer, from) => find(closer, from, 0);
+};
+
+/** The end of the JSON or YAML string that opens at `open`, or -1 when the quote there is one of a shell command. */
+const dataStringEnd = (text: string, open: number): number => {
+  if (!DATA_KEY.test(text.slice(Math.max(0, open - 80), open))) return -1;
+  let end = open + 1;
+  while (end < text.length && text[end] !== '"') end += text[end] === '\\' ? 2 : 1;
+  if (end >= text.length || !DATA_END.test(text.slice(end + 1, end + 80))) return -1;
+  // A shell quote inside `$(...)` ends it in the middle: what stands before that quote leaves the `$(` open.
+  const value = unescaped({ text: text.slice(open + 1, end), at: [] }, '"\\').text;
+  return closerFinder(`${value})`, { ticks: false, steps: 0 })(')', 0) < 0 ? -1 : end;
+};
+
+/**
+ * The commands in a text, from the outside in. A quoted word is read again as a command after its quotes and one layer of
+ * backslashes are gone, as `bash -c`, `ssh` and a JSON reader see it; a `$(...)` is read as it stands.
+ */
+const readCommands = (layer: Layer, line: Line, depth = 0): Command[] => {
+  const { text, at } = layer;
+  const quotes = quotesOf(text);
+  const find = closerFinder(text, line, quotes);
+  const own = text.split('');
+  const nested: Command[] = [];
+  let word: Layer = { text: '', at: [] };
+  let quoted = false;
+  let quoteEnd = -1;
+  const indent = text.search(/\S/);
+  /** No quoted text has come yet on the line, so its next quote can end one that opened on an earlier line. */
+  let first = depth === 0;
+
+  const descend = (inner: Layer): void => {
+    if (depth < MAX_DEPTH && inner.text.includes('scripts/')) nested.push(...readCommands(inner, line, depth + 1));
+  };
+  const add = (part: Layer): void => {
+    word.text += part.text;
+    for (const place of part.at) word.at.push(place);
+  };
+  const endWord = (): void => {
+    if (quoted) descend(word);
+    word = { text: '', at: [] };
+    quoted = false;
+  };
+  /** Reads the `$(...)` or backticked command at `i`, if one closes there, and gives the index after it. */
+  const substitution = (i: number): number => {
+    const tick = line.ticks && text[i] === '`';
+    if (!tick && !text.startsWith('$(', i)) return i;
+    const from = i + (tick ? 1 : 2);
+    const end = find(tick ? '`' : ')', from);
+    if (end < 0) return i;
+    descend(tick ? unescaped(slice(layer, from, end), '`$\\') : slice(layer, from, end));
+    add({ text: '_', at: [at[i]!] });
+    return end + 1;
+  };
+  /**
+   * Whether a `$(` between the two places never closes: the command in it goes on in the next line, and the quote around it too.
+   * Asked only where the quote that seems to end the text stands as one that opens a text in that command.
+   */
+  const staysOpen = (from: number, to: number): boolean => {
+    for (let i = from; i < to; i += 1) {
+      if (text[i] === '\\') i += 1;
+      else if (text.startsWith('$(', i)) {
+        const end = find(')', i + 2);
+        if (end < 0) return true;
+        i = end;
+      }
+    }
+    return false;
+  };
+  const doubleQuoted = (from: number, to: number): void => {
+    for (let i = from; i < to; ) {
+      const after = substitution(i);
+      if (after > i) i = after;
+      else {
+        if (text[i] === '\\' && '"\\$`'.includes(text[i + 1]!)) i += 1;
+        add(slice(layer, i, i + 1));
+        i += 1;
+      }
+    }
+  };
+
+  for (let i = 0; i < text.length; ) {
+    const ch = text[i]!;
+    let after = substitution(i);
+    const quote = ch === "'" || ch === '"';
+    const closing = quote && first && CLOSING_QUOTE.test(i === indent ? `^${text.slice(i, i + 2)}` : around(text, i, 2));
+    if (ch === "'") {
+      const end = quotes.isCharacter(i, closing) ? -1 : quotes.end(i);
+      if (end >= 0) {
+        const part = slice(layer, i + 1, end);
+        add(text[i - 1] === '$' ? unescaped(part, '\'"\\') : part);
+        after = end + 1;
+        quoted = true;
+      }
+    } else if (ch === '"' && !(closing && quotes.isCharacter(i, closing))) {
+      const data = dataStringEnd(text, i);
+      const close = data < 0 ? find('"', i + 1) : data;
+      const end = data < 0 && /[\s=]/.test(text[close - 1] ?? '') && staysOpen(i + 1, close) ? -1 : close;
+      if (data >= 0) {
+        endWord();
+        descend(unescaped(slice(layer, i + 1, end), '"\\'));
+      } else if (end >= 0) {
+        doubleQuoted(i + 1, end);
+        quoted = true;
+      }
+      if (end >= 0) after = end + 1;
+    } else if (depth === 0 && text.startsWith('\\"', i) && !/\w/.test(text[i - 1] ?? '')) {
+      // The line can be the middle of a longer quoted command, where escaped quotes are the plain ones.
+      const end = find('\\"', i + 2);
+      if (end >= 0) {
+        add(unescaped(slice(layer, i + 2, end), '"\\$`'));
+        after = end + 2;
+        quoted = true;
+      }
+    }
+    if (closing) first = false;
+    if (after > i) {
+      own.fill(' ', i, after);
+      i = after;
+      quoteEnd = quoted ? after : -1;
+      if (quote) first = false;
+      continue;
+    }
+    if (/[\s;|&<>()]/.test(ch) || (i === quoteEnd && QUOTED_TEXT_ENDS.test(text.slice(i, i + 12)))) endWord();
+    else add(slice(layer, ch === '\\' ? i + 1 : i, i + (ch === '\\' ? 2 : 1)));
+    i += ch === '\\' ? 2 : 1;
+  }
+  endWord();
+  return [{ ...layer, own: own.join('') }, ...nested];
+};
+
+/** A backtick, except the two around the value of a call's `--cwd`. */
+const SPAN_END = new RegExp(`${CWD_FLAG}(?:\`[^\`]*\`|"[^"]*") (?=\\S*scripts/)|\``, 'g');
+
+/** The commands of a markdown line. Outside a code block a backtick ends an inline span, and no command goes past it. */
+const lineCommands = (text: string, fenced: boolean): Command[] => {
+  if (!text.includes('scripts/')) return [];
+  const ends = fenced ? [] : [...text.matchAll(SPAN_END)].filter((mark) => mark[0] === '`').map((mark) => mark.index);
+  return [...ends, text.length].flatMap((end, n) => {
+    const from = n ? ends[n - 1]! + 1 : 0;
+    const line = { ticks: fenced, steps: 0 };
+    const commands = readCommands({ text: text.slice(from, end), at: Array.from({ length: end - from }, (_, i) => from + i) }, line);
+    return line.steps < MAX_STEPS ? commands : [];
+  });
+};
+
+/** The calls of a command itself. One that starts in a nested text belongs to that text, and hides none that starts inside its match. */
+const ownCalls = ({ text, own }: Command): RegExpExecArray[] => {
+  const calls: RegExpExecArray[] = [];
+  CALL.lastIndex = 0;
+  for (let match = CALL.exec(text); match; match = CALL.exec(text)) {
+    if (own[match.index] === ' ') CALL.lastIndex = match.index + 1;
+    else calls.push(match);
+  }
+  return calls;
 };
 
 // Calls quoted in a markdown file. `complete` is false when the call may continue past what the
 // parser saw (an inline span with no closing backtick on the line, or a `...` elision). A call's
-// arguments are the text of its own nesting level, up to the next call of that level.
+// arguments are the text of its own command, up to the next call in it.
 export const extractScriptCalls = (md: string): ScriptCall[] => {
   const calls: ScriptCall[] = [];
   const lines = md.split('\n');
@@ -218,26 +442,30 @@ export const extractScriptCalls = (md: string): ScriptCall[] => {
       starts.push(text.length);
       text += lines[i]!;
     }
-    const levels = nestingLevels(text);
-    const matches = [...text.matchAll(CALL)];
-    for (const [n, match] of matches.entries()) {
-      const from = match.index! + match[0].length;
-      const level = levels[match.index!]!;
-      // `ownText` blanks a quoted path or `--cwd` value, so only the original text shows every next call.
-      const next = matches.slice(n + 1).find((m) => levels[m.index!] === level);
-      const rest = ownText(text, levels, level, from).slice(0, next && next.index! - from);
-      const grouped = fenced ? rest.replace(/\([^()]*\)/g, (g) => g.replace(/\|/g, '/')) : rest;
-      const cut = grouped.split(fenced ? /`| \| | && | ; | > | 2>|\s#\s/ : /`| \| | && | ; | > | 2>|\s#\s|\)\s|\(/)[0]!;
-      const cleaned = cut.replace(/"[^"]*"|'[^']*'|<[^>]*>/g, ' ');
-      const word = cleaned.trim().split(/\s+/)[0] ?? '';
-      calls.push({
-        script: match[1]!,
-        subcommand: /^[a-z][a-z0-9-]*$/.test(word) ? word : /^<[^>]*>/.test(cut.trim()) ? '*' : null,
-        flags: [...new Set(cleaned.match(FLAG) ?? [])],
-        complete: (fenced || text.includes('`', from)) && !/\.\.\./.test(cut),
-        line: first + 1 + starts.findLastIndex((s) => s <= match.index!),
-      });
+    const found: { at: number; call: ScriptCall }[] = [];
+    for (const command of lineCommands(text, fenced)) {
+      const matches = ownCalls(command);
+      for (const [n, match] of matches.entries()) {
+        const at = command.at[match.index]!;
+        const from = match.index + match[0].length;
+        const rest = command.own.slice(from, matches[n + 1]?.index);
+        const grouped = fenced ? rest.replace(/\([^()]*\)/g, (g) => g.replace(/\|/g, '/')) : rest;
+        const cut = grouped.split(fenced ? /`| \| | && | ; | > | 2>|\s#\s/ : /`| \| | && | ; | > | 2>|\s#\s|\)\s|\(/)[0]!;
+        const cleaned = cut.replace(/<[^>]*>/g, ' ');
+        const word = cleaned.trim().split(/\s+/)[0] ?? '';
+        found.push({
+          at,
+          call: {
+            script: match[1]!,
+            subcommand: /^[a-z][a-z0-9-]*$/.test(word) ? word : /^<[^>]*>/.test(cut.trim()) ? '*' : null,
+            flags: [...new Set(cleaned.match(FLAG) ?? [])],
+            complete: (fenced || text.includes('`', command.at[from - 1])) && !/\.\.\./.test(cut),
+            line: first + 1 + starts.findLastIndex((s) => s <= at),
+          },
+        });
+      }
     }
+    calls.push(...found.sort((a, b) => a.at - b.at).map(({ call }) => call));
   }
   return calls;
 };

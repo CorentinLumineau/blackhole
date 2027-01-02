@@ -2,7 +2,7 @@ import { spawnSync } from 'child_process';
 import * as fs from 'fs';
 import * as path from 'path';
 import { githubRunReader, recordAgentWait, type ReadRuns } from './lib/agent-wait.ts';
-import { booleanFlag, parseFlags, unknownFlagKeys } from './lib/argv-flags.ts';
+import { booleanFlag, parseFlags, unknownFlagKeys, validateFlagShape } from './lib/argv-flags.ts';
 import { readScope } from './forge-scope.ts';
 import { ownerGateLabelOf, ownerHoldLabelsOf } from './lib/campaign-status/blocked-classes.ts';
 import { REVIEW_LABEL } from './lib/campaign-status/pr-signals.ts';
@@ -14,7 +14,7 @@ import { readJsonFile } from './lib/fs.ts';
 import { GIT_REPO_ENV_VARS } from './lib/git-env-guard.ts';
 import { COUNT_LIMIT, MERGED_PR_LIMIT } from './lib/campaign-status/forge.ts';
 import { oneLine } from './lib/campaign-status/owner-gate.ts';
-import { DONE_STATUSES } from './lib/campaign-status/queue.ts';
+import { DONE_STATUSES, isSameRepoKey } from './lib/campaign-status/queue.ts';
 import { readDecisions } from './lib/campaign-status/record.ts';
 import type { QueueJson } from './lib/campaign-status/types.ts';
 import { installStateFile, staleTrackedStateReason } from './lib/state-write-guard.ts';
@@ -30,6 +30,7 @@ import { initiativeMembers } from './lib/initiative-members.ts';
 import { campaignLoops } from './lib/initiative-pauses.ts';
 import { withoutStaleNotices } from './lib/open-pr-cap.ts';
 import { MAX_OPEN_PRS } from './lib/open-pr-snapshot.ts';
+import { withAnsweredHolds } from './lib/owner-hold.ts';
 import { prHolds, settleDrains, type DrainReport } from './lib/pr-drain.ts';
 import { pauseBroken } from './lib/stop-rules.ts';
 import { isMilestoneOpen } from './lib/wave-group.ts';
@@ -64,7 +65,7 @@ type Config = { repo?: string; forge?: string; scope_milestone?: string; scope_l
 async function readIssues(adapter: ForgeAdapter, queue: QueueJson | null): Promise<{ issues: ForgeIssue[]; gone: Set<string> }> {
   const open = (await adapter.issueList({ state: 'open', limit: ISSUE_LIMIT })).filter((i) => i.state === 'OPEN');
   const openNums = new Set(open.map((i) => String(i.number)));
-  const live = Object.entries(queue?.issues ?? {}).filter(([n, e]) => !DONE_STATUSES.includes(e.status ?? '') && !openNums.has(n));
+  const live = Object.entries(queue?.issues ?? {}).filter(([n, e]) => isSameRepoKey(n) && !DONE_STATUSES.includes(e.status ?? '') && !openNums.has(n));
   const gone = new Set<string>();
   if (live.length === 0) return { issues: open, gone };
   const issues = [...open, ...(await adapter.issueList({ state: 'closed', limit: ISSUE_LIMIT })).filter((i) => i.state === 'CLOSED')];
@@ -379,9 +380,10 @@ async function readLandedDeps(
   readLanding: (pr: number) => PrLanding | null | Promise<PrLanding | null>,
 ): Promise<Set<number>> {
   const seen = new Set([...listed.issues, ...(prsNumberedApart(adapter) ? [] : listed.prs)].map((r) => r.number));
-  const recorded = new Set(Object.values(entries).flatMap((e) => e.landed_deps ?? []));
+  const sameRepo = Object.entries(entries).filter(([k]) => isSameRepoKey(k)).map(([, e]) => e);
+  const recorded = new Set(sameRepo.flatMap((e) => e.landed_deps ?? []));
   const landed = new Set(recorded);
-  const unread = Object.values(entries)
+  const unread = sameRepo
     .filter((e) => !DONE_STATUSES.includes(e.status ?? ''))
     .flatMap((e) => e.depends_on ?? [])
     .filter((d) => !entries[String(d)] && !seen.has(d) && !recorded.has(d));
@@ -485,11 +487,13 @@ export async function runForgeSync(
     if (!synced.queue.initiatives) return synced;
     const rules = pauseBroken(synced.queue.initiatives, loops);
     const { paused } = rules;
-    const holds = openPrs && prHolds({ ...synced.queue, initiatives: rules.initiatives }, readDecisions(campaignDir, true), openPrs, config, { loops, lane });
+    const decisions = readDecisions(campaignDir, true);
+    const holds = openPrs && prHolds({ ...synced.queue, initiatives: rules.initiatives }, decisions, openPrs, config, { loops, lane });
     const { initiatives: drained, drains } = holds ? settleDrains(rules.initiatives, { open: openPrs, ...holds, now, lane }, synced.queue.issues) : { ...rules, drains: [] };
-    const { initiatives, ...settled } = settleInitiatives(drained, synced.queue.issues, (id) => loops.some((l) => l.manifest.initiative.id === id), ownerHoldLabelsOf(config));
+    const judged = withAnsweredHolds({ ...synced.queue, initiatives: drained }, decisions, loops).issues ?? {};
+    const { initiatives, ...settled } = settleInitiatives(drained, synced.queue.issues, (id) => loops.some((l) => l.manifest.initiative.id === id), ownerHoldLabelsOf(config), judged);
     const members = initiativeMembers(synced.queue.issues, initiatives, loops);
-    const openOf = (id: string): number[] => Object.entries(synced.queue.issues).flatMap(([n, e]) => (members.get(n) === id && !DONE_STATUSES.includes(e.status ?? '') ? [Number(n)] : []));
+    const openOf = (id: string): number[] => Object.entries(synced.queue.issues).flatMap(([n, e]) => (isSameRepoKey(n) && members.get(n) === id && !DONE_STATUSES.includes(e.status ?? '') ? [Number(n)] : []));
     return { ...synced, queue: { ...synced.queue, initiatives }, ...(paused.length ? { paused: paused.map((id) => ({ id, issues: openOf(id) })) } : {}), ...(drains.length ? { drains } : {}), ...(Object.values(settled).some((l) => l.length) ? { settled } : {}) };
   };
   const repo = config.repo;
@@ -497,7 +501,7 @@ export async function runForgeSync(
   // A first pass finds what the queue ends up holding: the dependencies to read, and the pull requests whose labels are dated.
   const preview = sync(first.queue).queue.issues;
   landedDeps = await readLandedDeps(adapter, preview, { issues, prs }, readLanding);
-  const linkedPrs = Object.values(preview).flatMap((e) => (typeof e.pr === 'number' ? [e.pr] : []));
+  const linkedPrs = Object.entries(preview).flatMap(([k, e]) => (isSameRepoKey(k) && typeof e.pr === 'number' ? [e.pr] : []));
   prs = await withMergeability(adapter, prs, new Set(linkedPrs), opts.wait ?? ((ms) => Bun.sleep(ms)));
   const verdictReads = labelGap ? readVerdictDates(first.queue, linkedPrs, prs, (pr, verdict) => labelGap(pr, `${REVIEW_LABEL}${verdict}`), headGap) : undefined;
   if (opts.dryRun) {
@@ -544,21 +548,43 @@ export async function runForgeSync(
   return result;
 }
 
+const VALUE_FLAGS = ['campaign-dir', 'lane'] as const;
+const BOOLEAN_FLAGS = ['dry-run'] as const;
+const KNOWN_FLAGS = [...VALUE_FLAGS, ...BOOLEAN_FLAGS];
+
+export type ForgeSyncCliArgs = { campaignDir: string; dryRun: boolean; lane?: string };
+
+/** Parses `forge-sync.ts` CLI arguments; an `{ error }` result means print usage and exit 2. */
+export function parseCliArgs(argv: string[], cwd: string = process.cwd()): ForgeSyncCliArgs | { error: string } {
+  const flags = parseFlags(argv);
+  const unknown = unknownFlagKeys(flags, KNOWN_FLAGS);
+  if (unknown.length) return { error: `Unknown flag(s): ${unknown.join(', ')}` };
+
+  const problem = validateFlagShape(argv, {
+    valueFlags: VALUE_FLAGS,
+    booleanFlags: BOOLEAN_FLAGS,
+    unexpectedArgPrefix: 'Unexpected argument',
+  });
+  if (problem) return { error: problem };
+
+  const dir = typeof flags['campaign-dir'] === 'string' ? flags['campaign-dir'] : '.blackhole';
+  const lane = typeof flags.lane === 'string' ? flags.lane : undefined;
+  return {
+    campaignDir: path.resolve(cwd, dir),
+    dryRun: booleanFlag(flags, 'dry-run'),
+    ...(lane !== undefined ? { lane } : {}),
+  };
+}
+
 async function main(): Promise<void> {
-  const flags = parseFlags(process.argv.slice(2));
-  const unknown = unknownFlagKeys(flags, ['campaign-dir', 'dry-run', 'lane']);
-  if (unknown.length) {
-    console.error(`Unknown flag(s): ${unknown.join(', ')}\n${USAGE}`);
+  const args = parseCliArgs(process.argv.slice(2));
+  if ('error' in args) {
+    console.error(`${args.error}\n${USAGE}`);
     process.exit(2);
   }
-  const dryRun = booleanFlag(flags, 'dry-run', (message) => {
-    console.error(`${message}\n${USAGE}`);
-    return process.exit(2);
-  });
-  const dir = typeof flags['campaign-dir'] === 'string' ? flags['campaign-dir'] : '.blackhole';
-  const campaignDir = path.resolve(process.cwd(), dir);
+  const { campaignDir, dryRun, lane } = args;
   try {
-    const result = await runForgeSync(campaignDir, { dryRun, lane: typeof flags.lane === 'string' ? flags.lane : undefined });
+    const result = await runForgeSync(campaignDir, { dryRun, lane });
     if (dryRun) console.log(JSON.stringify(result.queue, null, 2));
     const config = readJsonFile(path.join(campaignDir, 'config.json'), 'config.json') as Config;
     console.log(summaryLine(result, readScope(config)));

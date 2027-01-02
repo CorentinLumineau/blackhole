@@ -81,6 +81,65 @@ describe('fetchMergedPrs', () => {
     expect(Date.parse((await cutAt(rows.map((r) => ({ ...r, createdAt: undefined, mergedAt: null })))) ?? '')).toBeGreaterThan(Date.parse('2026-12-22T08:00:00Z'));
   });
 
+  test('treats empty or unparseable createdAt as absent and falls back to mergedAt', async () => {
+    const base = () =>
+      Array.from({ length: WINDOW_PR_LIMIT }, (_, i) =>
+        prRow(i + 1, { state: 'MERGED', createdAt: '2026-12-20T08:00:00Z', mergedAt: '2026-12-22T08:00:00Z' }),
+      );
+
+    const withEmpty = base();
+    withEmpty[0] = prRow(1, { state: 'MERGED', createdAt: '', mergedAt: '2026-12-19T08:00:00Z' });
+    expect((await fetchMergedPrs(fakeForge({ prs: { all: withEmpty } }), NOW))?.cut_at).toBe('2026-12-19T08:00:00Z');
+
+    const withInvalid = base();
+    withInvalid[0] = prRow(1, { state: 'MERGED', createdAt: 'not-a-date', mergedAt: '2026-12-18T08:00:00Z' });
+    expect((await fetchMergedPrs(fakeForge({ prs: { all: withInvalid } }), NOW))?.cut_at).toBe('2026-12-18T08:00:00Z');
+
+    const withEmptyUnmerged = base();
+    withEmptyUnmerged[0] = prRow(1, { createdAt: '', mergedAt: null });
+    withEmptyUnmerged[1] = prRow(2, { state: 'MERGED', createdAt: '2026-12-19T08:00:00Z', mergedAt: '2026-12-19T09:00:00Z' });
+    expect((await fetchMergedPrs(fakeForge({ prs: { all: withEmptyUnmerged } }), NOW))?.cut_at).toBe('2026-12-19T08:00:00Z');
+
+    // When a truncated first page has an empty createdAt inside the window, fetchMergedPrs must still widen to WINDOW_PR_LIMIT.
+    const truncated = withEmpty.slice(0, MERGED_PR_LIMIT + 50);
+    const forge = fakeForge({ prs: { all: truncated } });
+    expect(await fetchMergedPrs(forge, NOW)).toMatchObject({ prs: { length: MERGED_PR_LIMIT + 50 }, cut_at: null });
+    expect(forge.calls).toEqual([`prList:all:${MERGED_PR_LIMIT}`, `prList:all:${WINDOW_PR_LIMIT}`]);
+  });
+
+  test('selects the earliest timestamp chronologically across timezone offsets and fractional seconds', async () => {
+    const base = () =>
+      Array.from({ length: WINDOW_PR_LIMIT }, (_, i) =>
+        prRow(i + 1, { state: 'MERGED', createdAt: '2026-12-20T08:00:00Z', mergedAt: '2026-12-22T08:00:00Z' }),
+      );
+
+    // 2026-12-17T01:00:00+02:00 equals 2026-12-16T23:00:00Z, which is earlier than 2026-12-17T00:30:00Z (and before windowStart).
+    const offsets = base();
+    offsets[0] = prRow(1, { state: 'MERGED', createdAt: '2026-12-17T00:30:00Z', mergedAt: '2026-12-22T08:00:00Z' });
+    offsets[1] = prRow(2, { state: 'MERGED', createdAt: '2026-12-17T01:00:00+02:00', mergedAt: '2026-12-22T08:00:00Z' });
+    const offsetForge = fakeForge({ prs: { all: offsets } });
+    expect((await fetchMergedPrs(offsetForge, NOW))?.cut_at).toBe('2026-12-17T01:00:00+02:00');
+    expect(offsetForge.calls).toEqual([`prList:all:${MERGED_PR_LIMIT}`]);
+
+    // 2026-12-17T00:00:00Z is earlier than 2026-12-17T00:00:00.500Z even though '.' sorts before 'Z'.
+    const fractional = base();
+    fractional[0] = prRow(1, { state: 'MERGED', createdAt: '2026-12-17T00:00:00.500Z', mergedAt: '2026-12-22T08:00:00Z' });
+    fractional[1] = prRow(2, { state: 'MERGED', createdAt: '2026-12-17T00:00:00Z', mergedAt: '2026-12-22T08:00:00Z' });
+    const fractionalForge = fakeForge({ prs: { all: fractional } });
+    expect((await fetchMergedPrs(fractionalForge, NOW))?.cut_at).toBe('2026-12-17T00:00:00Z');
+    expect(fractionalForge.calls).toEqual([`prList:all:${MERGED_PR_LIMIT}`]);
+  });
+
+  test('falls back to injected now when no PR carries a parseable timestamp', async () => {
+    const pastNow = Date.parse('2025-06-15T10:30:00.000Z');
+    const missing = Array.from({ length: WINDOW_PR_LIMIT }, (_, i) => prRow(i + 1, { createdAt: undefined, mergedAt: null }));
+    expect((await fetchMergedPrs(fakeForge({ prs: { all: missing } }), pastNow))?.cut_at).toBe('2025-06-15T10:30:00.000Z');
+    const unreadable = Array.from({ length: WINDOW_PR_LIMIT }, (_, i) =>
+      prRow(i + 1, { createdAt: i % 2 === 0 ? '' : 'not-a-date', mergedAt: null }),
+    );
+    expect((await fetchMergedPrs(fakeForge({ prs: { all: unreadable } }), pastNow))?.cut_at).toBe('2025-06-15T10:30:00.000Z');
+  });
+
   test('reads further back when the first pages stop inside the seven days, and no further otherwise', async () => {
     const busy = (days: number) =>
       Array.from({ length: 700 }, (_, i) => {

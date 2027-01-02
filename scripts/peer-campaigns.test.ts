@@ -1280,7 +1280,7 @@ describe('resumed session under a new process id (#3377)', () => {
     expect(noRecordHook.code).toBe(0);
     expect(registryFiles()).toEqual([`${RESUMED}.json`]);
 
-    // Resumed session hook payload refreshes host_pid in place, preserving all other fields.
+    // Resumed session hook payload refreshes host_pid (and process identity metadata on POSIX) in place, preserving all other fields.
     const hookRes = run(
       ['refresh', '--hook', '--pid', String(process.pid)],
       { ...realDeps, hostSessionId: () => null, hostPid: () => null },
@@ -1288,7 +1288,8 @@ describe('resumed session under a new process id (#3377)', () => {
     );
     expect(hookRes.code).toBe(0);
     const after = JSON.parse(fs.readFileSync(path.join(registry, `${RESUMED}.json`), 'utf-8')) as Record<string, unknown>;
-    expect(after).toEqual({ ...before, host_pid: process.pid });
+    const { host_pid_started_at: _newStart, host_pid_cmd: _newCmd, ...afterBase } = after;
+    expect(afterBase).toEqual({ ...before, host_pid: process.pid });
 
     // Re-running with the same pid is a no-op.
     expect(refreshSessionPidForCampaign(campaign(wt1), { ...realDeps, hostSessionId: () => RESUMED, hostPid: () => process.pid })).toBe(false);
@@ -1497,5 +1498,296 @@ describe('flag validation regressions (#3686)', () => {
 
     const record = JSON.parse(fs.readFileSync(path.join(registry, `${SESSION}.json`), 'utf-8')) as { host_pid: number };
     expect(record.host_pid).toBe(gone);
+  });
+});
+
+describe('lapsed heartbeat with verified live host process (#4079)', () => {
+  const T0 = Date.parse('2026-12-29T10:40:00.000Z');
+  const T_PAST = Date.parse('2026-12-29T17:00:00.000Z');
+  const WAITING = 'waiting-1111-4000-8000-000000000001';
+  const OBSERVER = 'observer-2222-4000-8000-000000000002';
+  const reset = () => fs.rmSync(registry, { recursive: true, force: true });
+  beforeEach(reset);
+  afterEach(reset);
+
+  test('detect does not report solo for a lapsed same-host record whose host process is verified, and names liveness as pid-verified', () => {
+    const procStart = T0 - 5 * 60_000;
+    const hostPid = 42424;
+    const procInfo = (pid: number) =>
+      pid === hostPid ? { pid, startedAtMs: procStart, args: '/usr/local/bin/claude' } : null;
+    const writerDeps: RegistryDeps = {
+      ...realDeps,
+      hostSessionId: () => WAITING,
+      hostPid: () => hostPid,
+      pidAlive: (p) => p === hostPid || p === process.pid,
+      processInfo: procInfo,
+      nowMs: () => T0,
+    };
+    expect(run(['heartbeat', '--campaign-dir', campaign(wt1), '--turn', '0'], writerDeps).code).toBe(0);
+
+    const observerDeps: RegistryDeps = {
+      ...realDeps,
+      hostSessionId: () => OBSERVER,
+      hostPid: () => process.pid,
+      pidAlive: (p) => p === hostPid || p === process.pid,
+      processInfo: procInfo,
+      sessionAlive: () => false,
+      nowMs: () => T_PAST,
+    };
+    const detected = detectForCampaign(campaign(wt2), observerDeps);
+    expect(detected?.verdict).toBe('peers');
+    expect(detected?.peers).toHaveLength(1);
+    expect(detected?.peers[0]).toMatchObject({
+      session: WAITING,
+      turn: 0,
+      liveness: 'pid-verified',
+    });
+  });
+
+  test('a reused pid belonging to another process does not keep a lapsed record alive', () => {
+    const origStart = T0 - 5 * 60_000;
+    const hostPid = 42425;
+    const writerDeps: RegistryDeps = {
+      ...realDeps,
+      hostSessionId: () => WAITING,
+      hostPid: () => hostPid,
+      pidAlive: (p) => p === hostPid || p === process.pid,
+      processInfo: (pid) => (pid === hostPid ? { pid, startedAtMs: origStart, args: '/usr/local/bin/claude' } : null),
+      nowMs: () => T0,
+    };
+    expect(run(['heartbeat', '--campaign-dir', campaign(wt1), '--turn', '1'], writerDeps).code).toBe(0);
+
+    // Case A: pid reused by a different program (e.g. sleep).
+    const diffProgramDeps: RegistryDeps = {
+      ...realDeps,
+      hostSessionId: () => OBSERVER,
+      hostPid: () => process.pid,
+      pidAlive: (p) => p === hostPid || p === process.pid,
+      processInfo: (pid) => (pid === hostPid ? { pid, startedAtMs: T0 + 10 * 60_000, args: '/bin/sleep 9999' } : null),
+      sessionAlive: () => false,
+      nowMs: () => T_PAST,
+    };
+    expect(detectForCampaign(campaign(wt2), diffProgramDeps)?.verdict).toBe('solo');
+
+    // Case B: pid reused by a newer claude process started after the original died.
+    const newerClaudeDeps: RegistryDeps = {
+      ...diffProgramDeps,
+      processInfo: (pid) => (pid === hostPid ? { pid, startedAtMs: T0 + 60 * 60_000, args: '/usr/local/bin/claude' } : null),
+    };
+    expect(detectForCampaign(campaign(wt2), newerClaudeDeps)?.verdict).toBe('solo');
+  });
+
+  test('a record with no host_pid or from another host keeps lease-only expiry behaviour', () => {
+    const hostPid = 42426;
+    const procStart = T0 - 5 * 60_000;
+    const procInfo = (pid: number) => (pid === hostPid ? { pid, startedAtMs: procStart, args: '/usr/local/bin/claude' } : null);
+
+    // No host_pid.
+    const noPidWriter: RegistryDeps = {
+      ...realDeps,
+      hostSessionId: () => WAITING,
+      hostPid: () => null,
+      nowMs: () => T0,
+    };
+    expect(run(['heartbeat', '--campaign-dir', campaign(wt1), '--turn', '2'], noPidWriter).code).toBe(0);
+    const observerDeps: RegistryDeps = {
+      ...realDeps,
+      hostSessionId: () => OBSERVER,
+      hostPid: () => process.pid,
+      pidAlive: (p) => p === hostPid || p === process.pid,
+      processInfo: procInfo,
+      sessionAlive: () => false,
+      nowMs: () => T_PAST,
+    };
+    expect(detectForCampaign(campaign(wt2), observerDeps)?.verdict).toBe('solo');
+
+    // Another host with a matching pid number on this host.
+    reset();
+    const otherHostWriter: RegistryDeps = {
+      ...realDeps,
+      hostname: () => 'remote-host',
+      hostSessionId: () => WAITING,
+      hostPid: () => hostPid,
+      pidAlive: (p) => p === hostPid,
+      processInfo: procInfo,
+      nowMs: () => T0,
+    };
+    expect(run(['heartbeat', '--campaign-dir', campaign(wt1), '--turn', '2'], otherHostWriter).code).toBe(0);
+    expect(detectForCampaign(campaign(wt2), observerDeps)?.verdict).toBe('solo');
+  });
+
+  test('legacy record without host_pid_started_at/host_pid_cmd verifies an older live claude process and rejects a newer or foreign one', () => {
+    const hostPid = 42427;
+    fs.mkdirSync(registry, { recursive: true });
+    fs.writeFileSync(
+      path.join(registry, `${WAITING}.json`),
+      JSON.stringify({
+        version: 1,
+        session: WAITING,
+        worktree: recordedWorktree(fs.realpathSync(wt1)),
+        host: realDeps.hostname(),
+        host_session: null,
+        host_pid: hostPid,
+        role: 'solo',
+        manager_session: null,
+        turn: 0,
+        started_at: new Date(T0).toISOString(),
+        heartbeat_at: new Date(T0).toISOString(),
+        claims: [99],
+      }),
+    );
+    const baseObserver: RegistryDeps = {
+      ...realDeps,
+      hostSessionId: () => OBSERVER,
+      hostPid: () => process.pid,
+      pidAlive: (p) => p === hostPid || p === process.pid,
+      sessionAlive: () => false,
+      nowMs: () => T_PAST,
+    };
+    const verified = detectForCampaign(campaign(wt2), {
+      ...baseObserver,
+      processInfo: (pid) => (pid === hostPid ? { pid, startedAtMs: T0 - 10 * 60_000, args: 'claude --model sonnet' } : null),
+    });
+    expect(verified?.verdict).toBe('peers');
+    expect(verified?.peers[0]).toMatchObject({ session: WAITING, liveness: 'pid-verified', claims: [99] });
+
+    // Reused by a newer claude started after heartbeat_at -> solo.
+    expect(
+      detectForCampaign(campaign(wt2), {
+        ...baseObserver,
+        processInfo: (pid) => (pid === hostPid ? { pid, startedAtMs: T0 + 10 * 60_000, args: 'claude' } : null),
+      })?.verdict,
+    ).toBe('solo');
+
+    // Reused by a non-claude process even with an earlier start time -> solo.
+    expect(
+      detectForCampaign(campaign(wt2), {
+        ...baseObserver,
+        processInfo: (pid) => (pid === hostPid ? { pid, startedAtMs: T0 - 60 * 60_000, args: '/sbin/launchd' } : null),
+      })?.verdict,
+    ).toBe('solo');
+  });
+
+  // POSIX-only: spawns real live child processes (both plain and carrying --session-id in argv), records heartbeat, and verifies CLI detect past lease.
+  test.skipIf(IS_WINDOWS)('CLI detect reports pid-verified for a real live host process past its lease and solo once it exits', async () => {
+    for (const extraArgs of [[], ['--', '--session-id', WAITING]]) {
+      reset();
+      const child = spawn(process.execPath, ['-e', 'setTimeout(() => {}, 30000)', ...extraArgs], { stdio: 'ignore' });
+      const childPid = child.pid!;
+      try {
+        const writerDeps: RegistryDeps = { ...realDeps, hostSessionId: () => WAITING, hostPid: () => childPid, nowMs: () => T0 };
+        expect(run(['heartbeat', '--campaign-dir', campaign(wt1), '--turn', '3'], writerDeps).code).toBe(0);
+
+        const observerDeps: RegistryDeps = { ...realDeps, hostSessionId: () => OBSERVER, hostPid: () => process.pid, nowMs: () => T_PAST };
+        const detected = detectForCampaign(campaign(wt2), observerDeps);
+        expect(detected?.verdict).toBe('peers');
+        expect(detected?.peers[0]).toMatchObject({ session: WAITING, turn: 3, liveness: 'pid-verified' });
+      } finally {
+        child.kill('SIGKILL');
+        await new Promise((resolve) => child.once('exit', resolve));
+      }
+      const afterExit = detectForCampaign(campaign(wt2), { ...realDeps, hostSessionId: () => OBSERVER, hostPid: () => process.pid, nowMs: () => T_PAST });
+      expect(afterExit?.verdict).toBe('solo');
+    }
+  });
+
+  const readRecord = (session: string) => JSON.parse(fs.readFileSync(path.join(registry, `${session}.json`), 'utf-8'));
+
+  test('heartbeat does not take claims of a lapsed pid-verified peer on the same campaign dir', () => {
+    const hostPid = 42428;
+    const procInfo = (pid: number): LiveProcessInfo | null =>
+      pid === hostPid ? { pid, startedAtMs: T0 - 5_000, args: '/usr/local/bin/claude' } : null;
+    fs.writeFileSync(
+      path.join(campaign(wt1), 'queue.json'),
+      JSON.stringify({ issues: { '77': { status: 'in-flight', pr: null } } }),
+    );
+    const writerDeps: RegistryDeps = {
+      ...realDeps,
+      hostSessionId: () => WAITING,
+      hostPid: () => hostPid,
+      pidAlive: (p) => p === hostPid,
+      processInfo: procInfo,
+      sessionAlive: () => false,
+      nowMs: () => T0,
+    };
+    expect(ensureHeartbeatForCampaign(campaign(wt1), writerDeps, { claim: 77 })).toBe(true);
+    expect(readRecord(WAITING).claims).toEqual([77]);
+
+    const observerDeps: RegistryDeps = {
+      ...realDeps,
+      hostSessionId: () => OBSERVER,
+      hostPid: () => process.pid,
+      pidAlive: (p) => p === hostPid || p === process.pid,
+      processInfo: procInfo,
+      sessionAlive: () => false,
+      nowMs: () => T_PAST,
+    };
+    expect(ensureHeartbeatForCampaign(campaign(wt1), observerDeps, { claim: 77 })).toBe(true);
+    expect(readRecord(OBSERVER).claims).toEqual([]);
+  });
+
+  test('refreshSessionPidForCampaign clears stale host_pid_started_at and host_pid_cmd when the new pid has no processInfo', () => {
+    const oldPid = 42429;
+    const newPid = 42430;
+    const writerDeps: RegistryDeps = {
+      ...realDeps,
+      hostSessionId: () => WAITING,
+      hostPid: () => oldPid,
+      pidAlive: (p) => p === oldPid,
+      processInfo: (pid) => (pid === oldPid ? { pid, startedAtMs: T0 - 5_000, args: '/usr/local/bin/claude' } : null),
+      nowMs: () => T0,
+    };
+    expect(run(['heartbeat', '--campaign-dir', campaign(wt1), '--turn', '1'], writerDeps).code).toBe(0);
+    expect(readRecord(WAITING)).toMatchObject({ host_pid: oldPid, host_pid_cmd: 'claude' });
+    expect(readRecord(WAITING).host_pid_started_at).toBeDefined();
+
+    const refreshDeps: RegistryDeps = {
+      ...realDeps,
+      hostSessionId: () => WAITING,
+      hostPid: () => newPid,
+      processInfo: () => null,
+      nowMs: () => T0 + 10_000,
+    };
+    expect(refreshSessionPidForCampaign(campaign(wt1), refreshDeps)).toBe(true);
+    const updated = readRecord(WAITING);
+    expect(updated.host_pid).toBe(newPid);
+    expect(updated.host_pid_started_at).toBeUndefined();
+    expect(updated.host_pid_cmd).toBeUndefined();
+  });
+
+  test.skipIf(IS_WINDOWS)('a dead session forked via --resume <id> --fork-session is not kept alive by detect', async () => {
+    const child = spawn(process.execPath, ['-e', 'setTimeout(() => {}, 30000)', '--', '--resume', WAITING, '--fork-session'], { stdio: 'ignore' });
+    try {
+      const deadPid = 999998;
+      fs.mkdirSync(registry, { recursive: true });
+      fs.writeFileSync(
+        path.join(registry, `${WAITING}.json`),
+        JSON.stringify({
+          version: 1,
+          session: WAITING,
+          worktree: recordedWorktree(fs.realpathSync(wt1)),
+          host: realDeps.hostname(),
+          host_session: null,
+          host_pid: deadPid,
+          role: 'solo',
+          manager_session: null,
+          turn: 1,
+          started_at: new Date(T0).toISOString(),
+          heartbeat_at: new Date(T0).toISOString(),
+          claims: [77],
+        }),
+      );
+      const observerDeps: RegistryDeps = {
+        ...realDeps,
+        hostSessionId: () => OBSERVER,
+        hostPid: () => process.pid,
+        pidAlive: (p) => p !== deadPid && realDeps.pidAlive(p),
+        nowMs: () => T_PAST,
+      };
+      expect(detectForCampaign(campaign(wt2), observerDeps)?.verdict).toBe('solo');
+    } finally {
+      child.kill('SIGKILL');
+      await new Promise((resolve) => child.once('exit', resolve));
+    }
   });
 });

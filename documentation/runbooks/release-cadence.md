@@ -4,7 +4,7 @@ summary: "Day-2 operations for the every-10-merged-PR release cadence: owner kil
 status: current
 review_trigger: "on release workflow, release-cadence, or release script change"
 created: 2026-11-18
-last_updated: 2026-12-25
+last_updated: 2026-12-29
 ---
 
 # Release cadence
@@ -90,6 +90,12 @@ script still evaluates Verify freshness itself:
    starts no `push: tags` run by itself, so this call is what publishes a cadence release. When the
    run cuts nothing, the job publishes an earlier tag that has no release instead (see
    [A tag without a release](#a-tag-without-a-release)).
+6. Whenever a new tag was cut, the `dispatch-verify` job (`actions: write`, `contents: read`)
+   checks that `main` still points to the release commit (`release_sha`) and dispatches
+   `.github/workflows/verify.yml` on `main` (`workflow_dispatch`, allowed under `GITHUB_TOKEN`),
+   so `main`'s tip gets Verify check runs instead of sitting at zero checks. If another commit
+   already landed on `main`, `dispatch-verify` skips because that commit has its own `push` run.
+   A failed or cancelled `cut`, `publish`, or `dispatch-verify` job triggers `report-failure`.
 
 The live gate (`evaluateCadence` calling `decideCut` with `intervalOnly: true`) fires only at `CADENCE_THRESHOLD` pending PRs or on a `force` dispatch (ADR-063,
 owner ruling 2026-12-03). The `immediate` (`templates/hooks/**`, `fix(hooks)`, `*(security)`,

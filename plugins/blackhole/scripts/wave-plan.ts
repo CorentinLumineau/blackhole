@@ -38,7 +38,7 @@ import type { Proposal, SizeContext } from './lib/wave-plan.ts';
 // new issues while a spawnable drain item (own open PR that needs a worker) is left out (`checkBatch`).
 // `check --proposal` is the spawn gate (V-WAVE-01, `checkProposal` R1-R6): exit 0 writes the receipt
 // `wave-receipt.json` into every covered campaign dir, exit 1 prints the expected plan, exit 3 means
-// the queue, the recorded worker cap or a gate verdict could not be read (never read as clear), exit 2 is a usage error.
+// the queue, campaign config, recorded worker cap or a gate verdict could not be read (never read as clear), exit 2 is a usage error.
 
 const USAGE =
   'Usage: bun run scripts/wave-plan.ts plan [--write] [--catchup] [--lane <name>] [--campaign-dir <dir>]... [--pace <json|file>] [--usage <json|file>] [--resource <json|file>] [--gh-budget <json|file>] [--parallel-max <n>] [--record-milestones]\n       bun run scripts/wave-plan.ts check-batch <n,n,...> [--light-only] [--lane <name>] [--campaign-dir <dir>]\n       bun run scripts/wave-plan.ts check --proposal <json|file> [--catchup] [--lane <name>] [--campaign-dir <dir>]... --pace <json|file> --usage <json|file> [--resource <json|file>] [--gh-budget <json|file>] [--parallel-max <n>] [--no-pace-log]';
@@ -48,10 +48,16 @@ const fail = (code: number, message: string): never => {
   return process.exit(code);
 };
 
-const jsonFlag = (value: string | true | undefined, name: string): unknown => {
+const jsonFlag = (value: string | true | undefined, name: string, readFailCode: number): unknown => {
   if (value === undefined) return null;
   if (typeof value !== 'string') return fail(2, `--${name} needs a JSON value or a file path\n${USAGE}`);
-  if (!value.trimStart().startsWith('{')) return readJsonFile(value, value);
+  if (!value.trimStart().startsWith('{')) {
+    try {
+      return readJsonFile(value, value);
+    } catch (error) {
+      return fail(readFailCode, `wave-plan: cannot read --${name}: ${error instanceof Error ? error.message : String(error)}`);
+    }
+  }
   try {
     return JSON.parse(value);
   } catch {
@@ -59,9 +65,9 @@ const jsonFlag = (value: string | true | undefined, name: string): unknown => {
   }
 };
 
-/** A gate flag's verdict, or null when not given; a value that is not that gate's own verdict exits 2. */
-const gateFlag = <T>(flags: ReturnType<typeof parseFlags>, name: string, isVerdict: (value: unknown) => boolean): T | null => {
-  const value = jsonFlag(flags[name], name);
+/** A gate flag's verdict, or null when not given; an unreadable file exits `readFailCode`, and a value that is not that gate's own verdict exits 2. */
+const gateFlag = <T>(flags: ReturnType<typeof parseFlags>, name: string, isVerdict: (value: unknown) => boolean, readFailCode: number): T | null => {
+  const value = jsonFlag(flags[name], name, readFailCode);
   if (value !== null && !isVerdict(value)) return fail(2, `--${name} needs the ${name} verdict JSON\n${USAGE}`);
   return value as T | null;
 };
@@ -83,6 +89,34 @@ function heldQueue(dir: string, queue: QueueJson, failCode: number): QueueJson {
 
 type Config = { repo?: string; parallel_max?: number; scaling?: unknown; incident_mode?: unknown; wave_scheduling?: { hot_files_max_one_per_wave?: string[] }; default_touch_paths?: string[]; decisions?: unknown; catchup?: unknown };
 
+function readQueue(dir: string, failCode: number): QueueJson {
+  const queuePath = path.join(dir, 'queue.json');
+  if (!fs.existsSync(queuePath)) return fail(failCode, `wave-plan: no queue at ${queuePath}`);
+  try {
+    const parsed = readJsonFile(queuePath, queuePath);
+    if (parsed === null || typeof parsed !== 'object' || Array.isArray(parsed)) {
+      return fail(failCode, `wave-plan: cannot read the queue: ${queuePath}: expected a JSON object`);
+    }
+    return parsed as QueueJson;
+  } catch (error) {
+    return fail(failCode, `wave-plan: cannot read the queue: ${error instanceof Error ? error.message : String(error)}`);
+  }
+}
+
+function readConfig(dir: string, failCode: number): Config {
+  const configPath = path.join(dir, 'config.json');
+  if (!fs.existsSync(configPath)) return {};
+  try {
+    const parsed = readJsonFile(configPath, configPath);
+    if (parsed === null || typeof parsed !== 'object' || Array.isArray(parsed)) {
+      return fail(failCode, `wave-plan: cannot read the config: ${configPath}: expected a JSON object`);
+    }
+    return parsed as Config;
+  } catch (error) {
+    return fail(failCode, `wave-plan: cannot read the config: ${error instanceof Error ? error.message : String(error)}`);
+  }
+}
+
 /** The issues as this campaign's `pipeline.ci_mode` plans them; a malformed block is a usage error. */
 function issuesOf(queue: QueueJson, config: Config): Record<string, QueueIssue> {
   try {
@@ -103,11 +137,8 @@ function checkBatchMain(argv: string[]): void {
     fail(2, `${unknown.length ? `Unknown flag(s): ${unknown.join(', ')}` : `Invalid batch: ${list}`}\n${USAGE}`);
   }
   const dir = path.resolve(process.cwd(), typeof flags['campaign-dir'] === 'string' ? flags['campaign-dir'] : '.blackhole');
-  const queuePath = path.join(dir, 'queue.json');
-  if (!fs.existsSync(queuePath)) fail(1, `wave-plan: no queue at ${queuePath}`);
-  const queue = readJsonFile(queuePath, queuePath) as QueueJson;
-  const configPath = path.join(dir, 'config.json');
-  const config = (fs.existsSync(configPath) ? readJsonFile(configPath, configPath) : {}) as Config;
+  const queue = readQueue(dir, 1);
+  const config = readConfig(dir, 1);
   const peer = peerView(dir, queue.issues ?? {}, config, laneOf(flags, config));
   const issues = heldQueue(dir, { ...queue, issues: releaseOwnSessionHolds(issuesOf(queue, config), peer.own) }, 1).issues ?? {};
   const r = checkBatch(issues, proposed, lightOnly, peer.claims);
@@ -180,7 +211,7 @@ function peerView(dir: string, issues: Record<string, QueueIssue>, config: Confi
   }
 }
 
-/** The `planWave` input from the campaign dirs and gate flags; a missing or unreadable queue, or an unreadable `run-context.json`, exits `noQueueCode`. `proposed` are the unit ids of a wave being checked: a log line of that same wave is not an earlier turn of its repos. */
+/** The `planWave` input from the campaign dirs and gate flags; a missing or unreadable queue, config, `run-context.json`, or gate verdict file exits `noQueueCode`. `proposed` are the unit ids of a wave being checked: a log line of that same wave is not an earlier turn of its repos. */
 async function loadInput(argv: string[], flags: ReturnType<typeof parseFlags>, noQueueCode: number, proposed: string[] = []) {
   // `check-batch` starts without these three.
   const { incidentArmed, parallelMaxOf } = await import('./lib/campaign-status/budget.ts');
@@ -193,12 +224,11 @@ async function loadInput(argv: string[], flags: ReturnType<typeof parseFlags>, n
   if (dirs.length === 0) dirs.push(path.resolve(process.cwd(), '.blackhole'));
 
   const dirOf = new Map<string, string>();
-  const configs: Config[] = [];
+  const configs = dirs.map((dir) => readConfig(dir, noQueueCode));
   const baseOf = (dir: string, config: Config): string => config.repo ?? path.basename(path.dirname(dir));
   const baseCount = new Map<string, number>();
-  for (const dir of dirs) {
-    const configPath = path.join(dir, 'config.json');
-    const base = baseOf(dir, (fs.existsSync(configPath) ? readJsonFile(configPath, configPath) : {}) as Config);
+  for (let i = 0; i < dirs.length; i++) {
+    const base = baseOf(dirs[i], configs[i]);
     baseCount.set(base, (baseCount.get(base) ?? 0) + 1);
   }
   const served = readLastServed(dirs.map((dir) => path.join(dir, 'pace-log.jsonl')), proposed);
@@ -209,22 +239,13 @@ async function loadInput(argv: string[], flags: ReturnType<typeof parseFlags>, n
       return fail(2, `wave-plan: ${error instanceof Error ? error.message : String(error)}`);
     }
   };
-  const campaigns: WaveInput['campaigns'] = dirs.map((dir) => {
-    const queuePath = path.join(dir, 'queue.json');
-    if (!fs.existsSync(queuePath)) fail(noQueueCode, `wave-plan: no queue at ${queuePath}`);
-    const configPath = path.join(dir, 'config.json');
-    const config = (fs.existsSync(configPath) ? readJsonFile(configPath, configPath) : {}) as Config;
-    let queue: QueueJson;
-    try {
-      queue = readJsonFile(queuePath, queuePath) as QueueJson;
-    } catch (error) {
-      return fail(noQueueCode, `wave-plan: cannot read the queue: ${error instanceof Error ? error.message : String(error)}`);
-    }
+  const campaigns: WaveInput['campaigns'] = dirs.map((dir, i) => {
+    const config = configs[i];
+    const queue = readQueue(dir, noQueueCode);
     const base = baseOf(dir, config);
     // Every dir of a shared repo name is qualified, so a bare `repo#N` unit key is never ambiguous between two dirs.
     const repo = (baseCount.get(base) ?? 0) > 1 ? `${base}@${dir}` : base;
     dirOf.set(repo, dir);
-    configs.push(config);
     const peer = peerView(dir, queue.issues ?? {}, config, laneOf(flags, config));
     // Released before the holds are added: a hold note behind a session note would keep the session note from being recognised.
     const held = heldQueue(dir, { ...queue, issues: releaseOwnSessionHolds(issuesOf(queue, config), peer.own) }, noQueueCode);
@@ -256,7 +277,7 @@ async function loadInput(argv: string[], flags: ReturnType<typeof parseFlags>, n
       ...(held.initiatives ? { initiatives: held.initiatives } : {}),
     };
   });
-  const usage = gateFlag<NonNullable<WaveInput['usage']>>(flags, 'usage', isUsageRecordVerdict);
+  const usage = gateFlag<NonNullable<WaveInput['usage']>>(flags, 'usage', isUsageRecordVerdict, noQueueCode);
   const isCatchup = flags.catchup === true || (usage !== null && typeof (usage as { floor_pct?: unknown }).floor_pct === 'number');
   const requested =
     parallelFlag !== null
@@ -293,10 +314,10 @@ async function loadInput(argv: string[], flags: ReturnType<typeof parseFlags>, n
     scaling,
     ceiling: ceilings.sort((a, b) => a.workers - b.workers)[0] ?? null,
     previousScale: readPreviousScale(path.join(dirs[0], 'pace-log.jsonl'), Date.now()),
-    pace: gateFlag<NonNullable<WaveInput['pace']>>(flags, 'pace', isPaceVerdict),
+    pace: gateFlag<NonNullable<WaveInput['pace']>>(flags, 'pace', isPaceVerdict, noQueueCode),
     usage,
-    resource: gateFlag<NonNullable<WaveInput['resource']>>(flags, 'resource', isResourceVerdict),
-    ghBudget: gateFlag<NonNullable<WaveInput['ghBudget']>>(flags, 'gh-budget', isGhBudgetVerdict),
+    resource: gateFlag<NonNullable<WaveInput['resource']>>(flags, 'resource', isResourceVerdict, noQueueCode),
+    ghBudget: gateFlag<NonNullable<WaveInput['ghBudget']>>(flags, 'gh-budget', isGhBudgetVerdict, noQueueCode),
     sizing: sizingOf(configs[0]),
     verdictFor: (repo, issue) => evaluatorOf.get(repo)!(issue),
   };
@@ -330,7 +351,7 @@ async function checkMain(argv: string[]): Promise<void> {
   if (flags['no-pace-log'] !== undefined && flags['no-pace-log'] !== true) {
     fail(2, `--no-pace-log takes no value\n${USAGE}`);
   }
-  const proposal = jsonFlag(flags.proposal, 'proposal') as Proposal | null;
+  const proposal = jsonFlag(flags.proposal, 'proposal', 2) as Proposal | null;
   if (!proposal || !Array.isArray(proposal.units)) fail(2, `--proposal needs {"units":[{"id","step","chain"}],"actions":[],"skips":[]}\n${USAGE}`);
   const { input, dirs, dirOf, configs } = await loadInput(argv, flags, 3, proposal!.units.map((u) => u.id));
   const result = checkProposal(input, proposal!, sizeContext(proposal!, dirOf, configs));
@@ -380,7 +401,7 @@ function recordMilestones(drops: NonNullable<ReturnType<typeof planWave>['milest
     const mine = drops.filter((d) => d.repo === repo);
     if (!mine.length) continue;
     const livePath = path.join(dir, 'queue.json');
-    const queue = readJsonFile(livePath, livePath) as QueueJson;
+    const queue = readQueue(dir, 1);
     const next = { ...queue, refreshed_at: at, initiatives: applyMilestoneDrops(queue.initiatives ?? {}, mine, at, queue.issues ?? {}) };
     const result = installStateFile({ livePath, archiveDir: path.join(dir, 'archive'), content: `${JSON.stringify(next, null, 2)}\n`, entityKey: 'issues' });
     if (!result.ok) fail(1, `wave-plan: queue write refused: ${result.reason}`);

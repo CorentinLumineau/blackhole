@@ -3,7 +3,7 @@ import * as fs from 'fs';
 import * as os from 'os';
 import * as path from 'path';
 import { makeTempDir } from './fs.ts';
-import { PROBE_SOURCES, RATE_WINDOW_NAMES, readRateLimits, resolveRateLimitCachePath } from './rate-limit-cache.ts';
+import { DEFAULT_RATE_LIMIT_MAX_AGE_SECONDS, PROBE_SOURCES, RATE_WINDOW_NAMES, readRateLimits, resolveRateLimitCachePath } from './rate-limit-cache.ts';
 
 const NOW = 1_800_000_000;
 const HOUR = 3600;
@@ -143,5 +143,12 @@ describe('layering', () => {
 
   test('the cache reader has no relative import', () => {
     expect(read('rate-limit-cache.ts')).not.toMatch(/from '\.{1,2}\//);
+  });
+
+  test('exports DEFAULT_RATE_LIMIT_MAX_AGE_SECONDS (600) and usage-source/budget/launch-config-rows do not import pace-gate', () => {
+    expect(DEFAULT_RATE_LIMIT_MAX_AGE_SECONDS).toBe(600);
+    expect(read('usage-source.ts')).not.toContain('pace-gate');
+    expect(fs.readFileSync(path.join(import.meta.dir, 'campaign-status', 'budget.ts'), 'utf-8')).not.toContain('pace-gate');
+    expect(fs.readFileSync(path.join(import.meta.dir, 'campaign-status', 'launch-config-rows.ts'), 'utf-8')).not.toContain('pace-gate');
   });
 });

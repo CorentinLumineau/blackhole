@@ -235,5 +235,23 @@
     "exit": 1,
     "stdout": "",
     "stderr": "Unknown argument: --bogus\n"
+  },
+  {
+    "step": 16,
+    "kind": "run",
+    "name": "audit-route",
+    "args": [
+      "ledger",
+      "--issue-file",
+      ".blackhole/issue-audit.json",
+      "--config-file",
+      ".blackhole/config.json",
+      "--return-file",
+      ".blackhole/auditor-return.json",
+      "--findings-file",
+      ".blackhole/findings-empty.json"
+    ],
+    "exit": 0,
+    "stdout": "[]\n"
   }
 ]

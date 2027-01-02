@@ -286,8 +286,9 @@ the panel says `usage not probed — <reason>`): on Claude, the rate-limit cache
 else `cache/rate-limits.json` under the host config directory; stale past the pace gate's fixed `600` s max age) and
 shows: the **5-hour** % and reset, only when the plan has a current five_hour window (a weekly-only
 plan shows no 5-hour row); the **Weekly** % and reset; **Workers allowed** with the
-`workersAllowed()` verdict and its first reason (`unavailable` with `parallel_max` when
-`usage_budget` is off or invalid, as the CLI returns); one **Forecast** row per distinct weekly
+`workersAllowed()` verdict and its first reason (stop lines stay active when `usage_budget.enabled`
+is false, returning `GO` with `parallel_max` below them; `unavailable` with `parallel_max` when
+`usage_budget` is invalid, as the CLI returns); one **Forecast** row per distinct weekly
 threshold (`no_new_starts_at`, `stop_campaign_at`): `weekly X% reached around <day HH:MM UTC>`,
 or `not reached before the reset`, from the pace since the weekly window opened at 0%
 (`forecastWeekly()`); **Weekly target** (`usage_budget.weekly.target_at_reset`, when set); **Pace**; the reading's age; and **Usage windows**, the windows the reading shows and its source. With no current reading it says

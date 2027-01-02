@@ -1,6 +1,6 @@
 import * as fs from 'fs';
 import * as path from 'path';
-import type { RateLimits, RateWindow } from './rate-limit-cache.ts';
+import { DEFAULT_RATE_LIMIT_MAX_AGE_SECONDS, type RateLimits, type RateWindow } from './rate-limit-cache.ts';
 import type { Host } from './run-context.ts';
 
 // Usage-pace gate the orchestrator runs beside resource-gate.ts before each spawn round
@@ -29,7 +29,7 @@ export type PaceGateVerdict = {
 export const DEFAULT_FIVE_HOUR_STOP_PCT = 85;
 
 export const DEFAULT_PACE_GATE: PaceGateThresholds = {
-  maxAgeSeconds: 600,
+  maxAgeSeconds: DEFAULT_RATE_LIMIT_MAX_AGE_SECONDS,
   stopPct: 92,
   fiveHourStopPct: DEFAULT_FIVE_HOUR_STOP_PCT,
   throttlePct: 80,

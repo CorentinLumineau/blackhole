@@ -89,14 +89,56 @@ describe('gate 1, hold', () => {
   });
 
   describe('with an issue folded into the pull request', () => {
-    const folded = (over: Partial<QueueIssue>, others: Record<string, QueueIssue> = {}): Promise<GateResult> =>
-      hold({ issues: { '5': entry({ pr: 50, folded_into: 70, ...over }), '7': entry(), ...others } });
+    const folded = (over: Partial<QueueIssue>, others: Record<string, QueueIssue> = {}, extra: Over = {}): Promise<GateResult> =>
+      hold({ ...extra, issues: { '5': entry({ pr: 50, folded_into: 70, ...over }), '7': entry(), ...others } });
+    const holdDecision: OwnerDecision = { id: 'PD-9', date: '2026-12-28', refs: [5], answer: 'Hold', text: 'hold #5' };
+    const releaseDecision: OwnerDecision = { id: 'PD-10', date: '2026-12-29', refs: [5], answer: 'Proceed', text: 'release #5' };
+    const pausedQueue = (status: 'paused' | 'active'): LocalGateInput['queue'] => () => ({
+      issues: { '5': entry({ pr: null, folded_into: 70, initiative: 'ini', milestone_id: 'M1' }), '7': entry() },
+      initiatives: { ini: { topic: 'T', status, milestones: [{ id: 'M1', issues: [5], status: 'in-flight' }] } },
+    });
 
-    test.each<[string, Partial<QueueIssue>]>([
+    test.each<[string, Partial<QueueIssue>, Over?]>([
       ['a merge_hold', { merge_hold: true }],
       ['a question to the owner', { notes: 'awaiting-user: PD-9' }],
-    ])('%s of that issue holds', async (_name, over) => {
-      expect(await folded(over)).toMatchObject({ answer: 'hold', code: 'held', reason: expect.stringContaining('#5') });
+      ['a question to the owner with pr: null', { pr: null, notes: 'awaiting-user: PD-9' }],
+      ['a needs-chef note with pr: null', { pr: null, notes: 'needs-chef: security' }],
+      ['a standing owner Hold decision with pr: null', { pr: null, notes: null }, { decisions: () => [holdDecision] }],
+      ['a standing owner Hold decision with a foreign note and pr: null', { pr: null, notes: 'another lane: cursor' }, { decisions: () => [holdDecision] }],
+      ['a blocked owner escalation with pr: null', { pr: null, status: 'blocked', notes: 'blocked-escalated:Permanent:x' }],
+      ['a blocked awaiting_acceptance hold with pr: null', { pr: null, status: 'blocked', awaiting_acceptance: true }],
+      ['a blocked merge-order cycle with pr: null', { pr: null, status: 'blocked', notes: 'merge-order cycle with #8' }],
+      ['a paused initiative with pr: null', {}, { queue: pausedQueue('paused') }],
+    ])('%s of that issue holds', async (_name, over, extra) => {
+      expect(await folded(over, {}, extra)).toMatchObject({ answer: 'hold', code: 'held', reason: expect.stringContaining('#5') });
+    });
+
+    test.each<[string, Partial<QueueIssue>, Over?]>([
+      ['no owner hold', { pr: null }],
+      ['a released owner Hold decision', { pr: null, notes: null }, { decisions: () => [holdDecision, releaseDecision] }],
+      ['a non-owner blocked state', { pr: null, status: 'blocked', notes: 'merge-conflict-semantic' }],
+      ['a stale cycle note after unblock', { pr: null, status: 'in-flight', notes: 'merge-order cycle with #8' }],
+      ['an active initiative', {}, { queue: pausedQueue('active') }],
+    ])('a pr: null folded issue with %s passes', async (_name, over, extra) => {
+      expect(await folded(over, {}, extra)).toEqual(pass('hold'));
+    });
+
+    test.each<[string, string, string]>([
+      ['another lane', 'another lane: cursor', 'foreign'],
+      ['another session', 'another session: abc', 'foreign'],
+      ['an open PR note', 'open PR: #50', 'foreign'],
+      ['a trunk-fix note for another issue', 'waiting-on-trunk-fix #99', 'trunk-fix'],
+    ])('a pr: null folded issue with %s waits', async (_name, notes, code) => {
+      expect(await folded({ pr: null, notes })).toMatchObject({ answer: 'wait', code, reason: expect.stringContaining('#5') });
+    });
+
+    test('a pr: null folded issue with a trunk-fix note passes when this pull request brings that fix', async () => {
+      expect(await folded({ pr: null, notes: 'waiting-on-trunk-fix #7' })).toEqual(pass('hold'));
+      expect(await folded({ pr: null, notes: 'waiting-on-trunk-fix #6' }, { '6': entry({ pr: null, folded_into: 70 }) })).toEqual(pass('hold'));
+    });
+
+    test('a pr: null folded issue with no foreign or trunk-fix note passes', async () => {
+      expect(await folded({ pr: null, notes: null })).toEqual(pass('hold'));
     });
 
     test('a merge_after of that issue waits until it landed, unless it lands with this pull request', async () => {
@@ -345,6 +387,22 @@ describe('gate 2, review', () => {
     expect(await reviewed({ ...approved, head_sha: OLD_HEAD }, { ledger: recheck(OLD_HEAD), headGap: () => null })).toEqual(pass('review'));
   });
 
+  test.each(['retracted', 'wontfix', 'accepted', 'noted'])(
+    'a row closed with legacy author-ruling status %s waits until independently rechecked',
+    async (status) => {
+      expect(await review({ ledger: ledger(finding({ status })) })).toMatchObject({
+        answer: 'wait',
+        code: 'recheck-missing',
+        reason: expect.stringContaining('F-1'),
+      });
+      expect(
+        await review({
+          ledger: ledger(finding({ status, recheck: [{ head: HEAD, reviewer_agent: 'reviewer', verdict: 'fixed' }] })),
+        }),
+      ).toEqual(pass('review'));
+    },
+  );
+
   test.each<[string, LocalGateInput['ledger']]>([
     ['does not parse', () => JSON.parse('{ not json')],
     ['has no findings list', () => ({})],
@@ -552,5 +610,85 @@ describe('gate 13, merge risk', () => {
     ['decisions that cannot be read', { diff, decisions: unread }],
   ])('%s waits', async (_name, over) => {
     expect(await risk(over)).toMatchObject({ answer: 'wait', code: 'unreadable' });
+  });
+});
+
+describe('gate 1, --stacked-into parent order scoping', () => {
+  const hold = (over: Over): Promise<GateResult> => gate('hold', over);
+  const parentPr = row(50, { headRefName: 'claude/issue-5', body: 'Closes #5' });
+  const otherPr = row(90, { headRefName: 'claude/issue-9', body: 'Closes #9' });
+  const childPr = { baseRefName: 'claude/issue-5', body: 'Closes #7' };
+
+  test('drops stacked_on, stacked_on_pr and depends_on only for the matched non-fork parent branch', async () => {
+    const res = await hold({
+      pr: childPr,
+      stackedInto: 'claude/issue-5',
+      issues: { '5': entry({ pr: 50 }), '7': entry({ stacked_on: 5, stacked_on_pr: 50, depends_on: [5] }) },
+      open: () => [parentPr, row(70, childPr)],
+    });
+    expect(res).toEqual(pass('hold'));
+  });
+
+  test('keeps unrelated depends_on when --stacked-into strips the parent dependency', async () => {
+    const res = await hold({
+      pr: childPr,
+      stackedInto: 'claude/issue-5',
+      issues: { '5': entry({ pr: 50 }), '9': entry({ pr: 90 }), '7': entry({ stacked_on: 5, stacked_on_pr: 50, depends_on: [5, 9] }) },
+      open: () => [parentPr, otherPr, row(70, childPr)],
+    });
+    expect(res).toMatchObject({ answer: 'wait', code: 'order', reason: expect.stringContaining('#9') });
+  });
+
+  test('keeps stacked_on naming another open issue', async () => {
+    const res = await hold({
+      pr: childPr,
+      stackedInto: 'claude/issue-5',
+      issues: { '5': entry({ pr: 50 }), '9': entry({ pr: 90 }), '7': entry({ stacked_on: 9, stacked_on_pr: null }) },
+      open: () => [parentPr, otherPr, row(70, childPr)],
+    });
+    expect(res).toMatchObject({ answer: 'wait', code: 'order', reason: expect.stringContaining('#9') });
+  });
+
+  test('keeps stacked_on_pr naming another open pull request', async () => {
+    const res = await hold({
+      pr: childPr,
+      stackedInto: 'claude/issue-5',
+      issues: { '5': entry({ pr: 50 }), '9': entry({ pr: 90 }), '7': entry({ stacked_on: null, stacked_on_pr: 90 }) },
+      open: () => [parentPr, otherPr, row(70, childPr)],
+    });
+    expect(res).toMatchObject({ answer: 'wait', code: 'order', reason: expect.stringContaining('#9') });
+  });
+
+  test('does not match an open pull request whose headRefName differs from --stacked-into', async () => {
+    const mismatchedParent = row(50, { headRefName: 'claude/other-branch', body: 'Closes #5' });
+    const res = await hold({
+      pr: childPr,
+      stackedInto: 'claude/issue-5',
+      issues: { '5': entry({ pr: 50 }), '7': entry({ stacked_on: 5, stacked_on_pr: 50 }) },
+      open: () => [mismatchedParent, row(70, childPr)],
+    });
+    expect(res).toMatchObject({ answer: 'wait', code: 'order' });
+  });
+
+  test('does not match a fork parent PR or a PR whose baseRefName differs from --stacked-into', async () => {
+    const forkParent = row(50, { headRefName: 'claude/issue-5', headRepoIsFork: true, body: 'Closes #5' });
+    expect(
+      await hold({
+        pr: childPr,
+        stackedInto: 'claude/issue-5',
+        issues: { '5': entry({ pr: 50 }), '7': entry({ stacked_on: 5, stacked_on_pr: 50 }) },
+        open: () => [forkParent, row(70, childPr)],
+      }),
+    ).toMatchObject({ answer: 'wait', code: 'order' });
+
+    const wrongBase = { baseRefName: 'main', body: 'Closes #7' };
+    expect(
+      await hold({
+        pr: wrongBase,
+        stackedInto: 'claude/issue-5',
+        issues: { '5': entry({ pr: 50 }), '7': entry({ stacked_on: 5, stacked_on_pr: 50 }) },
+        open: () => [parentPr, row(70, wrongBase)],
+      }),
+    ).toMatchObject({ answer: 'wait', code: 'order' });
   });
 });

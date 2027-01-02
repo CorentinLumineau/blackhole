@@ -80,11 +80,15 @@ beforeEach(() => {
   fs.writeFileSync(outputFile, '');
 
   // Fake `gh` shim that emulates `gh api [--paginate] <endpoint> [--jq <expr>]` against fixtures.json.
-  // Applies real `jq` per page when `--jq` is passed, mirroring GitHub CLI pagination behavior.
+  // Applies `jq` from PATH in apply_jq (so CRLF jq wrappers exercise `gh api --jq`), while pinning
+  // internal fixture-parsing/control-flow calls to the real `jq` so macOS /bin/bash 3.2.57 never sees
+  // CRLF on integer exit codes.
+  const realJq = Bun.which('jq') ?? 'jq';
   fs.writeFileSync(
     path.join(bin, 'gh'),
     `#!/usr/bin/env bash
 set -euo pipefail
+REAL_JQ=${JSON.stringify(realJq)}
 if [ "\${1:-}" != "api" ]; then
   echo "unexpected gh subcommand: \${1:-}" >&2
   exit 2
@@ -100,6 +104,7 @@ while [ "$#" -gt 0 ]; do
     *) endpoint="$1"; shift ;;
   esac
 done
+[ -n "\${FAKE_GH_LOG:-}" ] && printf '%s\\n' "$endpoint" >>"$FAKE_GH_LOG"
 
 apply_jq() {
   local payload="$1"
@@ -112,56 +117,56 @@ apply_jq() {
 
 case "$endpoint" in
   *"/commits/"*"/pulls"*)
-    rc=$(jq -r '.pullsExit // 0' "$FAKE_FIXTURES")
+    rc=$("$REAL_JQ" -r '.pullsExit // 0' "$FAKE_FIXTURES")
     [ "$rc" -eq 0 ] || exit "$rc"
-    if jq -e 'has("pullsPages")' "$FAKE_FIXTURES" >/dev/null; then
+    if "$REAL_JQ" -e 'has("pullsPages")' "$FAKE_FIXTURES" >/dev/null; then
       while IFS= read -r page; do
         apply_jq "$page"
         [ "$paginate" -eq 1 ] || break
-      done < <(jq -c '.pullsPages[]' "$FAKE_FIXTURES")
+      done < <("$REAL_JQ" -c '.pullsPages[]' "$FAKE_FIXTURES")
     else
-      payload=$(jq -c '.pulls // []' "$FAKE_FIXTURES")
+      payload=$("$REAL_JQ" -c '.pulls // []' "$FAKE_FIXTURES")
       apply_jq "$payload"
     fi
     ;;
   *"/actions/runs?"*)
     sha="\${endpoint#*head_sha=}"
     sha="\${sha%%&*}"
-    entry=$(jq -c --arg sha "$sha" '.workflowRunPages[$sha] // empty' "$FAKE_FIXTURES")
+    entry=$("$REAL_JQ" -c --arg sha "$sha" '.workflowRunPages[$sha] // empty' "$FAKE_FIXTURES")
     [ -n "$entry" ] || exit 1
-    if jq -e 'type == "object" and has("__exit")' <<<"$entry" >/dev/null 2>&1; then
-      exit "$(jq -r '.__exit' <<<"$entry")"
+    if "$REAL_JQ" -e 'type == "object" and has("__exit")' <<<"$entry" >/dev/null 2>&1; then
+      exit "$("$REAL_JQ" -r '.__exit' <<<"$entry")"
     fi
     while IFS= read -r page; do
       [ -n "$page" ] || continue
       apply_jq "$page"
       [ "$paginate" -eq 1 ] || break
-    done < <(jq -c '.[]' <<<"$entry")
+    done < <("$REAL_JQ" -c '.[]' <<<"$entry")
     ;;
   *"/git/commits/"*)
     sha="\${endpoint##*/git/commits/}"
     sha="\${sha%%\\?*}"
-    entry=$(jq -c --arg sha "$sha" '.commits[$sha] // empty' "$FAKE_FIXTURES")
+    entry=$("$REAL_JQ" -c --arg sha "$sha" '.commits[$sha] // empty' "$FAKE_FIXTURES")
     [ -n "$entry" ] || exit 1
-    rc=$(jq -r '.__exit // 0' <<<"$entry")
+    rc=$("$REAL_JQ" -r '.__exit // 0' <<<"$entry")
     [ "$rc" -eq 0 ] || exit "$rc"
     apply_jq "$entry"
     ;;
   *"/check-runs"*)
     tmp="\${endpoint#*/commits/}"
     sha="\${tmp%%/check-runs*}"
-    entry=$(jq -c --arg sha "$sha" '.checkRunPages[$sha] // empty' "$FAKE_FIXTURES")
+    entry=$("$REAL_JQ" -c --arg sha "$sha" '.checkRunPages[$sha] // empty' "$FAKE_FIXTURES")
     [ -n "$entry" ] || exit 1
-    if jq -e 'type == "object" and has("__exit")' <<<"$entry" >/dev/null 2>&1; then
-      exit "$(jq -r '.__exit' <<<"$entry")"
+    if "$REAL_JQ" -e 'type == "object" and has("__exit")' <<<"$entry" >/dev/null 2>&1; then
+      exit "$("$REAL_JQ" -r '.__exit' <<<"$entry")"
     fi
     if [ "$paginate" -eq 1 ]; then
       while IFS= read -r page; do
         [ -n "$page" ] || continue
         apply_jq "$page"
-      done < <(jq -c '.[]' <<<"$entry")
+      done < <("$REAL_JQ" -c '.[]' <<<"$entry")
     else
-      page=$(jq -c '.[0]' <<<"$entry")
+      page=$("$REAL_JQ" -c '.[0]' <<<"$entry")
       apply_jq "$page"
     fi
     ;;
@@ -587,6 +592,43 @@ describe.skipIf(IS_WINDOWS)('green-tree-pr-check.sh', () => {
     expect(r.code).toBe(0);
     expect(r.stdout).toBe('hit=false');
     expect(r.githubOutput).toBe('hit=false');
+  });
+
+  test('CRLF jq output on empty suite_ids logs no-workflow-run and skips check-runs lookup', () => {
+    const realJq = Bun.which('jq');
+    expect(realJq).toBeTruthy();
+    const crlfBin = path.join(dir, 'crlf-bin');
+    fs.mkdirSync(crlfBin);
+    // Simulate Windows jq.exe emitting CRLF line endings.
+    fs.writeFileSync(
+      path.join(crlfBin, 'jq'),
+      `#!/usr/bin/env bash
+set -euo pipefail
+"${realJq}" "$@" | awk '{ printf "%s\\r\\n", $0 }'
+`,
+      { mode: 0o755 },
+    );
+    const ghLog = path.join(dir, 'gh.log');
+    const r = runCheck(
+      {
+        pulls: [makePr()],
+        commits: { [PR_HEAD_SHA]: { tree: { sha: HEAD_TREE } } },
+        workflowRunPages: prWorkflowRuns([
+          makeWorkflowRun({ id: 5001, path: '.github/workflows/pr-lint.yml', check_suite_id: OTHER_SUITE }),
+        ]),
+        checkRunPages: prCheckRuns([makeRun()]),
+      },
+      {
+        PATH: `${path.join(dir, 'bin')}:${crlfBin}:${process.env.PATH ?? ''}`,
+        FAKE_GH_LOG: ghLog,
+      },
+    );
+    expect(r.code).toBe(0);
+    expect(r.stdout).toBe('hit=false');
+    expect(r.githubOutput).toBe('hit=false');
+    expect(r.stderr).toContain(`green-tree: no '${VERIFY_PATH}' workflow run for PR #2373 (${PR_HEAD_SHA})`);
+    const endpoints = fs.readFileSync(ghLog, 'utf-8').trim().split('\n');
+    expect(endpoints.some((e) => e.includes('/check-runs'))).toBe(false);
   });
 });
 

@@ -35,7 +35,7 @@ export type GhBudgetInput = Pick<GhBudgetVerdict, 'verdict' | 'reset' | 'reason'
 export type PaceRecord = {
   at: string;
   planned: number;
-  pace: PaceGateVerdict;
+  pace?: PaceGateVerdict | null;
   resource: ResourceGateVerdict | null;
   usage?: UsageRecord | null;
   receipt?: { receipt_id: string; units: string[]; light_only: boolean; held: string[] };
@@ -111,7 +111,15 @@ export const isUsageRecordVerdict = (v: unknown): v is UsageGateOutput =>
 export const isGhBudgetVerdict = (v: unknown): v is GhBudgetInput =>
   isObject(v) && VERDICT_NAMES.includes(v.verdict as string) && (v.reset === null || isCount(v.reset)) && (v.reason === undefined || typeof v.reason === 'string');
 
-const isRecord = (v: unknown): v is PaceRecord => isObject(v) && isObject(v.pace) && typeof v.pace.verdict === 'string' && isCount(v.effective);
+const hasPace = (v: Record<string, unknown>): boolean => isObject(v.pace) && typeof v.pace.verdict === 'string';
+const hasUsage = (v: Record<string, unknown>): boolean =>
+  v.usage === null || (isObject(v.usage) && typeof v.usage.verdict === 'string');
+
+const isRecord = (v: unknown): v is PaceRecord =>
+  isObject(v) &&
+  typeof v.at === 'string' &&
+  isCount(v.effective) &&
+  (v.pace === undefined || v.pace === null ? hasUsage(v) : hasPace(v));
 
 const readRecords = (logPath: string): PaceRecord[] => readJsonl(logPath, isRecord);
 
@@ -156,9 +164,14 @@ export const readLastServed = (logPaths: string[], units: string[] = []): Map<st
 
 export const formatPaceLine = (r: PaceRecord): string => {
   const resource = r.resource ? `, resource ${r.resource.verdict}` : '';
-  const usage = r.usage ? `, usage ${r.usage.verdict}${r.usage.wake_at ? ` until ${new Date(r.usage.wake_at * 1000).toISOString()}` : ''}` : '';
+  const usageDetail = r.usage ? `${r.usage.verdict}${r.usage.wake_at ? ` until ${new Date(r.usage.wake_at * 1000).toISOString()}` : ''}` : null;
   const ghBudget = r.gh_budget ? `, gh-budget ${r.gh_budget.verdict}` : '';
-  const why = r.reasons[0] ? ` (${r.reasons[0]})` : '';
+  const why = r.reasons?.[0] ? ` (${r.reasons[0]})` : '';
   const scale = r.scale ? `. Workers: ${r.scale.reason}` : '';
-  return `Pace: ${r.pace.verdict}${resource}${usage}${ghBudget}, planned ${r.planned}, effective ${r.effective}${why}${scale} @ ${r.at}`;
+  if (r.pace) {
+    const usage = usageDetail ? `, usage ${usageDetail}` : '';
+    return `Pace: ${r.pace.verdict}${resource}${usage}${ghBudget}, planned ${r.planned}, effective ${r.effective}${why}${scale} @ ${r.at}`;
+  }
+  const head = usageDetail ? `usage ${usageDetail}` : 'usage none';
+  return `Pace: ${head}${resource}${ghBudget}, planned ${r.planned}, effective ${r.effective}${why}${scale} @ ${r.at}`;
 };

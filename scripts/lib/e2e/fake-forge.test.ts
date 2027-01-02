@@ -6,6 +6,7 @@ import { GitHubForgeAdapter } from '../forge-adapter/github.ts';
 import { parseRateLimit } from '../gh-budget.ts';
 import { makeTempDir } from '../fs.ts';
 import { ISSUE_ROW_KEYS, PR_ROW_KEYS, UNSCRIPTED_STATUS, forgeCallKind, handle, issueRow, prRow, type ForgeContext, type ForgeState } from './fake-forge.ts';
+import { parseArgv } from './fake-forge-argv.ts';
 
 const root = path.resolve(import.meta.dirname, '..', '..', '..');
 const recording = (name: string): { row: Record<string, unknown> } => JSON.parse(fs.readFileSync(path.join(root, 'e2e', 'forge-recordings', `${name}.json`), 'utf8'));
@@ -343,6 +344,48 @@ describe('handle: gh porcelain routed to the REST handlers', () => {
     const result = handle(seeded(1), ['pr', 'create', '--repo', 'acme/widgets', '--title', 'T', '--body', 'B', '--head', 'feat']);
     expect(result.status).toBe(0);
     expect(result.write).toMatchObject({ op: 'pr-create', head: 'feat' });
+  });
+
+  test('-R and --repo as values of another valued flag are preserved without corrupting subsequent flags', () => {
+    const createDashR = handle(seeded(1), ['pr', 'create', '--title', '-R', '--body', 'Closes #1', '--head', 'feat']);
+    expect(createDashR.status).toBe(0);
+    expect(createDashR.write).toMatchObject({ op: 'pr-create', title: '-R', body: 'Closes #1', head: 'feat' });
+
+    const createWithRepo = handle(seeded(1), ['pr', 'create', '--title', '--repo', '-b', '-R', '--head', 'feat', '-R', 'acme/widgets']);
+    expect(createWithRepo.status).toBe(0);
+    expect(createWithRepo.write).toMatchObject({ op: 'pr-create', title: '--repo', body: '-R', head: 'feat' });
+
+    const edited = handle(createDashR.state, ['pr', 'edit', '3', '--body', '--repo', '-t', '-R', '--repo', 'acme/widgets']);
+    expect(edited.status).toBe(0);
+    expect(edited.state.prs[0]).toMatchObject({ title: '-R', body: '--repo' });
+
+    const branchView = handle(createDashR.state, ['pr', 'view', '-R', 'acme/widgets', '--json', 'url'], '', { branch: 'feat' });
+    expect(branchView.status).toBe(0);
+    expect(JSON.parse(branchView.stdout)).toEqual({ url: 'https://github.com/acme/widgets/pull/3' });
+  });
+
+  test('-R/--repo targeting another repo, dangling, repeated, or unscripted spelling fails closed with UNSCRIPTED_STATUS', () => {
+    const withPr = handle(seeded(1), ['pr', 'create', '--title', 'T', '--body', 'Closes #1', '--head', 'feat']).state;
+    const cases: Array<[string[], ForgeContext?]> = [
+      [['issue', 'view', '1', '-R', 'other/repo']],
+      [['issue', 'view', '1', '--repo', 'other/repo']],
+      [['issue', 'view', '1', '-R', '']],
+      [['pr', 'create', '--title', 'T', '--body', 'Closes #1', '--head', 'feat', '-R', 'other/repo']],
+      [['pr', 'view', '-R', 'other/repo', '--json', 'url'], { branch: 'feat' }],
+      [['issue', 'view', '1', '-R']],
+      [['issue', 'view', '1', '--repo']],
+      [['pr', 'view', '-R'], { branch: 'feat' }],
+      [['issue', 'view', '1', '-R', 'acme/widgets', '-R', 'acme/widgets']],
+      [['issue', 'view', '1', '-R', 'acme/widgets', '--repo', 'acme/widgets']],
+      [['issue', 'view', '1', '--repo', 'acme/widgets', '--repo', 'other/repo']],
+      [['issue', 'view', '1', '--', '-R', 'acme/widgets']],
+      [['issue', 'view', '1', '--repo=acme/widgets']],
+      [['-R', 'acme/widgets', 'issue', 'view', '1']],
+    ];
+    for (const [argv, ctx] of cases) {
+      const result = handle(withPr, argv, '', ctx);
+      expect(result).toMatchObject({ status: UNSCRIPTED_STATUS, state: withPr, write: { op: 'unscripted', argv } });
+    }
   });
 
   test('issueComments reads the seeded comments of an issue through the shim, mapped by the real adapter', async () => {
@@ -843,6 +886,12 @@ describe('handle: the gh forms the live mini-campaign uses', () => {
     const edit = handle(state, ['pr', 'edit', '3', '--body', '--help']);
     expect(edit.status).toBe(0);
     expect(edit.write).toMatchObject({ op: 'pr-edit' });
+    expect(handle(state, ['pr', 'view', '3', '-R', '--help'])).toMatchObject({ status: UNSCRIPTED_STATUS });
+    expect(handle(state, ['pr', 'edit', '3', '--', '--help'])).toMatchObject({ status: UNSCRIPTED_STATUS, write: { op: 'unscripted', kind: 'write' } });
+    const switchHelp = handle(state, ['pr', 'merge', '3', '--squash', '--help']);
+    expect(switchHelp.status).toBe(0);
+    expect(switchHelp.stdout).toContain('gh pr merge');
+    expect(switchHelp.write).toBeUndefined();
   });
 });
 
@@ -925,6 +974,34 @@ describe('handle: unscripted calls are classed read or write, and --jq runs thro
     const write = handle(state, ['api', '-X', 'PATCH', 'repos/acme/widgets/pulls/3', '-f', 'body=x', '--jq', '.number, .body']);
     expect(write).toMatchObject({ status: UNSCRIPTED_STATUS, write: { op: 'unscripted', kind: 'write' } });
     expect(write.state.prs[0].body).toBe('Closes #1');
+  });
+
+  test('gh api rejects repeated or dangling --jq/-q flags and valueless or repeated -X with UNSCRIPTED_STATUS', () => {
+    const state = seeded(1);
+    const malformed = [
+      ['api', 'repos/acme/widgets/issues/1', '-q', '.number', '-q', '.title'],
+      ['api', 'repos/acme/widgets/issues/1', '--jq', '.number', '-q', '.title'],
+      ['api', 'repos/acme/widgets/issues/1', '-q', '.number', '--jq'],
+      ['api', 'repos/acme/widgets/issues/1', '--jq'],
+      ['api', 'repos/acme/widgets/issues/1', '-q'],
+      ['api', 'repos/acme/widgets/issues/1', '--jq', '-q', 'EXTRA'],
+      ['api', 'repos/acme/widgets/issues/1', '-X'],
+      ['api', '-X', '', 'repos/acme/widgets/issues/1'],
+      ['api', '-X', 'GET', '-X', 'POST', 'repos/acme/widgets/issues/1'],
+      ['api', 'repos/acme/widgets/issues/1', '-X', '-q'],
+    ];
+    for (const argv of malformed) {
+      expect(handle(state, argv)).toMatchObject({ status: UNSCRIPTED_STATUS });
+      expect(handle(state, argv, '', { jq: echoJq })).toMatchObject({ status: UNSCRIPTED_STATUS });
+    }
+    expect(parseArgv(['api', 'repos/acme/widgets/issues/1', '-X'])).toBeNull();
+    expect(parseArgv(['api', '-X', '', 'repos/acme/widgets/issues/1'])).toBeNull();
+    expect(parseArgv(['api', '-X', 'GET', '-X', 'POST', 'repos/acme/widgets/issues/1'])).toBeNull();
+    expect(parseArgv(['api', 'repos/acme/widgets/issues/1', '-q', '.number', '-q', '.title'])).toBeNull();
+    expect(parseArgv(['api', 'repos/acme/widgets/issues/1', '--jq'])).toBeNull();
+    const withPull = withPr();
+    const refusedWrite = handle(withPull, ['api', '-X', 'PATCH', 'repos/acme/widgets/pulls/3', '-f', 'body=mutated', '-q', '.number', '-q', '.body'], '', { jq: echoJq });
+    expect(refusedWrite).toMatchObject({ status: UNSCRIPTED_STATUS, state: withPull });
   });
 });
 

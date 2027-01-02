@@ -1,4 +1,5 @@
 import { afterEach, describe, expect, spyOn, test } from 'bun:test';
+import { spawnSync } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
 import type { ForgeAdapter, ForgePr, ForgeStack } from './forge-adapter/types.ts';
@@ -149,6 +150,119 @@ describe('buildOpenPrSnapshot, unknown is never empty', () => {
   test('an empty open list is a real, empty snapshot', async () => {
     const h = harness({ prs: [], files: {} });
     expect(await buildOpenPrSnapshot(h.io)).toMatchObject({ status: 'ok', prs: [] });
+  });
+});
+
+describe('buildOpenPrSnapshot, a head ref the remote does not have', () => {
+  const dirs: string[] = [];
+  afterEach(() => {
+    for (const d of dirs.splice(0)) fs.rmSync(d, { recursive: true, force: true });
+  });
+
+  /** A clone of a real remote on which each PR of `branches` changes `<branch>.ts` and has its branch and `refs/pull/N/head`. */
+  const realRemote = (branches: string[], stackedOn: Record<string, string> = {}) => {
+    const root = makeTempDir('pr-head-refs');
+    dirs.push(root);
+    const remote = path.join(root, 'origin.git');
+    const clone = path.join(root, 'clone');
+    const git = (cwd: string, ...args: string[]): string => {
+      const r = spawnSync('git', ['-c', 'user.name=t', '-c', 'user.email=t@example.com', '-c', 'commit.gpgsign=false', ...args], { cwd, encoding: 'utf-8' });
+      if (r.status !== 0) throw new Error(`git ${args.join(' ')}: ${r.stderr}`);
+      return r.stdout.trim();
+    };
+    git(root, 'init', '--quiet', '--bare', '--initial-branch=main', remote);
+    git(root, 'clone', '--quiet', remote, clone);
+    git(clone, 'commit', '--quiet', '--allow-empty', '-m', 'base');
+    git(clone, 'push', '--quiet', 'origin', 'HEAD:refs/heads/main');
+    const main = git(clone, 'rev-parse', 'HEAD');
+    const heads: Record<string, string> = {};
+    const prs = branches.map((branch, i) => {
+      git(clone, 'checkout', '--quiet', '--detach', heads[stackedOn[branch] ?? ''] ?? main);
+      fs.writeFileSync(path.join(clone, `${branch}.ts`), branch);
+      git(clone, 'add', '-A');
+      git(clone, 'commit', '--quiet', '-m', branch);
+      git(clone, 'push', '--quiet', 'origin', `HEAD:refs/heads/${branch}`, `HEAD:refs/pull/${i + 1}/head`);
+      heads[branch] = git(clone, 'rev-parse', 'HEAD');
+      return pr(i + 1, { headRefName: branch, headRefOid: heads[branch], baseRefName: stackedOn[branch] ?? 'main' });
+    });
+    const gitCalls: string[][] = [];
+    const prFilesCalls: number[] = [];
+    const bound = adapterSnapshotIo({ forge: 'github', repo: 'o/r' } as unknown as ForgeAdapter, clone, path.join(root, 'cache.json'));
+    const io: SnapshotIo = {
+      ...bound,
+      listOpenPrs: async () => prs,
+      prFiles: async (n) => (prFilesCalls.push(n), [`rest-${n}.ts`]),
+      git: (args) => (gitCalls.push(args), bound.git(args)),
+    };
+    const localRef = (n: number): string => bound.git(['rev-parse', '--verify', '--quiet', `refs/blackhole/pr/${n}`]).stdout.trim();
+    const drop = (ref: string) => git(remote, 'update-ref', '-d', ref);
+    return { io, prs, heads, gitCalls, prFilesCalls, localRef, drop };
+  };
+
+  const errorsOf = async <T,>(run: () => Promise<T>): Promise<{ result: T; errors: string[] }> => {
+    const error = spyOn(console, 'error').mockImplementation(() => {});
+    try {
+      const result = await run();
+      return { result, errors: error.mock.calls.map((c) => String(c[0])) };
+    } finally {
+      error.mockRestore();
+    }
+  };
+  const filesOf = (snap: Awaited<ReturnType<typeof buildOpenPrSnapshot>>) => (snap.status === 'ok' ? snap.prs.map((p) => p.files) : null);
+
+  test('falls back to the branch of a same-repo PR, and still fetches every other PR', async () => {
+    const r = realRemote(['a', 'b', 'c']);
+    r.drop('refs/pull/2/head');
+    const { result, errors } = await errorsOf(() => buildOpenPrSnapshot(r.io));
+    expect(filesOf(result)).toEqual([['a.ts'], ['b.ts'], ['c.ts']]);
+    expect([1, 2, 3].map(r.localRef)).toEqual([r.heads.a, r.heads.b, r.heads.c]);
+    expect(r.prFilesCalls).toEqual([]);
+    expect(errors).toEqual([]);
+  });
+
+  test('names a PR with neither ref, drops its old local ref, and reads no PR stacked on it from refs', async () => {
+    const r = realRemote(['a', 'b', 'c'], { c: 'b' });
+    await buildOpenPrSnapshot(r.io);
+    expect(r.localRef(2)).toBe(r.heads.b);
+    r.drop('refs/pull/2/head');
+    r.drop('refs/heads/b');
+    const { result, errors } = await errorsOf(() => buildOpenPrSnapshot(r.io));
+    expect(filesOf(result)).toEqual([['a.ts'], ['rest-2.ts'], ['rest-3.ts']]);
+    expect(r.localRef(2)).toBe('');
+    expect(errors).toEqual(['PR #2 has no head ref on origin: its files come from the forge, and no overlap with it can be decided']);
+  });
+
+  test("never takes a fork's branch name for a branch of this repository", async () => {
+    const r = realRemote(['a', 'b']);
+    r.prs[1].headRepoIsFork = true;
+    r.drop('refs/pull/2/head');
+    const { result, errors } = await errorsOf(() => buildOpenPrSnapshot(r.io));
+    expect(filesOf(result)).toEqual([['a.ts'], ['rest-2.ts']]);
+    expect(errors).toHaveLength(1);
+  });
+
+  test('reads a PR from the forge when its base branch is gone, and the others from their refs', async () => {
+    const r = realRemote(['a', 'b']);
+    r.prs[1].baseRefName = 'old-base';
+    r.io.git(['push', '--quiet', 'origin', `${r.heads.a}~1:refs/heads/old-base`]);
+    expect(filesOf(await buildOpenPrSnapshot(r.io))).toEqual([['a.ts'], ['b.ts']]);
+    r.drop('refs/heads/old-base');
+    const { result } = await errorsOf(() => buildOpenPrSnapshot(r.io));
+    expect(filesOf(result)).toEqual([['a.ts'], ['rest-2.ts']]);
+  });
+
+  test('asks the remote for nothing more when it has every ref, and does not fetch again after another failure', async () => {
+    const complete = realRemote(['a', 'b']);
+    await buildOpenPrSnapshot(complete.io);
+    expect(complete.gitCalls.filter((c) => c[0] === 'fetch' || c[0] === 'ls-remote')).toHaveLength(1);
+
+    const h = harness({ prs: [pr(1)], files: { 1: ['a.ts'] }, fetchCode: 1 });
+    const fake = h.io.git;
+    const listed = ['refs/heads/main', 'refs/heads/feat-1', 'refs/pull/1/head'].map((ref) => `sha\t${ref}\n`).join('');
+    h.io.git = (args) => (args[0] === 'ls-remote' ? { code: 0, stdout: listed, stderr: '' } : fake(args));
+    await buildOpenPrSnapshot(h.io);
+    expect(h.gitCalls.filter((c) => c[0] === 'fetch')).toHaveLength(1);
+    expect(h.prFilesCalls).toEqual([1]);
   });
 });
 

@@ -33,8 +33,9 @@ describe('usage-budget CLI', () => {
     ['GO', usageJson(10, 10), 'GO'],
     ['NO-SPAWN', usageJson(85, 10), 'NO-SPAWN'],
     ['STOP-WORKERS', usageJson(90, 10), 'STOP-WORKERS'],
-    ['NO-NEW-STARTS', usageJson(10, 78), 'NO-NEW-STARTS'],
-    ['STOP-CAMPAIGN', usageJson(10, 80), 'STOP-CAMPAIGN'],
+    ['NO-NEW-STARTS', usageJson(10, 92), 'NO-NEW-STARTS'],
+    ['STOP-CAMPAIGN', usageJson(10, 95), 'STOP-CAMPAIGN'],
+    ['NO-SPAWN beats NO-NEW-STARTS (weekly 93% with five-hour 87%)', usageJson(87, 93), 'NO-SPAWN'],
     ['GO (weekly-only plan, no five_hour)', JSON.stringify({ seven_day: { used_percentage: 5, resets_at: NOW + HOUR } }), 'GO'],
   ];
   for (const [name, usage, verdict] of cases) {
@@ -47,9 +48,11 @@ describe('usage-budget CLI', () => {
     });
   }
 
-  test('run mode keeps a NO-SPAWN with no wake (only catchup maps it to a wait)', () => {
+  test('wake_at: NO-SPAWN wakes at five-hour reset, NO-NEW-STARTS at weekly reset, STOP-CAMPAIGN is null (ADR-148)', () => {
     withTempDir('usage-budget-cli', (dir) => {
-      expect(run(dir, ['--usage', usageJson(85, 10)]).out).toMatchObject({ verdict: 'NO-SPAWN', wake_at: null });
+      expect(run(dir, ['--usage', usageJson(85, 10)]).out).toMatchObject({ verdict: 'NO-SPAWN', wake_at: NOW + 4 * HOUR });
+      expect(run(dir, ['--usage', usageJson(10, 92)]).out).toMatchObject({ verdict: 'NO-NEW-STARTS', wake_at: NOW + 3 * 24 * HOUR });
+      expect(run(dir, ['--usage', usageJson(10, 95)]).out).toMatchObject({ verdict: 'STOP-CAMPAIGN', wake_at: null });
     });
   });
 
@@ -135,7 +138,7 @@ describe('usage-budget CLI', () => {
       const on = run(dir, ['--usage', usageJson(10, 10)]);
       expect(on.out).toMatchObject({ verdict: 'GO', workers: 1 });
       expect(on.out.reasons.join(' ')).toContain('git worktree add');
-      const off = run(dir, [], { usage_budget: { enabled: false } });
+      const off = run(dir, ['--host', 'cursor'], { usage_budget: { enabled: false } });
       expect(off.out).toMatchObject({ verdict: 'unavailable', workers: 1 });
     });
   });
@@ -165,11 +168,30 @@ describe('usage-budget CLI', () => {
     });
   });
 
-  test('disabled returns unavailable with workers = parallel_max', () => {
+  test('disabled / omitted usage_budget keeps stop lines active and returns GO with parallel_max (never scaling.cap) below them (ADR-148)', () => {
     withTempDir('usage-budget-cli', (dir) => {
-      const r = run(dir, ['--usage', usageJson(99, 99)], {});
-      expect(r.code).toBe(0);
-      expect(r.out).toMatchObject({ verdict: 'unavailable', workers: 3, reasons: ['usage_budget disabled'] });
+      expect(run(dir, ['--usage', usageJson(99, 99)], {}).out).toMatchObject({ verdict: 'STOP-CAMPAIGN', workers: 0, wake_at: null });
+      expect(run(dir, ['--usage', usageJson(87, 93)], { usage_budget: { enabled: false } }).out).toMatchObject({ verdict: 'NO-SPAWN', workers: 0, wake_at: NOW + 4 * HOUR });
+      expect(run(dir, ['--usage', usageJson(80, 10)], {}).out).toMatchObject({ verdict: 'GO', workers: 3 });
+      // With a scaling block and sizing off, fit stays parallel_max (3), never scaling.cap (12)
+      expect(run(dir, ['--usage', usageJson(10, 10)], { parallel_max: 3, scaling: { cap: 12 } }).out).toMatchObject({ verdict: 'GO', workers: 3, fit: 3 });
+    });
+  });
+
+  test('equal weekly lines with a target stay valid when enabled is false or omitted, with and without --floor (ADR-148)', () => {
+    withTempDir('usage-budget-cli', (dir) => {
+      const weekly99 = usageJson(10, 99);
+      const weekly100 = usageJson(10, 100);
+      for (const base of [{ enabled: false }, {}]) {
+        const eq80 = { usage_budget: { ...base, weekly: { target_at_reset: 80, no_new_starts_at: 80, stop_campaign_at: 80 } } };
+        expect(run(dir, ['--usage', weekly99], eq80)).toMatchObject({ code: 0, out: { verdict: 'STOP-CAMPAIGN', workers: 0 } });
+        expect(run(dir, ['--floor', '50', '--usage', weekly99], eq80)).toMatchObject({ code: 0, out: { verdict: 'STOP-CAMPAIGN', workers: 0 } });
+
+        const eq100 = { usage_budget: { ...base, weekly: { target_at_reset: 100, no_new_starts_at: 100 } } };
+        expect(run(dir, ['--usage', weekly99], eq100)).toMatchObject({ code: 0, out: { verdict: 'GO', workers: 3 } });
+        expect(run(dir, ['--usage', weekly100], eq100)).toMatchObject({ code: 0, out: { verdict: 'STOP-CAMPAIGN', workers: 0 } });
+        expect(run(dir, ['--floor', '50', '--usage', weekly99], eq100)).toMatchObject({ code: 0, out: { verdict: 'STOP-CAMPAIGN', workers: 0 } });
+      }
     });
   });
 
@@ -177,7 +199,29 @@ describe('usage-budget CLI', () => {
     withTempDir('usage-budget-cli', (dir) => {
       expect(run(dir, ['--usage', usageJson(42, 61)]).out).toMatchObject({ five_hour_pct: 42, weekly_pct: 61 });
       expect(run(dir, ['--usage', usageJson(42)]).out).toMatchObject({ five_hour_pct: 42, weekly_pct: null });
-      expect(run(dir, ['--usage', usageJson(42, 61)], {}).out).toMatchObject({ five_hour_pct: null, weekly_pct: null });
+      expect(run(dir, ['--usage', usageJson(42, 61)], {}).out).toMatchObject({ five_hour_pct: 42, weekly_pct: 61 });
+    });
+  });
+
+  test('stale rate-limit cache returns unavailable with workers 1 and fit 1 even with scaling block, CI reading, or slot cap (ADR-148)', () => {
+    withTempDir('usage-budget-cli', (dir) => {
+      const cache = path.join(dir, 'stale.json');
+      fs.writeFileSync(cache, JSON.stringify({ rate_limits: JSON.parse(usageJson(10, 10)) }));
+      fs.utimesSync(cache, NOW - 900, NOW - 900);
+      const plain = run(dir, ['--host', 'claude', '--cache', cache], {});
+      expect(plain.code).toBe(0);
+      expect(plain.out).toMatchObject({ verdict: 'unavailable', workers: 1 });
+      expect(plain.out.reasons[0]).toContain('stale');
+
+      const withScaling = run(dir, ['--host', 'claude', '--cache', cache], { parallel_max: 3, scaling: { floor: 2, cap: 12 }, usage_budget: { enabled: true } });
+      expect(withScaling.out).toMatchObject({ verdict: 'unavailable', workers: 1, fit: 1 });
+
+      const withCi = run(dir, ['--host', 'claude', '--cache', cache, '--ci-capacity', '{"idle_runners":4,"queued_jobs":0}'], { usage_budget: { enabled: true } });
+      expect(withCi.out).toMatchObject({ verdict: 'unavailable', workers: 1, fit: 1, ci: { idle_runners: 4, queued_jobs: 0 } });
+
+      const slotsDir = path.join(dir, 'slots');
+      const withSlots = run(dir, ['--host', 'claude', '--cache', cache, '--slot-cap', '4', '--slots-dir', slotsDir], { usage_budget: { enabled: true } });
+      expect(withSlots.out).toMatchObject({ verdict: 'unavailable', workers: 1, fit: 1, free_slots: 4 });
     });
   });
 
@@ -296,6 +340,17 @@ describe('usage-budget CLI with a scaling block', () => {
       const bad = run(dir, ['--usage', usageJson(10, 20)], { scaling: { floor: 0 } });
       expect(bad.code).toBe(2);
       expect(bad.err).toContain('scaling.floor');
+    });
+  });
+
+  test('with scaling enabled and unreadable usage (limits === null), fit stays parallel_max instead of scaling.cap', () => {
+    withTempDir('usage-budget-cli', (dir) => {
+      const missing = run(dir, ['--host', 'claude', '--cache', path.join(dir, 'absent.json')], scaled);
+      expect(missing.code).toBe(0);
+      expect(missing.out).toMatchObject({ verdict: 'unavailable', workers: 3, fit: 3 });
+      const cursor = run(dir, ['--host', 'cursor'], scaled);
+      expect(cursor.code).toBe(0);
+      expect(cursor.out).toMatchObject({ verdict: 'unavailable', workers: 3, fit: 3 });
     });
   });
 });

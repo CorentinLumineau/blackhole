@@ -88,10 +88,9 @@ function workerLimit(config: Config, isBudgetOn: boolean): Decider {
   return incident < limit[1] ? ['incident_mode.parallel_max_override', incident] : limit;
 }
 
-/** What stops workers at a five-hour reading: nothing does with the budget off or that window left out. */
+/** What stops workers at a five-hour reading: stop lines stay on when sizing is off (ADR-148), so only an invalid block or omitting `five_hour` leaves no line. */
 function fiveHourStop(budget: UsageBudgetConfig | null): Decider {
   if (!budget) return ['usage_budget', 'invalid'];
-  if (!budget.enabled) return ['usage_budget.enabled', false];
   if (budget.windows && !budget.windows.includes('five_hour')) return ['usage_budget.windows', budget.windows];
   return ['usage_budget.five_hour.stop_workers_at', budget.five_hour.stop_workers_at];
 }

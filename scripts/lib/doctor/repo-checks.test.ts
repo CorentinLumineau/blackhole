@@ -125,6 +125,38 @@ describe('doctor/repo-checks', () => {
     });
   });
 
+  test('checkMergeGate strips lone YAML comments in workflow name while preserving quoted and mid-token hashes', () => {
+    withTempDir('doctor-merge-gate-yaml-comments-', (dir) => {
+      const baseOwnerGate = { pending_label: 'needs-owner', approved_label: 'owner-approved' };
+      const wfDir = path.join(dir, '.github', 'workflows');
+      fs.mkdirSync(wfDir, { recursive: true });
+      fs.writeFileSync(path.join(wfDir, 'todo.yml'), 'name: #TODO\non: [push]\n');
+      fs.writeFileSync(path.join(wfDir, 'pending.yml'), 'name: # pending\non: [push]\n');
+      fs.writeFileSync(path.join(wfDir, 'hash-only.yml'), 'name: #\non: [push]\n');
+      fs.writeFileSync(path.join(wfDir, 'quoted.yml'), 'name: "#1"\non: [push]\n');
+      fs.writeFileSync(path.join(wfDir, 'quoted-spaced.yml'), 'name: "CI #1"  # trailing comment\non: [push]\n');
+      fs.writeFileSync(path.join(wfDir, 'mid-token.yml'), 'name: CI#1\non: [push]\n');
+      fs.writeFileSync(path.join(wfDir, 'trailing.yml'), 'name: Build  # trailing comment\non: [push]\n');
+      fs.writeFileSync(path.join(wfDir, 'both.yml'), 'name: Gate#2 # trailing comment\non: [push]\n');
+
+      for (const loneComment of ['#TODO', '# pending', '#']) {
+        const res = checkMergeGate(dir, {
+          decisions: { owner_gate: { ...baseOwnerGate, gate_workflow: loneComment } },
+        });
+        expect(res).toMatchObject({ id: 'D-MERGEGATE-01', severity: 'WARN', ok: false });
+        expect(res.detail).toContain(`gate_workflow=${loneComment} does not match`);
+      }
+
+      for (const validName of ['#1', 'CI #1', 'CI#1', 'Build', 'Gate#2']) {
+        const res = checkMergeGate(dir, {
+          decisions: { owner_gate: { ...baseOwnerGate, gate_workflow: validName } },
+        });
+        expect(res).toMatchObject({ id: 'D-MERGEGATE-01', severity: 'WARN', ok: true });
+        expect(res.detail).toContain(`gate_workflow=${validName}`);
+      }
+    });
+  });
+
   test('checkTargetRepo blocks template placeholder repo', () => {
     withTempDir('doctor-target-repo-', (dir) => {
       const checks = checkTargetRepo(dir, { repo: 'owner/repo-name', target_branch: 'main' });

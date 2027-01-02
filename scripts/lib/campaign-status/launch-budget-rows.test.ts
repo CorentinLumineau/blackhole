@@ -20,12 +20,12 @@ describe('the Budget row', () => {
     seven_day: { used_percentage: week, resets_at: NOW + 48 * HOUR },
   });
   const cases: Array<{ name: string; config: Record<string, unknown>; usage: RateLimits | null; value: string[]; consequence: RegExp }> = [
-    { name: 'pacing off', config: { parallel_max: 3 }, usage: usage(40, 50), value: ['pacing off', '3 workers (parallel_max)'], consequence: /pacing is off/ },
+    { name: 'sizing off (lines active)', config: { parallel_max: 3 }, usage: usage(40, 50), value: ['GO', '3 workers (parallel_max)'], consequence: /3 workers start now; spawning stops at 5h 85%, the campaign at weekly 95%\./ },
     { name: 'GO', config: on(), usage: usage(10, 20), value: ['GO', 'workers allowed'], consequence: /starts? now/ },
     { name: 'NO-SPAWN', config: on(), usage: usage(86, 20), value: ['NO-SPAWN', '0 workers allowed'], consequence: /No new worker/ },
     { name: 'STOP-WORKERS (reset time shown)', config: on(), usage: usage(91, 20), value: ['STOP-WORKERS', '0 workers allowed'], consequence: /Fri 13 Nov 11:30 UTC/ },
-    { name: 'NO-NEW-STARTS', config: on(), usage: usage(10, 79), value: ['NO-NEW-STARTS'], consequence: /No new chain/ },
-    { name: 'STOP-CAMPAIGN', config: on(), usage: usage(10, 81), value: ['STOP-CAMPAIGN'], consequence: /drains and stops/ },
+    { name: 'NO-NEW-STARTS', config: on(), usage: usage(10, 93), value: ['NO-NEW-STARTS'], consequence: /No new chain/ },
+    { name: 'STOP-CAMPAIGN', config: on(), usage: usage(10, 95), value: ['STOP-CAMPAIGN'], consequence: /drains and stops/ },
     { name: 'usage null: not probed, parallel_max', config: on(), usage: null, value: ['not probed', '3 workers (parallel_max)'], consequence: /usage not probed.*up to 3 workers \(parallel_max\)/ },
     { name: 'invalid usage_budget: unavailable, never a throw', config: { parallel_max: 3, usage_budget: { enabled: 'yes' } }, usage: usage(10, 20), value: ['unavailable', '3 workers (parallel_max)'], consequence: /invalid/ },
   ];
@@ -35,7 +35,7 @@ describe('the Budget row', () => {
       for (const part of c.value) expect(row.value).toContain(part);
       // The four stop thresholds are always carried.
       expect(row.value).toContain('stops 5h 85/90%');
-      expect(row.value).toContain('weekly 78/80%');
+      expect(row.value).toContain('weekly 92/95%');
       if (c.usage) {
         expect(row.value).toContain(`5h ${c.usage.five_hour?.used_percentage}%`);
         expect(row.value).toContain(`weekly ${c.usage.seven_day?.used_percentage}%`);
@@ -58,9 +58,9 @@ describe('the Budget row', () => {
     expect(weeklyOnly.windows).toEqual(['seven_day']);
     const row = budgetRow(weeklyOnly, on());
     expect(row.value).toStartWith('GO · weekly 20%');
-    expect(row.value).toContain('stops weekly 78/80%');
+    expect(row.value).toContain('stops weekly 92/95%');
     expect(row.value).not.toContain('5h');
-    expect(row.consequence).toMatch(/starts? now; the campaign stops at weekly 80%\.$/);
+    expect(row.consequence).toMatch(/starts? now; the campaign stops at weekly 95%\.$/);
     expect(row.consequence).not.toContain('spawning stops at 5h');
     // With both windows the 5-hour stop stays on the line.
     expect(budgetRow(panel(on(), usage(10, 20)), on()).consequence).toContain('spawning stops at 5h 85%');
@@ -70,7 +70,7 @@ describe('the Budget row', () => {
     const config = on({ windows: ['seven_day'] });
     const row = budgetRow({ ...NOT_PROBED, reason: 'cursor: no readable usage source' }, config);
     expect(row.value).toContain('not probed: cursor: no readable usage source');
-    expect(row.value).toContain('stops weekly 78/80%');
+    expect(row.value).toContain('stops weekly 92/95%');
     expect(row.value).not.toContain('5h');
   });
 
@@ -83,6 +83,12 @@ describe('the Budget row', () => {
     expect(row.consequence).toBe('The campaign waits until a worker fits the pace that lands on the weekly target at the reset.');
   });
 
+  test('with sizing off, the Budget row omits the weekly target since weekly pacing is inactive', () => {
+    const config = { parallel_max: 3, usage_budget: { enabled: false, weekly: { target_at_reset: 80 } } };
+    const row = budgetRow(panel(config, usage(10, 20)), config);
+    expect(row.value).not.toContain('target 80% at weekly reset');
+  });
+
   test('a flat weekly reading says there is no weekly trend yet', () => {
     const row = budgetRow(panel(on(), usage(10, 0)), on());
     expect(row.value).toContain('no weekly trend yet');
@@ -90,10 +96,10 @@ describe('the Budget row', () => {
   });
 
   test('a weekly window gives a forecast; without one the row says so', () => {
-    // 50% used with 3.5 of 7 days left: 0.6%/h, the 80% stop about 50h out.
+    // 50% used with 3.5 of 7 days left: 0.6%/h, the 95% stop about 75.6h out (Mon 16 Nov 13:06 UTC).
     const week = { used_percentage: 50, resets_at: NOW + 84 * HOUR };
     const withForecast = budgetRow(panel(on(), { five_hour: { used_percentage: 10, resets_at: NOW + HOUR }, seven_day: week }), on());
-    expect(withForecast.value).toContain('forecast 0.6%/h, weekly stop Sun 15 Nov 11:54 UTC');
+    expect(withForecast.value).toContain('forecast 0.6%/h, weekly stop Mon 16 Nov 13:06 UTC');
     const noWeek = budgetRow(panel(on(), { five_hour: { used_percentage: 10, resets_at: NOW + HOUR } }), on());
     expect(noWeek.value).toContain('no forecast yet');
   });
@@ -107,9 +113,9 @@ describe('the Budget row without a usage limit', () => {
     return { row, q };
   };
   const limitless = [
-    { name: 'pacing off', config: { parallel_max: 3 }, limits: usage, reason: /pacing is off/ },
     { name: 'invalid usage_budget', config: { parallel_max: 3, usage_budget: { enabled: 'yes' } }, limits: usage, reason: /usage_budget is invalid/ },
     { name: 'enabled but not probed', config: { parallel_max: 3, usage_budget: { enabled: true } }, limits: null, reason: /usage not probed/ },
+    { name: 'absent usage_budget and not probed', config: { parallel_max: 3 }, limits: null, reason: /usage not probed/ },
   ];
   for (const c of limitless) {
     test(`${c.name}: the consequence opens with "No usage limit:" and keeps the reason and worker count`, () => {
@@ -135,13 +141,16 @@ describe('the Budget row without a usage limit', () => {
     expect(row.consequence).toMatch(/up to 3 workers \(parallel_max\)/);
     expect(q.options.map((o) => o.label)).toEqual(['Set usage caps', 'Run with no limit']);
   });
-  test('Run with no limit says it leaves usage_budget as it is, true in all three states', () => {
-    const { q } = budgetCard({ parallel_max: 3 }, usage);
+  test('Run with no limit says it leaves usage_budget as it is', () => {
+    const { q } = budgetCard({ parallel_max: 3 }, null);
     expect(q.options[1].description).toContain('as it is');
     expect(q.options[1].description).not.toContain('pacing off');
   });
-  test('pacing off keeps the "whatever the usage" clause', () => {
-    expect(budgetCard({ parallel_max: 3 }, usage).row.consequence).toContain('whatever the usage');
+  test('a probed reading with enabled: false still enforces the stop lines and stays Accept / Adjust (ADR-148)', () => {
+    const { row, q } = budgetCard({ parallel_max: 3 }, usage);
+    expect(row.consequence).not.toContain('No usage limit');
+    expect(row.consequence).toContain('spawning stops at 5h 85%, the campaign at weekly 95%');
+    expect(q.options.map((o) => o.label)).toEqual(['Accept', 'Adjust']);
   });
   test('a limit that is enforced stays Accept / Adjust', () => {
     const config = { parallel_max: 3, usage_budget: { enabled: true } };

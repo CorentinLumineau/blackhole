@@ -115,7 +115,7 @@ describe('fetchPrSignals, through the forge adapter', () => {
 
   test('the wait of the second Gitea mergeability read is served once for all pull requests, and each keeps its own answer', async () => {
     const answers: Record<number, boolean[]> = { 1: [false, false], 2: [false, true], 3: [true], 4: [false] };
-    const gt = spyOn(gtCli, 'runGtApiJson').mockImplementation(((_method: string, endpoint: string) => {
+    const gt = spyOn(gtCli, 'runGtApiJsonAsync').mockImplementation((async (_method: string, endpoint: string) => {
       const number = Number(/pulls\/(\d+)$/.exec(endpoint)?.[1]);
       const mergeable = answers[number]?.shift();
       if (mergeable === undefined) throw new Error('HTTP 500');

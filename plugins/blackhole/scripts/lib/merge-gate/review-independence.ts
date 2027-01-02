@@ -1,7 +1,7 @@
 import { isCarryTargetAllowed } from '../carry-target-allowlist.ts';
 import type { LedgerFinding } from '../promote-review-artifact.ts';
 import { isAncestor, realGit } from '../stack-merge.ts';
-import { normalizeSeverity } from '../worker-json/constants.ts';
+import { normalizeSeverity, normalizeStatus } from '../worker-json/constants.ts';
 
 /**
  * Reviewer agent types that can run git against the PR checkout. A reviewer without git access
@@ -31,7 +31,7 @@ export function findAuthorClosedWithoutRecheck(
     if (f.pr_ref !== prNumber) return false;
     // Everything above `INFO` is "MEDIUM or higher", and a severity naming no tier is gated too.
     if (normalizeSeverity(f.severity) === 'INFO') return false;
-    if (!AUTHOR_RULING_STATUSES.includes(f.status)) return false;
+    if (!AUTHOR_RULING_STATUSES.includes(normalizeStatus(f.status))) return false;
     const latest = f.recheck?.[f.recheck.length - 1];
     const independent =
       latest !== undefined &&

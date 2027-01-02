@@ -22,9 +22,25 @@ export const USAGE = [
   '       bun run scripts/triage-deferred-findings.ts --manual-batch <count> --ledger <abs path>',
 ].join('\n');
 
-/** Tokens that are neither a flag nor the value of one: `-dry-run`, `manual-batch 5`. */
-export const strayArguments = (argv: string[]): string[] =>
-  argv.filter((token, i) => !token.startsWith('--') && !argv[i - 1]?.startsWith('--'));
+/**
+ * Tokens that are neither a flag nor the value of one: `-dry-run`, `manual-batch 5`, or a bare
+ * `--` delimiter and every token following it (`parseFlags` stops at `--`, so ignoring it would
+ * silently drop trailing safety flags like `--dry-run` or `--offline`).
+ */
+export const strayArguments = (argv: string[]): string[] => {
+  const stray: string[] = [];
+  for (let i = 0; i < argv.length; i++) {
+    const token = argv[i]!;
+    if (token === '--') {
+      stray.push(...argv.slice(i));
+      break;
+    }
+    if (!token.startsWith('--') && !argv[i - 1]?.startsWith('--')) {
+      stray.push(token);
+    }
+  }
+  return stray;
+};
 
 type ParsedPatternArgs = { flags: Flags; ledgerPath: string; dryRun: boolean };
 

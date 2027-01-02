@@ -56,8 +56,9 @@ const DEFAULT_SHIM_DIR = path.join(CHECKOUT_ROOT, 'e2e', 'bin');
 /**
  * Wall-clock bound on one scenario step. It sits under bun test's 60 s per-test timeout so a step that never exits fails
  * the scenario by name; a step blocks its test worker synchronously, and bun's own timeout reports only the test.
+ * 45 s leaves headroom for shared CI runners under contention while still failing before the 60 s per-test timeout.
  */
-export const STEP_TIMEOUT_MS = 30_000;
+export const STEP_TIMEOUT_MS = 45_000;
 
 export function loadScenario(scenarioDir: string): Scenario {
   const file = path.join(scenarioDir, 'scenario.json');

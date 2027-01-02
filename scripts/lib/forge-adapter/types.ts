@@ -334,7 +334,7 @@ export interface ForgeAdapter {
   removeSubIssue(parent: number, child: number): Promise<void>;
 
   /**
-   * Claims the issue for `lane`: adds `in-progress:<lane>` and assigns `user`. A live claim of
+   * Claims the issue for `lane`: adds `in-progress:<lane>` and assigns `user` (empty skips assignment). A live claim of
    * another lane answers `HELD` and writes nothing; a claim stale past the lease is taken over.
    */
   claim(issue: number, lane: string, user: string, lease?: ClaimLease): Promise<ClaimResult>;

@@ -1,4 +1,3 @@
-import * as fs from 'fs';
 import * as path from 'path';
 import type { Flags } from '../argv-flags.ts';
 import { prRowFetcher, readPrLanding, type PrLanding, type PrRowFetcher } from '../forge-adapter/pr-landing.ts';
@@ -7,7 +6,7 @@ import { readOriginUrl } from '../forge-detection.ts';
 import { readJsonFile } from '../fs.ts';
 import { forgeParentState } from '../stack-lifecycle.ts';
 import { realGit, type ForgeParentState, type GitRunner } from '../stack-merge.ts';
-import { validateStateWrite } from '../state-write-guard.ts';
+import { installStateFile } from '../state-write-guard.ts';
 import { stackRepairForgeOps } from './forge-ops.ts';
 import type { QueueJson } from './plan.ts';
 
@@ -18,15 +17,13 @@ export const readQueue = (queuePath: string): QueueJson => readJsonFile(queuePat
 
 export const writeQueue = (queuePath: string, queue: QueueJson): string | null => {
   const updated = { ...queue, refreshed_at: new Date().toISOString() };
-  const tmpPath = `${queuePath}.tmp`;
-  fs.writeFileSync(tmpPath, JSON.stringify(updated, null, 2));
-  const validation = validateStateWrite({ tmpPath, livePath: queuePath, entityKey: 'issues' });
-  if (!validation.ok) {
-    fs.rmSync(tmpPath);
-    return validation.reason ?? 'state-write-guard refused the install';
-  }
-  fs.renameSync(tmpPath, queuePath);
-  return null;
+  const result = installStateFile({
+    livePath: queuePath,
+    archiveDir: path.join(campaignDirOf(queuePath), 'archive'),
+    content: JSON.stringify(updated, null, 2),
+    entityKey: 'issues',
+  });
+  return result.ok ? null : result.reason;
 };
 
 export const forgeOf = (flags: Flags): ForgeType => (typeof flags.forge === 'string' ? flags.forge : 'github') as ForgeType;

@@ -35,7 +35,7 @@ const planSection = (plan: string, name: string): string =>
  */
 export const planPackageRoot = (plan: string): string => {
   const raw = parseFrontmatterFields(parseMdFrontmatter(plan).frontmatter).package_root ?? '';
-  const value = raw.replace(/\s+#.*$/, '').replace(/^(['"])(.*)\1$/, '$2').trim();
+  const value = raw.replace(/(?:^|\s+)#.*$/, '').replace(/^(['"])(.*)\1$/, '$2').trim();
   if (value === 'null' || value === '~') return '';
   if (value.startsWith('/') || /[<|\s]/.test(value) || value.split('/').includes('..')) return '';
   return value.replace(/^(\.\/)+/, '').replace(/\/+$/, '').replace(/^\.$/, '');

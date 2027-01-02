@@ -141,7 +141,7 @@ describe('argument contract', () => {
     [{ mode: 'decide', ...BASE, issues: [{ issue: 5, milestone: { initiative: 'a', milestone: 'M1', members: [5, 5] } }] }],
     [{ mode: 'decide', ...BASE, issues: [{ issue: 5, milestone: { initiative: 'a', milestone: 'M1', members: [5, 6] } }, { issue: 6 }] }],
     [{ mode: 'decide', ...BASE, issues: [{ issue: 5, milestone: { initiative: 'a', milestone: 'M1', members: [5] } }, { issue: 5 }] }],
-    [{ mode: 'decide', ...BASE, issues: [{ issue: 5, milestone: { initiative: 'a', milestone: 'M1', members: [5] } }, { issue: 6, milestone: { initiative: 'a', milestone: 'M1', members: [6] } }] }],
+    [{ mode: 'decide', ...BASE, issues: [{ issue: 5, milestone: { initiative: 'a', milestone: 'M1', members: [5, 7] } }, { issue: 6, milestone: { initiative: 'a', milestone: 'M1', members: [6, 7] } }] }],
     [{ mode: 'decide', ...BASE, issues: [{ issue: 5, milestone: { initiative: 'a', milestone: 'M1', members: [5, 7] } }, { issue: 6, milestone: { initiative: 'a', milestone: 'M2', members: [6, 7] } }] }],
   ])('refuses %j and spawns nothing', async (args) => {
     const { result, calls } = await run(args);
@@ -167,6 +167,8 @@ describe('argument contract', () => {
     ['agentPrefix must be a string', decide({ agentPrefix: null })],
     ['agentPrefix must be a string', decide({ agentPrefix: 7, issues: [null] })],
     ['every issue needs a positive integer issue number', decide({ issues: [{ issue: 5 }, null] })],
+    ['every issue needs a positive integer issue number', decide({ issues: [undefined] })],
+    ['every issue needs a positive integer issue number', decide({ issues: [{ issue: 1 }, undefined] })],
     ['every issue needs a positive integer issue number', decide({ issues: [{ issue: 5, brief: '' }, { issue: 0 }] })],
     ['brief must be a non-empty string', decide({ issues: [{ issue: 5, brief: '' }] })],
     ['brief must be a non-empty string', decide({ issues: [{ issue: 5, design_approved: 'yes' }, { issue: 6, brief: 7 }] })],
@@ -175,11 +177,19 @@ describe('argument contract', () => {
     [SHAPE, decide({ issues: [{ issue: 5, milestone: null }] })],
     [SHAPE, decide({ issues: [led(5, 'M1', [5]), led(6, 'M1', [5])] })],
     [SHAPE, decide({ issues: [led(5, 'M1', [5, 0])] })],
-    ['a milestone has one entry: its lead', decide({ issues: [led(5, 'M1', [5]), led(6, 'M1', [6])] })],
-    ['a milestone has one entry: its lead', decide({ issues: [led(5, 'M1', [5, 6]), led(6, 'M1', [6])] })],
+    ['issue #6 is named twice: pass a milestone member through its lead only', decide({ issues: [led(5, 'M1', [5, 6]), led(6, 'M1', [6])] })],
+    ['issue #5 is named twice: pass a milestone member through its lead only', decide({ issues: [led(3, 'M1', [3, 5]), led(4, 'M1', [4, 5])] })],
     ['issue #6 is named twice: pass a milestone member through its lead only', decide({ issues: [led(5, 'M1', [5, 6]), { issue: 6 }] })],
   ])('each refused argument names the first rule it breaks: %s, %j', async (error, args) => {
     expect((await run(args)).result).toEqual({ error });
+  });
+
+  test('refuses sparse issues arrays containing empty slots and spawns nothing', async () => {
+    const sparse: unknown[] = [];
+    sparse[1] = { issue: 1 };
+    const { result, calls } = await run(decide({ issues: sparse }));
+    expect(result).toEqual({ error: 'every issue needs a positive integer issue number' });
+    expect(calls).toHaveLength(0);
   });
 });
 
@@ -256,6 +266,32 @@ describe('decide mode', () => {
     expect(prompts['implement #5']).toContain('Closes #5, Closes #6');
     expect(prompts['implement #5']).toContain('one commit per member');
     expect(prompts['implement #9']).not.toContain('Closes #');
+  });
+
+  test('a milestone split into disjoint units runs one chain per unit lead in both decide and dispatch modes', async () => {
+    const issues = [
+      { issue: 3, route: {}, milestone: { initiative: 'ini', milestone: 'M1', members: [3, 5] } },
+      { issue: 4, route: {}, milestone: { initiative: 'ini', milestone: 'M1', members: [4] } },
+    ];
+    const planned = await run({ mode: 'decide', ...BASE, issues }, { agent: answer(null) });
+    expect(planned.result.error).toBeUndefined();
+    expect(planned.result.outcomes).toMatchObject([
+      { issue: 3, outcome: 'implement', route: {} },
+      { issue: 4, outcome: 'implement', route: {} },
+    ]);
+    const planPrompts = Object.fromEntries(byRole(planned.calls, 'planner').map((c) => [c.opts.label, String(c.prompt)]));
+    expect(Object.keys(planPrompts).sort()).toEqual(['plan #3', 'plan #4']);
+    expect(planPrompts['plan #3']).toContain('initiative ini milestone M1, one unit and one pull request for #3, #5');
+    expect(planPrompts['plan #3']).toContain('one group plan covering every member');
+    expect(planPrompts['plan #4']).toContain('initiative ini milestone M1, one unit and one pull request for #4:');
+    expect(planPrompts['plan #4']).not.toContain('group plan');
+
+    const shipped = await run({ mode: 'dispatch', ...BASE, issues }, { agent: answer({ exit: 0 }) });
+    expect(shipped.result.error).toBeUndefined();
+    const implPrompts = Object.fromEntries(byRole(shipped.calls, 'implementer').map((c) => [c.opts.label, String(c.prompt)]));
+    expect(Object.keys(implPrompts).sort()).toEqual(['implement #3', 'implement #4']);
+    expect(implPrompts['implement #3']).toContain('Closes #3, Closes #5');
+    expect(implPrompts['implement #4']).not.toContain('Closes #');
   });
 
   test('an approved design is planned from its design note, not designed again', async () => {
@@ -549,6 +585,29 @@ describe('dispatch mode, waves and memory floor', () => {
     expect(calls).toHaveLength(1);
   });
 
+  test('an undefined resource return waits without throwing', async () => {
+    const stub = (p: string, opts: Record<string, any>) => (opts.label === 'resource gate' ? undefined : answer({ exit: 0 })(p, opts));
+    const { result, calls } = await run({ mode: 'dispatch', ...BASE, issues: [{ issue: 1, route: {} }] }, { agent: stub });
+    expect(result).toEqual({ mode: 'dispatch', outcomes: [], waiting: { reason: 'resource gate returned nothing' } });
+    expect(calls).toHaveLength(1);
+  });
+
+  test.each([['string', 'defer'], ['array', []]])('a non-object (%s) resource return waits without throwing', async (_label, badHost) => {
+    const stub = (p: string, opts: Record<string, any>) => (opts.label === 'resource gate' ? badHost : answer({ exit: 0 })(p, opts));
+    const { result, calls } = await run({ mode: 'dispatch', ...BASE, issues: [{ issue: 1, route: {} }] }, { agent: stub });
+    expect(result).toEqual({ mode: 'dispatch', outcomes: [], waiting: { reason: 'resource gate returned nothing' } });
+    expect(calls).toHaveLength(1);
+  });
+
+  test('a defer verdict with non-array reasons waits cleanly without throwing', async () => {
+    const { result, calls } = await run(
+      { mode: 'dispatch', ...BASE, issues: [{ issue: 1, route: {} }] },
+      { agent: answer({ exit: 0 }, { verdict: 'defer', reasons: 'MemAvailable 2000MB < 2500MB' }) },
+    );
+    expect(result).toEqual({ mode: 'dispatch', outcomes: [], waiting: { reason: '' } });
+    expect(calls).toHaveLength(1);
+  });
+
   test('an unavailable verdict does not wait', async () => {
     const { result } = await run(
       { mode: 'dispatch', ...BASE, issues: [{ issue: 1, route: {} }] },
@@ -737,6 +796,29 @@ describe('the workflow cannot waive a gate', () => {
     const { result } = await run({ mode: 'dispatch', ...BASE, issues: [{ issue: 9, route: {} }] }, { agent: stub });
     expect(result.outcomes[0]).toMatchObject({ outcome: 'park', reason: 'implementer returned complete without a pull request number', implementer: done });
     expect(result.outcomes[0]).not.toHaveProperty('pr_number');
+  });
+
+  test.each([0, -1])('a complete implementer with pr_number %i is parked without calling audit modules or reviewer', async (prNumber) => {
+    const done = { status: 'complete', pr_number: prNumber, new_findings: [{ title: 'kept' }] };
+    const stub = (p: string, o: Record<string, any>) => (String(o.label).startsWith('implement') ? done : answer({ exit: 0 })(p, o));
+    const { result, calls } = await run({ mode: 'dispatch', ...BASE, issues: [{ issue: 9, route: {} }] }, { agent: stub });
+    expect(result.outcomes[0]).toMatchObject({ outcome: 'park', reason: 'implementer returned complete without a pull request number', implementer: done });
+    expect(result.outcomes[0]).not.toHaveProperty('pr_number');
+    expect(calls.filter((c) => /^(audit|review)/.test(String(c.opts.label)))).toEqual([]);
+  });
+
+  test.each([0, -1])('a blocked implementer with pr_number %i omits pr_number from the outcome and skips review', async (prNumber) => {
+    const blocked = { status: 'blocked', pr_number: prNumber, blocked_step: 'verify' };
+    const stub = (p: string, o: Record<string, any>) => (String(o.label).startsWith('implement') ? blocked : answer({ exit: 0 })(p, o));
+    const { result, calls } = await run({ mode: 'dispatch', ...BASE, issues: [{ issue: 9, route: {} }] }, { agent: stub });
+    expect(result.outcomes[0]).toMatchObject({ outcome: 'park', reason: 'implementer returned blocked', implementer: blocked });
+    expect(result.outcomes[0]).not.toHaveProperty('pr_number');
+    expect(calls.filter((c) => /^(audit|review)/.test(String(c.opts.label)))).toEqual([]);
+  });
+
+  test('the implementer schema requires pr_number to be an integer >= 1', async () => {
+    const { calls } = await run({ mode: 'dispatch', ...BASE, issues: [{ issue: 9, route: {} }] }, { agent: answer({ exit: 0 }) });
+    expect(byRole(calls, 'implementer')[0].opts.schema.properties.pr_number).toEqual({ type: 'integer', minimum: 1 });
   });
 
   test('the workflow text passes the waiver lint', () => {
@@ -1043,6 +1125,30 @@ describe('design-track fan-out', () => {
   ])('the whole design verdict, its keys in order: %s', async (_n, verdict, promote, expected) => {
     const { result } = await decide((p, o) => (String(o.label).startsWith('design promote') ? promote : complete(verdict)(p, o)));
     expect(JSON.stringify(result.outcomes[0].design_verdict)).toBe(JSON.stringify(expected));
+  });
+
+  test.each([
+    ['omitted reasons', { status: 'ready', winner: 'A' }],
+    ['null reasons', { status: 'ready', winner: 'A', reasons: null }],
+    ['string reasons', { status: 'ready', winner: 'A', reasons: 'ok' }],
+    ['non-array scorer_results', { status: 'ready', winner: 'A', reasons: undefined, scorer_results: 'bad' }],
+  ])('blocked promote normalizes %s without crashing afterPromote', async (_n, verdict) => {
+    const stub = (p: string, o: Record<string, any>) =>
+      String(o.label).startsWith('design promote')
+        ? { status: 'blocked', failing_checks: ['adr-lint failed'] }
+        : complete(verdict)(p, o);
+    const { result } = await decide(stub);
+    expect(result.outcomes[0]).toMatchObject({
+      issue: 6,
+      outcome: 'design-concept',
+      design_verdict: {
+        status: 'blocked',
+        aggregate_status: 'ready',
+        winner: 'A',
+        reasons: ['adr-lint failed'],
+        scorer_results: [],
+      },
+    });
   });
 
   test('a critic note holding the closing tag cannot close the quarantine block', async () => {
@@ -1615,6 +1721,12 @@ describe('dispatch reviewer mode and implementer return', () => {
     ['the route flag', { security_review_required: true }],
     ['the route flag, whatever its confidence', { security_review_required: true, confidence: { security: 95 } }],
     ['a security confidence under the threshold', { security_review_required: false, confidence: { security: ROUTER_CONFIDENCE_THRESHOLD - 1 } }],
+    ['a null security confidence', { security_review_required: false, confidence: { security: null } }],
+    ['a boolean false security confidence', { security_review_required: false, confidence: { security: false } }],
+    ['an empty-string security confidence', { security_review_required: false, confidence: { security: '' } }],
+    ['a numeric-string security confidence below threshold', { security_review_required: false, confidence: { security: '55' } }],
+    ['a NaN security confidence', { security_review_required: false, confidence: { security: Number.NaN } }],
+    ['a non-numeric text security confidence', { security_review_required: false, confidence: { security: 'low' } }],
   ])('%s makes the review a security-mode one that names the signature list', async (_name, route) => {
     const prompt = await reviewPromptFor(route);
     expect(prompt).toContain('Dispatch mode: `security-mode`');
@@ -1624,6 +1736,8 @@ describe('dispatch reviewer mode and implementer return', () => {
   test.each<[string, object]>([
     ['no flag and no confidence', {}],
     ['a confidence at the threshold', { security_review_required: false, confidence: { security: ROUTER_CONFIDENCE_THRESHOLD } }],
+    ['an undefined security confidence', { security_review_required: false, confidence: { security: undefined } }],
+    ['a confidence that records no security value', { security_review_required: false, confidence: { design: 90 } }],
   ])('%s is a full review', async (_name, route) => {
     const prompt = await reviewPromptFor(route);
     expect(prompt).toContain('Dispatch mode: `full`');

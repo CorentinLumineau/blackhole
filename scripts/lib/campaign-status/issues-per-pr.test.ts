@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'bun:test';
-import { issuesPerPr, ratioLine, ratioTable } from './issues-per-pr.ts';
+import { isCutInsideWindow, issuesPerPr, ratioLine, ratioTable } from './issues-per-pr.ts';
 import type { MergedPr } from './types.ts';
 
 const NOW = Date.parse('2026-12-23T12:00:00Z');
@@ -50,6 +50,18 @@ describe('issuesPerPr', () => {
     const r = issuesPerPr(whole([]), NOW);
     expect(r.week?.ratio).toBeNull();
     expect(ratioLine(r)).toBe('nothing merged');
+  });
+
+  test('fails closed when cut_at is empty or unparseable', () => {
+    expect(isCutInsideWindow({ cut_at: null }, NOW)).toBe(false);
+    expect(isCutInsideWindow({ cut_at: '' }, NOW)).toBe(true);
+    expect(isCutInsideWindow({ cut_at: 'invalid' }, NOW)).toBe(true);
+
+    for (const badCut of ['', 'invalid']) {
+      const r = issuesPerPr({ prs: [pr(1, '2026-12-23T08:00:00Z', [1])], cut_at: badCut }, NOW);
+      expect(r).toMatchObject({ week: null, days: [], opened_since: badCut });
+      expect(r.not_read).not.toBeNull();
+    }
   });
 });
 

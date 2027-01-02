@@ -165,13 +165,20 @@ describe('LAUNCH_ROW_CLAIMS', () => {
 });
 
 describe('the run Pacing row', () => {
-  test('an absent usage_budget and a disabled one read differently', () => {
+  test('an absent usage_budget and a disabled one read differently and both show the active stop lines (ADR-148)', () => {
     const absent = runPacingRow({}, NOT_PROBED);
     const disabled = runPacingRow({ usage_budget: { enabled: false } }, NOT_PROBED);
     expect(absent.value).toContain('usage_budget absent');
-    expect(absent.consequence).toContain('off by default');
+    expect(absent.value).toContain('5h 85/90%');
+    expect(absent.value).toContain('weekly 92/95%');
+    expect(absent.consequence).toContain('5h 85/90%');
+    expect(absent.consequence).toContain('weekly 92/95%');
+    expect(absent.consequence).not.toContain('no usage limit');
     expect(disabled.value).toContain('usage_budget disabled');
+    expect(disabled.value).toContain('5h 85/90%');
+    expect(disabled.value).toContain('weekly 92/95%');
     expect(disabled.value).not.toContain('usage_budget absent');
+    expect(disabled.consequence).not.toContain('no usage limit');
     expect(absent.value).not.toBe(disabled.value);
   });
 

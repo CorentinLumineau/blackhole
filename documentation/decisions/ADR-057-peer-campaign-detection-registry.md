@@ -4,7 +4,7 @@ summary: "A live peer campaign on the same clone is detected at bootstrap throug
 status: accepted
 review_trigger: "on a change to bootstrap peer detection, the campaign registry format, or the ready-set hold notes"
 created: 2026-11-18
-last_updated: 2026-12-21
+last_updated: 2026-12-29
 related:
   - documentation/decisions/ADR-054-catchup-mode-quota-pacing.md
   - documentation/reference/product-principles.md
@@ -25,9 +25,9 @@ Two `run` campaigns on one clone and one account ran at once without either noti
 Option B. Each campaign session keeps one heartbeat record under `$(git rev-parse --git-common-dir)/blackhole/campaigns/<session>.json`:
 
 - **Contents**: `session`, `worktree`, `host`, `host_session`, `role`, `turn`, `heartbeat_at`, `claims[]` and an optional `campaign_dir`. The claims are this session's own units: the non-done queue entries it dispatched or holds a PR for, kept in its own record (amended by #2666; originally every non-done queue entry that is `in-flight` or carries an open `pr`, which two sessions on one campaign dir published identically).
-- **Refresh**: at each orchestrator turn start (every wake included), at each spawn round and at triage. Nothing refreshes it between turns, so a campaign idle or paused for longer than the lease is invisible to peers until its next turn.
+- **Refresh**: at each orchestrator turn start (every wake included), at each spawn round and at triage. Nothing refreshes it between turns; a campaign idle or paused past the 40-minute lease stays visible on the same host while its recorded `host_pid` is verified alive (`liveness: "pid-verified"`, amended by #4079), and otherwise lapses until its next turn.
 - **Removal**: on stop and on campaign complete.
-- **Liveness**: a record is live within a 40-minute lease, the grant lease in `multitask-mode.md`.
+- **Liveness**: a record is live within a 40-minute lease (the grant lease in `multitask-mode.md`), or past the lease on the same host while its recorded `host_pid` is alive and verified by command + start time or session argv (`liveness: "pid-verified"`, #4079). Records without a `host_pid` or from another host stay pure lease-only.
 
 The launch gate runs `heartbeat` and then `detect`:
 
@@ -142,7 +142,7 @@ There are four consumers, so `## Dependency Blast-Radius` is required in the pla
 | A forged registry file is out of the threat model | ✓ | It needs local write to `.git/`, the same trust as `queue.json` |
 | Two sessions can still race one dispatch between syncs | ~ | The heartbeat at dispatch shrinks the window to seconds; `claim.ts` is unchanged |
 | A stale record from a crashed session clears by itself | ✓ | Lease expiry. "Take over after drain" resolves to it |
-| An idle live session keeps its lease | ~ | Only while a turn starts within the lease: heartbeats run at turn start, spawn rounds and triage, never between turns. A paused or idle session past 40 minutes lapses and is invisible until its next turn; a stopped one releases its record |
+| An idle live session keeps its lease | ~ | Heartbeats run at turn start, spawn rounds and triage, never between turns. On the same host with a recorded `host_pid`, a paused or waiting session stays visible past 40 minutes via `pid-verified` liveness (#4079); without `host_pid` or on another host, it lapses until its next turn. A stopped one releases its record |
 | A second session in the same worktree is visible | ✗ | It shares the local token and the `.blackhole/` dir, so it reads as self. Out of scope: one `.blackhole/` already allows one campaign (`multitask-mode.md`) |
 | Join as peer works on every host | ◐ | Needs a cross-session message tool (`claude-code-native.md` § Cross-session budget transport, Remote only today). Elsewhere `host_session` is null, so the gate offers only stop / take over |
 | Two bootstraps at the same moment both read solo | ~ | The gate runs `heartbeat` before `detect`, so the later one sees the earlier |
@@ -227,9 +227,7 @@ Disclosures:
       no `CLAUDE_PID` and does not see it, until that session's next heartbeat recreates it.
     - After an upgrade, a crashed pre-upgrade session's token record reads as a peer of the next
       host-scoped session until its lease lapses.
-    - Liveness is `kill(pid, 0)` only: a reused pid reads a gone predecessor as alive, so it
-      shows as a peer until its 40-minute lease ends. Comparing the process start time would
-      harden this; it is a known limit, not implemented.
+    - Within the lease, `supersededSessions` / `goneSessions` still check `kill(pid, 0)` + `sessionAlive`; past the lease on the same host, `pidVerifiedSessions` (#4079) compares the process command (`host_pid_cmd`) and start time (`host_pid_started_at`, read with `TZ=UTC LC_ALL=C ps`) to reject a reused pid or zombie.
 
 - **Forge leg at the claim step (#2112).** `detect` keeps `reach: clone` and reads no forge. The
   cross-clone and cross-lane check sits in `scripts/claim.ts --claim`, which now runs with or without

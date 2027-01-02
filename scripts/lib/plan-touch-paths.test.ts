@@ -27,11 +27,31 @@ describe('planPackageRoot', () => {
     expect(planPackageRoot(fm('apps/web'))).toBe('apps/web');
     expect(planPackageRoot(fm('"./apps/web/"'))).toBe('apps/web');
     expect(planPackageRoot(fm("'packages/core/'  # inline comment"))).toBe('packages/core');
+    expect(planPackageRoot(fm('apps/web # trailing comment'))).toBe('apps/web');
+    expect(planPackageRoot(fm('apps/foo#1'))).toBe('apps/foo#1');
+    expect(planPackageRoot(fm('apps/foo#1 # trailing comment'))).toBe('apps/foo#1');
+    expect(planPackageRoot(fm('"apps/foo#1"'))).toBe('apps/foo#1');
+    expect(planPackageRoot(fm('"apps/foo#1"  # trailing comment'))).toBe('apps/foo#1');
+    expect(planPackageRoot(fm('"#1"'))).toBe('#1');
   });
 
-  test('returns empty string for absent, null, dot, placeholder, or invalid roots', () => {
+  test('returns empty string for absent, null, dot, lone-comment, placeholder, or invalid roots', () => {
     expect(planPackageRoot('# No frontmatter\n')).toBe('');
-    for (const v of ['null', '~', '.', './', '', '/abs/path', '../up', 'a/../b', '<dir> | null', 'apps/my app']) {
+    for (const v of [
+      'null',
+      '~',
+      '.',
+      './',
+      '',
+      '#',
+      '#TODO',
+      '# pending',
+      '/abs/path',
+      '../up',
+      'a/../b',
+      '<dir> | null',
+      'apps/my app',
+    ]) {
       expect(planPackageRoot(fm(v))).toBe('');
     }
   });

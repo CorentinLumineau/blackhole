@@ -1,10 +1,12 @@
 name: Verify
 
 # Tags stay out of the triggers: release.yml builds and verifies a tag, release-notes-gate.yml checks its notes.
+# workflow_dispatch lets release-cadence.yml trigger Verify on main after pushing a release commit with GITHUB_TOKEN (#4061).
 on:
   push:
     branches: [main, master]
   pull_request:
+  workflow_dispatch:
 
 # Least privilege for every job; detect and green-tree jobs re-declare only the read scopes they need.
 permissions:

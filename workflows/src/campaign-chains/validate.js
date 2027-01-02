@@ -1,4 +1,4 @@
-/** The issues one entry plans and ships: every member of its milestone, or itself. */
+/** The issues one entry plans and ships: every member of its milestone unit, or itself. */
 const membersOf = (it) => (it.milestone ? it.milestone.members : [it.issue])
 
 const nonEmpty = (v) => typeof v === 'string' && v !== ''
@@ -14,8 +14,7 @@ const argsProblem = (input) => {
 }
 
 const issuesProblem = (entries) => {
-  const bad = entries.find((it) => !it || !Number.isInteger(it.issue) || it.issue < 1)
-  if (bad !== undefined) return 'every issue needs a positive integer issue number'
+  if (entries.findIndex((it) => !it || !Number.isInteger(it.issue) || it.issue < 1) !== -1) return 'every issue needs a positive integer issue number'
   if (!entries.every((it) => it.brief === undefined || nonEmpty(it.brief))) return 'brief must be a non-empty string'
   if (!entries.every((it) => it.design_approved === undefined || typeof it.design_approved === 'boolean')) return 'design_approved must be a boolean'
   return null
@@ -27,8 +26,6 @@ const wellFormedMilestone = ({ issue, milestone: m }) =>
 const milestonesProblem = (entries) => {
   const led = entries.filter((it) => it.milestone !== undefined)
   if (!led.every(wellFormedMilestone)) return 'milestone must be {initiative, milestone, members}: two non-empty strings and the issue numbers of the unit, the lead included'
-  const units = led.map((it) => JSON.stringify([it.milestone.initiative, it.milestone.milestone]))
-  if (new Set(units).size !== units.length) return 'a milestone has one entry: its lead'
   const covered = entries.flatMap(membersOf)
   const doubled = covered.find((n, i) => covered.indexOf(n) !== i)
   if (doubled !== undefined) return `issue #${doubled} is named twice: pass a milestone member through its lead only`

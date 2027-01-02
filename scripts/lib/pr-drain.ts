@@ -1,7 +1,7 @@
 import { issueMatchesScope, readScope } from '../forge-scope.ts';
 import { awaitsAcceptance } from './author-trust.ts';
 import { ownerGateLabelOf,waitReason } from './campaign-status/blocked-classes.ts';
-import { DONE_STATUSES } from './campaign-status/queue.ts';
+import { DONE_STATUSES, isSameRepoKey } from './campaign-status/queue.ts';
 import type { Initiative, InitiativeMilestone, OwnerDecision, PrDrain, QueueIssue, QueueJson } from './campaign-status/types.ts';
 import { drainError, isNumberList, isObject } from './drain-shape.ts';
 import type { ForgePr } from './forge-adapter/types.ts';
@@ -67,6 +67,20 @@ export function batchIssues(issues: Record<string, QueueIssue>, config: Paramete
   return Object.entries(issues).filter(([, i]) => !DONE_STATUSES.includes(i.status ?? '') && inScope(i) && (typeof i.pr === 'number' || !awaitsAcceptance(i)));
 }
 
+/** Whether an unfinished queue entry waits for the owner, whether or not it carries a pull request number. */
+export function issueWaitsOnOwner(
+  issue: QueueIssue,
+  issues: Record<string, QueueIssue>,
+  step: ReturnType<typeof drainStep> = drainStep(typeof issue.pr === 'number' ? issue : { ...issue, pr: 0 }),
+): boolean {
+  return (
+    step !== null &&
+    ((step.kind === 'held' && (step.reason === 'owner' || step.reason === 'owner-merge')) ||
+      (issue.status === 'blocked' && waitReason(issue, issues, null).owner) ||
+      issue.merge_hold === true)
+  );
+}
+
 /**
  * The open pull requests no worker can move, and the ones a worker is on. The owner's holds come from the queue as every
  * reader of the drain order takes it (`withAnsweredHolds`) and from the pull requests themselves, since one with no live
@@ -82,11 +96,9 @@ export function prHolds(
   { loops = [], lane }: { loops?: Loop[]; lane?: string | null } = {},
 ): Pick<DrainView, 'held' | 'running'> {
   const issues = withAnsweredHolds(queue, decisions, loops).issues ?? {};
-  const live = Object.entries(issues).flatMap(([key, issue]) => (typeof issue.pr === 'number' ? [{ n: Number(key), pr: issue.pr, issue, step: drainStep(issue) }] : []));
+  const live = Object.entries(issues).flatMap(([key, issue]) => (isSameRepoKey(key) && typeof issue.pr === 'number' ? [{ n: Number(key), pr: issue.pr, issue, step: drainStep(issue) }] : []));
   const running = new Set(live.filter(({ issue, step }) => issue.dispatch && step?.kind === 'held' && step.reason === 'running').map(({ pr }) => pr));
-  const waitsOnOwner = ({ issue, step }: (typeof live)[number]): boolean =>
-    step !== null && ((step.kind === 'held' && (step.reason === 'owner' || step.reason === 'owner-merge')) || (issue.status === 'blocked' && waitReason(issue, issues, null).owner) || issue.merge_hold === true);
-  const held = new Set(live.filter(waitsOnOwner).map(({ pr }) => pr));
+  const held = new Set(live.filter(({ issue, step }) => issueWaitsOnOwner(issue, issues, step)).map(({ pr }) => pr));
   const pending = ownerGateLabelOf(config);
   const approved = readOwnerApprovedLabels(config);
   const isAnsweredHold = answeredPrHolds(issues, decisions);

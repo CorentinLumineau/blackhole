@@ -131,6 +131,64 @@ describe('merge-ready-config', () => {
     );
   });
 
+  test('all config readers fail closed on non-object merge_ready values while allowing absent/null/object', () => {
+    const readers: Array<{
+      read: (config: Record<string, unknown>) => unknown;
+      defaultValue: unknown;
+      validConfig: Record<string, unknown>;
+      validValue: unknown;
+    }> = [
+      {
+        read: requiredChecksFromConfig,
+        defaultValue: [],
+        validConfig: { merge_ready: { required_checks: ['ci / test'] } },
+        validValue: ['ci / test'],
+      },
+      {
+        read: targetRequiredChecksFromConfig,
+        defaultValue: { names: [], targetOnly: false },
+        validConfig: { merge_ready: { target_required_checks: ['verify main'] } },
+        validValue: { names: ['verify main'], targetOnly: true },
+      },
+      {
+        read: ignoredChecksFromConfig,
+        defaultValue: [],
+        validConfig: { merge_ready: { ignored_checks: ['^Vercel'] } },
+        validValue: ['^Vercel'],
+      },
+      {
+        read: targetHealthPolicyFromConfig,
+        defaultValue: 'strict',
+        validConfig: { merge_ready: { target_health_policy: 'red_only' } },
+        validValue: 'red_only',
+      },
+      {
+        read: ignoredPathsFromConfig,
+        defaultValue: [],
+        validConfig: { merge_ready: { ignored_paths: ['docs/**'] } },
+        validValue: ['docs/**'],
+      },
+      {
+        read: cancelledClearsOnLaterSkipFromConfig,
+        defaultValue: [],
+        validConfig: { merge_ready: { cancelled_clears_on_later_skip: ['trust'] } },
+        validValue: ['trust'],
+      },
+    ];
+
+    const nonObjects: unknown[] = [['ci / test'], 'red_only', 1, true];
+
+    for (const { read, defaultValue, validConfig, validValue } of readers) {
+      expect(read({})).toEqual(defaultValue);
+      expect(read({ merge_ready: undefined })).toEqual(defaultValue);
+      expect(read({ merge_ready: null })).toEqual(defaultValue);
+      expect(read(validConfig)).toEqual(validValue);
+      for (const bad of nonObjects) {
+        expect(() => read({ merge_ready: bad })).toThrow('config merge_ready must be an object');
+      }
+    }
+  });
+
   test('re-export parity with ci-verdict.ts', () => {
     expect(ciVerdictModule.REQUIRED_CHECKS_KEY).toBe(REQUIRED_CHECKS_KEY);
     expect(ciVerdictModule.IGNORED_CHECKS_KEY).toBe(IGNORED_CHECKS_KEY);

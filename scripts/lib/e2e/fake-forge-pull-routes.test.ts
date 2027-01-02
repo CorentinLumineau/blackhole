@@ -1,8 +1,9 @@
 import { describe, expect, test } from 'bun:test';
+import { handle } from './fake-forge.ts';
 import { parseArgv } from './fake-forge-argv.ts';
 import { PULL_ROUTES } from './fake-forge-pull-routes.ts';
 import { dispatchApiRoute } from './fake-forge-routes.ts';
-import { UNSCRIPTED_STATUS, prRow, type ForgeContext, type ForgeState } from './fake-forge-state.ts';
+import { FIXED_TIME, UNSCRIPTED_STATUS, prRow, type ForgeContext, type ForgeState } from './fake-forge-state.ts';
 
 const seedPrState = (): ForgeState => ({
   repo: 'acme/widgets',
@@ -95,6 +96,91 @@ describe('fake-forge-pull-routes', () => {
     );
     expect(updated.status).toBe(0);
     expect(prRow(updated.state.prs[0], state.repo).head.sha).not.toBe('a'.repeat(40));
+  });
+
+  test('mergePull refuses closed-unmerged and already-merged PRs with HTTP 405 without merging or closing issues', () => {
+    const base = seedPrState();
+
+    // 1. REST merge on a closed-unmerged PR (both without sha and with a stale sha; HTTP 405 takes precedence over 409)
+    const closedState: ForgeState = { ...base, prs: [{ ...base.prs[0], state: 'closed' }] };
+    for (const payload of ['{}', JSON.stringify({ sha: 'stale-sha' })]) {
+      let closedMergeCalled = false;
+      const closedRes = run(closedState, ['api', '-X', 'PUT', 'repos/acme/widgets/pulls/10/merge', '--input', '-'], payload, {
+        merge: () => {
+          closedMergeCalled = true;
+          return { sha: 'c'.repeat(40) };
+        },
+      });
+      expect(closedRes).toMatchObject({ status: 1, stdout: '', stderr: 'gh: Pull Request is not mergeable (HTTP 405)\n' });
+      expect(closedRes.write).toBeUndefined();
+      expect(closedMergeCalled).toBe(false);
+      expect(closedRes.state).toEqual(closedState);
+      expect(closedRes.state.prs[0].merged_at).toBeUndefined();
+      expect(closedRes.state.issues[0].state).toBeUndefined();
+    }
+
+    // 2. REST merge on already-merged PRs (both with state: 'closed' and without explicit state)
+    for (const mergedPr of [
+      { ...base.prs[0], state: 'closed', merged_at: FIXED_TIME },
+      { ...base.prs[0], merged_at: FIXED_TIME },
+    ]) {
+      const mergedState: ForgeState = { ...base, prs: [mergedPr] };
+      let mergedCallCount = 0;
+      const mergedRes = run(
+        mergedState,
+        ['api', '-X', 'PUT', 'repos/acme/widgets/pulls/10/merge', '--input', '-'],
+        '{}',
+        {
+          merge: () => {
+            mergedCallCount += 1;
+            return { sha: 'd'.repeat(40) };
+          },
+        },
+      );
+      expect(mergedRes).toMatchObject({ status: 1, stdout: '', stderr: 'gh: Pull Request is not mergeable (HTTP 405)\n' });
+      expect(mergedRes.write).toBeUndefined();
+      expect(mergedCallCount).toBe(0);
+      expect(mergedRes.state).toEqual(mergedState);
+      expect(mergedRes.state.issues[0].state).toBeUndefined();
+    }
+
+    // 3. Porcelain `gh pr merge` on a closed-unmerged PR refuses without merging or closing linked issues
+    let porcelainMergeCalled = false;
+    const porcelainRes = handle(closedState, ['pr', 'merge', '10', '--squash'], '', {
+      merge: () => {
+        porcelainMergeCalled = true;
+        return { sha: 'e'.repeat(40) };
+      },
+    });
+    expect(porcelainRes).toMatchObject({ status: 1, stdout: '', stderr: 'gh: Pull Request is not mergeable (HTTP 405)\n' });
+    expect(porcelainRes.write).toBeUndefined();
+    expect(porcelainMergeCalled).toBe(false);
+    expect(porcelainRes.state).toEqual(closedState);
+    expect(porcelainRes.state.prs[0].merged_at).toBeUndefined();
+    expect(porcelainRes.state.issues[0].state).toBeUndefined();
+
+    // 4. Open PR merge continues to succeed and close linked issues
+    let openMergeCalled = false;
+    const openRes = run(
+      base,
+      ['api', '-X', 'PUT', 'repos/acme/widgets/pulls/10/merge', '--input', '-'],
+      JSON.stringify({ merge_method: 'squash', sha: 'a'.repeat(40) }),
+      {
+        merge: () => {
+          openMergeCalled = true;
+          return { sha: 'f'.repeat(40) };
+        },
+      },
+    );
+    expect(openRes.status).toBe(0);
+    expect(openMergeCalled).toBe(true);
+    expect(JSON.parse(openRes.stdout)).toEqual({
+      sha: 'f'.repeat(40),
+      merged: true,
+      message: 'Pull Request successfully merged',
+    });
+    expect(openRes.state.prs[0]).toMatchObject({ state: 'closed', merged_at: FIXED_TIME });
+    expect(openRes.state.issues[0]).toMatchObject({ number: 1, state: 'closed' });
   });
 
   test('merge-async handles refused, failed, immediate merged, and multi-poll transitions', () => {

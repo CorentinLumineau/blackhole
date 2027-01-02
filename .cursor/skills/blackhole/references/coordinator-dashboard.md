@@ -69,7 +69,7 @@ The Roadmap row lists up to 5 entries in
   `2`). Without it the Budget row reads the host's usage source (`scripts/lib/usage-source.ts`,
   host from `run-context.json`, else the environment), the same panel as the status page's
   **Usage budget**. On Cursor, which has no source, the row reads `not probed: cursor: no
-  readable usage source, usage-aware pacing not applied`, and with `usage_budget` on its
+  readable usage source, usage-aware pacing not applied`, and its
   consequence is `No usage limit: usage not probed, so up to <n> workers (parallel_max) run whatever the usage.`
 - `--now <epoch s>` pins the clock (whole seconds).
 - `--json` prints `{target, rows, cards, warnings}` (`target` is `{repo, campaign_dir, source}`): the rows, the question cards `gateCards` builds (none

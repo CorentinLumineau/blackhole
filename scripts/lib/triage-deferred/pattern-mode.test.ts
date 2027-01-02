@@ -21,11 +21,18 @@ describe('triage-deferred/pattern-mode', () => {
     while (dirs.length) fs.rmSync(dirs.pop()!, { recursive: true, force: true });
   });
 
-  test('strayArguments flags tokens that are neither flags nor values of flags', () => {
+  test('strayArguments flags tokens that are neither flags nor values of flags, including bare -- and trailing tokens', () => {
     const sampleLedger = path.join(os.tmpdir(), 'a.json');
     expect(strayArguments(['--promote', '--ledger', sampleLedger])).toEqual([]);
     expect(strayArguments(['-dry-run', '--ledger', sampleLedger])).toEqual(['-dry-run']);
     expect(strayArguments(['--manual-batch', '5', 'extra'])).toEqual(['extra']);
+    expect(strayArguments(['--'])).toEqual(['--']);
+    expect(strayArguments(['--', '--dry-run'])).toEqual(['--', '--dry-run']);
+    expect(strayArguments(['--promote', '--ledger', sampleLedger, '--', '--dry-run'])).toEqual(['--', '--dry-run']);
+    expect(strayArguments(['--ledger', sampleLedger, '--', '--offline'])).toEqual(['--', '--offline']);
+    expect(strayArguments(['--foo', '--', '--dry-run'])).toEqual(['--', '--dry-run']);
+    expect(strayArguments(['--ledger', '--', 'extra'])).toEqual(['--', 'extra']);
+    expect(strayArguments(['stray', '--', '--dry-run'])).toEqual(['stray', '--', '--dry-run']);
   });
 
   test('runManualBatch prints parked count and ordered batch rows', () => {
@@ -128,6 +135,38 @@ describe('triage-deferred/pattern-mode', () => {
     } finally {
       errSpy.mockRestore();
     }
+  });
+
+  test('runPatternMode rejects bare -- and trailing --dry-run without invoking the forge adapter', async () => {
+    const errs: string[] = [];
+    const errSpy = spyOn(console, 'error').mockImplementation((msg: string) => {
+      errs.push(msg);
+    });
+    let adapterCalled = false;
+    const stubAdapter = () => {
+      adapterCalled = true;
+      return {
+        issueList: async (): Promise<ForgeIssue[]> => [],
+        issueCreate: async () => {
+          throw new Error('should not be called');
+        },
+      };
+    };
+    const sampleLedger = path.join(os.tmpdir(), 'l.json');
+    try {
+      expect(await runPatternMode(['--promote', '--ledger', sampleLedger, '--', '--dry-run'], stubAdapter)).toBe(1);
+      expect(errs.at(-1)).toContain('unexpected argument(s): --, --dry-run');
+      expect(errs.at(-1)).toContain(USAGE);
+
+      expect(await runPatternMode(['--promote', '--ledger', sampleLedger, '--'], stubAdapter)).toBe(1);
+      expect(errs.at(-1)).toContain('unexpected argument(s): --');
+
+      expect(await runPatternMode(['--promote', '--foo', '--', '--dry-run', '--ledger', sampleLedger], stubAdapter)).toBe(1);
+      expect(errs.at(-1)).toContain('unknown flag(s): --foo');
+    } finally {
+      errSpy.mockRestore();
+    }
+    expect(adapterCalled).toBe(false);
   });
 
   test('exports expected pattern flags and facade parity for runPatternMode', () => {

@@ -190,6 +190,15 @@ export function prCarrier(issues: Issues, n: number): number | null {
   return holder ?? (lead === n ? null : lead);
 }
 
+const hasOwnerGateNote = (issue: QueueIssue): boolean => {
+  const notes = issue.notes ?? '';
+  return OWNER_GATE.test(notes) || (issue.kind === 'audit' && AUDIT_DONE.test(notes));
+};
+
+/** Whether `issue` carries an owner hold (acceptance, owner-gate note even behind a foreign note, leading audit draft note, or a label in `ownerGateLabel`). */
+export const hasOwnerHold = (issue: QueueIssue, ownerGateLabel: HoldLabels = DEFAULT_OWNER_GATE_LABEL): boolean =>
+  awaitsAcceptance(issue) || hasOwnerGateNote(issue) || holdingLabelOf(issue, ownerGateLabel) !== undefined;
+
 /** Why a `ready` entry with no PR is not dispatched; null when it is free to take. */
 export function readyHold(
   issue: QueueIssue,
@@ -198,8 +207,7 @@ export function readyHold(
   const notes = issue.notes ?? '';
   if (awaitsAcceptance(issue)) return 'owner';
   if (FOREIGN_HOLD.test(notes)) return 'foreign';
-  if (OWNER_GATE.test(notes) || (issue.kind === 'audit' && AUDIT_DONE.test(notes))) return 'owner';
-  if (holdingLabelOf(issue, ownerGateLabel)) return 'owner';
+  if (hasOwnerGateNote(issue) || holdingLabelOf(issue, ownerGateLabel)) return 'owner';
   if (TRUNK_GATE.test(notes)) return 'trunk-fix';
   return null;
 }
@@ -363,10 +371,13 @@ export type WavePlan = {
 
 const USAGE_PAUSE: UsageVerdictName[] = ['NO-SPAWN', 'STOP-WORKERS', 'PACE-WAIT', 'STOP-CAMPAIGN', 'SKIP'];
 
-/** The tokens term: null when usage was not read, or when its verdict is a stop (`stopReason`) or a stop for new issues only, which `planWave` holds one by one: the 0 they carry is no size to grow from. */
+/** The tokens term: null when usage was not read, or when its verdict is a stop (`stopReason`) or a stop for new issues only, which `planWave` holds one by one: the 0 they carry is no size to grow from. On `unavailable`, a lower pre-CI count (such as a stale cache's 1 worker) still caps the wave even when `fit` is present (ADR-148). */
 const tokensFit = (usage: UsageVerdict | null | undefined, parallelMax: number): number | null => {
   if (!usage || usage.verdict === 'NO-NEW-STARTS' || USAGE_PAUSE.includes(usage.verdict)) return null;
-  if (usage.verdict === 'unavailable') return usage.fit === undefined && usage.workers < parallelMax ? usage.workers : null;
+  if (usage.verdict === 'unavailable') {
+    const count = usage.fit ?? usage.workers;
+    return count < parallelMax ? count : null;
+  }
   return usage.fit ?? usage.workers;
 };
 
