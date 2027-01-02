@@ -60,7 +60,7 @@ Root cause: the carry assumed that every pull request closes its issue, and used
 - `documentation/INDEX.md`
 - `documentation/decisions/ADR-075-doc-status-lifecycle-owned-by-blackhole.md`
 - `documentation/reference/decision-log.md`
-- `documentation/reviews/review-fix-carry-keep-an-open-issue-s-plan-current-and-stop-warning-on-a-consumer-s-own-ind.md`
+- `documentation/reviews/review-the-carry-step-marks-open-plans-as-implemented-warns-on-a-consumer-s-own-index-a.md`
 - `fixtures/evals/fixtures.lock.json`
 - `fixtures/evals/workers/implementer-tdd-and-branch/effects.json`
 - `fixtures/evals/workers/implementer-tdd-and-branch/manifest.json`
