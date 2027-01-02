@@ -125,12 +125,20 @@ export type FixedGroup = {
   after: number[];
   /** Every new milestone depends on it. */
   beforeNew?: boolean;
-  /** Members that take no room in its budgets. */
+  /** Members another lane holds: they take no room in its budgets, unless `topic_issues` is set. */
   uncounted?: ReadonlySet<number>;
+  /** It no longer holds those that depend on it (`isMilestoneOver`). */
+  over?: boolean;
 };
 
 /** A milestone while issues are grouped; `fixed` is the index of the existing one it is, null for a new one. */
 export type Unit = { members: number[]; fixed: number | null };
+
+const isOpenIssue = (issues: Issues, n: number): boolean => !DONE_STATUSES.includes(issues[String(n)]?.status ?? '');
+
+/** The open dependencies outside `members` of those of them that are in `of`. */
+const openNeeds = (issues: Issues, members: number[], of: number[] = members): number[] =>
+  of.filter((n) => isOpenIssue(issues, n)).flatMap((n) => issues[String(n)]?.depends_on ?? []).filter((d) => isOpenIssue(issues, d) && !members.includes(d));
 
 /**
  * The test whether `unit`, in place of the ones of `units` it takes in, would wait on itself. The walk goes from milestone to
@@ -142,9 +150,6 @@ export type Unit = { members: number[]; fixed: number | null };
 export function selfWaitTest(issues: Issues, fixed: readonly FixedGroup[], candidates: readonly number[]): (unit: Unit, units: readonly Unit[]) => boolean {
   const free = new Set(candidates);
   const beforeNew = fixed.flatMap((f) => (f.beforeNew ? f.after : []));
-  const isOpen = (n: number): boolean => !DONE_STATUSES.includes(issues[String(n)]?.status ?? '');
-  const neededBy = (members: number[]): number[] =>
-    members.filter(isOpen).flatMap((n) => issues[String(n)]?.depends_on ?? []).filter((d) => isOpen(d) && !members.includes(d));
   const after = (u: Unit): number[] => {
     if (u.fixed !== null) return fixed[u.fixed].after;
     return u.members.every((n) => free.has(n)) ? beforeNew : [];
@@ -159,11 +164,29 @@ export function selfWaitTest(issues: Issues, fixed: readonly FixedGroup[], candi
       all.push(alone);
       return [alone];
     };
-    const parents = (u: Unit): Unit[] => [...after(u).flatMap((i) => all.find((o) => o.fixed === i) ?? []), ...neededBy(u.members).flatMap(listing)];
+    const parents = (u: Unit): Unit[] => [...after(u).flatMap((i) => all.find((o) => o.fixed === i) ?? []), ...openNeeds(issues, u.members).flatMap(listing)];
     const behind = new Set(parents(unit));
     // The set grows while it is walked, so each unit is visited once.
     for (const u of behind) for (const parent of parents(u)) behind.add(parent);
     return behind.has(unit);
+  };
+}
+
+/**
+ * The ones of `units` that hold `unit` back in a wave (`openParents`), directly or through each other. `selfWaitTest` walks more: here
+ * a milestone that is over holds nothing, an issue no milestone lists holds only what needs it, and a new milestone waits on the drains.
+ */
+function holdersOf(issues: Issues, fixed: readonly FixedGroup[], candidates: readonly number[]): (unit: Unit, units: readonly Unit[]) => Set<Unit> {
+  const free = new Set(candidates);
+  const after = (u: Unit): number[] => (u.fixed === null ? [...fixed.keys()].filter((i) => fixed[i].beforeNew) : fixed[u.fixed].after.filter((i) => !fixed[i].over));
+  return (unit, units) => {
+    const parents = (u: Unit): Unit[] => {
+      const needs = openNeeds(issues, u.members, u.members.filter((n) => free.has(n)));
+      return units.filter((o) => (o.fixed !== null && after(u).includes(o.fixed)) || o.members.some((n) => needs.includes(n)));
+    };
+    const behind = new Set(parents(unit));
+    for (const u of behind) for (const parent of parents(u)) behind.add(parent);
+    return behind;
   };
 }
 
@@ -182,8 +205,9 @@ export type SurfaceOptions = {
  * of `sizing` hold and no milestone would wait on itself, so an issue that links two groups makes them one. All candidates go in one
  * call, because such a wait can run through another topic. The mean score is not read: a chain of issues along one surface is one
  * surface. A candidate tries the `fixed` groups first and ends in at most one. With `topic_issues` set, groups of one topic that share
- * no surface are then joined too, up to that many issues, under the same budgets. Returns the `fixed` groups in their order, what they
- * took appended, then the new ones ordered by lead, like `proposeGroups`.
+ * no surface are then joined too, up to that many issues, under the same budgets, unless one of the two would then wait on a milestone
+ * it does not wait on alone. Returns the `fixed` groups in their order, what they took appended, then the new ones ordered by lead, like
+ * `proposeGroups`.
  */
 export function groupBySurface(issues: Issues, sizing: PrSizing, candidates: number[], { defaultTouchPaths = [], topicOf = () => null, fixed = [] }: SurfaceOptions = {}): number[][] {
   const known = [...new Set([...candidates, ...fixed.flatMap((f) => f.members)])];
@@ -201,7 +225,9 @@ export function groupBySurface(issues: Issues, sizing: PrSizing, candidates: num
 
   let groups: Unit[] = fixed.map((f, i) => ({ members: f.members, fixed: i }));
   const waitsOnItself = selfWaitTest(issues, fixed, candidates);
-  const counted = (members: number[], into: FixedGroup | undefined): number[] => members.filter((m) => !(into?.uncounted?.has(m) && into.members.includes(m)));
+  const topicIssues = sizing.topic_issues;
+  // A held member may come back. It keeps its place with `topic_issues` set, since there any issue of the topic could fill it.
+  const counted = (members: number[], into: FixedGroup | undefined): number[] => topicIssues !== null ? members : members.filter((m) => !(into?.uncounted?.has(m) && into.members.includes(m)));
   for (const n of [...candidates].sort((a, b) => a - b)) {
     const link = (group: Unit): number => Math.max(...group.members.map((m) => pair(narrowed, m, n, sizing)));
     // An owner may have put two topics into one milestone; it takes neither.
@@ -229,25 +255,29 @@ export function groupBySurface(issues: Issues, sizing: PrSizing, candidates: num
     if (joined.fixed === null) joined.members.sort((a, b) => a - b);
     groups = [...groups.filter((g) => !near.includes(g) || left.includes(g)), joined];
   }
-  const topicIssues = sizing.topic_issues;
   if (topicIssues !== null) {
     const topicOfAll = (g: Unit): string | null => (g.members.every((m) => !alone.has(m) && topics.get(m) === topics.get(g.members[0])) ? (topics.get(g.members[0]) ?? null) : null);
+    const holders = holdersOf(issues, fixed, candidates);
+    const joins = (target: Unit, group: Unit): boolean => {
+      const members = [...target.members, ...group.members];
+      if (topicOfAll(target) !== topicOfAll(group) || members.length > topicIssues || !fits(sized, members, sizing)) return false;
+      const merged: Unit = { members, fixed: target.fixed };
+      if (group.members.some((m) => fixed[target.fixed ?? -1]?.refuses?.has(m)) || waitsOnItself(merged, groups)) return false;
+      const [one, other] = [holders(target, groups), holders(group, groups)];
+      return [...holders(merged, groups)].every((u) => one.has(u) && other.has(u));
+    };
     const joinable = groups.filter((g) => topicOfAll(g) !== null);
-    const targets = joinable.filter((g) => g.fixed !== null && fixed[g.fixed].open).sort((a, b) => a.fixed! - b.fixed!);
-    for (const group of joinable.filter((g) => g.fixed === null).sort((a, b) => a.members[0] - b.members[0])) {
-      const into = targets.find((target) => {
-        const seed = target.fixed === null ? undefined : fixed[target.fixed];
-        const members = [...target.members, ...group.members];
-        const size = counted(members, seed);
-        return topicOfAll(target) === topicOfAll(group) && size.length <= topicIssues && !group.members.some((m) => seed?.refuses?.has(m)) && fits(sized, size, sizing) && !waitsOnItself({ members, fixed: target.fixed }, groups);
-      });
-      if (!into) {
-        targets.push(group);
-        continue;
+    const fresh = joinable.filter((g) => g.fixed === null).sort((a, b) => a.members[0] - b.members[0]);
+    const targets = [...joinable.filter((g) => g.fixed !== null && fixed[g.fixed].open).sort((a, b) => a.fixed! - b.fixed!), ...fresh];
+    for (const target of targets) {
+      // From the first again after each join: the group a refused one waited on may be inside by then.
+      const next = (): Unit | undefined => (groups.includes(target) ? fresh.find((g) => g !== target && groups.includes(g) && joins(target, g)) : undefined);
+      for (let group = next(); group; group = next()) {
+        const taken = group;
+        groups = groups.filter((g) => g !== taken);
+        target.members = [...target.members, ...taken.members];
+        if (target.fixed === null) target.members.sort((a, b) => a - b);
       }
-      groups = groups.filter((g) => g !== group);
-      into.members = [...into.members, ...group.members];
-      if (into.fixed === null) into.members.sort((a, b) => a - b);
     }
   }
   const held = fixed.map((_, i) => groups.find((g) => g.fixed === i)!.members);
@@ -294,13 +324,15 @@ export function finishedAs(id: string, m: InitiativeMilestone, issues: Issues): 
 }
 
 /**
- * The `depends_on` milestones `m` of initiative `id` still waits on. A parent is over once it is `merged` or `closed`, or once
- * each issue it lists is done or has left it for good: the recorded status follows only when the drops are written. A drain
- * milestone is over by its status alone, which the forge sync sets from its exit condition (`pr-drain.ts`).
+ * Whether a milestone no longer holds those that depend on it: it is `merged` or `closed`, or each issue it lists is done or has left
+ * it for good, since the recorded status follows only when the drops are written. A drain milestone is over by its status
+ * alone, which the forge sync sets from its exit condition (`pr-drain.ts`).
  */
+export const isMilestoneOver = (id: string, m: InitiativeMilestone, issues: Issues): boolean => !isMilestoneOpen(m) || (!m.drain && finishedAs(id, m, issues) !== null);
+
+/** The `depends_on` milestones `m` of initiative `id` still waits on: those not over (`isMilestoneOver`). */
 export function openParents(id: string, ini: Initiative, m: InitiativeMilestone, issues: Issues): string[] {
-  const over = (parent: InitiativeMilestone): boolean => !isMilestoneOpen(parent) || (!parent.drain && finishedAs(id, parent, issues) !== null);
-  return (m.depends_on ?? []).filter((d) => !ini.milestones.some((x) => x.id === d && over(x)));
+  return (m.depends_on ?? []).filter((d) => !ini.milestones.some((x) => x.id === d && isMilestoneOver(id, x, issues)));
 }
 
 /**
@@ -363,7 +395,7 @@ export function milestoneUnits(issues: Issues, initiatives: Record<string, Initi
  * The `initiatives` section with each drop appended to its milestone's `dropped` as `{issue, reason, at}`.
  * `issues` is never edited, so every entry's `milestone_id` still resolves to a milestone that lists it. A
  * repeated `(issue, reason)` is skipped; a milestone whose listed issues have all left permanently (`closed`
- * or `moved`, not `claimed-elsewhere`) ends as `finishedAs` says, except a drain milestone (`openParents`). Pure.
+ * or `moved`, not `claimed-elsewhere`) ends as `finishedAs` says, except a drain milestone (`isMilestoneOver`). Pure.
  */
 export function applyMilestoneDrops(initiatives: Record<string, Initiative>, drops: MilestoneDrop[], at: string, issues: Issues = {}): Record<string, Initiative> {
   const next = structuredClone(initiatives);

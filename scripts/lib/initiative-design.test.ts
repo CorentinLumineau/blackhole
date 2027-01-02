@@ -180,8 +180,45 @@ describe('topic clustering', () => {
       expect(ids(p)).toEqual([[1], [2], [3]]);
       expect(p.cycles).toEqual([]);
     });
+    test('a chain of dependencies inside one topic is one milestone, whatever the numbers', () => {
+      expect(ids(design({ 1: at(1, { depends_on: [3] }), 2: at(2), 3: at(3, { depends_on: [2] }) }))).toEqual([[1, 2, 3]]);
+    });
+    test('an issue that can start does not join one that waits on another topic', () => {
+      expect(ids(design({ 1: at(1), 2: at(2, { labels: ['app:api', 'kind/bug'] }), 3: at(3, { depends_on: [2] }) }))).toEqual([[1], [2], [3]]);
+    });
+
+    const m = (id: string, issues: number[], over: Record<string, unknown> = {}) => ({ id, issues, depends_on: [], pr: null, status: 'pending', ...over }) as never;
+    const grow = (spec: Record<number, Record<string, unknown>>, existing: never[], over: Record<string, unknown> = {}) => {
+      const p = designExtension('i', queue(spec), sizingForInitiative({ ...by, ...over }, null), existing);
+      return { added: p.extended.map((e) => [e.id, e.added]), fresh: p.milestones.map((x) => x.issues) };
+    };
+    const other = (n: number) => at(n, { labels: ['app:api', 'kind/bug'] });
+
+    test('a member another lane held still fills its milestone, since it may come back', () => {
+      const dropped = [1, 2, 3, 4].map((issue) => ({ issue, reason: 'claimed-elsewhere', at: 't' }));
+      expect(grow(spread(8), [m('M1', [1, 2, 3, 4], { dropped })])).toEqual({ added: [], fresh: [[5, 6, 7, 8]] });
+      const large = spread(4, { size: 'm' });
+      expect(grow(large, [m('M1', [1, 2, 3], { dropped })])).toEqual({ added: [], fresh: [[4]] });
+      const shared = spread(4, { size: 'm', ac_count: 1, touch_paths: ['web/list.tsx'] });
+      expect(grow(shared, [m('M1', [1, 2, 3], { dropped })])).toEqual({ added: [], fresh: [[4]] });
+      expect(grow(shared, [m('M1', [1, 2, 3], { dropped })], { topic_issues: null })).toEqual({ added: [['M1', [4]]], fresh: [] });
+    });
+    test('a dropped issue that is free again takes no room in the milestone that lists it and does not rejoin it', () => {
+      const existing = [m('M1', [1, 2], { dropped: [{ issue: 2, reason: 'moved', at: 't' }] })];
+      expect(grow(spread(3), existing, { topic_issues: 2 })).toEqual({ added: [['M1', [3]]], fresh: [[2]] });
+    });
+    test('a join never makes either side wait on a milestone it does not wait on alone', () => {
+      const behind = [m('M1', [1], { depends_on: ['M2'] }), m('M2', [2])];
+      expect(grow({ 1: at(1), 2: other(2), 3: at(3) }, behind)).toEqual({ added: [], fresh: [[3]] });
+      expect(grow({ 1: at(1), 2: other(2), 3: at(3, { depends_on: [2] }) }, [m('M1', [1]), m('M2', [2])])).toEqual({ added: [], fresh: [[3]] });
+      expect(grow({ 1: at(1), 2: other(2), 3: at(3, { depends_on: [2] }) }, behind)).toEqual({ added: [['M1', [3]]], fresh: [] });
+    });
+    test('a finished parent, a drain every new milestone waits on too and a dependency no milestone lists stop no join', () => {
+      const spec = { 1: at(1, { depends_on: [7] }), 2: at(2), 3: other(3), 4: { status: 'merged' }, 7: { status: 'blocked' }, 9: { pr: 90 } };
+      const existing = [m('D1', [9], { drain: { prs: [90] } }), m('M3', [3]), m('M4', [4], { status: 'merged', depends_on: ['M3'] }), m('M1', [1], { depends_on: ['D1', 'M4'] })];
+      expect(grow(spec, existing)).toEqual({ added: [['M1', [2]]], fresh: [] });
+    });
     test('an extension fills a pending milestone of the topic first, never a started one, and a second run adds nothing', () => {
-      const m = (id: string, issues: number[], over: Record<string, unknown> = {}) => ({ id, issues, depends_on: [], pr: null, status: 'pending', ...over }) as never;
       const existing = [m('M1', [1, 2]), m('M2', [3], { status: 'in-flight' })];
       const p = designExtension('i', queue(spread(7)), sizingForInitiative(by, null), existing);
       expect(p.extended.map((e) => [e.id, e.added])).toEqual([['M1', [4, 5]]]);

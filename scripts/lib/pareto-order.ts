@@ -316,6 +316,8 @@ export type WaveInput = {
     soloLabels?: readonly string[];
     /** The config's `pr_sizing.solo_paths`; absent reads `sizing`, which holds the first campaign's. */
     soloPaths?: readonly string[];
+    /** The config's `pr_sizing.topic_issues`, read like `soloPaths`; set, free slots never split a milestone: its issues share a pull request without sharing a path. */
+    topicIssues?: number | null;
     /** Open agent pull requests this repo may have (`readMaxOpenAgentPrs`); a new unit past it is held `open-pr-cap`. */
     openPrCap?: number;
     /** Open agent pull request numbers read on the forge at the last sync (`open_agent_prs`), without held drafts; when present, replaces counting open PRs from synced queue entries so other lanes' PRs count too. */
@@ -479,6 +481,7 @@ export function planWave(input: WaveInput): WavePlan {
     for (const id of groups) team(c, able.filter((x) => x.issue.group_id === id));
     return able.filter((x) => !risky.includes(x) && !(x.issue.group_id !== undefined && groups.has(x.issue.group_id)));
   };
+  const joinsByTopic = (c: WaveInput['campaigns'][number]): boolean => (c.topicIssues === undefined ? input.sizing?.topic_issues : c.topicIssues) != null;
   // With auto-scaling, the issues of a milestone nobody started yet, as they were before they were teamed (`splitMilestones`).
   const unstarted: Array<{ c: WaveInput['campaigns'][number]; fresh: Cand[]; begun: number[] }> = [];
   // Continuing members that were planned alone or in another group: a plan covers its own members, so they are not grouped again.
@@ -503,7 +506,7 @@ export function planWave(input: WaveInput): WavePlan {
       const fresh = mine.filter((x) => x.unit.kind === 'new');
       for (const x of begun) apart.add(x.unit.id);
       for (const group of Map.groupBy(begun, (x) => x.issue.group_id ?? x.unit.id).values()) team(c, group);
-      if (fresh.length) unstarted.push({ c, fresh: fresh.map((x) => ({ ...x, unit: { ...x.unit } })), begun: begun.map((x) => x.unit.issue) });
+      if (fresh.length && !joinsByTopic(c)) unstarted.push({ c, fresh: fresh.map((x) => ({ ...x, unit: { ...x.unit } })), begun: begun.map((x) => x.unit.issue) });
       if (begun.length) for (const x of fresh) mismatch(x, begun[0]);
       else team(c, fresh);
     }

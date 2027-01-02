@@ -1243,6 +1243,16 @@ describe('wave-plan with a scaling block', () => {
     expect(planOf(campaign(nine, config()), '--parallel-max', '1', ...gates()).slots).toBe(1);
   });
 
+  test('free slots split the milestones of a campaign without topic_issues only', () => {
+    const queue = {
+      issues: Object.fromEntries([1, 2].map((n) => [String(n), { status: 'ready', pareto: p(8, 5), touch_paths: [`src/${n}.ts`] }])),
+      initiatives: { ini: { topic: 't', status: 'active', milestones: [{ id: 'M1', issues: [1, 2], status: 'pending' }] } },
+    };
+    const byTopic = campaign(queue, config({ repo: 'o/b', wave_scheduling: { pr_sizing: { topic_issues: 4 } } }));
+    const units = planOf(campaign(queue, config({ parallel_max: 6 })), '--campaign-dir', byTopic, ...gates()).units;
+    expect(units.map((u: { id: string; members?: number[] }) => [u.id, u.members]).sort()).toEqual([['o/a#1', undefined], ['o/a#2', undefined], ['o/b#1', [1, 2]]]);
+  });
+
   test('a malformed block exits 2 with its key', () => {
     const r = run('plan', '--campaign-dir', campaign(nine, config({ scaling: { cap: 'many' } })), ...gates());
     expect(r.code).toBe(2);
