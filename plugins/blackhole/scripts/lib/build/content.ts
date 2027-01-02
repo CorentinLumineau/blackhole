@@ -91,10 +91,14 @@ const stripCursorFrontmatter = (content: string): string => {
 };
 
 // Parse YAML frontmatter from markdown — body is everything after the first closing --- only.
+// The optional body group is lazy (`??`) so empty frontmatter (`---\n---`) closes immediately
+// instead of consuming up to a later horizontal rule. The negative lookahead `(?!-)` prevents
+// `----` (4+ dashes) inside frontmatter from splitting prematurely while preserving `---# ...`
+// / `--- ...` closing fences without swallowing body text up to a later thematic break.
 export const parseMdFrontmatter = (content: string): { frontmatter: string; body: string } => {
-  const match = content.match(/^---\r?\n([\s\S]*?)\r?\n---\r?\n?([\s\S]*)$/);
+  const match = content.match(/^---\r?\n(?:([\s\S]*?)\r?\n)??---(?!-)[ \t]*(?:\r?\n)?([\s\S]*)$/);
   if (!match) return { frontmatter: '', body: content };
-  return { frontmatter: match[1], body: match[2] };
+  return { frontmatter: match[1] ?? '', body: match[2] };
 };
 
 export const parseFrontmatterFields = (fmContent: string): Record<string, string> => {
