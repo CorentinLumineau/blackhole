@@ -171,7 +171,7 @@ entry exists, is not done and is not held for a peer (`another session:`, [forge
 A unit no live record claims is published by none, and a unit two live records claim stays with the older one
 (`started_at`, then session id). A token-mode session publishes every non-done queue entry that is `in-flight`, or carries a `pr`
 and is not held for a peer, and an older plugin's record does the same, so a mixed-version peer is never narrower than before. It stays live for 40 minutes after its last
-heartbeat, the same lease as § Grant lease. This session's own id is the host session id
+heartbeat, the same lease as § Grant lease; a same-host record with a recorded `host_pid` that is past its lease stays live (`liveness: "pid-verified"`, vs `"lease"` within the lease) while its host process is still running and verified to be that session (matching `host_pid_started_at` + `host_pid_cmd`, or `--resume`/`--session-id` in argv, or for legacy records a `claude` process started at or before `heartbeat_at`). A reused pid belonging to another process is rejected, and records without `host_pid` or from another host keep pure lease expiry. This session's own id is the host session id
 (the host-provided session id) where the host sets one, so two sessions running one campaign directory
 keep two records and each sees the other as a peer. Every record carries the host process id
 (`CLAUDE_PID`) when the host sets one, and a host-scoped session writes its id to `.blackhole/.tmp/campaign-last-session.json`.
@@ -189,7 +189,8 @@ share one id and stay unseen.
 or `campaign-record.ts` (`scope`, `decision`, `park`, `resolve`; never `ask`, `decide`, `rearm` or `keep-awake`) is also registered after the write succeeds (turn 0 when it has no record,
 its turn kept when it has one), so a session that skipped `heartbeat` is still visible to a peer's
 `detect`. A token-mode session is never registered this way. Such an implicit record is never
-released and lapses at the 40-minute lease, so a finished session stays visible for up to one lease.
+released and stays live for the 40-minute lease, or longer on the same host while its recorded
+host process is verified alive (`liveness: "pid-verified"`).
 
 `detect` prints `{verdict, reach: "clone", unreadable, unreadable_files, peers[]}`. It is read-only and only reaches
 this clone: a campaign in another clone or on another machine is not seen. `detect --issue <N>` adds a forge leg

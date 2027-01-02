@@ -32,6 +32,31 @@ describe('reviewer audit prose', () => {
     expect(flat('references/review-core.md')).toContain('| Implementer return |');
     expect(flat('references/phase-review.md').split('## Reviewer prompt must include')[1]).toContain('Implementer return');
   });
+
+  test('V-AUTO-03 is skipped for a foreign, non-adopted PR and unwaived for own and adopted PRs', () => {
+    const section = flat('references/review-core.md').split('## Foreign, non-adopted PRs')[1]?.split('## Revisit condition')[0] ?? '';
+    expect(section).toContain('authoring lane');
+    expect(section).toContain('not adopted');
+    expect(section).toContain('`in-progress:<lane>`');
+    expect(section).toContain('`<lane>/`');
+    expect(section).toContain('when lane ownership cannot be determined');
+    expect(section).toContain('live `adopted`');
+    expect(section).toContain('`verification_legs[]`');
+    expect(section).toContain("Adopting another lane's PR");
+    expect(section).toContain('Own-lane PR with no recorded route');
+    const phaseReviewAudit = flat('references/phase-review.md').split('**Staged Artifact Carry Audit')[1]?.split('## Gating')[0] ?? '';
+    expect(phaseReviewAudit).toContain('own and adopted PRs (`review-core.md` § Foreign, non-adopted PRs)');
+    const mod25 = flat('references/audit-modules/25-staged-artifact-carry-audit.md');
+    const vacuousGate = mod25.split('**Vacuous gate — absent or empty manifest**')[1]?.split('**Malformed entry')[0] ?? '';
+    expect(vacuousGate).toContain('foreign, non-adopted PR');
+    expect(vacuousGate).toContain('`review-core.md` § Foreign, non-adopted PRs (`V-AUTO-03`)');
+    const auto03Section = mod25.split('### Route-Promised Artifact Audit (`V-AUTO-03`)')[1] ?? '';
+    expect(auto03Section).toContain('**Foreign, non-adopted PRs**');
+    expect(auto03Section).toContain('`review-core.md` § Foreign, non-adopted PRs (`V-AUTO-03`)');
+    const findingBullet = auto03Section.split('**Finding**:')[1] ?? '';
+    expect(findingBullet).toContain('when lane ownership cannot be determined');
+    expect(findingBullet).toContain('`review-core.md` § Foreign, non-adopted PRs (`V-AUTO-03`)');
+  });
 });
 
 describe('retrospective hunt kind', () => {

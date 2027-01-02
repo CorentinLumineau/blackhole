@@ -222,9 +222,9 @@ bun "${BLACKHOLE_PLUGIN_ROOT:-.agents/skills/blackhole}"/scripts/forge-scope.ts 
 # then append with deferred_to_issue: <number>
 ```
 
-6. **Archival** — when `resolved` count exceeds 200, move to
-   `.blackhole/archive/findings-<timestamp>.json` and prune from
-   active ledger (keep `open` and `deferred`).
+6. **Retention** — never remove a row, whatever its status or the ledger's size. `archive/` is
+   not tracked, so a row moved there is lost to every other checkout, and a two-way state merge
+   brings it back.
 
 ## Routing decision records (ADR-004)
 

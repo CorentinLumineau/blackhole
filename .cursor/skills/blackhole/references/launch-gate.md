@@ -30,7 +30,9 @@ Bootstrap order, every `run` start:
    with a cross-session transport), so a peer bootstrapping at the same moment sees this one.
    The heartbeat stays the required bootstrap step: the state writers (`record-route`, `record-review`,
    and `campaign-record` `scope`, `decision`, `park`, `resolve`) also register a host-scoped session after
-   a write, as a safety net only. Such an implicit record is never released and lapses at the 40-minute lease.
+   a write, as a safety net only. Such an implicit record is never released and stays live for the
+   40-minute lease, or longer on the same host while its recorded host process is verified alive
+   (`liveness: "pid-verified"`).
    The summary's Peers row then reads `detect` itself. On a non-zero exit, restate its stderr
    line and stop the bootstrap before any spawn: a peer could not see this session, or would see
    incomplete claims. Exit 1 is an unresolvable git common dir, a worktree path or host a peer
@@ -184,7 +186,8 @@ ignored, and this session never starts as `solo` beside it.
   `usage_budget.coordination.role: peer` and `manager_session: <that id>` as step 6 does, then
   continue.
 - **Take over after drain**: release, spawn nothing, and re-run the gate on the next resume. It
-  starts once `detect` finds no live peer (the record is released or its 40-minute lease lapsed).
+  starts once `detect` finds no live peer (the record is released, or its 40-minute lease lapsed
+  and no verified same-host process still runs it).
 
 Unreadable records fail closed: a registry entry whose mtime is within one lease of now and that
 is not a regular file, cannot be parsed, is another version, or is dated beyond one lease ahead

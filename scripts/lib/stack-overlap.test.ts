@@ -125,9 +125,12 @@ describe('pickParent', () => {
     expect(pickParent(9, snap, { conflicts: always('conflict') })).toMatchObject({ kind: 'stack', parent: 7 });
   });
 
-  test('an undecidable merge-tree is unknown, never none', () => {
-    const snap = snapshot(spr(7, ['a.ts']), spr(9, ['a.ts']));
-    expect(pickParent(9, snap, { conflicts: always('unknown') })).toMatchObject({ kind: 'unknown' });
+  test('an undecidable merge-tree is unknown, never none, and names the other PRs', () => {
+    const snap = snapshot(spr(8, ['a.ts']), spr(7, ['a.ts']), spr(9, ['a.ts']));
+    expect(pickParent(9, snap, { conflicts: always('unknown') })).toEqual({
+      kind: 'unknown',
+      reason: 'merge-tree could not decide a file overlap with PR #7, #8',
+    });
   });
 
   test('an unknown snapshot is unknown, never none', () => {

@@ -59,7 +59,8 @@ writes `queue.json` through the state write guard (`blackhole-state.md` § Write
   a peer's claim is never mirrored. When two sessions hold one issue for each other, the lower
   session id reclaims it once the claim is gone and the higher keeps its hold while that peer is
   live. The higher id cannot see why the peer dropped its claim: if the peer keeps heartbeating
-  without claiming the issue, nobody claims it until that peer's record lapses (one lease);
+  without claiming the issue, nobody claims it until that peer's record is released or no longer
+  live (lease lapsed and no verified same-host process);
 - links the campaign's own open PR (see above), a closing keyword first, else a `<lane>/issue-N` branch (an optional `-<slug>` is allowed; `claude` and `blackhole` when no catchup lane is set). One pushed by another clone is adopted once its claim ref is takeable, or after 72 h of silence (`STALE_PR_HOURS`);
 - marks an issue `merged` only for a merged PR whose body closes it (`Closes`/`Fixes`/`Resolves
   #N`, as `reconcileMerged`), `closed` when the forge closed it; a forge-open issue stays open.

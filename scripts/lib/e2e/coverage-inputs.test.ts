@@ -71,6 +71,7 @@ describe('the repository coverage inputs', () => {
   test('committed reviewer eval pairs tag both halves, so those units are covered and no longer baselined', () => {
     const evalTags = collectTags(loadEvalCases(CHECKOUT_ROOT)).tags;
     expect(evalTags.map((t) => t.raw).sort()).toEqual([
+      'vcode:V-AUTO-03#near-miss',
       'vcode:V-DOC-08#near-miss',
       'vcode:V-DOC-08#trigger',
       'vcode:V-DOC-GOV-01#near-miss',

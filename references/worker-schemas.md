@@ -231,7 +231,7 @@ documented in `hook-schemas.md` (SubagentStop hook § Extraction order, `hook-sc
 |-------|--------|----------|
 | `per_option_scores` | `{ [option]: { [column]: number } }` — one entry per option in the primary's provisional trade-off matrix (stripped of the primary's Chosen field before spawn), scored 1-5 against `design-rubric.md`'s fixed columns/weights for this decision's type | yes |
 | `findings` | `{ option, tag, severity, note }[]` | yes (empty array = no findings) |
-| `adr_citations` | `{ adr, option, amendment_acknowledged }[]` — one entry per ADR a `findings[].note` cites as evidence (`planner-tracks/04-design-track.md` §4.3's ADR citation check, issue #775); critics score independently and cannot rely on the primary planner having done this check | no (omit when no finding cites an ADR) |
+| `adr_citations` | `{ adr, option, amendment_acknowledged }[]` — one entry per ADR a `findings[].note` cites as evidence (`planner-tracks/04-design-track.md` §4.3's ADR citation check, issue #775); critics score independently and cannot rely on the primary planner having done this check | no (omit when no finding cites an ADR; explicit `null` or non-array is rejected as `malformed-input`) |
 
 ### Finding shape (Design Track Critic)
 
@@ -577,6 +577,15 @@ or either critic — names an ADR whose ground-truth `has_amendment` (resolved f
 tree by the CLI entrypoint's `resolveAdrAmendmentTruth`, never self-reported) is `true` while
 `amendment_acknowledged` is `false`. No new V-code — same convention as the four other reasons,
 none of which carry one either.
+
+`malformed-input` fails closed on structural anomalies rather than normalizing or throwing:
+`adr_citations` on `primary` or either critic must be omitted (absent/`undefined`) when empty or a
+valid `{ adr, option, amendment_acknowledged }[]` array — an explicit `adr_citations: null` or any
+non-array value is preserved through `resolveAdrAmendmentTruth` and returns `status: "blocked"`
+with `reasons: ["malformed-input"]`. Likewise, passing a non-array `critics` value to
+`resolveAdrAmendmentTruth` + `aggregateDesign` passes through without throwing and yields the
+same fail-safe `blocked` / `malformed-input` output (the CLI entrypoint also rejects a top-level
+non-array `critics` envelope with exit 1).
 
 CLI: `bun run "${BLACKHOLE_PLUGIN_ROOT:-.agents/skills/blackhole}"/scripts/design-aggregate.ts --input-file <path> [--repo-root <path>]`
 

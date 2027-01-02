@@ -320,6 +320,25 @@ describe('aggregateDesign — ADR citation gate (issue #775, V-ADR-06 reader)', 
     expect(result.reasons).toEqual(['malformed-input']);
   });
 
+  test('explicit adr_citations: null on primary or critic fails closed as malformed-input', () => {
+    const primaryNull = aggregateDesign(
+      baseInput({
+        primary: basePrimaryInput({ adr_citations: null as unknown as AdrCitation[] }),
+      }),
+    );
+    expectMalformedBlocked(primaryNull, 'primary.adr_citations');
+
+    const criticNull = aggregateDesign(
+      baseInput({
+        critics: [
+          baseCriticScore({ adr_citations: null as unknown as AdrCitation[] }),
+          baseCriticScore(),
+        ],
+      }),
+    );
+    expectMalformedBlocked(criticNull, 'critic 0');
+  });
+
   test('absent adr_citations on both primary and critics behaves exactly as before this change', () => {
     const result = aggregateDesign(baseInput());
     expect(result.status).toBe('ready');
@@ -547,12 +566,23 @@ const UNAMENDED_ADR = `---\ntype: adr\nstatus: accepted\n---\n\n# ADR-007: Fixtu
 
 const MALFORMED_RESOLVE_CASES: Array<[string, Record<string, unknown>, string]> = [
   ['critics containing null elements', { critics: [null, null] }, 'critic 0'],
+  ['primary.adr_citations is null', { primary: { ...basePrimaryInput(), adr_citations: null } }, 'primary.adr_citations'],
   ['primary.adr_citations is a non-array', { primary: { ...basePrimaryInput(), adr_citations: 'ADR-007' } }, 'primary.adr_citations'],
   ['primary.adr_citations contains null element', { primary: { ...basePrimaryInput(), adr_citations: [null] } }, 'primary.adr_citations'],
   [
     'primary.adr_citations contains non-string adr',
     { primary: { ...basePrimaryInput(), adr_citations: [{ adr: 123, option: 'Option A', amendment_acknowledged: true }] } },
     'primary.adr_citations',
+  ],
+  [
+    'critic has null adr_citations',
+    { critics: [{ ...baseCriticScore(), adr_citations: null }, baseCriticScore()] },
+    'critic 0',
+  ],
+  [
+    'second critic has null adr_citations',
+    { critics: [baseCriticScore(), { ...baseCriticScore(), adr_citations: null }] },
+    'critic 1',
   ],
   [
     'critic has non-array adr_citations',
@@ -565,6 +595,14 @@ const MALFORMED_RESOLVE_CASES: Array<[string, Record<string, unknown>, string]> 
     'critic 1',
   ],
   ['primary is an array', { primary: [] }, 'missing primary input'],
+];
+
+const NON_ARRAY_CRITICS_CASES: Array<[string, unknown]> = [
+  ['object', {}],
+  ['string', 'none'],
+  ['number', 2],
+  ['boolean', true],
+  ['null', null],
 ];
 
 describe('resolveAdrAmendmentTruth (CLI-layer ground-truth resolver)', () => {
@@ -683,6 +721,18 @@ describe('resolveAdrAmendmentTruth (CLI-layer ground-truth resolver)', () => {
         const input = baseInput(overrides as never);
         const resolved = resolveAdrAmendmentTruth(input, dir);
         expectMalformedBlocked(aggregateDesign(resolved), expectedDetail);
+      });
+    },
+  );
+
+  test.each(NON_ARRAY_CRITICS_CASES)(
+    'passes non-array critics (%s) through to validateInput as fail-safe blocked without throwing',
+    (_label, critics) => {
+      withTempDir('design-aggregate-', (dir) => {
+        const input = baseInput({ critics: critics as unknown as CriticScore[] });
+        const resolved = resolveAdrAmendmentTruth(input, dir);
+        expect(resolved.critics).toBe(critics as unknown as CriticScore[]);
+        expectMalformedBlocked(aggregateDesign(resolved), 'got non-array');
       });
     },
   );

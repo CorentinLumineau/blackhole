@@ -398,6 +398,7 @@
 | plans/plan-fix-merge-risk-a-change-to-a-local-action-under-github-actions-is-not-held-for-t.md | fix(merge-risk): a change to a local action under .github/actions is not held for the owner | plan | archived | on issue-close #3346 |
 | plans/plan-fix-merge-train-a-pr-the-step-does-not-read-can-be-reported-stuck-too-early-or-w.md | fix(merge-train): a PR the step does not read can be reported stuck too early, or waiting although it is blocked | plan | archived | on issue-close #3918 |
 | plans/plan-fix-owner-hold-initiative-claim-perpetual-replan.md | Catch owner holds in initiative claim and perpetual initiative replan (#3936) | plan | archived | on issue-close #3936 |
+| plans/plan-fix-peer-campaigns-detect-prints-solo-for-a-live-session-whose-heartbeat-lapsed.md | Keep lapsed same-host peer sessions live when host process identity is verified | plan | archived | on issue-close #4079 |
 | plans/plan-fix-peers-peer-campaigns-detect-is-clone-scoped-and-reports-solo-while-other-lan.md | peer-campaigns detect gains a forge leg (--issue) so an open PR, another lane's claim or a recent issue branch is a peer, not solo | plan | archived | on issue-close #2112 |
 | plans/plan-fix-pipeline-a-ci-verdict-does-not-outlive-its-commit-when-the-drain-cannot-read.md | The forge sync removes a CI watch of an older commit, and the review manifest entry names declared_at | plan | archived | on issue-close #3167 |
 | plans/plan-fix-pipeline-async-ci-mode-waits-on-a-pull-request-for-a-check-that-only-runs-on.md | fix(pipeline): async CI mode waits on a pull request for a check that only runs on the target branch | plan | archived | on issue-close #3899 |
@@ -545,6 +546,7 @@
 | plans/plan-kaizen-ts-tokens-reads-a-division-after-a-non-null-assertion-as-a-regex-which-hi.md | The shared TypeScript tokenizer tells a division from a regex after a parenthesis and after a non-null assertion, and an unclosed quote no longer hides the next lines | plan | archived | on issue-close #3907 |
 | plans/plan-kaizen-unbounded-closed-issue-pagination-loop-in-confirmclosedissues-with-no-max.md | The read of closed issues stops after 50 pages | plan | archived | on issue-close #3226 |
 | plans/plan-kaizen-unbounded-pagination-in-githubadapter-issuecomments-limit-infinity-backed.md | The read of all comments of an issue throws after 50 pages | plan | archived | on issue-close #3227 |
+| plans/plan-kaizen-uncaught-enoent-toctou-race-on-fs-statsync-lockpath-in-acquirelock-crashe.md | Retry lock creation when the lock file vanishes before the mtime stat in acquireLock, instead of crashing with ENOENT. | plan | archived | on issue-close #3528 |
 | plans/plan-kaizen-v-adr-06-reads-a-prose-mention-of-the-amendments-heading-as-the-section-i.md | [Kaizen] V-ADR-06 reads a prose mention of the amendments heading as the section itself | plan | archived | on issue-close #3905 |
 | plans/plan-kaizen-v-eval-03-drops-failure-reason-for-failing-clean-reviewer-fixtures-empty.md | [Kaizen] V-EVAL-03 drops failure reason for failing clean reviewer fixtures (empty detail after colon) | plan | archived | on issue-close #3870 |
 | plans/plan-kaizen-v-tools-01-fails-open-for-any-agent-file-missing-from-agent-tool-policy-d.md | [Kaizen] V-TOOLS-01 fails open for any agent file missing from AGENT_TOOL_POLICY_DENY_MATRIX | plan | archived | on issue-close #3873 |
@@ -628,6 +630,7 @@
 | plans/plan-review-phase-accepts-the-worker-s-self-report-as-evidence-independent-re-verific.md | Design note for issue #795: weighs a mandatory reviewer source-verification and blast-surface obligation (A), only a new V-code for structurally unfalsifiable tests (B), or no protocol change (C); design-aggregate returned `blocked` (dominance, disagreement), so the choice went to the owner | plan | archived | on file change |
 | plans/plan-review-pr-pr-2097-green-and-waiting-for-review-docs-lifecycle-clear-documentatio.md | Review, unblock and merge PR #2097 (documentation lifecycle debt clearance) | plan | archived | on issue-close #2119 |
 | plans/plan-review-trigger-grammar.md | Advisory review_trigger signal plus an offline grammar lint (on issue-close #N) for issue #1391 | plan | archived | on issue-close #1391 |
+| plans/plan-review-v-auto-03-is-applied-to-another-lane-s-prs-by-some-reviews-and-not-others.md | State when a reviewer applies V-AUTO-03 to another lane's pull request: skipped for a foreign, non-adopted PR, unwaived for own and adopted PRs | plan | archived | on issue-close #4010 |
 | plans/plan-reviewer-no-checkout-rule.md | Reviewer no-checkout rule in reviewer.md and phase-review.md, guarded by a V-GITSAFE-01 marker check | plan | current | on issue-close #1654 |
 | plans/plan-route-artifact-carry-gate.md | Plan for issue 1278: route-artifact checker library and CLI, V-AUTO-03 dispatch and PR gate, closing the vacuous V-AUTO-02 pass so campaign PRs carry their documentation | plan | current | on ADR acceptance |
 | plans/plan-route-artifact-gate-exit-contract.md | Make the V-AUTO-03 dispatch gate prose state that any non-zero route-artifacts exit blocks the spawn, and order the gate before the in-flight queue mutation | plan | current | on file change |
@@ -667,6 +670,7 @@
 | plans/plan-test-ci-cover-the-gitleaks-scan-sh-guards-and-exit-codes.md | Test-only coverage of the gitleaks-scan.sh usage, merge-base and allowlist-tamper guards and their exit codes | plan | archived | on issue-close #1711 |
 | plans/plan-test-ci-kill-the-rest-of-a-pass-when-only-its-wrapper-died.md | test-ci: kill the rest of a pass when only its wrapper died | plan | archived | on issue-close #2843 |
 | plans/plan-test-ci-spawnbounded-waits-without-a-bound-after-it-kills-a-stalled-pass.md | test-ci: spawnBounded waits without a bound after it kills a stalled pass | plan | archived | on issue-close #2814 |
+| plans/plan-test-design-aggregate-pin-adr-citations-null-and-non-array-critics-as-fail-safe.md | test(design-aggregate): pin adr_citations: null and non-array critics as fail-safe blocked | plan | archived | on issue-close #4076 |
 | plans/plan-test-eval-add-live-eval-fixtures-for-the-six-agent-roles-that-have-none-and-meas.md | test(eval): add live eval fixtures for the six agent roles that have none, and measure their effort | plan | archived | on issue-close #2820 |
 | plans/plan-test-eval-re-record-clean-utility-refactor-against-the-current-reviewer-prompt.md | test(eval): re-record clean-utility-refactor against the current reviewer prompt | plan | archived | on issue-close #2891 |
 | plans/plan-test-eval-the-router-fixture-does-not-notice-a-wrong-body-hash.md | test(eval): the router fixture does not notice a wrong body_hash | plan | archived | on issue-close #2846 |
@@ -676,6 +680,7 @@
 | plans/plan-test-pace-gate-make-the-weekly-only-catchup-test-falsifiable-2004-part-1.md | Make the weekly-only --catchup pace-gate test falsifiable | plan | archived | on issue-close #2008 |
 | plans/plan-test-pin-expectlineartime-s-1-ms-floor-from-both-sides.md | Pin expectLinearTime's 1 ms floor from both sides with an injected-clock test (issue 1376) | plan | archived | on file change |
 | plans/plan-test-two-scripts-checks-modules-have-no-test-under-any-convention-found-by-876-s.md | Test-coverage plan for the two scripts/checks modules (forge-adapter-routing, reformulation-surface) shipped with no test under any existing convention (found by #876's detector on first dogfood) | plan | current | on file change |
+| plans/plan-the-carry-step-marks-open-plans-as-implemented-warns-on-a-consumer-s-own-index-a.md | Retroactive plan: the carry keeps the plan of an open issue current, reports a consumer-owned root index as a note, and ledger rows are never removed | plan | archived | on issue-close #4007 |
 | plans/plan-truncate-regex-false-positive.md | Plan to stop the merge-risk DESTRUCTIVE_SQL matcher flagging the shell command word truncate as deletes-data (issue #1348) | plan | current | on file change |
 | plans/plan-usage-cap-launch-gate.md | Launch gate Budget card says 'No usage limit' and offers Set usage caps first when no cap is enforced; Adjust asks for the 5-hour stop line, weekly target_at_reset and enabled, deriving no_spawn_at | plan | archived | on file change |
 | plans/plan-usage-file-readers-accept-desktop-get-usage-payload.md | Make usage.ts, pace-floor.ts and usage-budget.ts file readers accept the desktop get_usage payload via one shared converter reused by usage-probe.ts | plan | current | on file change |
@@ -972,6 +977,7 @@
 | reviews/review-fix-merge-train-a-pr-the-step-does-not-read-can-be-reported-stuck-too-early-or-w.md | Review artifact for issue #3918 (LGTM) | review | current | on file change |
 | reviews/review-fix-orchestrator-refresh-main-clone-from-origin-main-post-merge-and-turn-start.md | Review artifact for issue #792 (LGTM, 1 deferred WARN) | review | current | on file change |
 | reviews/review-fix-pace-gate-catchup-burn-asap-no-longer-blocked-by-compartment-stop-new.md | Review artifact for issue #1775 (LGTM) | review | current | on file change |
+| reviews/review-fix-peer-campaigns-detect-prints-solo-for-a-live-session-whose-heartbeat-lapsed.md | Review artifact for issue #4079 (LGTM) | review | current | on file change |
 | reviews/review-fix-peers-peer-campaigns-detect-is-clone-scoped-and-reports-solo-while-other-lan.md | Review artifact for issue #2112 (LGTM) | review | current | on file change |
 | reviews/review-fix-pipeline-a-ci-verdict-does-not-outlive-its-commit-when-the-drain-cannot-read.md | Review artifact for issue #3167 (LGTM) | review | current | on file change |
 | reviews/review-fix-pipeline-async-ci-mode-waits-on-a-pull-request-for-a-check-that-only-runs-on.md | Review artifact for issue #3899 (LGTM) | review | current | on file change |
@@ -1155,6 +1161,7 @@
 | reviews/review-test-run-context-stub-gh-on-path-no-real-github-calls.md | Review artifact for issue #1911 (LGTM) | review | current | on file change |
 | reviews/review-test-state-write-guard-s-zero-collapse-refusal-is-untested-the-one-branch-that-p.md | Review artifact for issue #983 (LGTM) | review | current | on file change |
 | reviews/review-test-windows-run-gh-gt-cli-stub-tests-on-windows-latest.md | Review artifact for issue #1774 (LGTM) | review | current | on file change |
+| reviews/review-the-carry-step-marks-open-plans-as-implemented-warns-on-a-consumer-s-own-index-a.md | Review artifact for issue #4007 (LGTM) | review | current | on file change |
 | reviews/review-the-planned-step-follows-an-answer-that-does-not-move-the-head.md | Review artifact for issue #3188 (LGTM) | review | current | on file change |
 | reviews/review-three-edge-cases-where-the-claim-or-the-forge-sync-misses-an-owner-hold.md | Review artifact for issue #3936 (LGTM) | review | current | on file change |
 | reviews/review-triage-deferred-findings-test-ts-refused-invocation-test-overruns-bun-s-5-s-time.md | Review artifact for issue #4015 (LGTM) | review | current | on file change |

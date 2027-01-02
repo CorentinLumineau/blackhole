@@ -313,7 +313,9 @@ after reading checkpoint and forge sync:
    turns: it is written at turn start, at each spawn round and at Triage only. A campaign whose
    next turn starts more than 40 minutes after its last heartbeat (a usage pause, an idle wait,
    a host with no wake scheduled inside the lease) lapses and is invisible to peers until that
-   turn. A stopped campaign releases its record (`phase-stop.md`) and is invisible until it is
+   turn, unless the record is same-host with a recorded `host_pid` whose process is still running
+   and verified as that session: peers then keep seeing it as live (`liveness: "pid-verified"`,
+   `multitask-mode.md` § Peer campaign registry). A stopped campaign releases its record (`phase-stop.md`) and is invisible until it is
    resumed. A non-zero `heartbeat` exit is logged and the turn proceeds; a non-zero `detect` exit
    gives no verdict and is handled as `unknown`. Registry: `multitask-mode.md` § Peer campaign registry.
 

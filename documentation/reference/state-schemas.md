@@ -4,7 +4,7 @@ summary: "Published JSON Schemas for the campaign queue, findings ledger, sessio
 status: current
 review_trigger: "on a change to schemas/ or to the queue, ledger or session record fields"
 created: 2026-12-22
-last_updated: 2026-12-23
+last_updated: 2026-12-29
 related:
   - documentation/decisions/ADR-057-peer-campaign-detection-registry.md
 ---
@@ -48,8 +48,11 @@ missing journal means that no deviation is recorded, a missing plan file that th
 
 ## Is a campaign running?
 
-Yes when a session record's `heartbeat_at` is at most `lease_minutes` old (40). Records cover the
-worktrees of one clone. A campaign in another clone or on another machine does not appear.
+Yes when a session record's `heartbeat_at` is at most `lease_minutes` old (40), or (on the same
+host, when `host_pid` is set) when the recorded host process is still running and verified by its
+command (`host_pid_cmd`), start time (`host_pid_started_at`), or session argv (`liveness:
+"pid-verified"`). Records cover the worktrees of one clone. A campaign in another clone or on
+another machine does not appear.
 
 ## Is an issue taken?
 
