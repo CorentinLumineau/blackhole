@@ -46,7 +46,7 @@ export const MERCURE_VCODE_SNAPSHOT_STALE_DAYS = 90;
 // `references/<module-set>`) whose `.md` files are build inputs consumed only via a
 // `{{INCLUDE:<dir>/*}}` marker (scripts/lib/build/content.ts `expandIncludes`) — never mirrored
 // into a compiled output tree. `compileFolder` skips any file under a declared entry;
-// `scripts/checks/build-input-dirs.check.ts` (V-INCLUDE-01) independently scans the 9
+// `scripts/checks/build-input-dirs.check.ts` (V-INCLUDE-01) independently scans the 7
 // `src/references/**`-shaped compiled reference trees to verify none of them leaked a declared
 // entry, and separately verifies every `{{INCLUDE:<dir>/*}}` marker in `src/agents/**`/
 // `src/references/**` names a directory declared here, and that no Markdown file under `src/` cites
