@@ -294,6 +294,16 @@ describe('renderStatusHtml — state banner', () => {
     }
   });
 
+  test('no border of the page carries a status colour, while the state word keeps its own', () => {
+    const css = /<style>([\s\S]*?)<\/style>/.exec(page({ issues: {} }))![1];
+    const borders = [...css.matchAll(/(?<![\w-])(border(?:-(?:left|top|right|bottom|inline|block)[a-z-]*|-color)?)\s*:\s*([^;}]+)/g)].map((m) => `${m[1]}: ${m[2].trim()}`);
+    expect(borders).toContain('border: 1px solid var(--border)');
+    expect(borders.filter((b) => !/: (?:0|1px solid var\(--border\))$/.test(b))).toEqual([]);
+    for (const [cls, colour] of [['running', 'ok'], ['waiting-on-you', 'accent'], ['stale', 'block'], ['done', 'ok'], ['idle', 'warn']]) {
+      expect(css).toContain(`.state-${cls} .state { color: var(--${colour}); }`);
+    }
+  });
+
   test('the last-activity UTC time is formatted from the parsed date', () => {
     const html = page({ issues: {} }, { checkpoint: { orchestrator_turn_id: 1, refreshed_at: '2026-11-12T11:56:00+02:00' } });
     expect(html).toContain('(2026-11-12 09:56 UTC)');

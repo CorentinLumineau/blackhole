@@ -329,14 +329,14 @@ body { margin: 0; background: var(--bg); color: var(--text);
 main { max-width: 760px; margin: 0 auto; padding: 16px; }
 header h1 { font-size: 1.35rem; margin: 0 0 4px; overflow-wrap: anywhere; }
 header p { margin: 2px 0 0; overflow-wrap: anywhere; }
-.banner { background: var(--surface); border: 1px solid var(--border); border-left: 6px solid var(--muted);
+.banner { background: var(--surface); border: 1px solid var(--border);
   border-radius: 6px; padding: 12px 14px; }
 .banner .state { font-size: 1.15rem; font-weight: 700; }
-.state-running { border-left-color: var(--ok); } .state-running .state { color: var(--ok); }
-.state-waiting-on-you { border-left-color: var(--accent); } .state-waiting-on-you .state { color: var(--accent); }
-.state-stale { border-left-color: var(--block); } .state-stale .state { color: var(--block); }
-.state-done { border-left-color: var(--ok); } .state-done .state { color: var(--ok); }
-.state-idle { border-left-color: var(--warn); } .state-idle .state { color: var(--warn); }
+.state-running .state { color: var(--ok); }
+.state-waiting-on-you .state { color: var(--accent); }
+.state-stale .state { color: var(--block); }
+.state-done .state { color: var(--ok); }
+.state-idle .state { color: var(--warn); }
 details { margin-top: 16px; border-top: 1px solid var(--border); padding-top: 8px; }
 summary { cursor: pointer; font-weight: 600; padding: 6px 0; }
 details.cls { margin-top: 0; border-top: 0; padding-top: 0; }
