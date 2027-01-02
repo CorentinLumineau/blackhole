@@ -6,6 +6,9 @@ import type { ArchiveRule } from './doc-contract.ts';
 import {
   ROOT_DOC_INDEX_PATH,
   SUBFOLDER_DOC_INDEXES,
+  damagedSubfolderIndexes,
+  hasBlackholeTableHeader,
+  hasConflictMarker,
   isRegenerableRootIndex,
   renderRootIndexFile,
   renderSubfolderIndexFile,
@@ -65,31 +68,6 @@ export const shouldRegenerateRootIndex = (entry: { target_kind: string; target_p
     !normalized.startsWith('documentation/decisions/')
   );
 };
-
-const UNAMBIGUOUS_CONFLICT_MARKER_LINE = /^(?:<{7,}|>{7,}|\|{7,})(?:[ \t].*)?$/;
-const CONFLICT_SEPARATOR_LINE = /^={7,}$/;
-
-const BLACKHOLE_INDEX_HEADER_CELLS = 'path,summary,type,status,review_trigger';
-
-const isNonSetextPredecessor = (prev: string | undefined): boolean => {
-  if (prev === undefined) return true;
-  const trimmed = prev.trim();
-  return trimmed === '' || trimmed.startsWith('|') || /^#{1,6}(?:[ \t]|$)/.test(trimmed);
-};
-
-const hasConflictMarker = (content: string): boolean => {
-  const lines = content.split(/\r?\n/);
-  if (lines.some((line) => UNAMBIGUOUS_CONFLICT_MARKER_LINE.test(line))) return true;
-  return lines.some((line, i) => CONFLICT_SEPARATOR_LINE.test(line) && isNonSetextPredecessor(lines[i - 1]));
-};
-
-const pipeRowCells = (line: string): string[] =>
-  line.trim().replace(/^\|/, '').replace(/\|$/, '').split('|').map((c) => c.trim());
-
-const hasBlackholeTableHeader = (content: string): boolean =>
-  content
-    .split(/\r?\n/)
-    .some((line) => line.trimStart().startsWith('|') && pipeRowCells(line).join(',') === BLACKHOLE_INDEX_HEADER_CELLS);
 
 /**
  * Auto-regenerates one generated documentation index (`documentation/INDEX.md`,
@@ -205,8 +183,16 @@ export const executeCarryPlan = (
   }
 
   const notes: string[] = [];
-  const orderedTargets = [...SUBFOLDER_DOC_INDEXES.map((s) => s.repoPath), ROOT_DOC_INDEX_PATH].filter((p) =>
-    indexesToRegenerate.has(p),
+  // Reported on any index regeneration, and the damaged file itself is left for a person to repair.
+  const damaged = indexesToRegenerate.size > 0 ? damagedSubfolderIndexes(docsDir).map((s) => s.repoPath) : [];
+  for (const repoPath of damaged) {
+    skippedEntries.push({
+      index: -1,
+      reason: `${repoPath} is damaged (merge conflict markers or hand edits); regeneration skipped, repair the file`,
+    });
+  }
+  const orderedTargets = [...SUBFOLDER_DOC_INDEXES.map((s) => s.repoPath), ROOT_DOC_INDEX_PATH].filter(
+    (p) => indexesToRegenerate.has(p) && !damaged.includes(p),
   );
   for (const indexRepoPath of orderedTargets) {
     const sub = subfolderIndexSpecByRepoPath(indexRepoPath);

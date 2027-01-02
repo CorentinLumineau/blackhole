@@ -1983,6 +1983,28 @@ describe('carryManifest — normalized target_path dispatch for append_row and n
     },
   );
 
+  test.each(['documentation/plans/INDEX.md', 'documentation/reviews/INDEX.md'])(
+    'append_row for a foreign %s is applied',
+    (targetPath) => {
+      withTempDir('carry-subfolder-index-foreign-row', (repoRoot) => {
+        const stagedRel = '.blackhole/staged/7/row.md';
+        fs.mkdirSync(path.join(repoRoot, path.dirname(stagedRel)), { recursive: true });
+        fs.writeFileSync(path.join(repoRoot, stagedRel), '| item.md | note | plan | current | never |');
+
+        const indexAbs = path.join(repoRoot, targetPath);
+        fs.mkdirSync(path.dirname(indexAbs), { recursive: true });
+        fs.writeFileSync(indexAbs, '# Mine\n\n| Path | Summary | Type | Status | Review trigger |\n|---|---|---|---|---|\n| a.md | kept | plan | current | never |\n');
+
+        const manifest: Manifest = { issue: 7, updated_at: '2026-12-26T00:00:00.000Z', entries: [appendEntry(stagedRel, targetPath)] };
+        const outcome = carryManifest(manifest, repoRoot, { today: '2026-12-26' });
+
+        expect(outcome.skippedEntries).toEqual([]);
+        expect(outcome.carriedPaths).toEqual([targetPath]);
+        expect(fs.readFileSync(indexAbs, 'utf-8')).toContain('| item.md | note | plan | current | never |');
+      });
+    },
+  );
+
   test('./documentation/ new_file still validates index renderability and regenerates root documentation/INDEX.md', () => {
     withTempDir('carry-dot-doc-new-file', (repoRoot) => {
       const stagedRel = '.blackhole/staged/3530/doc.md';

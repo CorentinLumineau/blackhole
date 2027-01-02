@@ -264,21 +264,21 @@ filenames relative to its own directory (a per-folder index, unambiguous within 
 alone; the root index spans many folders and needs the folder-prefixed form).
 
 **Generated, not hand-appended (issue #832, ADR-031 Phase 2; per-folder split #4047)**: the root
-`documentation/INDEX.md` — and, when present on disk, the per-folder `documentation/plans/INDEX.md`
-and `documentation/reviews/INDEX.md` — are **purely generated artifacts** — every row is derived
+`documentation/INDEX.md` — and the per-folder `documentation/plans/INDEX.md`
+and `documentation/reviews/INDEX.md` of a split folder (§ Split folders) — are **purely generated artifacts** — every row is derived
 from its own doc's frontmatter (`type`/`status`/`review_trigger`, plus the optional `summary`, which
 falls back to the doc's first H1), never hand-appended from a staged row fragment.
 `scripts/lib/doc-index-generate.ts`'s `buildDocIndexRows` walks `documentation/` (excluding
 `decisions/**`, `_archive/**` at any depth, the legacy `milestones/_archived/**`, `INDEX.md`
-itself, and any split folder whose own `INDEX.md` exists on disk — replacing that folder's entries
-with one static pointer row `<folder>/INDEX.md`), while `buildSubfolderIndexRows` builds each active
+itself, and any split folder — replacing that folder's entries
+with one static pointer row `<folder>/INDEX.md`), while `buildSubfolderIndexRows` builds each split
 per-folder index using folder-relative bare paths (same convention as `decisions/INDEX.md`);
 `renderFullIndexFile` / `renderSubfolderIndexFile` render the resulting tables, sorted by
 `byPathByteOrder` (path order, not append/chronological order — the same sort a hand-appended
 insert used to apply per-row, now applied once to the whole tree). The implementer carry-step
 (`implementer.md` § Carry Staged Artifacts) regenerates the owning index wholesale whenever it
 carries a `new_file` entry into `documentation/` (excluding `decisions/**`): `plans/INDEX.md` or
-`reviews/INDEX.md` when that per-folder index exists on disk, else root `documentation/INDEX.md`
+`reviews/INDEX.md` when that folder is split, else root `documentation/INDEX.md`
 (so a consumer repo with only a root index works unchanged). A producer that wants a correct row
 need only author `summary` on the doc's own frontmatter (or on the staging manifest's `new_file`
 entry for an investigator note — the carry-step writes it onto the promoted note's frontmatter);
@@ -286,7 +286,7 @@ there is no second staged row file and no `append_row` manifest entry for any ge
 author.
 `bun run "${BLACKHOLE_PLUGIN_ROOT:-${CLAUDE_PLUGIN_ROOT:?blackhole plugin root unset, see blackhole#1269}}"/scripts/generate-doc-index.ts --check` (wired into `bun run verify` as
 `V-DOCHEALTH-01`/`V-DOCHEALTH-02`/`V-DOCHEALTH-04`, all blocking) validates the root index and
-every active per-folder index against its own directory and fails the build the moment any
+every split folder's index against its own directory and fails the build the moment any
 committed index and the live tree's frontmatter disagree, so there is no drift window for a
 hand-edit to introduce.
 Because every generated index is a pure function of the merged tree, two open PRs that both
@@ -295,6 +295,26 @@ regenerate any of them (`documentation/INDEX.md`, `documentation/plans/INDEX.md`
 a PR that later goes conflicting on one resolves the conflict by running
 `bun run "${BLACKHOLE_PLUGIN_ROOT:-${CLAUDE_PLUGIN_ROOT:?blackhole plugin root unset, see blackhole#1269}}"/scripts/generate-doc-index.ts --write`
 (`merge-conflict-protocol.md` § Classification rule, item 1).
+
+### Split folders
+
+`plans/` and `reviews/` are split by what their `INDEX.md` contains, not by whether the file exists
+(`classifySubfolderIndex`, `scripts/lib/doc-index-subfolders.ts`). The **pointer row** is the
+`<folder>/INDEX.md` row blackhole writes into the root index.
+
+| State | `<folder>/INDEX.md` | Effect |
+|---|---|---|
+| generated | blackhole's table and nothing else it cannot regenerate | split; regenerated |
+| damaged | not regenerable, and it carries blackhole's table header or a merge conflict marker, or the root index has the pointer row | split; left byte-identical; every carry that regenerates an index records a skipped entry and the index check fails on the file |
+| foreign | anything else | not split; left byte-identical; its docs stay in the root index |
+| absent | no regular file | not split |
+
+An empty or title-only file is **generated** when the root index has the pointer row (there is
+nothing to lose, so it is rebuilt) and **foreign** otherwise. Repair a damaged index with
+`bun run "${BLACKHOLE_PLUGIN_ROOT:-${CLAUDE_PLUGIN_ROOT:?blackhole plugin root unset, see blackhole#1269}}"/scripts/generate-doc-index.ts --write` or by regenerating it from a clean copy.
+
+An `append_row` for a generated index is retired and skipped. One for a foreign per-folder index is
+applied like any other row, and `staged-promotion-sweep.ts` reports it carried only when the row is there.
 
 **Row order (issue #743) — `documentation/decisions/INDEX.md` only**: that file (untouched by
 the generation mechanism above) still inserts rows in sorted order, through one of two
@@ -319,7 +339,7 @@ is needed for that file.
 
 **Foreign generated index (issue #1388, #4032, #4047)**: the carry step regenerates a target
 index (`documentation/INDEX.md`, or `documentation/plans/INDEX.md` / `documentation/reviews/INDEX.md`
-when present) only when it is absent or a blackhole-generated index without merge
+of a split folder, § Split folders) only when it is absent or a blackhole-generated index without merge
 conflict markers (`isRegenerableRootIndex`, `scripts/lib/doc-index-generate.ts`). Otherwise it
 leaves the file byte-identical and classifies the outcome in three ways:
 

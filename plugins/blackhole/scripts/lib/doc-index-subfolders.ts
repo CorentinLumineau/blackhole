@@ -163,30 +163,94 @@ export const isRegenerableRootIndex = (existing: string | null): boolean => {
   return lines.slice(separatorIdx + 1, blockEnd).every((row) => !/^\[.*\]\(.*\)$/.test(cells(row)[0] ?? ''));
 };
 
-// A per-folder index counts as active only when its folder and file are real (non-symlink) entries
-// on disk AND the file has blackhole's own generated table shape (`isRegenerableRootIndex` plus an
-// actual blackhole table header). Hand-written/foreign indexes, empty/title-only stubs, symlinks,
-// directories, and unreadable files all fail closed as non-active so root `INDEX.md` retains the
-// folder's docs and never drops them.
-const isActiveGeneratedSubfolderIndex = (docsDir: string, spec: SubfolderDocIndex): boolean => {
+const UNAMBIGUOUS_CONFLICT_MARKER_LINE = /^(?:<{7,}|>{7,}|\|{7,})(?:[ \t].*)?$/;
+const CONFLICT_SEPARATOR_LINE = /^={7,}$/;
+
+const BLACKHOLE_INDEX_HEADER_CELLS = INDEX_TABLE_HEADER.split('\n')[0]!.replace(/^\|\s*|\s*\|$/g, '').replace(/\s*\|\s*/g, ',');
+
+const isNonSetextPredecessor = (prev: string | undefined): boolean => {
+  if (prev === undefined) return true;
+  const trimmed = prev.trim();
+  return trimmed === '' || trimmed.startsWith('|') || /^#{1,6}(?:[ \t]|$)/.test(trimmed);
+};
+
+/** Whether any line of `content` is a leftover Git conflict marker (a setext heading underline is not). */
+export const hasConflictMarker = (content: string): boolean => {
+  const lines = content.split(/\r?\n/);
+  if (lines.some((line) => UNAMBIGUOUS_CONFLICT_MARKER_LINE.test(line))) return true;
+  return lines.some((line, i) => CONFLICT_SEPARATOR_LINE.test(line) && isNonSetextPredecessor(lines[i - 1]));
+};
+
+const pipeRowCells = (line: string): string[] =>
+  line.trim().replace(/^\|/, '').replace(/\|$/, '').split('|').map((c) => c.trim());
+
+/** Whether any table row of `content` is blackhole's own index header. */
+export const hasBlackholeTableHeader = (content: string): boolean =>
+  content
+    .split(/\r?\n/)
+    .some((line) => line.trimStart().startsWith('|') && pipeRowCells(line).join(',') === BLACKHOLE_INDEX_HEADER_CELLS);
+
+/**
+ * What a per-folder `INDEX.md` is. `generated` and `damaged` mean the folder is split out of the
+ * root index; only a `generated` one may be overwritten. `foreign` is the consumer's own file.
+ */
+export type SubfolderIndexState = 'absent' | 'generated' | 'damaged' | 'foreign';
+
+// The whole generated row, not just its path: a foreign index gets a root row of its own, built
+// from its heading.
+const rootPointsTo = (spec: SubfolderDocIndex, rootContent: string | null): boolean =>
+  (rootContent ?? '').split(/\r?\n/).some((line) => {
+    const [rowPath, summary] = pipeRowCells(line);
+    return rowPath === spec.relPath && summary === spec.summary;
+  });
+
+/** Classifies one per-folder index from its content and the root index content (null when absent). */
+export const classifySubfolderIndex = (
+  spec: SubfolderDocIndex,
+  content: string | null,
+  rootContent: string | null,
+): SubfolderIndexState => {
+  if (content === null) return 'absent';
+  const pointed = rootPointsTo(spec, rootContent);
+  if (isRegenerableRootIndex(content)) {
+    return pointed || findTableBlock(content.split('\n')).separatorIdx > 0 ? 'generated' : 'foreign';
+  }
+  return pointed || hasBlackholeTableHeader(content) || hasConflictMarker(content) ? 'damaged' : 'foreign';
+};
+
+const readRegularFile = (filePath: string): string | null => {
   try {
-    if (!fs.lstatSync(path.join(docsDir, spec.folder)).isDirectory()) return false;
-    const filePath = path.join(docsDir, spec.relPath);
-    if (!fs.lstatSync(filePath).isFile()) return false;
-    const content = fs.readFileSync(filePath, 'utf-8');
-    return isRegenerableRootIndex(content) && findTableBlock(content.split('\n')).separatorIdx > 0;
+    return fs.lstatSync(filePath).isFile() ? fs.readFileSync(filePath, 'utf-8') : null;
   } catch {
-    return false;
+    return null;
   }
 };
 
-/**
- * Per-folder indexes currently active under `docsDir`: present as regular files on disk with
- * blackhole's generated index table shape (foreign, stub, symlinked, or unreadable files are
- * excluded fail-closed).
- */
+// Symlinked, non-file and unreadable indexes fail closed as `absent`, so the root index keeps the
+// folder's docs and never drops them.
+const subfolderIndexState = (docsDir: string, spec: SubfolderDocIndex): SubfolderIndexState => {
+  try {
+    if (!fs.lstatSync(path.join(docsDir, spec.folder)).isDirectory()) return 'absent';
+  } catch {
+    return 'absent';
+  }
+  return classifySubfolderIndex(
+    spec,
+    readRegularFile(path.join(docsDir, spec.relPath)),
+    readRegularFile(path.join(docsDir, 'INDEX.md')),
+  );
+};
+
+/** Per-folder indexes whose folder is split out of the root index (`generated` or `damaged`). */
 export const activeSubfolderIndexes = (docsDir: string): SubfolderDocIndex[] =>
-  SUBFOLDER_DOC_INDEXES.filter((spec) => isActiveGeneratedSubfolderIndex(docsDir, spec));
+  SUBFOLDER_DOC_INDEXES.filter((spec) => {
+    const state = subfolderIndexState(docsDir, spec);
+    return state === 'generated' || state === 'damaged';
+  });
+
+/** The split per-folder indexes a person has to repair before they can be regenerated. */
+export const damagedSubfolderIndexes = (docsDir: string): SubfolderDocIndex[] =>
+  SUBFOLDER_DOC_INDEXES.filter((spec) => subfolderIndexState(docsDir, spec) === 'damaged');
 
 /** Owning active per-folder index for a path relative to `documentation/`, or null when root owns it. */
 export const subfolderIndexForRelPath = (docsDir: string, relPath: string): SubfolderDocIndex | null =>

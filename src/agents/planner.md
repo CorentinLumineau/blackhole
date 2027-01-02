@@ -130,7 +130,7 @@ generalize the staging mechanism to a route absent from that table.
       lifecycle frontmatter. On `schema=foreign` preserve the consumer's columns (read its header
       cells) and emit no `V-INT-01`.
    2. Put the plan's one-line `summary` (JSON-quoted) in its frontmatter: it becomes the plan's
-      `documentation/INDEX.md` row. When an issue obliges a later re-read, also write `review_trigger` as
+      index row (`doc-governance.md` § Split folders). When an issue obliges a later re-read, also write `review_trigger` as
       `on issue-close #N` (`doc-governance.md` § Lifecycle Frontmatter), not free text.
    3. Run `bun run --cwd "$BLACKHOLE_PLUGIN_ROOT" scripts/stage-document.ts plan --issue <N> --campaign-dir <abs repo-root>/.blackhole`.
       It writes the durable copy (`staged/<issue>/plan-{slug}.md`: campaign-only keys dropped, lifecycle keys of

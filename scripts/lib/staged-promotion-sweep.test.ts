@@ -194,6 +194,16 @@ describe('sweepStaged', () => {
       }
     });
 
+    test('an append_row for a foreign per-folder index is carried only when the row is there', () => {
+      const foreign = '# Mine\n\n| Path | Summary | Type | Status | Review trigger |\n|---|---|---|---|---|\n| a.md | kept | plan | current | never |\n';
+      const row = '| item.md | note | plan | current | never |';
+      for (const target of ['documentation/plans/INDEX.md', './documentation/reviews/INDEX.md']) {
+        expect(run(target, foreign, row, 'merged')).toEqual(['unpromoted_merged']);
+        expect(run(target, foreign, row, 'in-flight')).toEqual(['pending_open_issue']);
+        expect(run(target, `${foreign}${row}\n`, row, 'merged')).toEqual(['carried']);
+      }
+    });
+
     test('target present but staged fragment unreadable is staged_path_missing, never carried', () => {
       expect(run(DEC, `${HEADER}${ROW_A}\n`, null)).toEqual(['staged_path_missing']);
     });

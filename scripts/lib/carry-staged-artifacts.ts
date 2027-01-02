@@ -6,7 +6,8 @@ import { writeGovernanceActive, type DocsGovernanceConfig } from './merge-gate/r
 import { archivePlanInContent, isAdrPath, normalizeStatusInContent } from './doc-status-vocabulary.ts';
 import type { TargetOwnership } from './carry-target-ownership.ts';
 import { resolveDocContract, type ArchiveRule } from './doc-contract.ts';
-import { GENERATED_DOC_INDEX_PATHS, ROOT_DOC_INDEX_PATH, rootIndexRowFor } from './doc-index-generate.ts';
+import { GENERATED_DOC_INDEX_PATHS, ROOT_DOC_INDEX_PATH, rootIndexRowFor, subfolderIndexSpecByRepoPath } from './doc-index-generate.ts';
+import { classifySubfolderIndex } from './doc-index-subfolders.ts';
 import {
   parseManifestFile,
   refusedManifestEntries,
@@ -173,11 +174,19 @@ const isArchitectureTarget = (normalizedTarget: string, packageRoot: string | un
   return pkgRoot !== '' && normalizedTarget === `${pkgRoot}/ARCHITECTURE.md`;
 };
 
+const isForeignSubfolderIndex = (normalizedTarget: string, targetAbs: string, repoRoot: string): boolean => {
+  const spec = subfolderIndexSpecByRepoPath(normalizedTarget);
+  if (!spec || !fs.existsSync(targetAbs)) return false;
+  const rootAbs = path.join(repoRoot, ROOT_DOC_INDEX_PATH);
+  const root = fs.existsSync(rootAbs) ? fs.readFileSync(rootAbs, 'utf-8') : null;
+  return classifySubfolderIndex(spec, fs.readFileSync(targetAbs, 'utf-8'), root) === 'foreign';
+};
+
 const planAppendRowEntry = (
   entry: ValidEntry,
   stagedAbs: string,
   targetAbs: string,
-  ctx: Pick<CarryPlanContext, 'today' | 'packageRoot'>,
+  ctx: Pick<CarryPlanContext, 'repoRoot' | 'today' | 'packageRoot'>,
   pendingContent: ReadonlyMap<string, string>,
 ): CarryEntryDecision => {
   const normalizedTarget = normalizeCarryTargetPath(entry.target_path);
@@ -188,7 +197,7 @@ const planAppendRowEntry = (
       reason: 'root documentation/INDEX.md row appends are retired — regenerated automatically (ADR-031 Phase 2, issue #832)',
     };
   }
-  if (GENERATED_DOC_INDEX_PATHS.includes(normalizedTarget)) {
+  if (GENERATED_DOC_INDEX_PATHS.includes(normalizedTarget) && !isForeignSubfolderIndex(normalizedTarget, targetAbs, ctx.repoRoot)) {
     return {
       kind: 'skip',
       reason: `${normalizedTarget} row appends are retired — regenerated automatically (ADR-031 amendment, issue #4047)`,
