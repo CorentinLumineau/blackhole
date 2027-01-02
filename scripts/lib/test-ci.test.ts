@@ -512,6 +512,21 @@ describe.skipIf(process.platform === 'win32')('spawnBounded', () => {
     expect(left).not.toContain(`sleep 30 ${marker}`);
   });
 
+  test('pass that prints output and then goes silent is killed at idleTimeoutMs with PASS_TIMEOUT_EXIT (#4137)', async () => {
+    const errs: string[] = [];
+    let out = '';
+    const began = Date.now();
+    const code = await spawnBounded(['sh', '-c', 'echo "header line"; sleep 3'], 10_000, (l) => errs.push(l), {
+      idleTimeoutMs: 400,
+      stdout: { write: (chunk: Uint8Array | string) => ((out += chunk.toString()), true) },
+      stderr: { write: () => true },
+    });
+    expect(code).toBe(PASS_TIMEOUT_EXIT);
+    expect(out).toContain('header line');
+    expect(errs[0]).toContain('produced no output for 400 ms');
+    expect(Date.now() - began).toBeLessThan(2_500);
+  });
+
   test('noisy-forever pass is still killed at the wall-clock upper bound with PASS_TIMEOUT_EXIT (#4137)', async () => {
     const errs: string[] = [];
     const script = 'while true; do echo tick; sleep 0.05; done';

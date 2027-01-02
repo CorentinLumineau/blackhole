@@ -2,9 +2,11 @@
 // Writes directly to fds 1 and 2 via `fs.writeSync` without ever touching `process.stdout` or
 // `process.stderr`: under Bun, merely accessing those getters sets `O_NONBLOCK` on the shared
 // inherited descriptors, causing slow downstream readers to fail children with `EAGAIN`.
-// Trade-off: synchronous `fs.writeSync` blocks the event loop while a downstream reader is
-// completely stalled (deferring timers and signal handlers until the reader resumes or the CI job
-// timeout fires).
+// Trade-off: synchronous `fs.writeSync` blocks the event loop during each write; if a downstream
+// reader stops draining altogether, timers and signal handlers wait until it resumes or the CI job
+// timeout fires. While a slow reader is still making progress, both the wall-clock upper bound and
+// the post-exit drain deadline are checked inside the `data` handler so flooded output cannot
+// starve `setTimeout`.
 import type { ChildProcess } from 'node:child_process';
 import * as fs from 'node:fs';
 import type { Readable } from 'node:stream';
@@ -70,20 +72,24 @@ export const createFdSink = (fd: number, deps?: WriteAllSyncDeps): OutputSink =>
 export interface IdleWatchdogOptions {
   /** Silence duration (ms) across both stdout and stderr before `idle` resolves. */
   idleTimeoutMs: number;
+  /** Optional wall-clock upper bound (ms) enforced even while flooded output hits a slow sink. */
+  maxDurationMs?: number;
   /** Destination for forwarded stdout chunks (defaults to synchronous writes on fd 1). */
   stdout?: OutputSink;
   /** Destination for forwarded stderr chunks (defaults to synchronous writes on fd 2). */
   stderr?: OutputSink;
-  /** Callback invoked on stream read or sink write failures. */
+  /** Callback invoked on stream read/write failures and post-exit drain timeout truncation. */
   error: (line: string) => void;
   /** Fixed maximum post-exit drain window (ms), not extended by incoming chunks (defaults to `POST_EXIT_DRAIN_TIMEOUT_MS`). */
   drainTimeoutMs?: number;
+  /** Clock returning epoch milliseconds (defaults to `Date.now`). */
+  now?: () => number;
 }
 
 /** Handle returned by `attachIdleWatchdog` for monitoring silence and tearing down piped stdio. */
 export interface IdleWatchdog {
-  /** Resolves with `'idle'` when neither stream produces output for `idleTimeoutMs`. */
-  readonly idle: Promise<'idle'>;
+  /** Resolves with `'idle'` on silence or `'stalled'` if `maxDurationMs` elapses during output. */
+  readonly idle: Promise<'idle' | 'stalled'>;
   /** Stops the idle timer once the pass has settled. */
   stop(): void;
   /**
@@ -98,26 +104,34 @@ export interface IdleWatchdog {
 
 /**
  * Attaches a silence watchdog and live output forwarder to a child's piped `stdout` and `stderr`.
- * Resets the idle timer on every received chunk, reports read/write errors through `error`, and
- * provides a fixed-deadline post-exit `drain()`.
+ * Resets the idle timer on every received chunk, enforces optional wall-clock and fixed post-exit
+ * drain deadlines inside the `data` handler so flooded output cannot starve timers, and reports
+ * stream/sink failures or drain-timeout truncation through `error`.
  */
 export const attachIdleWatchdog = (
   child: Pick<ChildProcess, 'stdout' | 'stderr'>,
   {
     idleTimeoutMs,
+    maxDurationMs,
     stdout = createFdSink(1),
     stderr = createFdSink(2),
     error,
     drainTimeoutMs = POST_EXIT_DRAIN_TIMEOUT_MS,
+    now = Date.now,
   }: IdleWatchdogOptions,
 ): IdleWatchdog => {
   let stopped = false;
   let destroying = false;
+  let maxExpired = false;
+  let drainTimedOut = false;
   let idleTimer: ReturnType<typeof setTimeout> | undefined;
   let drainTimer: ReturnType<typeof setTimeout> | undefined;
-  let idleResolve: ((value: 'idle') => void) | undefined;
+  let idleResolve: ((value: 'idle' | 'stalled') => void) | undefined;
+  let drainResolve: (() => void) | undefined;
   let allEndedResolve: (() => void) | undefined;
+  let drainDeadline: number | undefined;
   let remaining = 0;
+  const maxDeadline = maxDurationMs === undefined ? undefined : now() + maxDurationMs;
 
   const allEnded = new Promise<void>((resolve) => {
     allEndedResolve = resolve;
@@ -130,10 +144,52 @@ export const attachIdleWatchdog = (
     }
   };
 
-  const idle = new Promise<'idle'>((resolve) => {
+  const idle = new Promise<'idle' | 'stalled'>((resolve) => {
     idleResolve = resolve;
     armIdle();
   });
+
+  const stop = (): void => {
+    stopped = true;
+    clearTimeout(idleTimer);
+    idleTimer = undefined;
+  };
+
+  const destroy = (): void => {
+    stop();
+    destroying = true;
+    clearTimeout(drainTimer);
+    drainTimer = undefined;
+    child.stdout?.destroy();
+    child.stderr?.destroy();
+  };
+
+  const expireMaxDuration = (): void => {
+    if (stopped || maxExpired) return;
+    maxExpired = true;
+    stop();
+    // Pause both streams so buffered pipe data cannot keep starving the event loop before the
+    // caller kills the process tree, without closing the pipe early and racing SIGPIPE against ps.
+    child.stdout?.pause();
+    child.stderr?.pause();
+    idleResolve?.('stalled');
+  };
+
+  const expireDrain = (): void => {
+    if (drainTimedOut || remaining === 0) return;
+    drainTimedOut = true;
+    error(`[test-ci] post-exit drain timed out after ${drainTimeoutMs} ms, closing open streams (output may be truncated)`);
+    destroy();
+    drainResolve?.();
+  };
+
+  const checkMaxDeadline = (): boolean => {
+    if (drainDeadline === undefined && !stopped && maxDeadline !== undefined && now() >= maxDeadline) {
+      expireMaxDuration();
+      return true;
+    }
+    return false;
+  };
 
   const wireStream = (stream: Readable | null, sink: OutputSink, label: 'stdout' | 'stderr'): void => {
     if (!stream) return;
@@ -155,7 +211,12 @@ export const attachIdleWatchdog = (
     stream.on('end', markDone);
     stream.on('close', markDone);
     stream.on('data', (chunk: Buffer | string) => {
-      if (destroying) return;
+      if (destroying || maxExpired) return;
+      if (drainDeadline !== undefined && now() >= drainDeadline) {
+        expireDrain();
+        return;
+      }
+      if (checkMaxDeadline()) return;
       // Clear the idle timer before writing so a slow synchronous write cannot trigger a spurious timeout.
       clearTimeout(idleTimer);
       if (!writeFailed) {
@@ -166,6 +227,7 @@ export const attachIdleWatchdog = (
           error(`[test-ci] ${label} write error: ${err instanceof Error ? err.message : String(err)}`);
         }
       }
+      if (checkMaxDeadline()) return;
       armIdle();
     });
   };
@@ -174,35 +236,24 @@ export const attachIdleWatchdog = (
   wireStream(child.stderr, stderr, 'stderr');
   if (remaining === 0) allEndedResolve?.();
 
-  const stop = (): void => {
-    stopped = true;
-    clearTimeout(idleTimer);
-    idleTimer = undefined;
-  };
-
-  const destroy = (): void => {
-    stop();
-    destroying = true;
-    clearTimeout(drainTimer);
-    drainTimer = undefined;
-    child.stdout?.destroy();
-    child.stderr?.destroy();
-  };
-
   const drain = async (): Promise<void> => {
     stop();
-    if (remaining === 0) {
+    if (destroying || remaining === 0) {
       destroy();
       return;
     }
+    drainDeadline = now() + drainTimeoutMs;
     try {
       await Promise.race([
         allEnded,
         new Promise<void>((resolve) => {
-          drainTimer = setTimeout(resolve, drainTimeoutMs);
+          drainResolve = resolve;
+          drainTimer = setTimeout(expireDrain, drainTimeoutMs);
         }),
       ]);
     } finally {
+      drainDeadline = undefined;
+      drainResolve = undefined;
       clearTimeout(drainTimer);
       drainTimer = undefined;
       destroy();

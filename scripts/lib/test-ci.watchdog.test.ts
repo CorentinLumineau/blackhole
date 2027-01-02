@@ -4,7 +4,7 @@ import * as fs from 'node:fs';
 import * as path from 'node:path';
 import { spawnSync } from 'node:child_process';
 import { makeTempDir } from './fs.ts';
-import { spawnBounded } from './test-ci.process.ts';
+import { PASS_TIMEOUT_EXIT, spawnBounded } from './test-ci.process.ts';
 import { attachIdleWatchdog, POST_EXIT_DRAIN_TIMEOUT_MS, writeAllSync } from './test-ci.watchdog.ts';
 
 const REPO_ROOT = path.resolve(import.meta.dirname, '..', '..');
@@ -100,6 +100,83 @@ describe('attachIdleWatchdog', () => {
       expect(codeOnly, rel).not.toMatch(/\bprocess\.std(?:out|err)\b/);
     }
   });
+
+  test('re-arms the idle timer after output so silence following output resolves idle', async () => {
+    const stdout = new PassThrough();
+    const stderr = new PassThrough();
+    let out = '';
+    const watchdog = attachIdleWatchdog({ stdout, stderr }, {
+      idleTimeoutMs: 80,
+      stdout: { write: (chunk) => (out += chunk.toString()) },
+      stderr: { write: () => {} },
+      error: () => {},
+    });
+    stdout.write('header line\n');
+    const result = await Promise.race([
+      watchdog.idle,
+      new Promise<'hung'>((resolve) => setTimeout(() => resolve('hung'), 1_000)),
+    ]);
+    watchdog.destroy();
+    expect(out).toBe('header line\n');
+    expect(result).toBe('idle');
+  });
+
+  test('enforces maxDurationMs inside the data handler when slow synchronous writes starve setTimeout', async () => {
+    const stdout = new PassThrough();
+    const stderr = new PassThrough();
+    let clock = 1_000;
+    let writes = 0;
+    const watchdog = attachIdleWatchdog({ stdout, stderr }, {
+      idleTimeoutMs: 5_000,
+      maxDurationMs: 150,
+      now: () => clock,
+      stdout: {
+        write: () => {
+          writes += 1;
+          clock += 50;
+        },
+      },
+      stderr: { write: () => {} },
+      error: () => {},
+    });
+    for (let i = 0; i < 10; i += 1) stdout.write(`chunk-${i}\n`);
+    const result = await Promise.race([
+      watchdog.idle,
+      new Promise<'hung'>((resolve) => setTimeout(() => resolve('hung'), 1_000)),
+    ]);
+    expect(result).toBe('stalled');
+    expect(writes).toBe(3);
+    expect(stdout.isPaused()).toBe(true);
+    watchdog.destroy();
+  });
+
+  test('enforces drainTimeoutMs inside the data handler and logs truncation when open streams are cut off', async () => {
+    const stdout = new PassThrough();
+    const stderr = new PassThrough();
+    let clock = 1_000;
+    let writes = 0;
+    const errs: string[] = [];
+    const watchdog = attachIdleWatchdog({ stdout, stderr }, {
+      idleTimeoutMs: 5_000,
+      drainTimeoutMs: 150,
+      now: () => clock,
+      stdout: {
+        write: () => {
+          writes += 1;
+          clock += 50;
+        },
+      },
+      stderr: { write: () => {} },
+      error: (line) => errs.push(line),
+    });
+    const draining = watchdog.drain();
+    for (let i = 0; i < 10; i += 1) stdout.write(`chunk-${i}\n`);
+    await draining;
+    expect(writes).toBe(3);
+    expect(errs).toEqual([
+      '[test-ci] post-exit drain timed out after 150 ms, closing open streams (output may be truncated)',
+    ]);
+  });
 });
 
 describe.skipIf(process.platform === 'win32')('sync fd forwarding under slow downstream readers (#4137)', () => {
@@ -173,7 +250,9 @@ describe.skipIf(process.platform === 'win32')('sync fd forwarding under slow dow
         stderr: { write: () => {} },
       });
       expect(code).toBe(0);
-      expect(errs).toEqual([]);
+      expect(errs).toEqual([
+        `[test-ci] post-exit drain timed out after ${POST_EXIT_DRAIN_TIMEOUT_MS} ms, closing open streams (output may be truncated)`,
+      ]);
       expect(Date.now() - began).toBeLessThan(3_000);
       const bgPid = Number(fs.readFileSync(pidFile, 'utf8'));
       process.kill(bgPid, 'SIGKILL');
@@ -200,7 +279,9 @@ describe.skipIf(process.platform === 'win32')('sync fd forwarding under slow dow
       });
       const elapsed = Date.now() - began;
       expect(code).toBe(7);
-      expect(errs).toEqual([]);
+      expect(errs).toEqual([
+        `[test-ci] post-exit drain timed out after ${POST_EXIT_DRAIN_TIMEOUT_MS} ms, closing open streams (output may be truncated)`,
+      ]);
       expect(chunks.join('')).toContain('noisy');
       expect(elapsed).toBeLessThan(1_500);
       bgPid = Number(fs.readFileSync(pidFile, 'utf8'));
@@ -234,5 +315,62 @@ describe.skipIf(process.platform === 'win32')('sync fd forwarding under slow dow
     expect(errs).toEqual([]);
     expect(out).toContain('done');
     expect(out).toContain('late');
+  });
+
+  /** Blocks the event loop synchronously to mirror a slow `fs.writeSync` without burning CPU. */
+  const slowWrite = (ms: number): void => {
+    Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms);
+  };
+
+  test('enforces the upper-bound timeout on time when flooded output hits a slow synchronous sink', async () => {
+    const errs: string[] = [];
+    const began = Date.now();
+    const code = await spawnBounded(
+      ['perl', '-e', '$|=1; print "y" x 8192 while 1'],
+      400,
+      (l) => errs.push(l),
+      {
+        idleTimeoutMs: 5_000,
+        stdout: { write: () => slowWrite(50) },
+        stderr: { write: () => {} },
+      },
+    );
+    const elapsed = Date.now() - began;
+    expect(code).toBe(PASS_TIMEOUT_EXIT);
+    expect(errs[0]).toContain('still running after 400 ms');
+    expect(elapsed).toBeLessThan(1_300);
+  });
+
+  test('enforces the post-exit drain deadline on time when a leftover flooder hits a slow synchronous sink', async () => {
+    const dir = makeTempDir('test-ci-flood-bg-');
+    const pidFile = path.join(dir, 'pid');
+    const errs: string[] = [];
+    const began = Date.now();
+    let bgPid: number | undefined;
+    try {
+      const script = 'perl -e \'$|=1; print "y" x 8192 while 1\' & echo $! > "$0"; exit 7';
+      const code = await spawnBounded(['sh', '-c', script, pidFile], 10_000, (l) => errs.push(l), {
+        idleTimeoutMs: 5_000,
+        drainTimeoutMs: 250,
+        stdout: { write: () => slowWrite(50) },
+        stderr: { write: () => {} },
+      });
+      const elapsed = Date.now() - began;
+      expect(code).toBe(7);
+      expect(errs).toEqual([
+        '[test-ci] post-exit drain timed out after 250 ms, closing open streams (output may be truncated)',
+      ]);
+      expect(elapsed).toBeLessThan(1_000);
+      bgPid = Number(fs.readFileSync(pidFile, 'utf8'));
+    } finally {
+      if (bgPid !== undefined && Number.isInteger(bgPid)) {
+        try {
+          process.kill(bgPid, 'SIGKILL');
+        } catch (err) {
+          if ((err as NodeJS.ErrnoException).code !== 'ESRCH') throw err;
+        }
+      }
+      fs.rmSync(dir, { recursive: true, force: true });
+    }
   });
 });

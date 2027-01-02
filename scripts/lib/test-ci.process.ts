@@ -226,7 +226,7 @@ const runBounded = async (
   watchdog =
     idleTimeoutMs === undefined
       ? undefined
-      : attachIdleWatchdog(child, { idleTimeoutMs, stdout, stderr, error, drainTimeoutMs });
+      : attachIdleWatchdog(child, { idleTimeoutMs, maxDurationMs: timeoutMs, stdout, stderr, error, drainTimeoutMs });
   const idle = watchdog?.idle ?? new Promise<never>(() => {});
   const exited = new Promise<number>((resolve) => child.once('exit', (code) => resolve(code ?? 1)));
   const recorded = (): number | undefined => (fs.existsSync(record) ? readRecordedExit(fs.readFileSync(record, 'utf8')) : undefined);
