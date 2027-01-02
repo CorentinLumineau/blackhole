@@ -736,6 +736,93 @@ More content here.`;
     expect(body).toContain('## Section after horizontal rule');
     expect(body).toContain('More content here.');
   });
+
+  test('empty frontmatter with a later horizontal rule preserves the full body', () => {
+    const input = '---\n---\n# Title\nBody\n---\nFooter';
+    expect(parseMdFrontmatter(input)).toEqual({
+      frontmatter: '',
+      body: '# Title\nBody\n---\nFooter',
+    });
+  });
+
+  test('empty frontmatter without a later horizontal rule strips both fences', () => {
+    expect(parseMdFrontmatter('---\n---\n# Title')).toEqual({
+      frontmatter: '',
+      body: '# Title',
+    });
+  });
+
+  test('empty frontmatter handles CRLF line endings and EOF after closing fence', () => {
+    expect(parseMdFrontmatter('---\r\n---\r\nBody')).toEqual({
+      frontmatter: '',
+      body: 'Body',
+    });
+    expect(parseMdFrontmatter('---\n---')).toEqual({
+      frontmatter: '',
+      body: '',
+    });
+  });
+
+  test('does not split prematurely on a line starting with ---- inside frontmatter', () => {
+    const input = '---\ntitle: demo\n----\n---\n# Body';
+    expect(parseMdFrontmatter(input)).toEqual({
+      frontmatter: 'title: demo\n----',
+      body: '# Body',
+    });
+    expect(parseMdFrontmatter('---\n----\n---\n# Body')).toEqual({
+      frontmatter: '----',
+      body: '# Body',
+    });
+  });
+
+  test('tolerates trailing horizontal whitespace on closing fence and leaves non-frontmatter untouched', () => {
+    expect(parseMdFrontmatter('---\ntitle: demo\n---  \t\n# Body')).toEqual({
+      frontmatter: 'title: demo',
+      body: '# Body',
+    });
+    expect(parseMdFrontmatter('---\ntitle: demo\n---  ')).toEqual({
+      frontmatter: 'title: demo',
+      body: '',
+    });
+    const plain = '# Heading\n\n---\n\nFooter';
+    expect(parseMdFrontmatter(plain)).toEqual({
+      frontmatter: '',
+      body: plain,
+    });
+    const fourDashesAtStart = '----\ntitle: demo\n---\n# Body';
+    expect(parseMdFrontmatter(fourDashesAtStart)).toEqual({
+      frontmatter: '',
+      body: fourDashesAtStart,
+    });
+  });
+
+  test('closing fence with trailing text closes at first fence even when body has a later --- rule', () => {
+    const joinedHeading = '---\ntitle: demo\n---# Plan\nSection A\n---\nSection B';
+    expect(parseMdFrontmatter(joinedHeading)).toEqual({
+      frontmatter: 'title: demo',
+      body: '# Plan\nSection A\n---\nSection B',
+    });
+
+    const trailingComment = '---\ntitle: demo\n--- # end\n# Title\nSection A\n---\nSection B';
+    expect(parseMdFrontmatter(trailingComment)).toEqual({
+      frontmatter: 'title: demo',
+      body: '# end\n# Title\nSection A\n---\nSection B',
+    });
+  });
+
+  test('does not treat an opening --- with trailing horizontal whitespace as frontmatter', () => {
+    const spacedOpening = '--- \nSection A\n---\nSection B';
+    expect(parseMdFrontmatter(spacedOpening)).toEqual({
+      frontmatter: '',
+      body: spacedOpening,
+    });
+
+    const tabbedOpening = '---\t\nSection A\n---\nSection B';
+    expect(parseMdFrontmatter(tabbedOpening)).toEqual({
+      frontmatter: '',
+      body: tabbedOpening,
+    });
+  });
 });
 
 describe('agent model frontmatter per target (issue #1098)', () => {
