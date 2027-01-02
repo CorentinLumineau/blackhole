@@ -62,12 +62,49 @@ const getIssue: RouteHandler = ({ state, segments }) => {
   return idx < 0 ? notFound(state) : ok(state, issueRow(state.issues[idx]));
 };
 
+const normalizeNamedList = <K extends 'login' | 'name'>(raw: unknown, key: K): Array<Record<K, string>> | undefined => {
+  if (!Array.isArray(raw)) return undefined;
+  const out: Array<Record<K, string>> = [];
+  for (const entry of raw) {
+    if (typeof entry === 'string') out.push({ [key]: entry } as Record<K, string>);
+    else if (typeof entry === 'object' && entry !== null && typeof (entry as Record<string, unknown>)[key] === 'string') {
+      out.push({ [key]: (entry as Record<string, string>)[key] } as Record<K, string>);
+    } else {
+      return undefined;
+    }
+  }
+  return out;
+};
+
+const normalizeMilestone = (raw: unknown): ({ number: number; title: string } | null) | undefined => {
+  if (raw === null) return null;
+  if (typeof raw === 'number' && Number.isSafeInteger(raw) && raw > 0) return { number: raw, title: String(raw) };
+  return undefined;
+};
+
 const patchIssue: RouteHandler = ({ state, input, segments }) => {
   const idx = findIssueIndex(state, segments.id);
   if (idx < 0) return notFound(state);
   const patch = input();
-  const issues = state.issues.map((i, n) => (n === idx ? { ...i, ...patch } : i));
-  return ok({ ...state, issues }, issueRow(issues[idx]), { op: 'issue-edit', number: Number(segments.id), fields: Object.keys(patch) });
+  const labels = normalizeNamedList(patch.labels, 'name');
+  const assignees = normalizeNamedList(patch.assignees, 'login');
+  const milestone = normalizeMilestone(patch.milestone);
+  const changes = {
+    ...(typeof patch.title === 'string' ? { title: patch.title } : {}),
+    ...(typeof patch.body === 'string' || patch.body === null ? { body: patch.body } : {}),
+    ...(typeof patch.state === 'string' ? { state: patch.state } : {}),
+    ...(typeof patch.state_reason === 'string' || patch.state_reason === null ? { state_reason: patch.state_reason } : {}),
+    ...(labels !== undefined ? { labels } : {}),
+    ...(assignees !== undefined ? { assignees } : {}),
+    ...(milestone !== undefined ? { milestone } : {}),
+  };
+  const updated: ForgeState['issues'][number] = { ...state.issues[idx], ...changes };
+  const issues = state.issues.map((i, n) => (n === idx ? updated : i));
+  return ok({ ...state, issues }, issueRow(updated), {
+    op: 'issue-edit',
+    number: Number(segments.id),
+    fields: Object.keys(changes),
+  });
 };
 
 // Answers the adapter's owner-decision read (`issueComments`); posted comments are only logged, so a scenario seeds what a read returns.

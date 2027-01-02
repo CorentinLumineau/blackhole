@@ -66,6 +66,156 @@ describe('fake-forge-routes', () => {
     expect(JSON.parse(assigned.stdout).assignees).toEqual([{ login: 'alice' }, { login: 'bob' }]);
   });
 
+  test('patchIssue normalizes string[] and object assignees and preserves them across subsequent POST /assignees', () => {
+    const state: ForgeState = {
+      ...seedState(),
+      issues: [{ number: 1, title: 'First', labels: ['bug'] }],
+    };
+
+    // GitHub REST sends string[] for PATCH assignees; both returned row and stored state must hold { login } objects.
+    const patchedStr = run(
+      state,
+      ['api', '-X', 'PATCH', 'repos/acme/widgets/issues/1', '--input', '-'],
+      JSON.stringify({ assignees: ['alice'] }),
+    );
+    expect(patchedStr.status).toBe(0);
+    expect(JSON.parse(patchedStr.stdout).assignees).toEqual([{ login: 'alice' }]);
+    expect(patchedStr.state.issues[0].assignees).toEqual([{ login: 'alice' }]);
+
+    // Subsequent POST /assignees reads state.issues[0].assignees and must keep "alice" alongside "bob".
+    const addedBob = run(
+      patchedStr.state,
+      ['api', '-X', 'POST', 'repos/acme/widgets/issues/1/assignees', '--input', '-'],
+      JSON.stringify({ assignees: ['bob'] }),
+    );
+    expect(addedBob.status).toBe(0);
+    expect(JSON.parse(addedBob.stdout).assignees).toEqual([{ login: 'alice' }, { login: 'bob' }]);
+    expect(addedBob.state.issues[0].assignees).toEqual([{ login: 'alice' }, { login: 'bob' }]);
+
+    // Object-shaped assignees and clearing via [] also work cleanly.
+    const patchedObj = run(
+      addedBob.state,
+      ['api', '-X', 'PATCH', 'repos/acme/widgets/issues/1', '--input', '-'],
+      JSON.stringify({ assignees: [{ login: 'alice' }] }),
+    );
+    expect(JSON.parse(patchedObj.stdout).assignees).toEqual([{ login: 'alice' }]);
+    expect(patchedObj.state.issues[0].assignees).toEqual([{ login: 'alice' }]);
+
+    const cleared = run(
+      patchedObj.state,
+      ['api', '-X', 'PATCH', 'repos/acme/widgets/issues/1', '--input', '-'],
+      JSON.stringify({ assignees: [] }),
+    );
+    expect(JSON.parse(cleared.stdout).assignees).toEqual([]);
+    expect(cleared.state.issues[0].assignees).toEqual([]);
+  });
+
+  test('patchIssue whitelists editable fields, protects primary key, normalizes state, and logs only applied fields', () => {
+    const state = seedState();
+
+    // Immutable primary key `number` and arbitrary unknown keys must not overwrite stored issue state or appear in write.fields.
+    const guarded = run(
+      state,
+      ['api', '-X', 'PATCH', 'repos/acme/widgets/issues/1', '--input', '-'],
+      JSON.stringify({ number: 99, title: 'Updated', unknown_key: 'injected' }),
+    );
+    expect(guarded.status).toBe(0);
+    expect(guarded.write).toEqual({ op: 'issue-edit', number: 1, fields: ['title'] });
+    expect(JSON.parse(guarded.stdout)).toMatchObject({ number: 1, title: 'Updated' });
+    expect(guarded.state.issues[0].number).toBe(1);
+    expect('unknown_key' in guarded.state.issues[0]).toBe(false);
+
+    // Subsequent GET /issues/1 still finds the issue; GET /issues/99 remains 404.
+    const fetched = run(guarded.state, ['api', 'repos/acme/widgets/issues/1']);
+    expect(fetched.status).toBe(0);
+    expect(JSON.parse(fetched.stdout)).toMatchObject({ number: 1, title: 'Updated' });
+    expect(run(guarded.state, ['api', 'repos/acme/widgets/issues/99']).status).toBe(1);
+
+    // All whitelisted editable fields update cleanly, including state_reason (used by issueClose) and numeric milestone.
+    const editedAll = run(
+      guarded.state,
+      ['api', '-X', 'PATCH', 'repos/acme/widgets/issues/1', '--input', '-'],
+      JSON.stringify({
+        title: 'Re-titled',
+        body: 'New body',
+        state: 'closed',
+        state_reason: 'completed',
+        labels: ['triage', { name: 'ready' }],
+        assignees: ['carol'],
+        milestone: 2,
+      }),
+    );
+    expect(editedAll.status).toBe(0);
+    expect(editedAll.write).toEqual({
+      op: 'issue-edit',
+      number: 1,
+      fields: ['title', 'body', 'state', 'state_reason', 'labels', 'assignees', 'milestone'],
+    });
+    expect(JSON.parse(editedAll.stdout)).toMatchObject({
+      number: 1,
+      title: 'Re-titled',
+      body: 'New body',
+      state: 'closed',
+      state_reason: 'completed',
+      labels: [{ name: 'triage' }, { name: 'ready' }],
+      assignees: [{ login: 'carol' }],
+      milestone: { number: 2, title: '2' },
+    });
+    // Assert stored state directly so turning normalizeNamedList or normalizeMilestone into a pass-through fails.
+    expect(editedAll.state.issues[0].labels).toEqual([{ name: 'triage' }, { name: 'ready' }]);
+    expect(editedAll.state.issues[0].assignees).toEqual([{ login: 'carol' }]);
+    expect(editedAll.state.issues[0].milestone).toEqual({ number: 2, title: '2' });
+    expect(editedAll.state.issues[0].state_reason).toBe('completed');
+    expect(JSON.parse(run(editedAll.state, ['api', 'repos/acme/widgets/issues/1']).stdout).state_reason).toBe('completed');
+
+    // Invalid entries in labels, assignees, milestone, and state_reason leave existing state intact and are omitted from write.fields.
+    const invalidPayloads: Array<Record<string, unknown>> = [
+      { assignees: [123] },
+      { assignees: ['dave', 123] },
+      { assignees: [{ name: 'wrong-key' }] },
+      { assignees: 'dave' },
+      { labels: [123] },
+      { labels: ['bug', null] },
+      { labels: [{ login: 'wrong-key' }] },
+      { labels: 'bug' },
+      { milestone: { number: 3, title: 'v2.0' } },
+      { milestone: 0 },
+      { milestone: -1 },
+      { milestone: 1.5 },
+      { milestone: '2' },
+      { state_reason: 42 },
+    ];
+    for (const payload of invalidPayloads) {
+      const res = run(editedAll.state, ['api', '-X', 'PATCH', 'repos/acme/widgets/issues/1', '--input', '-'], JSON.stringify(payload));
+      expect(res.status).toBe(0);
+      expect(res.write).toEqual({ op: 'issue-edit', number: 1, fields: [] });
+      expect(res.state.issues[0].labels).toEqual([{ name: 'triage' }, { name: 'ready' }]);
+      expect(res.state.issues[0].assignees).toEqual([{ login: 'carol' }]);
+      expect(res.state.issues[0].milestone).toEqual({ number: 2, title: '2' });
+      expect(res.state.issues[0].state_reason).toBe('completed');
+    }
+
+    // Clearing nullable fields (`body: null`, `milestone: null`, `state_reason: null`) and `labels: []` also works.
+    const clearedNullable = run(
+      editedAll.state,
+      ['api', '-X', 'PATCH', 'repos/acme/widgets/issues/1', '--input', '-'],
+      JSON.stringify({ body: null, milestone: null, state_reason: null, labels: [] }),
+    );
+    expect(clearedNullable.status).toBe(0);
+    expect(clearedNullable.write).toEqual({ op: 'issue-edit', number: 1, fields: ['body', 'state_reason', 'labels', 'milestone'] });
+    expect(JSON.parse(clearedNullable.stdout)).toMatchObject({
+      number: 1,
+      title: 'Re-titled',
+      body: '',
+      milestone: null,
+      state_reason: null,
+      labels: [],
+    });
+    expect(clearedNullable.state.issues[0].milestone).toBeNull();
+    expect(clearedNullable.state.issues[0].state_reason).toBeNull();
+    expect(clearedNullable.state.issues[0].labels).toEqual([]);
+  });
+
   test('ISSUE_ROUTES add and remove labels on PRs, preserve issue labeling, and 404 unknown ids', () => {
     const state: ForgeState = {
       ...seedState(),
