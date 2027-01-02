@@ -4,6 +4,8 @@ import * as path from 'path';
 import {
   activeSubfolderIndexes,
   buildSubfolderIndexRows,
+  classifySubfolderIndex,
+  damagedSubfolderIndexes,
   GENERATED_DOC_INDEX_PATHS,
   PLANS_DOC_INDEX_PATH,
   renderFullSubfolderIndexFile,
@@ -75,18 +77,6 @@ describe('activeSubfolderIndexes & subfolderIndexForRelPath (fail-closed generat
       'capitalized foreign header',
       '# Plans\n\n| Path | Summary | Type | Status | Review trigger |\n|---|---|---|---|---|\n| p.md | s | plan | current | on release |\n',
     ],
-    [
-      'markdown link path cell under blackhole header',
-      `# Plans Index\n\n${GENERATED_TABLE_HEADER}| [p.md](p.md) | s | plan | current | on release |\n`,
-    ],
-    [
-      'extra prose beneath blackhole table',
-      `# Plans Index\n\n${GENERATED_TABLE_HEADER}| p.md | s | plan | current | on release |\n\nHand-written notes.\n`,
-    ],
-    [
-      'conflict markers inside blackhole table',
-      `# Plans Index\n\n${GENERATED_TABLE_HEADER}| p.md | s | plan | current | on release |\n<<<<<<< HEAD\n`,
-    ],
     ['empty file (no table header)', ''],
     ['title-only stub (no table header)', '# Plans\n\n'],
   ])('treats non-generated plans/INDEX.md as non-active: %s', (_label, content) => {
@@ -119,6 +109,48 @@ describe('activeSubfolderIndexes & subfolderIndexForRelPath (fail-closed generat
       fs.mkdirSync(path.join(docsDir, 'plans/INDEX.md'), { recursive: true });
       expect(activeSubfolderIndexes(docsDir)).toEqual([]);
     });
+  });
+});
+
+describe('classifySubfolderIndex: generated, damaged, foreign', () => {
+  const plans = SUBFOLDER_DOC_INDEXES[0]!;
+  const POINTER_ROOT = `# Documentation Index\n\n${GENERATED_TABLE_HEADER}| plans/INDEX.md | ${plans.summary} | reference | current | on file change |\n`;
+  const ROW = '| p.md | s | plan | current | on release |';
+  const FOREIGN = '# Custom Plans\n\n| File | Notes |\n|---|---|\n| [p](./p.md) | note |\n';
+
+  test.each([
+    ['link path cell under the blackhole header', `# Plans Index\n\n${GENERATED_TABLE_HEADER}| [p.md](p.md) | s | plan | current | on release |\n`, null],
+    ['hand-written line added', `# Plans Index\n\n${GENERATED_TABLE_HEADER}${ROW}\n\nHand-written notes.\n`, null],
+    ['conflict markers', `# Plans Index\n\n${GENERATED_TABLE_HEADER}<<<<<<< HEAD\n${ROW}\n=======\n>>>>>>> main\n`, null],
+    ['conflict markers without any header', '<<<<<<< HEAD\na\n=======\nb\n>>>>>>> main\n', null],
+    ['header lost, root still points to it', 'Hand-written notes.\n', POINTER_ROOT],
+  ])('damaged, and still split out of the root index: %s', (_label, content, root) => {
+    expect(classifySubfolderIndex(plans, content, root)).toBe('damaged');
+    withTempDir('doc-index-sub-damaged', (docsDir) => {
+      write(docsDir, 'plans/INDEX.md', content);
+      if (root !== null) write(docsDir, 'INDEX.md', root);
+      expect(activeSubfolderIndexes(docsDir).map((s) => s.folder)).toEqual(['plans']);
+      expect(damagedSubfolderIndexes(docsDir).map((s) => s.folder)).toEqual(['plans']);
+    });
+  });
+
+  test.each([
+    ['empty', ''],
+    ['title only', '# Plans\n\n'],
+  ])('%s file: generated when the root index points to it, foreign otherwise', (_label, content) => {
+    expect(classifySubfolderIndex(plans, content, POINTER_ROOT)).toBe('generated');
+    expect(classifySubfolderIndex(plans, content, null)).toBe('foreign');
+  });
+
+  test('absent, generated and foreign', () => {
+    expect(classifySubfolderIndex(plans, null, POINTER_ROOT)).toBe('absent');
+    expect(classifySubfolderIndex(plans, `# Plans Index\n\n${GENERATED_TABLE_HEADER}`, null)).toBe('generated');
+    expect(classifySubfolderIndex(plans, FOREIGN, null)).toBe('foreign');
+  });
+
+  test('a root row for a foreign index built from its own heading is not the pointer row', () => {
+    const root = `# Documentation Index\n\n${GENERATED_TABLE_HEADER}| plans/INDEX.md | Custom Plans |  |  |  |\n`;
+    expect(classifySubfolderIndex(plans, FOREIGN, root)).toBe('foreign');
   });
 });
 

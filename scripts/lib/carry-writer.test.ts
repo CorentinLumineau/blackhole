@@ -441,3 +441,41 @@ describe('executeCarryPlan', () => {
     });
   });
 });
+
+describe('executeCarryPlan with a damaged per-folder index', () => {
+  const HEADER = '| path | summary | type | status | review_trigger |\n|------|---------|------|--------|----------------|\n';
+  const ROOT = `# Documentation Index\n\n${HEADER}| plans/INDEX.md | Per-folder index of durable implementation plans | reference | current | on file change |\n`;
+  const doc = (type: string, summary: string): string =>
+    `---\ntype: ${type}\nsummary: "${summary}"\nstatus: current\nreview_trigger: "on release"\n---\n# Doc\n`;
+
+  test.each([
+    ['conflict markers', `# Plans Index\n\n${HEADER}<<<<<<< HEAD\n| a.md | A | plan | current | on release |\n=======\n>>>>>>> main\n`],
+    ['a hand-written line', `# Plans Index\n\n${HEADER}| a.md | A | plan | current | on release |\nHand-written note.\n`],
+    ['only a hand-written line left', 'Hand-written note.\n'],
+  ])('keeps plan rows out of the root index and records a skipped entry: %s', (_label, damaged) => {
+    for (const carried of ['plans/plan-new.md', 'runbooks/r.md']) {
+      withTempDir('carry-writer-damaged-sub', (repoRoot) => {
+        const docs = path.join(repoRoot, 'documentation');
+        fs.mkdirSync(path.join(docs, 'plans'), { recursive: true });
+        fs.writeFileSync(path.join(docs, 'INDEX.md'), ROOT);
+        fs.writeFileSync(path.join(docs, 'plans/INDEX.md'), damaged);
+        fs.writeFileSync(path.join(docs, 'plans/a.md'), doc('plan', 'A'));
+
+        const targetAbs = path.join(docs, carried);
+        const result = executeCarryPlan(
+          [{ index: 0, target_path: `documentation/${carried}`, target_kind: 'new_file', targetAbs }],
+          new Map([[targetAbs, doc('plan', 'New')]]),
+          { repoRoot, archiveRule: DEFAULT_ARCHIVE_RULE },
+        );
+
+        expect(result.skippedEntries).toHaveLength(1);
+        expect(result.skippedEntries[0]!.reason).toContain('documentation/plans/INDEX.md is damaged');
+        expect(result.notes).toEqual([]);
+        expect(fs.readFileSync(path.join(docs, 'plans/INDEX.md'), 'utf-8')).toBe(damaged);
+        const root = fs.readFileSync(path.join(docs, 'INDEX.md'), 'utf-8');
+        expect(root).not.toContain('plans/a.md');
+        expect(root).not.toContain('plans/plan-new.md');
+      });
+    }
+  });
+});

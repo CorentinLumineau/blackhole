@@ -3,7 +3,8 @@ import * as path from 'path';
 import { isCarryTargetAllowed, normalizeCarryTargetPath } from './carry-target-allowlist.ts';
 import { DONE_STATUSES } from './campaign-status/queue.ts';
 import { appendConstraintBulletIfAbsent, appendPipeTableRowIfAbsent } from './carry-staged-artifacts.ts';
-import { GENERATED_DOC_INDEX_PATHS } from './doc-index-generate.ts';
+import { GENERATED_DOC_INDEX_PATHS, ROOT_DOC_INDEX_PATH, subfolderIndexSpecByRepoPath } from './doc-index-generate.ts';
+import { classifySubfolderIndex } from './doc-index-subfolders.ts';
 import { readJsonFile } from './fs.ts';
 import { planBody } from './stage-document.ts';
 import { waiverReasonOf } from './stage-manifest.ts';
@@ -158,6 +159,14 @@ const rowIsCarried = (targetPath: string, target: string, fragment: string): boo
   }
 };
 
+/** Whether carry leaves this index's rows to regeneration, so target presence alone proves them. */
+const isRegeneratedIndex = (targetPath: string, readTarget: NonNullable<SweepInput['readTarget']>): boolean => {
+  const normalized = normalizeCarryTargetPath(targetPath);
+  if (!GENERATED_DOC_INDEX_PATHS.includes(normalized)) return false;
+  const spec = subfolderIndexSpecByRepoPath(normalized);
+  return !spec || classifySubfolderIndex(spec, readTarget(targetPath), readTarget(ROOT_DOC_INDEX_PATH)) !== 'foreign';
+};
+
 const isMerged = (status: string | null): boolean => status !== null && DONE_STATUSES.includes(status);
 
 /**
@@ -196,7 +205,7 @@ export function sweepStaged(input: SweepInput): SweepRow[] {
       } else if (input.targetExists(e.target_path)) {
         const normalizedTarget = normalizeCarryTargetPath(e.target_path);
         const verify =
-          e.target_kind === 'append_row' && !GENERATED_DOC_INDEX_PATHS.includes(normalizedTarget) && input.readTarget && input.readStaged;
+          e.target_kind === 'append_row' && input.readTarget && input.readStaged && !isRegeneratedIndex(e.target_path, input.readTarget);
         if (!verify) {
           const [staged, landed] =
             e.route === 'plan' && e.target_kind === 'new_file' && !isMerged(status) ? [input.readStaged?.(e.staged_path), input.readTarget?.(e.target_path)] : [];

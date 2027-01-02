@@ -317,6 +317,16 @@ describe('V-DOCHEALTH-01/02/03/04 with per-folder plans/ and reviews/ indexes (#
     });
   });
 
+  test('V-DOCHEALTH-04 fails on a damaged plans/INDEX.md whose rows still match', () => {
+    withTempDir('doc-health-split-damaged', (dir) => {
+      seedSplit(dir);
+      fs.appendFileSync(path.join(dir, 'plans/INDEX.md'), '<<<<<<< HEAD\n');
+      const result = evaluateStaleIndexContent(dir);
+      expect(result.ok).toBe(false);
+      expect(result.detail).toContain('plans/INDEX.md is damaged');
+    });
+  });
+
   test('V-DOCHEALTH-03 evaluates root INDEX.md row ceiling independently of plans/INDEX.md row count', () => {
     withTempDir('doc-health-split-ceiling', (dir) => {
       for (let i = 0; i < 205; i++) {

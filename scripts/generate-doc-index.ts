@@ -5,6 +5,7 @@ import {
   activeSubfolderIndexes,
   buildDocIndexRows,
   buildSubfolderIndexRows,
+  damagedSubfolderIndexes,
   hasRootIndexTitleBlock,
   isRegenerableRootIndex,
   renderDocIndexTable,
@@ -69,6 +70,7 @@ function runWrite(): number {
 export type CheckDocIndexResult =
   | { ok: true }
   | { ok: false; reason: 'missing-title' }
+  | { ok: false; reason: 'damaged' }
   | { ok: false; reason: 'row-mismatch'; committedRowBlock: string; generated: string };
 
 /** One failing index reported by `checkAllDocIndexes`, pairing its repo-relative path with the mismatch reason. */
@@ -125,8 +127,13 @@ export const checkAllDocIndexes = (docsDir: string, rule?: ArchiveRule): CheckAl
     })),
   ];
 
+  const damaged = new Set(damagedSubfolderIndexes(docsDir).map((spec) => spec.repoPath));
   const failures: DocIndexCheckFailure[] = [];
   for (const target of targets) {
+    if (damaged.has(target.repoPath)) {
+      failures.push({ repoPath: target.repoPath, result: { ok: false, reason: 'damaged' } });
+      continue;
+    }
     const committed = fs.existsSync(target.filePath) ? fs.readFileSync(target.filePath, 'utf-8') : '';
     const result = checkDocIndexContent(committed, target.generated);
     if (!result.ok) failures.push({ repoPath: target.repoPath, result });
@@ -146,6 +153,12 @@ function runCheck(): number {
     if (result.reason === 'missing-title') {
       process.stdout.write(
         `generate-doc-index --check: MISMATCH — ${repoPath} is missing its title block (heading + blank line); run bun scripts/generate-doc-index.ts --write\n`,
+      );
+      continue;
+    }
+    if (result.reason === 'damaged') {
+      process.stdout.write(
+        `generate-doc-index --check: MISMATCH — ${repoPath} is damaged (merge conflict markers or hand edits); run bun scripts/generate-doc-index.ts --write\n`,
       );
       continue;
     }

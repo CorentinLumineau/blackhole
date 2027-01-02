@@ -12,8 +12,11 @@ import {
 import {
   activeSubfolderIndexes,
   buildSubfolderIndexRows,
+  damagedSubfolderIndexes,
   docIndexRow,
   GENERATED_DOC_INDEX_PATHS,
+  hasBlackholeTableHeader,
+  hasConflictMarker,
   hasRootIndexTitleBlock,
   INDEX_TABLE_HEADER,
   isRegenerableRootIndex,
@@ -44,8 +47,11 @@ export { isArchivedDocPath };
 export {
   activeSubfolderIndexes,
   buildSubfolderIndexRows,
+  damagedSubfolderIndexes,
   docIndexRow,
   GENERATED_DOC_INDEX_PATHS,
+  hasBlackholeTableHeader,
+  hasConflictMarker,
   hasRootIndexTitleBlock,
   isRegenerableRootIndex,
   PLANS_DOC_INDEX_PATH,
@@ -64,8 +70,8 @@ const isExcludedPath = (relPath: string, rule?: ArchiveRule): boolean =>
   relPath === 'INDEX.md' || relPath.startsWith('decisions/') || isArchivedDocPath(relPath, rule);
 
 // Walks `docsDir`, excluding decisions/**, archived docs (_archive/** at any depth, legacy
-// milestones/_archived/**), INDEX.md itself, and any folder whose own active blackhole-generated
-// per-folder INDEX.md exists on disk (replaced by one pointer row to `<folder>/INDEX.md`), and
+// milestones/_archived/**), INDEX.md itself, and any folder split out by its own
+// per-folder INDEX.md (`activeSubfolderIndexes`; replaced by one pointer row to `<folder>/INDEX.md`), and
 // builds one RootIndexRow per remaining doc from its frontmatter.
 export const buildDocIndexRows = (docsDir: string, rule?: ArchiveRule): RootIndexRow[] => {
   const active = activeSubfolderIndexes(docsDir);

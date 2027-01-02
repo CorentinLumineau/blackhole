@@ -7,6 +7,7 @@ import {
   activeSubfolderIndexes,
   buildDocIndexRows,
   buildSubfolderIndexRows,
+  damagedSubfolderIndexes,
   diffDocIndex,
   MISORDERED_INDEX,
   type DocIndexDiff,
@@ -83,6 +84,10 @@ export const evaluateOrphanFiles = (docsDir: string, rule?: ArchiveRule): CheckR
 export const findStaleIndexRows = (diff: DocIndexDiff): string[] => diff.stale;
 
 export const evaluateStaleIndexContent = (docsDir: string, rule?: ArchiveRule): CheckResult => {
+  const damaged = damagedSubfolderIndexes(docsDir).map((spec) => `${spec.relPath} is damaged`);
+  if (damaged.length) {
+    return { id: 'V-DOCHEALTH-04', ok: false, detail: `${damaged.join(', ')} (merge conflict markers or hand edits)` };
+  }
   const diff = docIndexDiff(docsDir, rule);
   const stale = diff ? findStaleIndexRows(diff) : [];
   const detail = stale.length ? `INDEX.md row content stale vs. frontmatter: ${stale.join(', ')}` : diff?.misordered && MISORDERED_INDEX;

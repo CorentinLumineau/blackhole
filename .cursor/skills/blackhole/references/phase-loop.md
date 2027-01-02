@@ -170,7 +170,7 @@ Then run `bun run "${BLACKHOLE_PLUGIN_ROOT:-.cursor}"/scripts/native-stack.ts gu
    resolves `true`, spawn `implementer` (or run the
    promotion inline when the harness has no subagent) per `implementer.md` § Promote Review
    Artifact: run `scripts/promote-review-artifact.ts`, carry staged `route: review` entries into
-   `documentation/reviews/` + `documentation/INDEX.md`, commit and push on the PR branch. If
+   `documentation/reviews/` plus the index the carry regenerates (`doc-governance.md` § Split folders), commit and push on the PR branch. If
    promotion fails to land `documentation/reviews/review-{slug}.md` in the PR, **STOP** — do not
    call `gh pr merge`. Then take `review:pending` off the PR, never before the push (`gate-modules/11-promote-review-artifact.md`). Before merge (including consumer `merge-pr.sh` / Pattern B paths), run
    `bun run --cwd <abs repo-root> "${BLACKHOLE_PLUGIN_ROOT:-.cursor}"/scripts/check-review-artifact.ts --config <abs> --issue <N>

@@ -206,6 +206,20 @@ describe('writeAllDocIndexes & checkAllDocIndexes (#4047)', () => {
     });
   });
 
+  test.each([
+    ['conflict markers after the table', '<<<<<<< HEAD\n'],
+    ['a hand-written line', 'Hand-written note.\n'],
+  ])('fails check on a damaged plans/INDEX.md: %s', (_label, addition) => {
+    withTempDir('generate-doc-index-damaged-sub', (docsDir) => {
+      writeDoc(docsDir, 'plans/plan-a.md', 'plan', 'Plan A');
+      writeAllDocIndexes(docsDir);
+      fs.appendFileSync(path.join(docsDir, 'plans/INDEX.md'), addition);
+
+      const fail = checkAllDocIndexes(docsDir);
+      expect(fail).toEqual({ ok: false, failures: [{ repoPath: 'documentation/plans/INDEX.md', result: { ok: false, reason: 'damaged' } }] });
+    });
+  });
+
   test('deleting plans/INDEX.md fails check on documentation/INDEX.md (no blind spot)', () => {
     withTempDir('generate-doc-index-deleted-sub', (docsDir) => {
       writeDoc(docsDir, 'plans/plan-a.md', 'plan', 'Plan A');

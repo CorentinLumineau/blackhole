@@ -158,7 +158,7 @@ export const applyLifecycle = (
   for (const [key, group] of docsByIndex) {
     const raw = fs.readFileSync(group.file, 'utf-8');
     rawByKey.set(key, raw);
-    const regenerable = group.spec ? activeRelPaths.has(key) : isRegenerableRootIndex(raw);
+    const regenerable = (!group.spec || activeRelPaths.has(key)) && isRegenerableRootIndex(raw);
     if (!regenerable) {
       foreignKeys.add(key);
       if (index.mode === 'absent') index.mode = 'foreign';

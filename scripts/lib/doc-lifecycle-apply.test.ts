@@ -324,4 +324,21 @@ describe('applyLifecycle', () => {
     expect(rootAfter).toMatch(/\| plans\/a\.md \|[^\n]*\| archived \|/);
     expect(rootAfter).toMatch(/\| plans\/b\.md \|[^\n]*\| archived \|/);
   });
+
+  test('a damaged plans/INDEX.md is not regenerated: a hand-written line survives the status update', () => {
+    const repo = fixture();
+    const docsDir = path.join(repo, 'documentation');
+    const plansSpec = SUBFOLDER_DOC_INDEXES[0]!;
+    const damaged = `${renderSubfolderIndexFile(null, docsDir, plansSpec)}\nKeep this hand-written line.\n`;
+    write(repo, plansSpec.repoPath, damaged);
+    write(repo, 'documentation/INDEX.md', renderRootIndexFile(null, docsDir));
+
+    applyLifecycle(repo, { pager: pagerOf(forge) });
+    const after = read(repo, plansSpec.repoPath).split('\n');
+    const orig = damaged.split('\n');
+    expect(after).toHaveLength(orig.length);
+    const changed = after.filter((line, i) => line !== orig[i]);
+    expect(changed).toEqual([expect.stringMatching(/^\| a\.md \|.*\| archived \|/), expect.stringMatching(/^\| b\.md \|.*\| archived \|/)]);
+    expect(after).toContain('Keep this hand-written line.');
+  });
 });

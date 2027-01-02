@@ -251,7 +251,7 @@ reviewers audit against them (`V-SCOPE-02`).
 **Merge-readiness review promotion (ADR-021 D3, issue #445):** when an issue reaches LGTM and
 `phase-loop.md` § Merge protocol step 2.5 applies (governance on, not `leave-open`), spawn
 `implementer` with a 5-Field contract whose Objective is solely `implementer.md` § Promote Review
-Artifact — Touch-Paths limited to `documentation/reviews/`, `documentation/INDEX.md`, and
+Artifact — Touch-Paths limited to `documentation/reviews/` (with its `INDEX.md` when split), `documentation/INDEX.md`, and
 `.blackhole/staged/<issue>/` staging writes. The reviewer spawn contract is unchanged; review
 artifacts are never authored during the review phase.
 

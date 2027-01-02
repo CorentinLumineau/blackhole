@@ -28,7 +28,8 @@ pre-seeded as empty placeholders:
 
 Root `documentation/INDEX.md` indexes every live doc across these folders (see
 [doc-governance.md](doc-governance.md) § INDEX.md Maintenance). `decisions/` keeps its own
-per-folder `INDEX.md` with ADR-specific column conventions.
+per-folder `INDEX.md` with ADR-specific column conventions. `plans/` and `reviews/` rows go to their
+own `INDEX.md` when the folder is split ([doc-governance.md](doc-governance.md) § Split folders).
 
 ## Route → artifact table
 
@@ -39,8 +40,8 @@ per-folder `INDEX.md` with ADR-specific column conventions.
 | design (auto-approved or human-approved) | `documentation/decisions/ADR-{NNN}-{slug}.md` + `documentation/decisions/INDEX.md` row — schema (both the INDEX row shape and the ADR frontmatter shape) follows [doc-governance.md](doc-governance.md) § Repo Convention Precedence's detection |
 | investigate | `documentation/investigations/{concern-slug}.md` |
 | research | `documentation/investigations/research-{concern-slug}.md` — reuses `investigate`'s folder under a distinct filename prefix (ADR-033); not `analysis` type at carry-time, see `doc-governance.md` § Lifecycle Frontmatter's `type` enum |
-| plan | `documentation/plans/plan-{concern-slug}.md` (or `documentation/plans/{concern-slug}.md` when the issue title already carries a `Plan` prefix — see `scripts/lib/concern-slug.ts`); its root `documentation/INDEX.md` row is produced by automatic regeneration at carry time from the plan body's own `summary` frontmatter (ADR-031 Phase 2, issue #832), not a per-route staged append — **unconditional** on every issue that reaches Phase 2 plan (Quick, Standard, Skip rationale records included) |
-| review | `documentation/reviews/review-{concern-slug}.md` + root `documentation/INDEX.md` row — **unconditional** at merge-readiness; body synthesized from `findings-ledger.json` rows for `issue_ref`, not reviewer prose (ADR-021 A2) |
+| plan | `documentation/plans/plan-{concern-slug}.md` (or `documentation/plans/{concern-slug}.md` when the issue title already carries a `Plan` prefix — see `scripts/lib/concern-slug.ts`); its index row is produced by automatic regeneration at carry time from the plan body's own `summary` frontmatter (ADR-031 Phase 2, issue #832), not a per-route staged append — **unconditional** on every issue that reaches Phase 2 plan (Quick, Standard, Skip rationale records included) |
+| review | `documentation/reviews/review-{concern-slug}.md` + its index row — **unconditional** at merge-readiness; body synthesized from `findings-ledger.json` rows for `issue_ref`, not reviewer prose (ADR-021 A2) |
 | runbook (docs_impact / ops touch-paths) | Patch an **existing** `documentation/runbooks/*.md` when one covers the concern (search-before-write); otherwise extend the closest ops runbook in the same PR — never `runbook-issue-N.md` one-offs. Its root `documentation/INDEX.md` row is produced by automatic regeneration at carry time from the runbook's own `summary` frontmatter (ADR-031 Phase 2, issue #832) on first create, not a staged append. Trigger: `route.docs_impact: true` **or** Touch-Paths intersect ops surfaces (`.github/workflows/**`, `.devlocal/**`, `scripts/ci-*.sh`, e2e runner scripts); the planner judges this from the plan's Touch-Paths, no script checks it |
 
 **Cross-cutting side artifact**: independent of the primary artifact above, `planner-tracks/04-design-track.md` §4.8
