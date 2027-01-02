@@ -177,6 +177,32 @@ describe('attachIdleWatchdog', () => {
       '[test-ci] post-exit drain timed out after 150 ms, closing open streams (output may be truncated)',
     ]);
   });
+
+  test('defaults drainTimeoutMs to POST_EXIT_DRAIN_TIMEOUT_MS (5,000 ms) when omitted', async () => {
+    expect(POST_EXIT_DRAIN_TIMEOUT_MS).toBe(5_000);
+    const stdout = new PassThrough();
+    const stderr = new PassThrough();
+    let clock = 1_000;
+    const errs: string[] = [];
+    const watchdog = attachIdleWatchdog({ stdout, stderr }, {
+      idleTimeoutMs: 5_000,
+      now: () => clock,
+      stdout: {
+        write: () => {
+          clock += POST_EXIT_DRAIN_TIMEOUT_MS;
+        },
+      },
+      stderr: { write: () => {} },
+      error: (line) => errs.push(line),
+    });
+    const draining = watchdog.drain();
+    stdout.write('chunk-0\n');
+    stdout.write('chunk-1\n');
+    await draining;
+    expect(errs).toEqual([
+      `[test-ci] post-exit drain timed out after ${POST_EXIT_DRAIN_TIMEOUT_MS} ms, closing open streams (output may be truncated)`,
+    ]);
+  });
 });
 
 describe.skipIf(process.platform === 'win32')('sync fd forwarding under slow downstream readers (#4137)', () => {
@@ -258,12 +284,13 @@ describe.skipIf(process.platform === 'win32')('sync fd forwarding under slow dow
     try {
       const code = await spawnBounded(['sh', '-c', 'sleep 30 & echo $! > "$0"', pidFile], 10_000, (l) => errs.push(l), {
         idleTimeoutMs: 5_000,
+        drainTimeoutMs: 500,
         stdout: { write: () => {} },
         stderr: { write: () => {} },
       });
       expect(code).toBe(0);
       expect(errs).toEqual([
-        `[test-ci] post-exit drain timed out after ${POST_EXIT_DRAIN_TIMEOUT_MS} ms, closing open streams (output may be truncated)`,
+        '[test-ci] post-exit drain timed out after 500 ms, closing open streams (output may be truncated)',
       ]);
       expect(Date.now() - began).toBeLessThan(3_000);
     } finally {
@@ -273,7 +300,6 @@ describe.skipIf(process.platform === 'win32')('sync fd forwarding under slow dow
   });
 
   test('returns the parent exit code within the fixed drain deadline even when a leftover grandchild keeps printing', async () => {
-    expect(POST_EXIT_DRAIN_TIMEOUT_MS).toBe(500);
     const dir = makeTempDir('test-ci-noisy-bg-');
     const pidFile = path.join(dir, 'pid');
     const errs: string[] = [];
@@ -284,13 +310,14 @@ describe.skipIf(process.platform === 'win32')('sync fd forwarding under slow dow
         'perl -e \'$|=1; for (1..200) { print "noisy\\n"; select(undef,undef,undef,0.05); }\' & echo $! > "$0"; exit 7';
       const code = await spawnBounded(['sh', '-c', script, pidFile], 10_000, (l) => errs.push(l), {
         idleTimeoutMs: 5_000,
+        drainTimeoutMs: 500,
         stdout: { write: (chunk) => chunks.push(chunk.toString()) },
         stderr: { write: () => {} },
       });
       const elapsed = Date.now() - began;
       expect(code).toBe(7);
       expect(errs).toEqual([
-        `[test-ci] post-exit drain timed out after ${POST_EXIT_DRAIN_TIMEOUT_MS} ms, closing open streams (output may be truncated)`,
+        '[test-ci] post-exit drain timed out after 500 ms, closing open streams (output may be truncated)',
       ]);
       expect(chunks.join('')).toContain('noisy');
       expect(elapsed).toBeLessThan(1_500);

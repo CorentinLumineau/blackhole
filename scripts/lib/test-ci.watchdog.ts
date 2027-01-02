@@ -11,8 +11,12 @@ import type { ChildProcess } from 'node:child_process';
 import * as fs from 'node:fs';
 import type { Readable } from 'node:stream';
 
-/** Fixed maximum time (ms) to drain piped stdout/stderr after normal child exit before destroying open pipes. */
-export const POST_EXIT_DRAIN_TIMEOUT_MS = 500;
+/**
+ * Fixed maximum time (ms) to drain piped stdout/stderr after normal child exit before destroying
+ * open pipes. Sized to drain buffered pipe output through a slow downstream reader (e.g., CI log
+ * capture under contention) without false truncation while still bounding leftover grandchildren.
+ */
+export const POST_EXIT_DRAIN_TIMEOUT_MS = 5_000;
 
 /** Pause (ms) between retries when `fs.writeSync` hits `EAGAIN`/`EWOULDBLOCK`. */
 const EAGAIN_RETRY_MS = 1;
