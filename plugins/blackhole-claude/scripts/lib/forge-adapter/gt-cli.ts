@@ -76,18 +76,23 @@ export function resetGtIdentityCache(): void {
 
 type Identity = { ok: true } | { ok: false; detail: string; missing?: boolean };
 
+const VERSION_ARGS = ['--version'];
+
+/** Only a `gt` that answered can be foreign; one that gave no answer is reported as the failed call it is. */
 const interpretIdentity = (result: GtSpawnResult): Identity => {
   if (result.error?.code === 'ENOENT') return { ok: false, detail: NOT_FOUND, missing: true };
-  if (!`${result.stdout}\n${result.stderr}`.includes(GITEA_CLI_ID)) return { ok: false, detail: GRAPHITE_CLASH };
-  return { ok: true };
+  const output = `${result.stdout}\n${result.stderr}`;
+  if (output.includes(GITEA_CLI_ID)) return { ok: true };
+  const unanswered = result.error !== null || (result.status !== 0 && !output.trim());
+  return { ok: false, detail: unanswered ? failure(VERSION_ARGS, result).message : GRAPHITE_CLASH };
 };
 
 function checkIdentity(): Identity {
-  return interpretIdentity(spawnGt(['--version']));
+  return interpretIdentity(spawnGt(VERSION_ARGS));
 }
 
 async function checkIdentityAsync(): Promise<Identity> {
-  return interpretIdentity(await spawnGtAsync(['--version']));
+  return interpretIdentity(await spawnGtAsync(VERSION_ARGS));
 }
 
 /** Refuses a foreign `gt` before any forge argument or body reaches it; only a pass is memoized. */

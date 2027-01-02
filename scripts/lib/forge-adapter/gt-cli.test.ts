@@ -150,6 +150,28 @@ describe('gt-cli', () => {
       expect(spy.mock.calls.map((c) => (c[1] as string[])[0])).toEqual(['--version']);
     });
 
+    const noOutput = (extra: object): Spawned => ({ ...spawned('', 0), status: null, ...extra }) as unknown as Spawned;
+    const unread: Array<[string, Spawned, string]> = [
+      ['timed out', noOutput({ error: Object.assign(new Error('spawnSync gt ETIMEDOUT'), { code: 'ETIMEDOUT' }) }), `gt --version timed out after ${DEFAULT_FORGE_CLI_TIMEOUT_MS}ms`],
+      ['could not be started', noOutput({ error: Object.assign(new Error('spawnSync gt EACCES'), { code: 'EACCES' }) }), 'gt --version failed: spawnSync gt EACCES'],
+      ['was killed', noOutput({ signal: 'SIGKILL' }), 'gt --version failed'],
+      ['ended with an error and no output', spawned('', 1), 'gt --version failed'],
+    ];
+    test.each(unread)('a --version that %s is named, not taken for a foreign gt', (_case, result, message) => {
+      spy = spyOn(childProcess, 'spawnSync').mockReturnValue(result);
+
+      expect(() => runGt(['x'])).toThrow(new Error(message));
+      expect(probeGt()).toEqual({ ok: false, detail: message });
+    });
+
+    test('a gt that answers without the Gitea marker is foreign, also when it prints nothing or exits with an error', () => {
+      for (const answer of [spawned('', 0), spawned('unknown flag: --version', 1)]) {
+        spy = spyOn(childProcess, 'spawnSync').mockReturnValue(answer);
+        expect(() => runGt(['x'])).toThrow(/Graphite/);
+        spy.mockRestore();
+      }
+    });
+
     test('a passing check is memoized: one --version spawn across two calls', () => {
       spy = routeSpawn(() => spawned('{}', 0));
 
@@ -483,6 +505,12 @@ describe('gt-cli', () => {
         args[0] === '--version' ? mockAsyncChild({ stdout: GITEA_VERSION, status: 0 }) : mockAsyncChild({ neverClose: true }),
       ) as never);
       await expect(runGtApiJsonAsync('GET', 'user', undefined, undefined, { timeoutMs: 25 })).rejects.toThrow('gt api -i -X GET user timed out after 25ms');
+    });
+
+    test('an async --version that timed out is named, not taken for a foreign gt', async () => {
+      const timedOut = Object.assign(new Error('spawn gt ETIMEDOUT'), { code: 'ETIMEDOUT' });
+      spawnSpy = spyOn(childProcess, 'spawn').mockImplementation((() => mockAsyncChild({ error: timedOut })) as never);
+      await expect(runGtAsync(['x'])).rejects.toThrow(new Error(`gt --version timed out after ${DEFAULT_FORGE_CLI_TIMEOUT_MS}ms`));
     });
 
     test('runGtAsync verifies identity and validates setGtConcurrencyLimit', async () => {
