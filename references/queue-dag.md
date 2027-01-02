@@ -139,7 +139,7 @@ The published JSON Schema is `schemas/queue.json` at the plugin root. A field ad
 | `parent_branch` | string \| null | Optional (default `null`); the head branch of `stacked_on_pr`, recorded with it. It is the branch the child's PR targets; for a queue parent it is the open PR's `headRefName` (`<lane>/issue-<stacked_on>`, defaulting to `blackhole/issue-<stacked_on>`) |
 | `parent_tip_sha` | string \| null | Optional (issue #794, default `null`); `stacked_on`'s branch tip, captured by `git rev-parse` **at stack creation**. It is the merge base the post-merge stacked-child replay merge uses (`merge-gate.md` § 7). When it is `null`, `stack-repair.ts repair` derives the base from the merged parent PR's `head.sha` (the merge base of the child and `refs/pull/<N>/head`) instead of refusing. Written only by `scripts/stack-repair.ts` (`capture`, `restack` and `repair` with `--apply`), run by the orchestrator (`blackhole-state.md` § Single-writer invariant) through the state-write-guard |
 | `pareto` | `{gain, effort, priority}` \| absent | Optional; parsed by the forge sync from the issue body's `Pareto: gain=G effort=E priority=N` line (`scripts/lib/pareto.ts`: `priority = gain * (11 - effort)`, buckets P1 >= 70, P2 50-69, P3 30-49, P4 < 30), synced every turn, never hand-edited. Absent when the body has no valid line; such an issue sorts last in its wave |
-| `not_before` | `YYYY-MM-DDTHH:MMZ` \| absent | Optional; the time of the issue body's `Not before:` line ([forge-sync.md](forge-sync.md) § Not before line), synced every turn, never hand-edited. Until then `claim.ts` and `initiative-claim.ts` do not claim the issue and `wave-plan.ts` holds it `not-before`; once it has passed the field holds nothing. Work under way is not taken back |
+| `not_before` | `YYYY-MM-DDTHH:MMZ` \| absent | Optional; the time of the issue body's `Not before:` line (§ Not before line), synced every turn, never hand-edited. Until then `claim.ts` and `initiative-claim.ts` do not claim the issue and `wave-plan.ts` holds it `not-before`; once it has passed the field holds nothing. Work under way is not taken back |
 | `milestone` | string \| null | Optional (ADR-005); the issue's forge milestone **title** (not number), synced from forge every turn (`forge-sync.md` § 5 — never hand-edited). Consumed by `merge-gate.md` § 1 Condition 3 for gated-batch scope matching against `config.json`'s `scope_milestone` |
 | `labels` | string[] | Optional (ADR-005, default `[]`); the issue's forge label names, synced from forge every turn (`forge-sync.md` § 5 — never hand-edited). Consumed by `merge-gate.md` § 1 Condition 3 for gated-batch scope matching against `config.json`'s `scope_labels` |
 | `merged_by` | `"blackhole"` \| absent | Optional (ADR-005); set **only** by `phase-loop.md` § Merge protocol step 4, in the same atomic write that sets `status: merged` — a causal marker meaning "blackhole's own orchestrator executed this merge." Absent (not `false` — absent) means "not merged by blackhole in this session" (either not merged at all, or merged by an external actor). This is the sole signal `merge-gate.md` § 3 uses to attribute `V-MERGE-01` vs `V-MERGE-02` — deliberately **not** `status: in-flight`, which reflects concurrent worker activity unrelated to who called `gh pr merge` |
@@ -162,6 +162,21 @@ The published JSON Schema is `schemas/queue.json` at the plugin root. A field ad
 | `milestone_plan_id` | string \| absent | Optional; the id (`<epic>-m<k>`) of the plan whose milestone this issue's PR delivers. Written by the orchestrator from a planner milestone-plan return, only when the effective `pr_sizing.mode` is `milestone` (`epic-orchestration.md` § 7); absent under `issue` |
 
 **Group plan**: the lead issue's plan is the group plan (`group_members` has two or more entries). It carries `## Issues` (one `### #N` block per member, criteria `#N.k`, each mapped to a test) and `## Group Size`, checked by `scripts/group-check.ts --queue <queue.json> --issue <lead>`; `scripts/pr-lint.sh` fails a PR whose body `Closes` set differs from the issues its commits name. A one-issue plan has neither section.
+
+### Not before line
+
+An issue that only waits for a later run or deploy says so in its body, alone on a line:
+
+```
+Not before: 2027-01-01T09:00Z
+```
+
+The time is UTC, with no seconds and no offset. Several lines: the latest valid time at most 14 days
+ahead wins. A malformed line or an impossible date has no effect, and a time further ahead has none
+until a sync finds it within 14 days, so a mistyped time holds an issue for 14 days at most. The sync
+stores what `parseNotBefore` (`scripts/lib/not-before.ts`) returns as `not_before`, and the readers
+compare it with the clock, so the issue is free once the time has passed, with no edit. A line added
+or changed since the last sync counts from the next one.
 
 ### Legacy values
 

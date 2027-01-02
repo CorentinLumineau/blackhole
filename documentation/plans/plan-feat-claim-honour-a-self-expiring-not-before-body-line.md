@@ -23,7 +23,7 @@ An issue that only waits for a later run or deploy names the time in its body. U
 - Generated mirrors
 
 ## Documentation Impact
-`forge-sync.md` holds the format and its rules. `queue-dag.md` describes the `not_before` field and `orchestrator-dispatch.md` the new `held_by` value. `phase-loop.md` and `phase-catchup.md` say what to do on `rest: wait-time`.
+`queue-dag.md` holds the format, its rules and the `not_before` field. `forge-sync.md` says that the sync reads the line, and `orchestrator-dispatch.md` names the new `held_by` value. `phase-loop.md` and `phase-catchup.md` say what to do on `rest: wait-time`.
 
 ## Design
 - The sync records the time, and each reader compares it with its own clock. Storing a yes/no instead would keep an issue held until the next sync.
