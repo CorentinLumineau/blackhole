@@ -680,6 +680,7 @@
 | plans/plan-test-pace-gate-make-the-weekly-only-catchup-test-falsifiable-2004-part-1.md | Make the weekly-only --catchup pace-gate test falsifiable | plan | archived | on issue-close #2008 |
 | plans/plan-test-pin-expectlineartime-s-1-ms-floor-from-both-sides.md | Pin expectLinearTime's 1 ms floor from both sides with an injected-clock test (issue 1376) | plan | archived | on file change |
 | plans/plan-test-two-scripts-checks-modules-have-no-test-under-any-convention-found-by-876-s.md | Test-coverage plan for the two scripts/checks modules (forge-adapter-routing, reformulation-surface) shipped with no test under any existing convention (found by #876's detector on first dogfood) | plan | current | on file change |
+| plans/plan-the-carry-step-marks-open-plans-as-implemented-warns-on-a-consumer-s-own-index-a.md | Retroactive plan: the carry keeps the plan of an open issue current, reports a consumer-owned root index as a note, and ledger rows are never removed | plan | archived | on issue-close #4007 |
 | plans/plan-truncate-regex-false-positive.md | Plan to stop the merge-risk DESTRUCTIVE_SQL matcher flagging the shell command word truncate as deletes-data (issue #1348) | plan | current | on file change |
 | plans/plan-usage-cap-launch-gate.md | Launch gate Budget card says 'No usage limit' and offers Set usage caps first when no cap is enforced; Adjust asks for the 5-hour stop line, weekly target_at_reset and enabled, deriving no_spawn_at | plan | archived | on file change |
 | plans/plan-usage-file-readers-accept-desktop-get-usage-payload.md | Make usage.ts, pace-floor.ts and usage-budget.ts file readers accept the desktop get_usage payload via one shared converter reused by usage-probe.ts | plan | current | on file change |
@@ -1160,6 +1161,7 @@
 | reviews/review-test-run-context-stub-gh-on-path-no-real-github-calls.md | Review artifact for issue #1911 (LGTM) | review | current | on file change |
 | reviews/review-test-state-write-guard-s-zero-collapse-refusal-is-untested-the-one-branch-that-p.md | Review artifact for issue #983 (LGTM) | review | current | on file change |
 | reviews/review-test-windows-run-gh-gt-cli-stub-tests-on-windows-latest.md | Review artifact for issue #1774 (LGTM) | review | current | on file change |
+| reviews/review-the-carry-step-marks-open-plans-as-implemented-warns-on-a-consumer-s-own-index-a.md | Review artifact for issue #4007 (LGTM) | review | current | on file change |
 | reviews/review-the-planned-step-follows-an-answer-that-does-not-move-the-head.md | Review artifact for issue #3188 (LGTM) | review | current | on file change |
 | reviews/review-three-edge-cases-where-the-claim-or-the-forge-sync-misses-an-owner-hold.md | Review artifact for issue #3936 (LGTM) | review | current | on file change |
 | reviews/review-triage-deferred-findings-test-ts-refused-invocation-test-overruns-bun-s-5-s-time.md | Review artifact for issue #4015 (LGTM) | review | current | on file change |

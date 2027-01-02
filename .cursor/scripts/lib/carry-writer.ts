@@ -26,6 +26,7 @@ export type ExecuteCarryContext = {
 export type ExecuteCarryResult = {
   carriedPaths: string[];
   skippedEntries: Array<{ index: number; reason: string }>;
+  notes: string[];
 };
 
 /**
@@ -57,10 +58,39 @@ export const shouldRegenerateRootIndex = (entry: { target_kind: string; target_p
   );
 };
 
+const UNAMBIGUOUS_CONFLICT_MARKER_LINE = /^(?:<{7,}|>{7,}|\|{7,})(?:[ \t].*)?$/;
+const CONFLICT_SEPARATOR_LINE = /^={7,}$/;
+
+const BLACKHOLE_INDEX_HEADER_CELLS = 'path,summary,type,status,review_trigger';
+
+const isNonSetextPredecessor = (prev: string | undefined): boolean => {
+  if (prev === undefined) return true;
+  const trimmed = prev.trim();
+  return trimmed === '' || trimmed.startsWith('|') || /^#{1,6}(?:[ \t]|$)/.test(trimmed);
+};
+
+const hasConflictMarker = (content: string): boolean => {
+  const lines = content.split(/\r?\n/);
+  if (lines.some((line) => UNAMBIGUOUS_CONFLICT_MARKER_LINE.test(line))) return true;
+  return lines.some((line, i) => CONFLICT_SEPARATOR_LINE.test(line) && isNonSetextPredecessor(lines[i - 1]));
+};
+
+const pipeRowCells = (line: string): string[] =>
+  line.trim().replace(/^\|/, '').replace(/\|$/, '').split('|').map((c) => c.trim());
+
+const hasBlackholeTableHeader = (content: string): boolean =>
+  content
+    .split(/\r?\n/)
+    .some((line) => line.trimStart().startsWith('|') && pipeRowCells(line).join(',') === BLACKHOLE_INDEX_HEADER_CELLS);
+
 /**
  * Auto-regenerates `documentation/INDEX.md` once after the per-entry write pass, preserving
- * whatever leading title block the existing file has and skipping regeneration if the file is
- * not a blackhole-generated index or fails the symlink/protected-tree gate.
+ * whatever leading title block the existing file has and refusing regeneration if the file has
+ * merge conflict markers, is not a regenerable blackhole index, or fails the symlink/protected-
+ * tree gate. A consumer's own index (foreign header / custom layout without conflict markers) is
+ * a lasting, correct state and is returned as a note; conflict markers or a damaged blackhole
+ * index (blackhole's table header with non-regenerable content) are recorded as skipped entries
+ * so the caller surfaces them as findings rather than silently ignoring them.
  */
 export const regenerateRootDocIndex = (
   repoRoot: string,
@@ -68,12 +98,12 @@ export const regenerateRootDocIndex = (
   archiveRule: ArchiveRule,
   carriedPaths: string[],
   skipped: Array<{ index: number; reason: string }>,
-): void => {
+): string | null => {
   const indexAbs = path.join(repoRoot, ROOT_DOC_INDEX_PATH);
   const indexRefusal = realPathRefusal(indexAbs, ROOT_DOC_INDEX_PATH, repoRoot, packageRoot);
   if (indexRefusal !== null) {
     skipped.push({ index: -1, reason: indexRefusal });
-    return;
+    return null;
   }
   let existing: string | null = null;
   if (fs.existsSync(indexAbs)) {
@@ -82,15 +112,25 @@ export const regenerateRootDocIndex = (
     } catch (error) {
       const message = error instanceof Error ? error.message : String(error);
       skipped.push({ index: -1, reason: `read failed for target_path "${ROOT_DOC_INDEX_PATH}": ${message}` });
-      return;
+      return null;
     }
   }
-  if (!isRegenerableRootIndex(existing)) {
+  if (existing !== null && hasConflictMarker(existing)) {
     skipped.push({
       index: -1,
-      reason: `${ROOT_DOC_INDEX_PATH} is not a blackhole-generated index (foreign header, link-style path cells, prose, or a second table); regeneration skipped to keep the consumer index intact (V-INT-01 WARN)`,
+      reason: `${ROOT_DOC_INDEX_PATH} contains merge conflict markers; regeneration skipped`,
     });
-    return;
+    return null;
+  }
+  if (!isRegenerableRootIndex(existing)) {
+    if (existing !== null && hasBlackholeTableHeader(existing)) {
+      skipped.push({
+        index: -1,
+        reason: `${ROOT_DOC_INDEX_PATH} has blackhole's table header but damaged or non-regenerable content; regeneration skipped`,
+      });
+      return null;
+    }
+    return `${ROOT_DOC_INDEX_PATH} is not a blackhole-generated index (foreign header or custom layout); left as it is`;
   }
   const written = writeCarryTarget(indexAbs, renderRootIndexFile(existing, path.join(repoRoot, 'documentation'), archiveRule));
   if (written.ok) {
@@ -98,6 +138,7 @@ export const regenerateRootDocIndex = (
   } else {
     skipped.push({ index: -1, reason: `write failed for target_path "${ROOT_DOC_INDEX_PATH}": ${written.message}` });
   }
+  return null;
 };
 
 /**
@@ -129,9 +170,7 @@ export const executeCarryPlan = (
     if (shouldRegenerateRootIndex(entry)) regenerateRootIndex = true;
   }
 
-  if (regenerateRootIndex) {
-    regenerateRootDocIndex(ctx.repoRoot, ctx.packageRoot, ctx.archiveRule, carriedPaths, skippedEntries);
-  }
+  const note = regenerateRootIndex ? regenerateRootDocIndex(ctx.repoRoot, ctx.packageRoot, ctx.archiveRule, carriedPaths, skippedEntries) : null;
 
-  return { carriedPaths, skippedEntries };
+  return { carriedPaths, skippedEntries, notes: note === null ? [] : [note] };
 };

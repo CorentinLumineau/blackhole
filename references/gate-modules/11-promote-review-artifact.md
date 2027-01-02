@@ -20,7 +20,8 @@ PR open. The `reviewer` never authors this artifact (`reviewer.md` denies `Write
     `target_kind: "new_file"`, `declared_at`: now in ISO 8601, `staged_path`, `target_path`) via `bun run --cwd <abs repo-root> "${BLACKHOLE_PLUGIN_ROOT:-.agents/skills/blackhole}"/scripts/stage-manifest.ts append --manifest <abs repo-root>/.blackhole/staged/<issue>/manifest.json --issue <N> --entry-json '<entry json>'` (atomic `.tmp` + rename, never a shell redirect; exit 1 means refused, fix and re-run; an entry containing an apostrophe goes in a file passed as `--entry-file <path>`). No `documentation/INDEX.md` `append_row` entry — the root index
     is regenerated at carry time (issue #832, ADR-031 Phase 2), so the CLI's `index-row.md` is
     not staged.
-*   **Carry**: run the § Carry Staged Artifacts branches for the new entries; commit and push on the
+*   **Carry**: run the § Carry Staged Artifacts branches for the new entries, with `--issue-stays-open`
+    when the first carry had it; commit and push on the
     PR branch before merge proceeds (`phase-loop.md` § Merge protocol step 2.5). That push moves the
     head, so CI runs again before the merge (step 2.7).
 *   **Verify (issue #806)**: merge-readiness never trusts the staged manifest for this — a
@@ -52,7 +53,8 @@ unchanged and does not run here; same `docs_governance.enabled` kill switch appl
 2.  Re-read `gh pr view <P> --json state,headRefName,headRefOid`, and abort unless `state` is
     `OPEN`, `headRefName` equals `adopted.head_ref`, and `headRefOid` equals the checked-out
     `HEAD` SHA.
-3.  Run `scripts/carry-staged-artifacts.ts` against `<scratch>/wt-<N>`, then commit the carried
+3.  Run `scripts/carry-staged-artifacts.ts` against `<scratch>/wt-<N>` (`--issue-stays-open` as in
+    § Carry Staged Artifacts), then commit the carried
     artifact(s) and regenerated `documentation/INDEX.md`.
 4.  Push with `git push origin HEAD:refs/heads/<head_ref>` only — never pass a force flag; a
     non-fast-forward rejection aborts.

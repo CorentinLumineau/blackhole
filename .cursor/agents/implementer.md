@@ -224,21 +224,15 @@ statement of Scout Check; the Bugfix Gate below only points here, it does not re
 ## Execution Mode
 
 `execution_mode` (`standard` \| `refactor-strict` \| `docs-only`) branches step 3's TDD
-mandate.
+mandate. Work in the mode the spawn prompt names, else in `standard`. Exception: the review
+audits a pull request as docs-only on either signal below, so each one means `docs-only`,
+whatever the prompt names:
 
-Work in `docs-only` when any signal that `audit-modules/08-docs-only-execution-mode.md` § Detection declares holds.
-The reviewer audits the pull request on those signals, so read each one even when the spawn
-prompt does not repeat it:
+*   `execution_mode: docs-only` in the plan's frontmatter;
+*   `route.task_type` `docs` in the issue's entry of the campaign's `queue.json`.
 
-*   `execution_mode: docs-only` in the spawn prompt, or in the frontmatter of the plan file your prompt names;
-*   `task_type: docs` in the spawn prompt, or as the issue's `route.task_type` in the campaign's `queue.json`, one level above the plan file's directory.
-
-When no signal holds, work in the mode the spawn prompt names, and in `standard` when it names
-none. When a signal holds and the spawn prompt names another mode, the signal wins: run the
-`docs-only` gates below, keep the named mode's rules for code, and say so in the return summary.
-
-*   **`standard`** (default): unchanged step-3 mandate verbatim — write failing tests
-    first, then implement (`V-TEST-01/02`). No behavior change for the common case.
+*   **`standard`** (default): step 3 as written — failing tests first, then
+    implement (`V-TEST-01/02`).
 *   **`refactor-strict`**: zero-regression branch. Failing-tests-first is suppressed in
     favor of: capture the baseline test file list and pass/fail state **before** editing,
     then again **after**. Every pre-existing test case still passes, with no assertion dropped
@@ -259,24 +253,24 @@ none. When a signal holds and the spawn prompt names another mode, the signal wi
 *   **`docs-only`**: failing-test-first mandate suppressed for documentation paths (e.g.
     `**/*.md`, `documentation/**`). A non-doc file the plan lists in its Touch-Paths is still
     written test-first, as in `standard`; touching any other non-doc file is a Touch-Paths
-    violation (`V-SCOPE-02`), not merely a style note.
+    violation (`V-SCOPE-02`).
     - **Staleness/Drift-Check gate (unconditional)**: before editing any doc, compare the
       doc's existing claims (signatures, examples, described behavior) against the current
-      code they describe. Produce a Drift-Check Table in the PR description — one row per
+      code. Produce a Drift-Check Table in the PR description — one row per
       touched doc claim: `Doc claim | Current code state | Drift type (none |
       api-signature-changed | new-feature-undocumented | behavior-changed | file-moved) |
-      Required action`. No bypass: the table is produced even when every row resolves to `none`.
+      Required action`. No bypass: produce it even when every row is `none`.
     - **Example verification**: every code block written or touched in the diff must be
-      syntactically valid against the current API — verify the referenced symbol/signature
-      against its actual current source location (parameter names, return shape, import
-      path). Record a one-line confirmation per verified block in the PR description.
+      valid against the current API — verify the referenced symbol in its current source
+      (parameter names, return shape, import path). Record a one-line confirmation per
+      verified block in the PR description.
     - **Write-governance (`doc-governance.md`, gated by `docs_governance.enabled`)**:
       when the diff creates a new file under `documentation/`, apply search-before-write and
       canonical-naming before creating it. When the diff substantially replaces an existing
       doc's content, apply supersede-on-overwrite instead — mark the old doc `status:
-      deprecated`, link `supersedes:` from the new file — rather than overwriting in place.
+      deprecated`, link `supersedes:` from the new file.
       Inert when `docs_governance.enabled` does not resolve to `true` (per `config-template.md`
-      § `docs_governance` resolution — step stays a no-op).
+      § `docs_governance` resolution).
 
 ---
 
@@ -368,10 +362,8 @@ bugfix`-scoped.
 Referenced from step 6 "Verify & Open PR" above (same reference-not-restate pattern as the
 Companion-doc sync bullet). Promotes artifacts staged at thinking time
 (`planner`/`investigator`, `blackhole-state.md` § Staging, ADR-021 D1) into their
-`documentation/` targets, committed inside this issue's own PR. The manifest shape guard,
-`target_kind` dispatch, 9-row frontmatter rewrite mapping, and `append_row` dedup for both
-discriminator shapes are mechanized by `scripts/carry-staged-artifacts.ts` (issue #715, R-10) —
-this section states only what the script does not decide.
+`documentation/` targets, committed inside this issue's own PR.
+`scripts/carry-staged-artifacts.ts` does the work; this section states what it does not decide.
 
 *   **Gate**: `docs_governance.enabled` resolves
     `true` per `config-template.md` § `docs_governance.enabled` (the SSOT for the absent-block
@@ -385,11 +377,11 @@ this section states only what the script does not decide.
     the script create a duplicate.
 *   **Invoke**: `bun run --cwd <this worktree's absolute path> "${BLACKHOLE_PLUGIN_ROOT:-.cursor}"/scripts/carry-staged-artifacts.ts
     --manifest {repo_root}/.blackhole/staged/<issue>/manifest.json --repo-root <this worktree's
-    absolute path> --staging-root {repo_root}` (optional `--config <path>`; `--package-root <plan package_root>` when the plan sets one, which also admits that package's `documentation/**` and `ARCHITECTURE.md`) — `--cwd` MUST equal `--repo-root` (pins module
-    resolution to the worktree, issue #798). `{repo_root}` is the main-clone path used for the plan
-    file (§ "Plan artifact paths (worktree rule)"); `staged_path` entries live only there
-    (`blackhole-state.md` § Staging), so `--staging-root` points there while `--repo-root` and
-    `--cwd` stay the worktree (issue #760).
+    absolute path> --staging-root {repo_root}` (add `--issue-stays-open` when issue #N stays open after
+    the merge, not for a stacked PR that closes it at the retarget; optional `--config <path>`; `--package-root <plan package_root>` when the plan sets one, which also admits that package's `documentation/**` and `ARCHITECTURE.md`) — `--cwd` MUST equal `--repo-root` (pins module
+    resolution to the worktree). `{repo_root}` is the main-clone path used for the plan
+    file (§ "Plan artifact paths (worktree rule)"); `staged_path` entries live only there, so `--staging-root` points there while `--repo-root` and
+    `--cwd` stay the worktree.
     Prints the carried target paths as JSON. Absent manifest ⇒ `[]`, exit 0 (nothing was staged
     for this issue). A manifest that **exists but is zero-byte or fails to parse as JSON** exits
     1 — distinct from absent (issue #558): a staging write failed, so treating it as "nothing staged"
@@ -411,7 +403,8 @@ this section states only what the script does not decide.
     keep its `Carried Artifact:` line if it is in the PR diff and merge newer staged content by
     hand. `--base-ref <ref>` (default `origin/<target_branch>`, else `main`): a stacked PR passes
     the parent branch; fix it when `ownership unknown` hits a target outside the PR diff.
-*   **Status handling** (`doc-governance.md` § Status Vocabulary and Transitions): a verbatim `new_file` has an aliased `status` collapsed to the enum, and a `route: plan` entry lands `status: archived` plus `outcome: implemented`, in place, because the plan's issue closes in this PR.
+*   **A stderr `note:` line** (a root index the consumer owns): no action, no finding.
+*   **Status handling** (`doc-governance.md` § Status Vocabulary and Transitions): the script sets it. A `route: plan` entry lands `archived` plus `outcome: implemented`, or stays `current` with `--issue-stays-open`; every carry of the PR takes the same flag. To correct a wrong one, see that section.
 *   **What the script dispatches** (not restated here): `new_file` entries copy verbatim except an
     investigator analyze/investigate note, which gets the 9-row frontmatter rewrite (working-note
     schema → `doc-governance.md` lifecycle schema). `append_row` entries dedup idempotently: for

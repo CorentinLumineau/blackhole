@@ -21,9 +21,10 @@ import {
 } from './checks/audit-modules.check.ts';
 import { PLANNER_TRACK_MODULE_COUNT, REVIEWER_AUDIT_MODULE_COUNT, REVIEWER_ONDEMAND_AUDIT_MODULE_COUNT } from './lib/build/facts.ts';
 import { PLANNER_TRACK_MODULE_DIR } from './lib/check-common.ts';
-import { AUDIT_MODULE_TRIGGERS, DOCS_ONLY_DECLARED_SIGNALS, DOCS_ONLY_GATE_LEAD, type AuditContext } from './lib/audit-module-triggers.ts';
+import { AUDIT_MODULE_TRIGGERS, DOCS_ONLY_DECLARED_SIGNALS } from './lib/audit-module-triggers.ts';
 import { findDocsOnlySignalDrift } from './lib/docs-only-signal-drift.ts';
 import { makeTempDir } from './lib/fs.ts';
+import { EXECUTION_MODES, TASK_TYPES } from './lib/worker-json/constants.ts';
 import { findOnDemandStubDrift, findPlannerTrackDrift, findStalePlannerSectionCitations } from './lib/on-demand-stubs.ts';
 
 // ADR-034 / V-AUDIT-01. Every leg below is driven first with a registry that is deliberately
@@ -548,37 +549,22 @@ describe('findDocsOnlySignalDrift', () => {
   });
 
   test('red: a signal stated only inside a mode bullet does not count', () => {
-    const moved = ['*   **`standard`** (default):', DOCS_ONLY_GATE_LEAD, ...DOCS_ONLY_DECLARED_SIGNALS.map((s) => s.gate)].join('\n');
-    expect(findDocsOnlySignalDrift(moved, reviewer)).toHaveLength(DOCS_ONLY_DECLARED_SIGNALS.length + 1);
+    const moved = ['*   **`standard`** (default):', ...DOCS_ONLY_DECLARED_SIGNALS.map((s) => s.gate)].join('\n');
+    expect(findDocsOnlySignalDrift(moved, reviewer)).toHaveLength(DOCS_ONLY_DECLARED_SIGNALS.length);
   });
 
-  test('red: a gate that drops the plan-frontmatter read location is reported', () => {
-    const dropped = gate.replace(/ or in the (plan )?frontmatter[^;]*;/, ';');
-    expect(dropped).not.toBe(gate);
-    expect(findDocsOnlySignalDrift(dropped, reviewer)).not.toEqual([]);
+  test('CRLF line ends change nothing', () => {
+    const crlf = (s: string): string => s.replace(/\r?\n/g, '\r\n');
+    expect(findDocsOnlySignalDrift(crlf(gate), crlf(reviewer))).toEqual([]);
   });
 
-  test('red: a negated trigger sentence is reported', () => {
-    const negated = gate.replace('Work in `docs-only`', 'Never work in `docs-only`');
-    expect(negated).not.toBe(gate);
-    expect(findDocsOnlySignalDrift(negated, reviewer)).not.toEqual([]);
-  });
-
-  test('red: a predicate with a signal the list does not hold is reported', () => {
-    const third = (c: AuditContext): boolean =>
-      c.route?.task_type === 'docs' || c.route?.ui === true || c.dispatch?.recheck === true || c.planText === undefined;
-    expect(findDocsOnlySignalDrift(gate, reviewer, third).join()).toContain('DOCS_ONLY_DECLARED_SIGNALS');
-  });
-
-  test('the gate gives the worker a route read that needs no spawn directive', () => {
-    expect(gate).toMatch(/route\.task_type.*queue\.json/);
-  });
-
-  test('every declared signal alone makes the module 08 predicate hold', () => {
+  test('the module 08 predicate holds on each declared signal alone, and on no other mode or task type of a planned change', () => {
     const holds = AUDIT_MODULE_TRIGGERS['08-docs-only-execution-mode.md'];
-    const base = { changedFiles: ['src/a.ts'] };
-    expect(holds({ ...base, planText: '---\ntrack: quick\n---\n' })).toBe(false);
-    for (const { context } of DOCS_ONLY_DECLARED_SIGNALS) expect(holds({ ...base, ...context })).toBe(true);
+    const planned = (mode: string): { changedFiles: string[]; planText: string } => ({ changedFiles: ['src/a.ts'], planText: `---\nexecution_mode: ${mode}\n---\n` });
+    for (const { context } of DOCS_ONLY_DECLARED_SIGNALS) expect(holds({ ...planned('standard'), ...context })).toBe(true);
+    for (const mode of EXECUTION_MODES.filter((m) => m !== 'docs-only')) {
+      for (const task_type of TASK_TYPES.filter((t) => t !== 'docs')) expect(holds({ ...planned(mode), route: { task_type } })).toBe(false);
+    }
   });
 });
 

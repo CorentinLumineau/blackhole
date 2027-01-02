@@ -387,7 +387,7 @@ changes, so the "cleared" blocker would hand the next wave a stale base. Before 
 worktree, run `bun run "${BLACKHOLE_PLUGIN_ROOT:-${CLAUDE_PLUGIN_ROOT:?blackhole plugin root unset, see blackhole#1269}}"/scripts/stack-parent.ts --queue .blackhole/queue.json --issue <N>
 --repo-slug <owner/repo> --repo-root <abs> --forge <config.forge>` (`pickStackParent`, `scripts/lib/stack-parent.ts`; it
 reads each open PR's files from the turn's open-PR snapshot, one fetch and no per-PR API call,
-unless `--parent-files '{"<parent>": [...]}'` is passed; the config `default_touch_paths` is read
+unless `--parent-files '{"<parent>": [...]}'` is passed; a parent whose local PR ref is not at the snapshot's head, or that no snapshot was read for, gets no append-only exemption; the config `default_touch_paths` is read
 from the `config.json` beside the queue, or `--default-touch-paths '[...]'` overrides it, so an
 unplanned issue never stacks on the default globs either). An issue whose plan (`plans/issue-<N>.md`, else `plans/<N>.md`, beside the
 queue, or `--plans-dir <abs>`) declares `## Touch-Paths` is matched on those paths, with `## Scope Amendments` `widen` lines added and
