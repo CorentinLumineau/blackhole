@@ -5,7 +5,7 @@ summary: "queue.json gains an optional root-level initiatives section (topic, st
 status: accepted
 review_trigger: "on a change to the initiatives schema or its guard rule, on a second state file for initiatives being proposed, or on the pilot comparison of issue-unit and milestone-unit waves"
 created: 2026-12-11
-last_updated: 2026-12-28
+last_updated: 2027-01-02
 related:
   - documentation/decisions/ADR-004-adaptive-phase-routing.md
 ---
@@ -116,6 +116,26 @@ never proposes its issues again (`started-milestone`) and new ids continue after
 milestone is re-designed, so its id is reused. `--extend` keeps the pending ones too.
 `scripts/initiative-design.ts --initiative <id>` reads that initiative's milestones; without the flag it reads every initiative's.
 
+### Topic join
+
+Off unless `wave_scheduling.pr_sizing.topic_issues` is set (`joinTopics`, `scripts/lib/wave-group.ts`).
+
+- **What joins**: after the surface rule, whole milestones of one topic. Each new one goes into the first that takes it:
+  the not started, non-drain `pending` ones in their order, then the earlier new ones by lowest issue. No milestone is
+  split, two existing ones never merge, and one that the surface rule made larger than the limit stays as it is. An
+  issue without a topic, and a milestone of two topics, are never joined this way.
+- **Limit**: `topic_issues`, or the `max_issues` of `initiatives.<id>` when that is smaller. `max_loc`, `max_files`,
+  `max_domains` and `max_criteria` hold as for the surface rule, and so does the refusal of a milestone that would wait
+  on itself.
+- **Unknown size and paths**: as in the surface rule, an issue without a known size counts as `m`. With `max_loc` at 600
+  lines, three such issues fill a milestone, whatever the limit is. An issue with no `touch_paths` adds no file and no
+  domain; a default path counts as the path it names.
+- **Who stays alone**: every reason of § Design step except a missing `ac_count`. Such an issue joins by topic only, and
+  the milestone that holds it takes more by topic only. Its group plan still lists criteria for it, which the planner
+  writes.
+- **Determinism**: the order above depends on the issue numbers and the milestone order only. A second `--extend` on its
+  own result has no free issue left to join, so it adds nothing.
+
 ### Claim timing
 
 `scripts/initiative-claim.ts --initiative <id> --milestone <id>` claims one milestone when its plan starts.
@@ -222,6 +242,13 @@ joins it with the queue. Example, after the first milestone shipped:
   Post-acceptance amendments); the parity rows PM-109 and PM-110 follow.
 
 ## Post-acceptance amendments
+
+- 2027-01-02 (#4159): § Topic join brings back, as an opt-in with its own limit, the topic packing that the amendment of
+  #3840 removed: a backlog of small unrelated issues became milestones of one issue, each with its own pull request and
+  CI run. Example: with `topic_issues: 5`, five `app:web` + `kind/bug` issues of size `xs` in three top-level folders are
+  one milestone instead of five. `pr_sizing.solo_labels` is added beside `solo_paths` for work that must stay alone and
+  that no path names. The other option was to lower `join_threshold` so that the labels alone join issues. It was not
+  taken: the threshold is fixed, it would change every repository, and it would not stop at a number of issues.
 
 - 2026-12-28 (#3927): § Design step gains `--extend`. Designing again was the only way to put newly `ready` issues into
   milestones, and it plans every pending one anew: ids pass to other issues and groups an owner signed off break up. Example:

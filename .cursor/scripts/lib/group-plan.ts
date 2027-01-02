@@ -18,7 +18,8 @@ export type GroupFindingCode =
   | 'size-missing'
   | 'size-mismatch'
   | 'over-budget'
-  | 'solo-path';
+  | 'solo-path'
+  | 'solo-label';
 
 export type GroupFinding = { code: GroupFindingCode; message: string };
 
@@ -89,11 +90,17 @@ const BUDGET_KEYS = {
 
 const tag = (n: number): string => `#${n}`;
 
-export function checkGroupPlan(input: { planText: string; members: number[]; sizing: PrSizing }): GroupFinding[] {
+/** `labels` are the queue labels of the members; without them `solo_labels` is not checked. */
+export function checkGroupPlan(input: { planText: string; members: number[]; sizing: PrSizing; labels?: ReadonlyMap<number, readonly string[]> }): GroupFinding[] {
   const findings: GroupFinding[] = [];
   const add = (code: GroupFindingCode, message: string) => findings.push({ code, message });
   const members = [...new Set(input.members)];
   const blocks = parseIssuesSection(input.planText);
+
+  for (const member of members) {
+    const label = input.labels?.get(member)?.find((l) => input.sizing.solo_labels.includes(l));
+    if (label !== undefined) add('solo-label', `${tag(member)} carries the label "${label}" of solo_labels: it needs a pull request of its own, so return this finding instead of changing the plan`);
+  }
 
   for (const member of members) {
     if (!blocks.some((b) => b.member === member)) {

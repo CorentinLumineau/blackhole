@@ -861,3 +861,91 @@ describe('designExtension', () => {
     expect(res.excluded).toEqual([]);
   });
 });
+
+describe('topic join (pr_sizing.topic_issues) and solo_labels', () => {
+  const unlimited = sizingForInitiative(sizing, null);
+  const joined = (n: number, over: Partial<typeof unlimited> = {}) => ({ ...unlimited, topic_issues: n, ...over });
+  const apart = (n: number, extra: Record<string, unknown> = {}) => ({ labels: ['app:web', 'kind/bug'], touch_paths: [`d${n}/f.ts`], ...extra });
+  const spread = (count: number, extra: Record<string, unknown> = {}): Issues => queue(Object.fromEntries(Array.from({ length: count }, (_, i) => [i + 1, apart(i + 1, extra)])));
+  const design = (issues: Issues, budget = joined(3)) => designInitiative(issues, budget);
+  const ms = (id: string, issues: number[], extra: Record<string, unknown> = {}) => ({ id, issues, depends_on: [], touch_paths: [], pr: null, status: 'pending', ...extra });
+  const wide = { max_domains: 99 };
+  const api = { labels: ['app:api', 'kind/bug'] };
+
+  test('issues of one topic with no shared surface make milestones of at most the limit', () => {
+    expect(ids(design(spread(5), joined(2)))).toEqual([[1, 2], [3, 4], [5]]);
+    expect(ids(design(spread(5), joined(3, wide)))).toEqual([[1, 2, 3], [4, 5]]);
+    expect(ids(design(spread(3), unlimited))).toEqual([[1], [2], [3]]);
+  });
+
+  test('an issue without a topic is joined by no topic, and two topics stay apart', () => {
+    const issues = queue({ 1: apart(1, { labels: ['kind/bug'] }), 2: apart(2, { labels: ['kind/bug'] }), 3: apart(3), 4: apart(4, api) });
+    expect(ids(design(issues))).toEqual([[1], [2], [3], [4]]);
+  });
+
+  test('an issue without acceptance criteria joins by topic only', () => {
+    expect(ids(design(spread(2, { ac_count: 0 })))).toEqual([[1, 2]]);
+    const surface = queue({ 1: apart(1, { ac_count: 0 }), 2: apart(1, { ac_count: 0 }) });
+    expect(ids(design(surface, unlimited))).toEqual([[1], [2]]);
+  });
+
+  test.each([
+    ['migration_slot', { migration_slot: true }],
+    ['group_demoted', { group_demoted: true }],
+    ['a security review', { route: { security_review_required: true } }],
+    ['a protected path', { touch_paths: ['db/u.ts'] }],
+    ['a solo label', { labels: ['app:web', 'kind/bug', 'release'] }],
+  ])('%s keeps an issue out of a topic milestone', (_reason, extra) => {
+    const issues = queue({ 1: apart(1), 2: apart(2, extra), 3: apart(3) });
+    expect(ids(design(issues, joined(3, { solo_paths: ['db/**'], solo_labels: ['release'] })))).toEqual([[1, 3], [2]]);
+  });
+
+  test('a solo label keeps issues of one surface apart, and an empty list changes nothing', () => {
+    const issues = queue({ 1: topic(), 2: topic({ labels: ['app:web', 'kind/bug', 'release'] }) });
+    expect(ids(design(issues, { ...unlimited, solo_labels: ['release'] }))).toEqual([[1], [2]]);
+    expect(ids(design(issues, unlimited))).toEqual([[1, 2]]);
+  });
+
+  test('lines and domains end a topic milestone, an unlabelled size counting as m', () => {
+    expect(ids(design(spread(4, { size: undefined }), joined(20, wide)))).toEqual([[1, 2, 3], [4]]);
+    expect(ids(design(spread(4), joined(20)))).toEqual([[1, 2, 3], [4]]);
+  });
+
+  test('issues with unknown paths add no file or domain', () => {
+    expect(ids(design(spread(5, { touch_paths: undefined }), joined(20)))).toEqual([[1, 2, 3, 4, 5]]);
+  });
+
+  test('the smaller of max_issues and topic_issues wins, and a surface milestone above the limit is not split', () => {
+    expect(ids(design(spread(4), joined(3, { max_issues: 2 })))).toEqual([[1, 2], [3, 4]]);
+    const surface = queue({ 1: apart(1), 2: apart(1), 3: apart(1), 4: apart(4) });
+    expect(ids(design(surface, joined(2)))).toEqual([[1, 2, 3], [4]]);
+  });
+
+  test('a topic join never makes a milestone wait on itself', () => {
+    const issues = queue({ 1: apart(1), 2: apart(2, { ...api, depends_on: [1] }), 3: apart(3, { depends_on: [2] }) });
+    const p = design(issues);
+    expect([ids(p), p.cycles]).toEqual([[[1], [2], [3]], []]);
+  });
+
+  test('--extend fills an open milestone of the topic, never merges two, and a second run adds nothing', () => {
+    const issues = spread(4, { ac_count: 0 });
+    const existing = [ms('M1', [1]), ms('M2', [2])];
+    const p = designExtension('a', issues, joined(2), existing);
+    expect(p.extended.map((e) => [e.id, e.issues])).toEqual([['M1', [1, 3]], ['M2', [2, 4]]]);
+    expect(p.milestones).toEqual([]);
+    const out = applyExtension({ issues, initiatives: { a: { topic: 'T', status: 'active', milestones: existing } } } as never, 'a', p);
+    const again = designExtension('a', out.issues!, joined(3), out.initiatives!.a.milestones);
+    expect([again.extended, again.milestones]).toEqual([[], []]);
+  });
+
+  test('--extend leaves a started milestone and one of two topics alone', () => {
+    const issues = queue({ 1: apart(1), 2: apart(2, api), 3: apart(3), 4: apart(4) });
+    const p = designExtension('a', issues, joined(5), [ms('M1', [1], { status: 'in-flight' }), ms('M2', [2, 3])]);
+    expect(p.extended).toEqual([]);
+    expect(p.milestones.map((m) => m.issues)).toEqual([[4]]);
+  });
+
+  test('the same input gives the same proposal', () => {
+    expect(design(spread(7))).toEqual(design(spread(7)));
+  });
+});

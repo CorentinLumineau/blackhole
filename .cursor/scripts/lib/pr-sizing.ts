@@ -38,6 +38,10 @@ export type PrSizing = {
   gate_tiers: string[] | null;
   /** Repo-relative globs: an issue that may touch one is never grouped. */
   solo_paths: readonly string[];
+  /** Most issues of one topic that the design joins without a shared surface; null joins none. */
+  topic_issues: number | null;
+  /** An issue with one of these labels is never grouped. */
+  solo_labels: readonly string[];
   initiatives: Record<string, PrSizingBudgetOverride>;
 };
 
@@ -76,12 +80,14 @@ export const PR_SIZING_CONFIG_DEFAULTS = {
   ac_tag_pattern: null,
   gate_tiers: null,
   solo_paths: [],
+  topic_issues: null,
+  solo_labels: [],
   initiatives: {},
 } as const satisfies Omit<PrSizing, keyof typeof PR_SIZING_BUDGETS>;
 
 export const PR_SIZING_DEFAULTS: PrSizing = { ...PR_SIZING_CONFIG_DEFAULTS, ...PR_SIZING_BUDGETS, weights: { ...PR_SIZING_BUDGETS.weights }, size_loc: { ...PR_SIZING_BUDGETS.size_loc } };
 
-const fresh = (): PrSizing => ({ ...PR_SIZING_DEFAULTS, weights: { ...PR_SIZING_DEFAULTS.weights }, size_loc: { ...PR_SIZING_DEFAULTS.size_loc }, solo_paths: [], initiatives: {} });
+const fresh = (): PrSizing => ({ ...PR_SIZING_DEFAULTS, weights: { ...PR_SIZING_DEFAULTS.weights }, size_loc: { ...PR_SIZING_DEFAULTS.size_loc }, solo_paths: [], solo_labels: [], initiatives: {} });
 
 /** The grouping engine (`proposeGroups`, `planWave`, R6) is in; the effective mode still waits on `consumer_gate_ready` and `ac_tag_pattern`, so no config changes behaviour by this switch alone. */
 export const PR_SIZING_ENGINE_ACTIVE = true;
@@ -164,6 +170,19 @@ export function readPrSizing(config: Record<string, unknown>): PrSizing {
       throw new Error(`${ROOT}.solo_paths: expected an array of globs relative to the repository root, got ${describe(raw.solo_paths)}`);
     }
     sizing.solo_paths = raw.solo_paths as string[];
+  }
+  if (raw.topic_issues !== undefined && raw.topic_issues !== null) {
+    const limit = raw.topic_issues;
+    if (typeof limit !== 'number' || !Number.isInteger(limit) || limit < 2 || limit > PR_SIZING_HARD_CEILINGS.max_issues) {
+      throw new Error(`${ROOT}.topic_issues: expected an integer from 2 to ${PR_SIZING_HARD_CEILINGS.max_issues} or null, got ${describe(limit)}`);
+    }
+    sizing.topic_issues = limit;
+  }
+  if (raw.solo_labels !== undefined) {
+    if (!Array.isArray(raw.solo_labels) || !raw.solo_labels.every((l) => typeof l === 'string' && l !== '' && l === l.trim())) {
+      throw new Error(`${ROOT}.solo_labels: expected an array of label names, got ${describe(raw.solo_labels)}`);
+    }
+    sizing.solo_labels = raw.solo_labels as string[];
   }
   if (raw.initiatives !== undefined) sizing.initiatives = parseInitiatives(raw.initiatives);
   return sizing;

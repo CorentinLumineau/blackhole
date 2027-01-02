@@ -15,10 +15,10 @@ export type GroupCheckResult = { ok: boolean; findings: GroupFinding[]; skipped?
 
 const KNOWN_FLAGS = ['plan-file', 'members', 'queue', 'issue', 'config'];
 
-export function runGroupCheck(input: { planText: string; members: number[]; config: Record<string, unknown>; initiative?: string }): GroupCheckResult {
+export function runGroupCheck(input: { planText: string; members: number[]; config: Record<string, unknown>; initiative?: string; labels?: ReadonlyMap<number, readonly string[]> }): GroupCheckResult {
   const members = [...new Set(input.members)];
   if (members.length < 2) return { ok: true, findings: [], skipped: 'singleton' };
-  const findings = checkGroupPlan({ planText: input.planText, members, sizing: sizingForIssue(readPrSizing(input.config), { initiative: input.initiative }, members.length) });
+  const findings = checkGroupPlan({ planText: input.planText, members, sizing: sizingForIssue(readPrSizing(input.config), { initiative: input.initiative }, members.length), labels: input.labels });
   return { ok: findings.length === 0, findings };
 }
 
@@ -45,7 +45,7 @@ function parseAndValidateFlags(argv: string[]): Flags {
   return flags;
 }
 
-function membersFrom(flags: Flags): { members: number[]; initiative?: string } {
+function membersFrom(flags: Flags): { members: number[]; initiative?: string; labels?: Map<number, string[]> } {
   const csv = typeof flags.members === 'string' ? flags.members : null;
   const queue = typeof flags.queue === 'string' ? flags.queue : null;
   const issue = typeof flags.issue === 'string' ? flags.issue : null;
@@ -57,10 +57,11 @@ function membersFrom(flags: Flags): { members: number[]; initiative?: string } {
     return { members: ids };
   }
   if (issue === null) usage();
-  const parsed = readJsonFile(queue!, queue!) as { issues?: Record<string, { group_members?: number[]; initiative?: string }> };
+  const parsed = readJsonFile(queue!, queue!) as { issues?: Record<string, { group_members?: number[]; initiative?: string; labels?: string[] }> };
   const entry = parsed.issues?.[issue!];
   if (!entry) fail(`issue #${issue} has no entry in ${queue}`);
-  return { members: entry!.group_members ?? [], initiative: entry!.initiative };
+  const members = entry!.group_members ?? [];
+  return { members, initiative: entry!.initiative, labels: new Map(members.map((n) => [n, parsed.issues?.[String(n)]?.labels ?? []])) };
 }
 
 function readConfigObject(filePath: string): Record<string, unknown> {
@@ -85,10 +86,10 @@ if (import.meta.main) {
   const planFile = typeof flags['plan-file'] === 'string' ? flags['plan-file'] : null;
   if (!planFile) usage();
   try {
-    const { members, initiative } = membersFrom(flags);
+    const { members, initiative, labels } = membersFrom(flags);
     const explicitConfig = typeof flags.config === 'string' ? flags.config : null;
     const config = loadConfig(explicitConfig);
-    const result = runGroupCheck({ planText: fs.readFileSync(planFile, 'utf-8'), members, config, initiative });
+    const result = runGroupCheck({ planText: fs.readFileSync(planFile, 'utf-8'), members, config, initiative, labels });
     for (const finding of result.findings) console.error(`::error::group-check ${finding.code}: ${finding.message}`);
     console.log(JSON.stringify(result, null, 2));
     process.exit(result.ok ? 0 : 1);

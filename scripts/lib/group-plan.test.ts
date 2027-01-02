@@ -103,6 +103,13 @@ describe('checkGroupPlan', () => {
     expect(run(3, 1).map((f) => f.message)).toEqual(["## Group Size domains 1 differs from domains 2 measured on the plan's Touch-Paths"]);
   });
 
+  test('a member with a solo label is named', () => {
+    const plan = '## Issues\n### #12\n- #12.1: x - test: `a.test.ts`\n### #13\n- #13.1: z - test: `a.test.ts`\n## Group Size\n- loc: 1\n- files: 1\n- domains: 1\n';
+    const findings = (solo_labels: string[]) => checkGroupPlan({ planText: plan, members: [12, 13], sizing: { ...PR_SIZING_DEFAULTS, solo_labels }, labels: new Map([[13, ['release']]]) });
+    expect(findings(['release'])).toEqual([{ code: 'solo-label', message: '#13 carries the label "release" of solo_labels: it needs a pull request of its own, so return this finding instead of changing the plan' }]);
+    expect(findings([])).toEqual([]);
+  });
+
   test('a path that may reach a protected zone is named, one outside is not', () => {
     const plan = '## Touch-Paths\n- `db/users.ts`\n- `src/c.md`\n## Issues\n### #12\n- #12.1: x - test: `a.test.ts`\n### #13\n- #13.1: z - test: `a.test.ts`\n## Group Size\n- loc: 1\n- files: 2\n- domains: 2\n';
     const findings = (solo_paths: string[]) => checkGroupPlan({ planText: plan, members: [12, 13], sizing: { ...PR_SIZING_DEFAULTS, solo_paths } });

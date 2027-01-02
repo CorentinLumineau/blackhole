@@ -151,6 +151,18 @@ describe('group-check CLI', () => {
     });
   });
 
+  test('--queue reads the labels of the members against solo_labels', () => {
+    withTempDir('group-check-', (dir) => {
+      const config = path.join(dir, 'config.json');
+      fs.writeFileSync(config, JSON.stringify({ wave_scheduling: { pr_sizing: { solo_labels: ['release'] } } }));
+      const queue = path.join(dir, 'queue.json');
+      fs.writeFileSync(queue, JSON.stringify({ issues: { '12': { group_members: [12, 13] }, '13': { labels: ['release'] } } }));
+      const result = run(['--plan-file', fixture('complete.md'), '--queue', queue, '--issue', '12', '--config', config]);
+      expect(result.code).toBe(1);
+      expect(result.err).toContain('solo-label');
+    });
+  });
+
   test('explicit --config with malformed or non-object JSON exits 2', () => {
     withTempDir('group-check-', (dir) => {
       const badJson = path.join(dir, 'bad.json');

@@ -69,6 +69,27 @@ describe('readPrSizing + resolveEffectiveMode', () => {
   });
 });
 
+describe('readPrSizing topic_issues and solo_labels', () => {
+  test('both default to off, and null and [] read as absent', () => {
+    const absent = readPrSizing(withBlock({}));
+    expect([absent.topic_issues, absent.solo_labels]).toEqual([null, []]);
+    expect(readPrSizing(withBlock({ topic_issues: null, solo_labels: [] }))).toEqual(absent);
+  });
+
+  test('a limit from 2 to 20 and a list of label names are read back', () => {
+    for (const topic_issues of [2, 20]) expect(readPrSizing(withBlock({ topic_issues })).topic_issues).toBe(topic_issues);
+    expect(readPrSizing(withBlock({ solo_labels: ['release', 'kind/breaking change'] })).solo_labels).toEqual(['release', 'kind/breaking change']);
+  });
+
+  test.each([1, 21, 2.5, '3', true])('topic_issues %p is refused', (topic_issues) => {
+    expect(() => readPrSizing(withBlock({ topic_issues }))).toThrow(`wave_scheduling.pr_sizing.topic_issues: expected an integer from 2 to 20 or null, got ${JSON.stringify(topic_issues)}`);
+  });
+
+  test.each([['release'], [null], [['']], [[' ']], [[' release']], [['release ']], [[3]]])('solo_labels %p is refused', (solo_labels) => {
+    expect(() => readPrSizing(withBlock({ solo_labels }))).toThrow('wave_scheduling.pr_sizing.solo_labels: expected an array of label names');
+  });
+});
+
 describe('readPrSizing rejects a bad block with the full key path', () => {
   const cases: Array<[string, unknown, string]> = [
     ['an unknown pr_sizing key', { max_locc: 1 }, 'wave_scheduling.pr_sizing.max_locc: unknown key'],

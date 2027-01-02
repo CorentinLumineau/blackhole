@@ -1038,6 +1038,14 @@ describe('milestone units', () => {
       expect(units({ touch_paths: ['db/u.ts'] }, zones, { soloPaths: [] })).toEqual(together);
       expect(units({ touch_paths: ['db/u.ts'] }, PR_SIZING_DEFAULTS, { soloPaths: ['db/**'] })).toEqual(apart);
     });
+
+    test('is planned alone for a solo label of its own campaign', () => {
+      const four = { labels: ['release'] } as QueueIssue;
+      expect(units(four)).toEqual(together);
+      expect(units(four, { ...PR_SIZING_DEFAULTS, solo_labels: ['release'] })).toEqual(apart);
+      expect(units(four, { ...PR_SIZING_DEFAULTS, solo_labels: ['release'] }, { soloLabels: [] })).toEqual(together);
+      expect(units(four, PR_SIZING_DEFAULTS, { soloLabels: ['release'] })).toEqual(apart);
+    });
   });
 
   test('the unit merges its members touch paths and migration slot into the lead', () => {

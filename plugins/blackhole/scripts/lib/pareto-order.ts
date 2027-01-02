@@ -314,6 +314,8 @@ export type WaveInput = {
     defaultTouchPaths?: string[];
     /** The config's `pr_sizing.solo_paths`; absent reads `sizing`, which holds the first campaign's. */
     soloPaths?: readonly string[];
+    /** The config's `pr_sizing.solo_labels`; absent reads `sizing`, like `soloPaths`. */
+    soloLabels?: readonly string[];
     /** Open agent pull requests this repo may have (`readMaxOpenAgentPrs`); a new unit past it is held `open-pr-cap`. */
     openPrCap?: number;
     /** Open agent pull request numbers read on the forge at the last sync (`open_agent_prs`), without held drafts; when present, replaces counting open PRs from synced queue entries so other lanes' PRs count too. */
@@ -468,7 +470,7 @@ export function planWave(input: WaveInput): WavePlan {
     cands.splice(cands.indexOf(x), 1);
     held.push({ id: x.unit.id, issue: x.unit.issue, reason: 'milestone-mismatch', detail: [lead.unit.id] });
   };
-  const zonesOf = (c: WaveInput['campaigns'][number]): SoloZones => ({ solo_paths: c.soloPaths ?? input.sizing?.solo_paths ?? [], defaultTouchPaths: c.defaultTouchPaths });
+  const zonesOf = (c: WaveInput['campaigns'][number]): SoloZones => ({ solo_paths: c.soloPaths ?? input.sizing?.solo_paths ?? [], solo_labels: c.soloLabels ?? input.sizing?.solo_labels ?? [], defaultTouchPaths: c.defaultTouchPaths });
   // Takes out of a milestone what cannot share its unit. A risky member that was already planned with others stays with those, whose plan covers it, and with nobody else.
   const sharedPart = (c: WaveInput['campaigns'][number], all: Cand[]): Cand[] => {
     const able = all.filter((x) => x.issue.group_demoted !== true);
@@ -512,7 +514,7 @@ export function planWave(input: WaveInput): WavePlan {
       const keys = new Set(mine.map(shapeOf));
       for (const key of keys) {
         const same = mine.filter((x) => shapeOf(x) === key);
-        for (const g of proposeGroups(c.issues, { ...input.sizing, solo_paths: zonesOf(c).solo_paths }, same.map((x) => x.unit.issue), { defaultTouchPaths: c.defaultTouchPaths })) {
+        for (const g of proposeGroups(c.issues, { ...input.sizing, ...zonesOf(c) }, same.map((x) => x.unit.issue), { defaultTouchPaths: c.defaultTouchPaths })) {
           if (g.members.length >= 2) absorb(c, same.find((x) => x.unit.issue === g.lead)!, g.members);
         }
       }

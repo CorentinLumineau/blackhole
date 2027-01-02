@@ -273,6 +273,7 @@ async function loadInput(argv: string[], flags: ReturnType<typeof parseFlags>, n
       ),
       ...(config.default_touch_paths ? { defaultTouchPaths: config.default_touch_paths } : {}),
       soloPaths: sizingOf(config).solo_paths,
+      soloLabels: sizingOf(config).solo_labels,
       ...(served.has(repo) ? { lastServed: served.get(repo) } : {}),
       ...(held.initiatives ? { initiatives: held.initiatives } : {}),
     };

@@ -10,10 +10,13 @@ import { bareSize, domainsOf, unitLoc } from './unit-size.ts';
 // most related to when that pair reaches `join_threshold`, or when both are small and name the same file, the would-be group's mean pairwise score
 // reaches `mean_threshold`, and the group stays inside `max_issues`, `max_criteria`, `max_loc`,
 // `max_files` and `max_domains`. `staysAlone` names the issues that are never grouped.
+// `groupBySurface` groups for a milestone, and with `topic_issues` also joins by topic alone (`joinTopics`).
 
 export type GroupOptions = {
   /** For a milestone: there the budgets alone limit the size. */
   anySize?: boolean;
+  /** For a topic join: an issue with no parsed acceptance criteria may be grouped. */
+  anyCriteria?: boolean;
   defaultTouchPaths?: readonly string[];
 };
 export type ProposedGroup = { lead: number; members: number[]; score: number };
@@ -31,28 +34,28 @@ const criteria = (issues: Issues, members: number[]): number => members.reduce((
 const SMALL: ReadonlySet<string> = new Set(['xs', 's']);
 const isSmall = (issue: QueueIssue | undefined): boolean => SMALL.has(bareSize(issue?.size));
 
-/** The protected globs, and the config's `default_touch_paths`: an issue that carries one of those has no known paths. */
-export type SoloZones = { solo_paths: readonly string[]; defaultTouchPaths?: readonly string[] };
+/** The protected globs and labels, and the config's `default_touch_paths`: an issue that carries one of those has no known paths. */
+export type SoloZones = { solo_paths: readonly string[]; solo_labels?: readonly string[]; defaultTouchPaths?: readonly string[] };
 
 /** An issue with unknown paths may touch anything, so with `solo_paths` set it counts as touching them. */
 const touchesSoloPath = (issue: QueueIssue, { solo_paths: solo, defaultTouchPaths = [] }: SoloZones): boolean =>
   solo.length > 0 && (!issue.touch_paths?.length || issue.touch_paths.some((p) => defaultTouchPaths.includes(p) || solo.some((g) => mayTouch(p, g))));
 
-/** Risky work is reviewed in a pull request of its own, whoever proposes to group it: a security review, a wait on the owner, or a path of `solo_paths`. */
+/** Risky work is reviewed in a pull request of its own, whoever proposes to group it: a security review, a wait on the owner, a path of `solo_paths` or a label of `solo_labels`. */
 export const needsOwnPr = (issue: QueueIssue, issues: Issues, zones: SoloZones): boolean =>
-  issue.route?.security_review_required === true || waitReason(issue, issues, null).owner || touchesSoloPath(issue, zones);
+  issue.route?.security_review_required === true || waitReason(issue, issues, null).owner || touchesSoloPath(issue, zones) || (issue.labels ?? []).some((l) => zones.solo_labels?.includes(l));
 
 /**
  * Work that gets a pull request of its own: no parsed acceptance criteria, a separate revert unit (`migration_slot`), a demoted
  * group (`planDemoteGroup`), risky work (`needsOwnPr`), or a size label above `s`
  * unless `anySize`. The owner label is not read: it is also the park label, which outlives the park.
  */
-const staysAlone = (issue: QueueIssue | undefined, issues: Issues, sizing: PrSizing, { anySize, defaultTouchPaths }: GroupOptions): boolean =>
+const staysAlone = (issue: QueueIssue | undefined, issues: Issues, sizing: PrSizing, { anySize, anyCriteria, defaultTouchPaths }: GroupOptions): boolean =>
   !issue ||
-  (issue.ac_count ?? 0) <= 0 ||
+  (!anyCriteria && (issue.ac_count ?? 0) <= 0) ||
   issue.migration_slot === true ||
   issue.group_demoted === true ||
-  needsOwnPr(issue, issues, { solo_paths: sizing.solo_paths, defaultTouchPaths }) ||
+  needsOwnPr(issue, issues, { solo_paths: sizing.solo_paths, solo_labels: sizing.solo_labels, defaultTouchPaths }) ||
   (!anySize && !isSmall(issue) && Object.hasOwn(sizing.size_loc, bareSize(issue.size)));
 
 /** Both small and naming one same file: they would wait for each other in separate pull requests anyway. A shared pattern, such as a default path, is no evidence of that. */
@@ -173,6 +176,45 @@ export type SurfaceOptions = {
   fixed?: readonly FixedGroup[];
 };
 
+type TopicJoin = {
+  fixed: readonly FixedGroup[];
+  topics: ReadonlyMap<number, string | null>;
+  /** Issues no topic join may hold. */
+  blocked: (n: number) => boolean;
+  fits: (unit: Unit) => boolean;
+  waitsOnItself: (unit: Unit, units: readonly Unit[]) => boolean;
+};
+
+/**
+ * Joins whole units of one topic: each new one goes into the first unit that takes it, the open fixed ones before the earlier new
+ * ones, until none moves. Two fixed units never merge, and no unit is split.
+ */
+function joinTopics(units: Unit[], { fixed, topics, blocked, fits: fitsUnit, waitsOnItself }: TopicJoin): Unit[] {
+  const topicOfUnit = (u: Unit): string | null => {
+    const found = new Set(u.members.map((m) => topics.get(m) ?? null));
+    return found.size === 1 && !u.members.some(blocked) && (u.fixed === null || fixed[u.fixed].open) ? [...found][0] : null;
+  };
+  const order = (a: Unit, b: Unit): number => Number(a.fixed === null) - Number(b.fixed === null) || (a.fixed ?? a.members[0]) - (b.fixed ?? b.members[0]);
+  let all = [...units].sort(order);
+  const joinOne = (): boolean => {
+    for (const [at, unit] of all.entries()) {
+      const topic = unit.fixed === null ? topicOfUnit(unit) : null;
+      if (topic === null) continue;
+      for (const into of all.slice(0, at)) {
+        if (topicOfUnit(into) !== topic || unit.members.some((m) => fixed[into.fixed ?? -1]?.refuses?.has(m))) continue;
+        const members = [...into.members, ...unit.members];
+        const merged: Unit = { members: into.fixed === null ? members.sort((a, b) => a - b) : members, fixed: into.fixed };
+        if (!fitsUnit(merged) || waitsOnItself(merged, all)) continue;
+        all = all.flatMap((u) => (u === into ? [merged] : u === unit ? [] : [u]));
+        return true;
+      }
+    }
+    return false;
+  };
+  while (joinOne());
+  return all;
+}
+
 /**
  * Milestones by surface, for the initiative design. Two issues of one topic belong together when they name an overlapping path
  * somebody narrowed, share an `area` label, or reach `join_threshold` with their other signals (one epic, one milestone plan, or a
@@ -180,7 +222,9 @@ export type SurfaceOptions = {
  * of `sizing` hold and no milestone would wait on itself, so an issue that links two groups makes them one. All candidates go in one
  * call, because such a wait can run through another topic. The mean score is not read: a chain of issues along one surface is one
  * surface. A candidate tries the `fixed` groups first and ends in at most one. Returns the `fixed` groups in their order, what they
- * took appended, then the new ones ordered by lead, like `proposeGroups`.
+ * took appended, then the new ones ordered by lead, like `proposeGroups`. With `topic_issues`, `joinTopics` then joins what is
+ * left by topic alone, up to that many issues (or `max_issues`, when smaller) and inside the same budgets; there an issue with no
+ * acceptance criteria may join.
  */
 export function groupBySurface(issues: Issues, sizing: PrSizing, candidates: number[], { defaultTouchPaths = [], topicOf = () => null, fixed = [] }: SurfaceOptions = {}): number[][] {
   const known = [...new Set([...candidates, ...fixed.flatMap((f) => f.members)])];
@@ -225,6 +269,17 @@ export function groupBySurface(issues: Issues, sizing: PrSizing, candidates: num
     }
     if (joined.fixed === null) joined.members.sort((a, b) => a - b);
     groups = [...groups.filter((g) => !near.includes(g) || left.includes(g)), joined];
+  }
+  if (sizing.topic_issues !== null) {
+    const limit = { ...sizing, max_issues: Math.min(sizing.max_issues, sizing.topic_issues) };
+    const blocked = new Set(known.filter((n) => staysAlone(issues[String(n)], issues, sizing, { anySize: true, anyCriteria: true, defaultTouchPaths })));
+    groups = joinTopics(groups, {
+      fixed,
+      topics,
+      blocked: (n) => blocked.has(n),
+      fits: (unit) => fits(sized, counted(unit.members, fixed[unit.fixed ?? -1]), limit),
+      waitsOnItself,
+    });
   }
   const held = fixed.map((_, i) => groups.find((g) => g.fixed === i)!.members);
   return [...held, ...groups.filter((g) => g.fixed === null).map((g) => g.members).sort((a, b) => a[0] - b[0])];
