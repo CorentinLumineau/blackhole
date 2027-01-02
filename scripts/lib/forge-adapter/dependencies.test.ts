@@ -607,7 +607,7 @@ describe('Gitea getDependencies / setDependencies (gt api)', () => {
     const calls: string[] = [];
     let text = 'Closes #9';
     spies.push(
-      spyOn(gtCli, 'runGtApiJson').mockImplementation(((method: string, endpoint: string, body?: unknown) => {
+      spyOn(gtCli, 'runGtApiJsonAsync').mockImplementation((async (method: string, endpoint: string, body?: unknown) => {
         const data = body === undefined ? undefined : JSON.stringify(body);
         calls.push(`${method} ${endpoint}${data ? ` ${data}` : ''}`);
         const ok = (reply: unknown) => ({ data: reply, headers: 'HTTP/1.1 200 OK\n' });
@@ -891,8 +891,9 @@ describe('Gitea and GitLab have no sub-issues', () => {
     const spawnSync = spyOn(childProcess, 'spawnSync');
     const spawn = spyOn(childProcess, 'spawn');
     const gt = spyOn(gtCli, 'runGtApiJson');
+    const gtAsync = spyOn(gtCli, 'runGtApiJsonAsync');
     const glab = spyOn(glabCli, 'runGlabText');
-    spies.push(spawnSync, spawn, gt, glab);
+    spies.push(spawnSync, spawn, gt, gtAsync, glab);
     for (const adapter of [new GiteaForgeAdapter('host/owner/repo'), new GitLabForgeAdapter('group/app')]) {
       expect(await adapter.getSubIssues(1)).toEqual({ supported: false, children: [] });
       await adapter.addSubIssue(1, 2);
@@ -901,6 +902,7 @@ describe('Gitea and GitLab have no sub-issues', () => {
     expect(spawnSync).not.toHaveBeenCalled();
     expect(spawn).not.toHaveBeenCalled();
     expect(gt).not.toHaveBeenCalled();
+    expect(gtAsync).not.toHaveBeenCalled();
     expect(glab).not.toHaveBeenCalled();
   });
 });

@@ -451,6 +451,34 @@ describe('release-cadence.yml', () => {
     expect(yaml).toContain('id: fresh');
     expect(yaml).toContain('actions: read');
   });
+
+  test('dispatches verify.yml on main after a new cut only while main tip is still the release commit (#4061)', () => {
+    type Job = {
+      needs?: unknown;
+      if?: string;
+      outputs?: Record<string, string>;
+      'runs-on'?: string;
+      permissions?: Record<string, string>;
+      steps?: Array<{ run?: string; env?: Record<string, string> }>;
+    };
+    const parsed = Bun.YAML.parse(yaml) as { jobs: Record<string, Job> };
+    expect(parsed.jobs.cut.outputs?.release_sha).toBe('${{ steps.cut.outputs.release_sha }}');
+    const dispatch = parsed.jobs['dispatch-verify'];
+    expect(dispatch).toBeDefined();
+    expect(dispatch.needs).toBe('cut');
+    expect(dispatch.if).toBe("needs.cut.outputs.tag != ''");
+    expect(dispatch['runs-on']).toBe('ubuntu-latest');
+    expect(dispatch.permissions).toEqual({ actions: 'write', contents: 'read' });
+    const step = dispatch.steps?.find((s) => s.run?.includes('gh workflow run verify.yml'));
+    expect(step).toBeDefined();
+    expect(step?.env?.RELEASE_SHA).toBe('${{ needs.cut.outputs.release_sha }}');
+    expect(step?.run).toContain('git/ref/heads/main');
+    expect(step?.run).toContain('--ref main');
+
+    const verifyYaml = fs.readFileSync(path.join(REPO, '.github', 'workflows', 'verify.yml'), 'utf-8');
+    const verifyParsed = Bun.YAML.parse(verifyYaml) as { on?: Record<string, unknown> };
+    expect(verifyParsed.on).toHaveProperty('workflow_dispatch');
+  });
 });
 
 describe('verifyFreshness (ADR-063 M2)', () => {
@@ -620,8 +648,10 @@ describe('release-cadence.yml interval trigger (2026-12-03)', () => {
     type Job = { needs?: string[]; if?: string; permissions?: Record<string, string>; steps: Step[] };
     const { jobs } = Bun.YAML.parse(yaml) as { jobs: Record<string, Job> };
     const report = jobs['report-failure'];
-    expect(report.needs).toEqual(['cut', 'publish']);
-    expect(report.if).toBe("always() && (needs.cut.result == 'failure' || needs.publish.result == 'failure' || needs.publish.result == 'cancelled')");
+    expect(report.needs).toEqual(['cut', 'publish', 'dispatch-verify']);
+    expect(report.if).toBe(
+      "always() && (needs.cut.result == 'failure' || needs.publish.result == 'failure' || needs.publish.result == 'cancelled' || needs.dispatch-verify.result == 'failure' || needs.dispatch-verify.result == 'cancelled')",
+    );
     expect(report.permissions).toEqual({ contents: 'read', issues: 'write' });
     const cutCheckout = jobs.cut.steps.find((s) => s.uses?.startsWith('actions/checkout@'));
     const reportCheckout = report.steps.find((s) => s.uses?.startsWith('actions/checkout@'));
@@ -630,6 +660,7 @@ describe('release-cadence.yml interval trigger (2026-12-03)', () => {
     const reportStep = report.steps.find((s) => s.name === 'Report the failing job');
     expect(reportStep?.env).toEqual({
       PUBLISH_RESULT: '${{ needs.publish.result }}',
+      DISPATCH_VERIFY_RESULT: '${{ needs.dispatch-verify.result }}',
       TAG: '${{ needs.cut.outputs.tag || needs.cut.outputs.unpublished }}',
     });
     expect(reportStep?.with?.script).toContain('require("./scripts/lib/release-cadence-issue.cjs")');

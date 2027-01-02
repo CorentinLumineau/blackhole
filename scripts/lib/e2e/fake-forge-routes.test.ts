@@ -66,6 +66,59 @@ describe('fake-forge-routes', () => {
     expect(JSON.parse(assigned.stdout).assignees).toEqual([{ login: 'alice' }, { login: 'bob' }]);
   });
 
+  test('ISSUE_ROUTES add and remove labels on PRs, preserve issue labeling, and 404 unknown ids', () => {
+    const state: ForgeState = {
+      ...seedState(),
+      prs: [{ number: 10, title: 'PR 10', labels: [{ name: 'existing' }] }],
+    };
+
+    // Add labels to a PR (deduplicating against existing labels and preserving them).
+    const addedPr = run(
+      state,
+      ['api', '-X', 'POST', 'repos/acme/widgets/issues/10/labels', '--input', '-'],
+      JSON.stringify({ labels: ['existing', 'phase:review', 'ready', 'ready'] }),
+    );
+    expect(addedPr.status).toBe(0);
+    expect(JSON.parse(addedPr.stdout)).toEqual([{ name: 'existing' }, { name: 'phase:review' }, { name: 'ready' }]);
+    expect(addedPr.write).toEqual({ op: 'label-add', number: 10, labels: ['existing', 'phase:review', 'ready', 'ready'] });
+    expect(addedPr.state.prs[0].labels).toEqual(['existing', 'phase:review', 'ready']);
+    // Original state is not mutated.
+    expect(state.prs[0].labels).toEqual([{ name: 'existing' }]);
+
+    // Remove a URL-encoded label (phase%3Areview) from a PR.
+    const removedPr = run(addedPr.state, ['api', '-X', 'DELETE', 'repos/acme/widgets/issues/10/labels/phase%3Areview']);
+    expect(removedPr.status).toBe(0);
+    expect(JSON.parse(removedPr.stdout)).toEqual([{ name: 'existing' }, { name: 'ready' }]);
+    expect(removedPr.write).toEqual({ op: 'label-remove', number: 10, label: 'phase:review' });
+    expect(removedPr.state.prs[0].labels).toEqual(['existing', 'ready']);
+
+    // Issue labeling remains intact when both issues and PRs exist in state.
+    const addedIssue = run(
+      removedPr.state,
+      ['api', '-X', 'POST', 'repos/acme/widgets/issues/1/labels', '--input', '-'],
+      JSON.stringify({ labels: ['bug', 'triage'] }),
+    );
+    expect(addedIssue.status).toBe(0);
+    expect(JSON.parse(addedIssue.stdout)).toEqual([{ name: 'bug' }, { name: 'p1' }, { name: 'triage' }]);
+    expect(addedIssue.state.issues[0].labels).toEqual(['bug', 'p1', 'triage']);
+    expect(addedIssue.state.prs[0].labels).toEqual(['existing', 'ready']);
+
+    const removedIssue = run(addedIssue.state, ['api', '-X', 'DELETE', 'repos/acme/widgets/issues/1/labels/p1']);
+    expect(removedIssue.status).toBe(0);
+    expect(JSON.parse(removedIssue.stdout)).toEqual([{ name: 'bug' }, { name: 'triage' }]);
+    expect(removedIssue.state.issues[0].labels).toEqual(['bug', 'triage']);
+    expect(removedIssue.state.prs[0].labels).toEqual(['existing', 'ready']);
+
+    // Unknown IDs still return HTTP 404 for both add and remove.
+    const addMissing = run(state, ['api', '-X', 'POST', 'repos/acme/widgets/issues/999/labels', '--input', '-'], JSON.stringify({ labels: ['bug'] }));
+    expect(addMissing.status).toBe(1);
+    expect(addMissing.stderr).toContain('HTTP 404');
+
+    const removeMissing = run(state, ['api', '-X', 'DELETE', 'repos/acme/widgets/issues/999/labels/bug']);
+    expect(removeMissing.status).toBe(1);
+    expect(removeMissing.stderr).toContain('HTTP 404');
+  });
+
   test('CHECK_ACTION_ROUTES and REPO_ROUTES handle commit tips, statuses, check-runs, actions, and stacks', () => {
     const state = seedState();
     expect(JSON.parse(run(state, ['api', 'repos/acme/widgets']).stdout).default_branch).toBe('main');

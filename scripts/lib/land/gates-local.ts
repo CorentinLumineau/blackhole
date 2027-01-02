@@ -13,8 +13,9 @@ import { writeGovernanceActive, type DocsGovernanceConfig } from '../merge-gate/
 import { findAuthorClosedWithoutRecheck } from '../merge-gate/review-independence.ts';
 import type { StackMergeMode } from '../merge-modes.ts';
 import { mergeNextOrder, trunkFixIssues } from '../merge-next.ts';
+import { answeredHolds, withAnsweredHolds } from '../owner-hold.ts';
 import { drainStep, isTrunkHeld } from '../pareto-order.ts';
-import { batchIssues, prHolds } from '../pr-drain.ts';
+import { batchIssues, issueWaitsOnOwner, prHolds } from '../pr-drain.ts';
 import { NON_CLOSING_LINK } from '../pr-state.ts';
 import { isClosedFinding, type LedgerFinding } from '../promote-review-artifact.ts';
 import { evaluatePreMergeStagedGate, sweepStaged, type SweepInput } from '../staged-promotion-sweep.ts';
@@ -34,6 +35,8 @@ export type LocalGateInput = {
   head: string;
   mode: StackMergeMode;
   lane: string | null;
+  /** Optional stacked-merge target branch (`--stacked-into`); when it names the parent PR's branch, the stack edge and `depends_on` naming that parent do not block gate 1. */
+  stackedInto?: string | null;
   now: number;
   config: LocalGateConfig;
   queue: () => QueueJson;
@@ -58,6 +61,43 @@ const PASS: Outcome = { answer: 'pass' };
 const issueList = (issues: number[]): string => issues.map((n) => `#${n}`).join(', ');
 
 const isUnfinished = (issue: QueueIssue | undefined): issue is QueueIssue => issue !== undefined && !DONE_STATUSES.includes(issue.status ?? '');
+
+/**
+ * When `--stacked-into` names the open parent PR's branch (which must also be this PR's base),
+ * drops the stack edge (`stacked_on` / `stacked_on_pr`) and any `depends_on` naming that parent
+ * on this PR's landed issues so gate 1 allows a stacked merge into the parent. Owner holds and
+ * explicit `merge_after` edges stay intact.
+ */
+const withoutStackedParentOrder = (
+  issues: Record<string, QueueIssue>,
+  open: ForgePr[],
+  pr: ForgePr,
+  landed: number[],
+  stackedInto: string | null | undefined,
+): { issues: Record<string, QueueIssue>; parentIssues: Set<number> } => {
+  if (!stackedInto || stackedInto !== pr.baseRefName) return { issues, parentIssues: new Set() };
+  const parentPr = open.find((row) => row.number !== pr.number && !row.headRepoIsFork && row.headRefName === stackedInto);
+  if (!parentPr) return { issues, parentIssues: new Set() };
+  const parentIssues = new Set(openIssuesOfPr(issues, parentPr.number));
+  const landedSet = new Set(landed);
+  const next: Record<string, QueueIssue> = {};
+  for (const [key, issue] of Object.entries(issues)) {
+    if (!isSameRepoKey(key) || !landedSet.has(Number(key))) {
+      next[key] = issue;
+      continue;
+    }
+    const dropStackedOn = issue.stacked_on != null && parentIssues.has(issue.stacked_on);
+    const dropStackedPr = issue.stacked_on_pr === parentPr.number;
+    const depends = issue.depends_on?.filter((dep) => !parentIssues.has(dep));
+    next[key] = {
+      ...issue,
+      ...(dropStackedOn ? { stacked_on: null } : {}),
+      ...(dropStackedPr ? { stacked_on_pr: null } : {}),
+      ...(issue.depends_on !== undefined ? { depends_on: depends } : {}),
+    };
+  }
+  return { issues: next, parentIssues };
+};
 
 type Members = {
   issues: Record<string, QueueIssue>;
@@ -162,9 +202,11 @@ const stepWait = (all: Members): Outcome | null => {
   const landed = landedBy(all);
   for (const n of landed) {
     const issue = all.issues[String(n)]!;
-    const step = drainStep(issue);
+    // A folded issue with `pr: null` still carries its foreign and trunk-fix waits into this pull request; `drainStep` needs a number to read them.
+    const forStep = typeof issue.pr === 'number' ? issue : { ...issue, pr: 0 };
+    const step = drainStep(forStep);
     // A trunk fix that this pull request brings would make it wait for itself.
-    const heldBy = step?.kind === 'held' && step.reason === 'foreign' ? step.reason : isTrunkHeld(issue, landed) ? 'trunk-fix' : null;
+    const heldBy = step?.kind === 'held' && step.reason === 'foreign' ? step.reason : isTrunkHeld(forStep, landed) ? 'trunk-fix' : null;
     if (heldBy) return { answer: 'wait', code: heldBy, reason: `#${n} is held: ${issue.notes}` };
     // A folded issue's route and adoption are of its own pull request, not of this one.
     if (step?.kind !== 'worker' || !all.members.includes(n)) continue;
@@ -183,21 +225,31 @@ const holdGate = async (input: LocalGateInput, isApproved: () => boolean): Promi
   const { queue, open } = isApproved() ? withoutChefHold(read.queue, read.open, pr.number) : read;
   const issues = queue.issues ?? {};
 
+  const decisions = input.decisions();
+  const loops = input.loops();
+
   // The batch wait is no owner hold, so it is judged apart, below.
-  const { held, running } = prHolds(queue, input.decisions(), open, { ...input.config, merge_mode: 'immediate' }, { loops: input.loops(), lane });
+  const { held, running } = prHolds(queue, decisions, open, { ...input.config, merge_mode: 'immediate' }, { loops, lane });
   if (held.has(pr.number)) return { answer: 'hold', code: 'held', reason: 'waits for the owner, or merges after something that does' };
   if (running.has(pr.number)) return { answer: 'wait', code: 'running', reason: 'a worker is on it' };
 
   // A hold or an order set on a folded issue moved with it to this pull request (`queue-dag.md`).
   const all = membersOf(issues, pr.number);
-  const heldFolds = all.folded.filter((n) => issues[String(n)]!.merge_hold === true || held.has(issues[String(n)]!.pr as number));
+  const answered = all.folded.length ? (withAnsweredHolds(queue, decisions, loops).issues ?? {}) : issues;
+  const answeredHold = answeredHolds(decisions);
+  const heldFolds = all.folded.filter((n) => {
+    const issue = answered[String(n)]!;
+    const refs = typeof issue.pr === 'number' ? [n, issue.pr] : [n];
+    return (typeof issue.pr === 'number' && held.has(issue.pr)) || answeredHold(...refs) !== undefined || issueWaitsOnOwner(issue, answered);
+  });
   if (heldFolds.length) return { answer: 'hold', code: 'held', reason: `${issueList(heldFolds)}, folded into this pull request, waits for the owner` };
   assertOrder(issues, landedBy(all));
-  const waitsOn = (issue: QueueIssue): number[] => [...(issue.merge_after ?? []).filter((n) => !issues[String(n)] || isUnfinished(issues[String(n)])), ...unmetDependencies(issue, issues)];
-  const before = [...new Set(all.folded.flatMap((n) => waitsOn(issues[String(n)]!)))].filter((n) => !landedBy(all).includes(n));
+  const { issues: orderIssues } = withoutStackedParentOrder(issues, open, pr, landedBy(all), input.stackedInto);
+  const waitsOn = (issue: QueueIssue): number[] => [...(issue.merge_after ?? []).filter((n) => !issues[String(n)] || isUnfinished(issues[String(n)])), ...unmetDependencies(issue, orderIssues)];
+  const before = [...new Set(all.folded.flatMap((n) => waitsOn(orderIssues[String(n)]!)))].filter((n) => !landedBy(all).includes(n));
   if (before.length) return { answer: 'wait', code: 'order', reason: `an issue folded into this pull request merges after ${issueList(before)}` };
 
-  const { items, cycles } = mergeNextOrder(issues, trunkFixIssues(issues));
+  const { items, cycles } = mergeNextOrder(orderIssues, trunkFixIssues(orderIssues));
   const cycle = cycles.find((lead) => lead.some((n) => issues[String(n)]?.pr === pr.number));
   if (cycle) return { answer: 'wait', code: 'cycle', reason: `${issueList(cycle)} wait on each other` };
   const item = items.find((i) => i.pr === pr.number);

@@ -161,7 +161,8 @@ describe('stack-parent.ts --issue pure-addition glue (#1555)', () => {
     return repo;
   };
 
-  const dispatchWith = (repo: string, config?: unknown): { parent: number } | null => {
+  /** `headSha` is the head the open-PR snapshot reports for PR 1385; by default the local ref is at it. */
+  const dispatchWith = (repo: string, config?: unknown, headSha = git(repo, 'rev-parse', 'refs/blackhole/pr/1385')): { parent: number } | null => {
     const state = path.join(tmp, '.blackhole');
     fs.mkdirSync(state, { recursive: true });
     // Issue 1376 declares the index itself, so the only thing keeping it off 1381 is the pure-addition exemption.
@@ -175,8 +176,11 @@ describe('stack-parent.ts --issue pure-addition glue (#1555)', () => {
       }),
     );
     if (config !== undefined) fs.writeFileSync(path.join(state, 'config.json'), JSON.stringify(config));
+    const snapPath = path.join(tmp, 'open-prs.json');
+    const parentPr = { number: 1385, headRefName: 'blackhole/issue-1381', headSha, baseRefName: 'main', isFork: false, draft: false, createdAt: null, files: [INDEX] };
+    fs.writeFileSync(snapPath, JSON.stringify({ status: 'ok', filesSource: 'refs', prs: [parentPr] }));
     const r = Bun.spawnSync(
-      ['bun', 'run', script, '--queue', path.join(state, 'queue.json'), '--issue', '1376', '--repo-root', repo, '--parent-files', JSON.stringify({ '1381': [INDEX] })],
+      ['bun', 'run', script, '--queue', path.join(state, 'queue.json'), '--issue', '1376', '--repo-root', repo, '--open-prs', snapPath],
       { cwd: tmp },
     );
     expect(r.exitCode).toBe(0);
@@ -197,6 +201,25 @@ describe('stack-parent.ts --issue pure-addition glue (#1555)', () => {
     const repo = setupRepo('| ADR-1 |\n| ADR-2 |\n| ADR-3 |\n', 'develop');
     expect((dispatchWith(repo) as { parent: number }).parent).toBe(1381);
     expect(dispatchWith(repo, { target_branch: 'develop' })).toBeNull();
+  });
+  test('a local PR ref behind the head of the parent PR gives no exemption (#4146)', () => {
+    tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'stack-parent-glue-'));
+    const repo = setupRepo('| ADR-1 |\n| ADR-2 |\n| ADR-3 |\n');
+    fs.writeFileSync(path.join(repo, INDEX), '| ADR-1 |\n| ADR-2 edited |\n| ADR-3 |\n');
+    git(repo, 'commit', '-q', '-am', 'parent pr edits a row');
+    const head = git(repo, 'rev-parse', 'HEAD');
+    expect((dispatchWith(repo, undefined, head) as { parent: number }).parent).toBe(1381);
+  });
+  test('a parent head that is not known gives no exemption', () => {
+    tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'stack-parent-glue-'));
+    const repo = setupRepo('| ADR-1 |\n| ADR-2 |\n| ADR-3 |\n');
+    expect(dispatchWith(repo)).toBeNull();
+    const r = Bun.spawnSync(
+      ['bun', 'run', script, '--queue', path.join(tmp, '.blackhole', 'queue.json'), '--issue', '1376', '--repo-root', repo, '--parent-files', JSON.stringify({ '1381': [INDEX] })],
+      { cwd: tmp },
+    );
+    expect(r.exitCode).toBe(0);
+    expect(JSON.parse(r.stdout.toString()).parent).toBe(1381);
   });
 });
 

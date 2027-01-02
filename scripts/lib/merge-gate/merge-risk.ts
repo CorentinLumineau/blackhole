@@ -249,11 +249,15 @@ const parseSnapshotFile = (entry: unknown, i: number): ChangedFile => {
   if (typeof f.path !== 'string' || typeof f.status !== 'string') {
     throw new Error(`files[${i}] needs string path and status`);
   }
+  if (posix(f.path).trim() === '') throw new Error(`files[${i}].path must not be empty`);
   const status =
     STATUS_WORDS.get(f.status) ??
     (SINGLE_PATH_STATUS.test(f.status) || RENAME_OR_COPY_STATUS.test(f.status) ? f.status.charAt(0) : undefined);
   if (status === undefined) throw new Error(`files[${i}] has an unknown status ${JSON.stringify(f.status)}`);
   if (status === 'R' && typeof f.previousPath !== 'string') throw new Error(`files[${i}] is a rename and needs its previousPath`);
+  if (typeof f.previousPath === 'string' && posix(f.previousPath).trim() === '') {
+    throw new Error(`files[${i}].previousPath must not be empty`);
+  }
   return {
     path: f.path,
     status,
@@ -267,6 +271,7 @@ const parseSnapshotPatch = (entry: unknown, i: number): FilePatch => {
   if (typeof p.path !== 'string' || typeof p.patch !== 'string') {
     throw new Error(`patches[${i}] needs string path and patch`);
   }
+  if (posix(p.path).trim() === '') throw new Error(`patches[${i}].path must not be empty`);
   return { path: p.path, patch: p.patch.replace(/\n$/, '') };
 };
 
@@ -275,12 +280,14 @@ export const parseMergeRiskSnapshot = (raw: unknown): { files: ChangedFile[]; pa
   const snap = raw as { files?: unknown; patches?: unknown; headRef?: unknown; headIsFork?: unknown };
   if (!Array.isArray(snap.files)) throw new Error('merge-risk snapshot.files must be an array');
   const files = snap.files.map(parseSnapshotFile);
+  if (snap.headRef !== undefined && typeof snap.headRef !== 'string') throw new Error('merge-risk snapshot.headRef must be a string');
   if (snap.headRef === '') throw new Error('merge-risk snapshot.headRef must not be empty');
+  if (snap.headIsFork !== undefined && typeof snap.headIsFork !== 'boolean') throw new Error('merge-risk snapshot.headIsFork must be a boolean');
   if (snap.patches !== undefined && !Array.isArray(snap.patches)) throw new Error('merge-risk snapshot.patches must be an array');
   return {
     files,
     patches: Array.isArray(snap.patches) ? snap.patches.map(parseSnapshotPatch) : undefined,
-    headRef: typeof snap.headRef === 'string' ? snap.headRef : undefined,
-    headIsFork: typeof snap.headIsFork === 'boolean' ? snap.headIsFork : undefined,
+    headRef: snap.headRef,
+    headIsFork: snap.headIsFork,
   };
 };

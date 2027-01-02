@@ -212,11 +212,13 @@ describe('prReadiness', () => {
 
 describe('prReadiness non-gate check failures (#2872)', () => {
   const forbidden = () => { throw new Error('gh: HTTP 403'); };
-  const suiteRun = (id: number, suite: number, conclusion: string, name = 'tests', workflow = 5) => ({
-    id, name, status: 'completed', conclusion, check_suite_id: suite, workflow_id: workflow,
-    event: 'pull_request', head_branch: 'b', pull_requests: [{ number: 7, base: { ref: 'main' } }],
+  const suiteRun = (id: number, suite: number, conclusion: string | null, name = 'tests', workflow = 5, over: object = {}) => ({
+    id, name, status: conclusion === null ? 'in_progress' : 'completed', conclusion, check_suite_id: suite, workflow_id: workflow,
+    event: 'pull_request', head_branch: 'b', pull_requests: [{ number: 7, base: { ref: 'main' } }], ...over,
   });
-  const checkRun = (id: number, suite: number, conclusion: string, name = 'tests') => ({ id, name, status: 'completed', conclusion, check_suite: { id: suite } });
+  const checkRun = (id: number, suite: number, conclusion: string | null, name = 'tests') => ({
+    id, name, status: conclusion === null ? 'in_progress' : 'completed', conclusion, check_suite: { id: suite },
+  });
   const gateRow = run('pr-fast-gate / gate');
 
   test('#2872 failed non-gate check runs are checks-failed, naming them', () => {
@@ -329,14 +331,14 @@ describe('prReadiness non-gate check failures (#2872)', () => {
   });
 
   const GATE_JOB = 'pr-fast-gate / gate';
-  const dupGate = (conclusions: [string, string]) => ({
+  const dupGate = (conclusions: [string | null, string | null]) => ({
     listCheckRunsSnapshot: () => ({ check_runs: [checkRun(1, 10, conclusions[0], GATE_JOB), checkRun(2, 11, conclusions[1], GATE_JOB)], check_runs_total_count: 2 }),
     listWorkflowRunsForSha: () => [suiteRun(101, 10, conclusions[0], 'pr-fast-gate'), suiteRun(102, 11, conclusions[1], 'pr-fast-gate')],
   });
-  const viaRuns = (conclusions: [string, string]) => ({
+  const viaRuns = (conclusions: [string | null, string | null]) => ({
     ...dupGate(conclusions),
     listCheckRunsSnapshot: forbidden,
-    listRunJobs: (_repo: string, id: number) => [run('gate', 'completed', conclusions[id - 101])],
+    listRunJobs: (_repo: string, id: number) => [run('gate', conclusions[id - 101] === null ? 'in_progress' : 'completed', conclusions[id - 101])],
   });
 
   test('#2893 a cancelled gate run does not hide a success of its producer, from checks or from runs, in either order', () => {
@@ -359,6 +361,73 @@ describe('prReadiness non-gate check failures (#2872)', () => {
     expect(check(unreadable).blocking_reasons).toEqual(['gate-failed:cancelled']);
   });
 
+  test('a newer passing or in-progress gate re-run from the same proved producer supersedes an older failed gate run', () => {
+    for (const read of [dupGate, viaRuns]) {
+      for (const failed of ['failure', 'timed_out']) {
+        const passed = check(read([failed, 'success']));
+        expect([passed.gate_run, passed.blocking_reasons]).toEqual([{ status: 'completed', conclusion: 'success' }, []]);
+      }
+      const running = check(read(['failure', null]));
+      expect([running.gate_run, running.blocking_reasons]).toEqual([{ status: 'in_progress', conclusion: null }, ['gate-pending']]);
+      expect(check(read(['failure', 'skipped'])).blocking_reasons).toEqual(['gate-failed:failure']);
+      const diffProducer = { ...read(['failure', 'success']), listWorkflowRunsForSha: () => [suiteRun(101, 10, 'failure', 'pr-fast-gate', 5), suiteRun(102, 11, 'success', 'pr-fast-gate', 6)] };
+      expect(check(diffProducer).blocking_reasons).toEqual(['gate-failed:failure']);
+      const unproved = { event: 'workflow_dispatch', pull_requests: [] };
+      const unprovedRuns = { ...read(['failure', 'success']), listWorkflowRunsForSha: () => [suiteRun(101, 10, 'failure', 'pr-fast-gate', 5, unproved), suiteRun(102, 11, 'success', 'pr-fast-gate', 5, unproved)] };
+      expect(check(unprovedRuns).blocking_reasons).toEqual(['gate-failed:failure']);
+    }
+    const unreadable = { ...dupGate(['failure', 'success']), listWorkflowRunsForSha: () => { throw new Error('HTTP 502'); } };
+    expect(check(unreadable).blocking_reasons).toEqual(['gate-failed:failure']);
+
+    // A newer successful workflow run whose gate job was skipped must not supersede an older failed gate job.
+    const skippedGateCheckRuns = check({
+      listCheckRunsSnapshot: () => ({
+        check_runs: [
+          checkRun(1, 10, 'failure', GATE_JOB),
+          checkRun(2, 10, 'success', 'pr-fast-gate / labels'),
+          checkRun(3, 11, 'skipped', GATE_JOB),
+          checkRun(4, 11, 'success', 'pr-fast-gate / labels'),
+        ],
+        check_runs_total_count: 4,
+      }),
+      listWorkflowRunsForSha: () => [suiteRun(101, 10, 'failure', 'pr-fast-gate'), suiteRun(102, 11, 'success', 'pr-fast-gate')],
+    });
+    expect(skippedGateCheckRuns.blocking_reasons).toEqual(['gate-failed:failure']);
+
+    const skippedGateFallback = check({
+      ...viaRuns(['failure', 'success']),
+      listRunJobs: (_repo, id) =>
+        id === 101
+          ? [run('gate', 'completed', 'failure'), run('labels', 'completed', 'success')]
+          : [run('gate', 'completed', 'skipped'), run('labels', 'completed', 'success')],
+    });
+    expect(skippedGateFallback.blocking_reasons).toEqual(['gate-failed:failure']);
+
+    const passedGateFallback = check({
+      ...viaRuns(['failure', 'success']),
+      listRunJobs: (_repo, id) =>
+        id === 101
+          ? [run('gate', 'completed', 'failure'), run('labels', 'completed', 'success')]
+          : [run('gate', 'completed', 'success'), run('labels', 'completed', 'success')],
+    });
+    expect([passedGateFallback.gate_run, passedGateFallback.blocking_reasons]).toEqual([{ status: 'completed', conclusion: 'success' }, []]);
+
+    // Unreadable or truncated jobs on either the older failed run or the newer run fail closed in the 403 fallback.
+    const { listRunJobs: okJobs, ...baseFallback } = viaRuns(['failure', 'success']);
+    for (const badId of [101, 102]) {
+      expect(
+        check({
+          ...baseFallback,
+          listRunJobs: (repo, id) => {
+            if (id === badId) throw new Error('HTTP 502');
+            return okJobs(repo, id);
+          },
+        }).blocking_reasons,
+        `unreadable jobs for run ${badId}`,
+      ).toEqual(['gate-failed:failure']);
+    }
+  });
+
   test('#2893 a cancelled gate run that held a job the successful one did not run still blocks', () => {
     const rows = (first: ReturnType<typeof checkRun>[]) => ({
       ...dupGate(['success', 'cancelled']),
@@ -367,15 +436,27 @@ describe('prReadiness non-gate check failures (#2872)', () => {
     expect(check(rows([checkRun(1, 10, 'success', GATE_JOB)])).blocking_reasons).toEqual(['gate-failed:cancelled']);
     expect(check(rows([checkRun(1, 10, 'success', GATE_JOB), checkRun(2, 10, 'success', 'pr-fast-gate / e2e')])).blocking_reasons).toEqual([]);
 
-    const withJobs = (success: string[][], cancelled: string[]) =>
-      check({ ...viaRuns(['success', 'cancelled']), listRunJobs: (_repo, id) => (id === 101 ? success.map(([name, conclusion]) => run(name, 'completed', conclusion)) : cancelled.map((name) => run(name, 'completed', 'cancelled'))) }).blocking_reasons;
-    expect(withJobs([['labels', 'success'], ['gate', 'skipped']], [])).toEqual(['gate-failed:cancelled']);
-    expect(withJobs([['gate', 'success']], ['gate', 'e2e'])).toEqual(['gate-failed:cancelled']);
-    expect(withJobs([], [])).toEqual(['gate-failed:cancelled']);
-    expect(withJobs([['gate', 'success']], []), 'cancelled before it had a job').toEqual([]);
-    expect(withJobs([['gate', 'success'], ['e2e', 'neutral']], ['e2e'])).toEqual([]);
-    const unread = check({ ...viaRuns(['success', 'cancelled']), listRunJobs: () => { throw new Error('HTTP 403'); } });
-    expect(unread.blocking_reasons).toEqual(['gate-failed:cancelled']);
+    for (const [conclusions, successId] of [[['success', 'cancelled'], 101], [['cancelled', 'success'], 102]] as [[string, string], number][]) {
+      const withJobs = (success: string[][], cancelled: string[]) =>
+        check({
+          ...viaRuns(conclusions),
+          listRunJobs: (_repo, id) =>
+            (id === successId ? success.map(([name, conclusion]) => run(name, 'completed', conclusion)) : cancelled.map((name) => run(name, 'completed', 'cancelled'))),
+        }).blocking_reasons;
+      expect(withJobs([['labels', 'success'], ['gate', 'skipped']], []), conclusions.join(',')).toEqual(['gate-failed:cancelled']);
+      expect(withJobs([['gate', 'success']], ['gate', 'e2e']), conclusions.join(',')).toEqual(['gate-failed:cancelled']);
+      expect(withJobs([], []), conclusions.join(',')).toEqual(['gate-failed:cancelled']);
+      expect(withJobs([['gate', 'success']], []), `${conclusions.join(',')}: cancelled before it had a job`).toEqual([]);
+      expect(withJobs([['gate', 'success'], ['e2e', 'neutral']], ['e2e']), conclusions.join(',')).toEqual([]);
+      const unread = check({ ...viaRuns(conclusions), listRunJobs: () => { throw new Error('HTTP 403'); } });
+      expect(unread.blocking_reasons, conclusions.join(',')).toEqual(['gate-failed:cancelled']);
+    }
+
+    const nonSuccessSuite = {
+      ...dupGate(['cancelled', 'success']),
+      listWorkflowRunsForSha: () => [suiteRun(101, 10, 'cancelled', 'pr-fast-gate'), suiteRun(102, 11, 'cancelled', 'pr-fast-gate')],
+    };
+    expect(check(nonSuccessSuite).blocking_reasons).toEqual(['gate-failed:cancelled']);
   });
 
   test('in the fallback a success covers a cancelled gate run only when both have the same proved producer', () => {

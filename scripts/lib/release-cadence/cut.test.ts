@@ -137,4 +137,44 @@ describe('cutRelease', () => {
     });
     await expect(cutRelease(CUT_ARGS, idle.deps)).rejects.toThrow('HTTP 502');
   });
+
+  test.each([
+    [
+      'forced cut (--force)',
+      { ...CUT_ARGS, force: true },
+      { pendingCommits: () => makeCommits(['feat: single change (#1)']) },
+    ],
+    [
+      'resumable prepared commit',
+      CUT_ARGS,
+      {
+        pendingCommits: () =>
+          makeCommits([
+            'fix: follow-up (#2)',
+            'chore(release): prepare v1.1.0 [skip release]',
+            'feat: first (#1)',
+          ]),
+        git: (cmd: string) => (cmd === 'git log -1 --format=%s' ? 'fix: follow-up (#2)' : HEAD_SHA),
+        readPkgVersion: () => '1.1.0',
+        notesExist: (tag: string) => tag === 'v1.1.0',
+      },
+    ],
+  ])('aborts post-lock when Verify freshness turns false on %s', async (_label, args, overrides) => {
+    let verifyReads = 0;
+    const state = makeDeps({
+      ...overrides,
+      listVerifyRuns: () => [
+        {
+          status: 'completed',
+          conclusion: ++verifyReads === 1 ? 'success' : 'failure',
+          headSha: HEAD_SHA,
+        },
+      ],
+    });
+    await cutRelease(args, state.deps);
+    expect(verifyReads).toBe(2);
+    expect(state.tagged).toEqual([]);
+    expect(state.pushed).toEqual([]);
+    expect(state.logs.some((l) => /Post-lock re-check:.*Verify freshness not satisfied:/.test(l))).toBe(true);
+  });
 });

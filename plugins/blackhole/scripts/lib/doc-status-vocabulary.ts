@@ -25,6 +25,51 @@ const OUTCOME_LINE = /^outcome:/m;
 
 export const unquote = (raw: string): string => raw.replace(/^"(.*)"$/, '$1').replace(/^'(.*)'$/, '$1');
 
+const DOUBLE_QUOTE_ESCAPES: Record<string, string> = {
+  n: '\n',
+  r: '\r',
+  t: '\t',
+  '0': '\0',
+  b: '\b',
+  f: '\f',
+  v: '\v',
+};
+
+// Parses a single-line YAML scalar so `#` inside single/double quotes is preserved while trailing
+// unquoted `# ...` comments, malformed/unclosed quotes, and empty/whitespace-only quotes yield `""`.
+export const parseYamlScalar = (raw: string): string => {
+  const s = raw.trim();
+  if (s.startsWith('"')) {
+    let out = '';
+    for (let i = 1; i < s.length; i++) {
+      if (s[i] === '\\' && i + 1 < s.length) {
+        const ch = s[++i];
+        out += DOUBLE_QUOTE_ESCAPES[ch] ?? ch;
+      } else if (s[i] === '"') {
+        return /^(?:\s+#.*)?\s*$/.test(s.slice(i + 1)) ? out.trim() : '';
+      } else {
+        out += s[i];
+      }
+    }
+    return '';
+  }
+  if (s.startsWith("'")) {
+    let out = '';
+    for (let i = 1; i < s.length; i++) {
+      if (s[i] === "'" && s[i + 1] === "'") {
+        out += "'";
+        i++;
+      } else if (s[i] === "'") {
+        return /^(?:\s+#.*)?\s*$/.test(s.slice(i + 1)) ? out.trim() : '';
+      } else {
+        out += s[i];
+      }
+    }
+    return '';
+  }
+  return s.replace(/(?:^|\s)#.*$/, '').trim();
+};
+
 const rewrite = (content: string, status: string, outcome: string | undefined): string => {
   const m = FRONTMATTER.exec(content);
   if (!m || !STATUS_LINE.test(m[2])) return content;

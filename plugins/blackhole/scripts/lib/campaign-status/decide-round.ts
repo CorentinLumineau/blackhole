@@ -172,8 +172,10 @@ export type PublishInput = {
 };
 export type PublishDeps = {
   pushStateBranch: (repoRoot: string, message: string) => PushResult;
-  /** Commits only `files` on the checked-out branch and pushes it to `origin/<branch>` fast-forward only; reached only on the `decide_publish: "direct"` opt-in, after `publishDecideState` has refused unpushed commits (the push sends every commit on HEAD). */
+  /** Commits only `files` on the checked-out branch and pushes it to `origin/<branch>` fast-forward only; reached only on the `decide_publish: "direct"` opt-in, after `publishDecideState` has refused unpushed commits and a branch behind origin (the push sends every commit on HEAD). */
   commitAndPush: (repoRoot: string, branch: string, files: string[], message: string) => 'pushed' | 'unchanged';
+  /** Read-only git command runner used by `publishDecideState`'s preconditions; defaults to `state-branch`'s `git`. */
+  git?: (repoRoot: string, args: string[]) => string;
 };
 
 /** The real git calls; tests pass a fake or run these against a temp repository with a bare origin. */
@@ -188,12 +190,19 @@ export const systemPublishDeps: PublishDeps = {
   },
 };
 
+const parseCommitCount = (raw: string): number | null => {
+  const trimmed = raw.trim();
+  if (!/^\d+$/.test(trimmed)) return null;
+  const count = Number(trimmed);
+  return Number.isSafeInteger(count) ? count : null;
+};
+
 /**
  * Makes a decide-round write visible to the next fresh worktree: on `state_store: branch` it pushes
  * `blackhole/state` (`pushState`); on a tracked-state repo the default is `local` (files left in the
  * working tree for the consumer's checkpoint flow) and only the `decide_publish: "direct"` opt-in
  * commits the two decision files to the target branch, refusing when HEAD is another branch, origin
- * has newer state, or HEAD carries unpushed commits. A local-state repo has no remote copy and
+ * has newer commits, or HEAD carries unpushed commits. A local-state repo has no remote copy and
  * returns `none`. Never throws: the decision is already written, so a
  * refusal or a git failure is reported and nothing is rolled back.
  */
@@ -210,16 +219,23 @@ export function publishDecideState(input: PublishInput, deps: PublishDeps = syst
   }
   if (input.kind !== 'tracked') return { status: 'none', target: null };
   const target = 'target-branch' as const;
+  const runGit = deps.git ?? git;
   try {
-    const files = [DECISIONS_FILE, PENDING_DECISIONS_FILE].map((f) => `.blackhole/${f}`).filter((f) => existsInRepo(repoRoot, f) && !isIgnored(repoRoot, f));
+    const files = [DECISIONS_FILE, PENDING_DECISIONS_FILE].map((f) => `.blackhole/${f}`).filter((f) => existsInRepo(repoRoot, f) && !isIgnored(repoRoot, f, runGit));
     if (files.length === 0) return { status: 'none', target: null };
     if (!input.direct) return { status: 'local', target };
-    const head = git(repoRoot, ['rev-parse', '--abbrev-ref', 'HEAD']);
+    const head = runGit(repoRoot, ['rev-parse', '--abbrev-ref', 'HEAD']);
     if (head !== input.targetBranch) return { status: 'refused', target, reason: `HEAD is ${head}, not the target branch ${input.targetBranch}` };
     const check = checkStateWrite({ repo: repoRoot, path: repoRoot, targetBranch: input.targetBranch, kind: 'tracked' });
     if (!check.ok) return { status: 'refused', target, reason: check.message };
-    const ahead = Number(git(repoRoot, ['rev-list', '--count', `origin/${input.targetBranch}..HEAD`]));
+    const aheadRaw = runGit(repoRoot, ['rev-list', '--count', `origin/${input.targetBranch}..HEAD`]);
+    const ahead = parseCommitCount(aheadRaw);
+    if (ahead === null) return { status: 'refused', target, reason: `cannot determine commits ahead of origin/${input.targetBranch} (unexpected rev-list output: ${JSON.stringify(aheadRaw)})` };
     if (ahead > 0) return { status: 'refused', target, reason: `HEAD has ${ahead} unpushed commit(s) ahead of origin/${input.targetBranch}; push or rebase them first` };
+    const behindRaw = runGit(repoRoot, ['rev-list', '--count', `HEAD..origin/${input.targetBranch}`]);
+    const behind = parseCommitCount(behindRaw);
+    if (behind === null) return { status: 'refused', target, reason: `cannot determine commits behind origin/${input.targetBranch} (unexpected rev-list output: ${JSON.stringify(behindRaw)})` };
+    if (behind > 0) return { status: 'refused', target, reason: `HEAD is ${behind} commit(s) behind origin/${input.targetBranch}; pull or fast-forward ${input.targetBranch} first` };
     return { status: deps.commitAndPush(repoRoot, input.targetBranch, files, input.message), target };
   } catch (error) {
     return { status: 'failed', target, reason: error instanceof Error ? error.message : String(error) };
@@ -227,9 +243,9 @@ export function publishDecideState(input: PublishInput, deps: PublishDeps = syst
 }
 
 /** True for an untracked file a gitignore rule covers: `git add` refuses it, and it is no state git carries. */
-const isIgnored = (repoRoot: string, rel: string): boolean => {
+const isIgnored = (repoRoot: string, rel: string, runGit: (repoRoot: string, args: string[]) => string = git): boolean => {
   try {
-    git(repoRoot, ['check-ignore', '-q', '--', rel]);
+    runGit(repoRoot, ['check-ignore', '-q', '--', rel]);
     return true;
   } catch {
     return false;

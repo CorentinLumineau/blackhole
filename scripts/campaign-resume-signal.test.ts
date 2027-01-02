@@ -84,10 +84,39 @@ describe('resume gates', () => {
 });
 
 describe('detectStaleBarrier', () => {
+  const workerStopInput = (payload: Record<string, unknown>, subagentType = 'blackhole:planner') => ({
+    subagent_type: subagentType,
+    status: 'completed',
+    summary: '```json\n' + JSON.stringify(payload) + '\n```',
+  });
+
   test('true when checkpoint lists workers and router JSON validates', () => {
     const input = readFixture('hook-worker-stop.json');
     const checkpoint = readTextFixture('checkpoint-stale-barrier.md');
     expect(detectStaleBarrier(input, 'router', checkpoint)).toBe(true);
+  });
+
+  test.each<[string, Record<string, unknown>]>([
+    ['plan critic empty findings', { findings: [] }],
+    ['plan critic not_read', { findings: [], not_read: 'issue body unavailable' }],
+    ['design critic per_option_scores', { findings: [], per_option_scores: { A: { fit: 4 } } }],
+  ])('workerArtifactsSatisfyGate accepts valid planner %s return', (_, payload) => {
+    expect(workerArtifactsSatisfyGate(workerStopInput(payload), 'planner')).toBe(true);
+  });
+
+  test('true for a blackhole:planner critic stop against a stale-barrier checkpoint', () => {
+    const checkpoint = readTextFixture('checkpoint-stale-barrier.md');
+    const input = workerStopInput({ findings: [] }, 'blackhole:planner');
+    expect(detectStaleBarrier(input, 'planner', checkpoint)).toBe(true);
+  });
+
+  test.each<[string, Record<string, unknown>, 'planner' | 'implementer']>([
+    ['malformed plan critic finding', { findings: [{ lens: 'style' }] }, 'planner'],
+    ['malformed not_read with blank reason', { findings: [], not_read: '   ' }, 'planner'],
+    ['critic payload under non-planner role', { findings: [] }, 'implementer'],
+  ])('workerArtifactsSatisfyGate rejects %s', (_, payload, role) => {
+    const subagentType = role === 'planner' ? 'blackhole:planner' : 'blackhole:implementer';
+    expect(workerArtifactsSatisfyGate(workerStopInput(payload, subagentType), role)).toBe(false);
   });
 });
 

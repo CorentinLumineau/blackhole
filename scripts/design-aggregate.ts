@@ -19,9 +19,15 @@ export type ColumnScore = Record<string, number>;
  *  comparable across all three scorers). */
 export type ColumnWeights = Record<string, number>;
 
+const REFACTORING_IMPACT_CLASSIFICATIONS = [
+  'BREAKING',
+  'DEPRECATION',
+  'TRANSPARENT',
+] as const;
+
 export type RefactoringImpactRow = {
   consumer: string;
-  classification: 'BREAKING' | 'DEPRECATION' | 'TRANSPARENT';
+  classification: (typeof REFACTORING_IMPACT_CLASSIFICATIONS)[number];
   note?: string;
 };
 
@@ -110,6 +116,15 @@ function isColumnScore(value: unknown): value is ColumnScore {
   );
 }
 
+function isRefactoringImpactRow(value: unknown): value is RefactoringImpactRow {
+  if (!isPlainObject(value)) return false;
+  return (
+    (REFACTORING_IMPACT_CLASSIFICATIONS as readonly unknown[]).includes(value.classification) &&
+    (value.consumer === undefined || typeof value.consumer === 'string') &&
+    (value.note === undefined || typeof value.note === 'string')
+  );
+}
+
 function isAdrCitation(value: unknown): value is AdrCitation {
   if (!isPlainObject(value)) return false;
   return (
@@ -168,6 +183,11 @@ function validateInput(input: DesignAggregateInput): string | null {
   }
   if (!Array.isArray(input.primary.refactoring_impact)) {
     return 'primary.refactoring_impact must be an array';
+  }
+  for (const [i, row] of input.primary.refactoring_impact.entries()) {
+    if (!isRefactoringImpactRow(row)) {
+      return `primary.refactoring_impact[${i}] has an invalid shape (expected object with classification in ${REFACTORING_IMPACT_CLASSIFICATIONS.join(' | ')})`;
+    }
   }
   if (!isPlainObject(input.primary.per_option_scores)) {
     return 'primary.per_option_scores must be a plain object';
@@ -355,13 +375,25 @@ export function resolveAdrAmendmentTruth(
     cache.set(adr, value);
     return value;
   };
-  const resolveCitations = (citations?: AdrCitation[]): AdrCitation[] | undefined =>
-    citations?.map((c) => ({ ...c, has_amendment: resolve(c.adr) }));
+  const resolveCitations = (citations: unknown): AdrCitation[] | undefined => {
+    if (!Array.isArray(citations)) return citations as AdrCitation[] | undefined;
+    return citations.map((c) =>
+      isPlainObject(c) && typeof c.adr === 'string'
+        ? ({ ...c, has_amendment: resolve(c.adr) } as AdrCitation)
+        : (c as AdrCitation),
+    );
+  };
 
   return {
     ...input,
-    primary: { ...input.primary, adr_citations: resolveCitations(input.primary.adr_citations) },
-    critics: input.critics.map((c) => ({ ...c, adr_citations: resolveCitations(c.adr_citations) })),
+    primary: isPlainObject(input.primary)
+      ? { ...input.primary, adr_citations: resolveCitations(input.primary.adr_citations) }
+      : input.primary,
+    critics: Array.isArray(input.critics)
+      ? input.critics.map((c) =>
+          isPlainObject(c) ? { ...c, adr_citations: resolveCitations(c.adr_citations) } : c,
+        )
+      : input.critics,
   };
 }
 

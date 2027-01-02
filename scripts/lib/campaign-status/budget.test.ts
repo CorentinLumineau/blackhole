@@ -17,24 +17,25 @@ const lines = (panel: ReturnType<typeof buildBudgetPanel>): string[] => budgetRo
 
 describe('buildBudgetPanel', () => {
   it('weekly only (no five_hour window): no 5-hour row, weekly %, reset, workers and a forecast', () => {
-    // Half the week gone at 40%: 40/84 = 0.476 %/h, so 78% lands 79.8h out (before the reset, 84h out) and 80% after it.
-    const limits = { seven_day: { used_percentage: 40, resets_at: NOW + WEEK / 2 } };
+    // Half the week gone at 48%: 48/84 = 0.5714 %/h, so 92% lands 77h out (before the reset, 84h out) and 95% lands 82.25h out (before the reset too).
+    // At 47% over 84h (0.5595 %/h): 92% lands 80.43h out (before the reset), 95% lands 85.79h out (after the reset).
+    const limits = { seven_day: { used_percentage: 47, resets_at: NOW + WEEK / 2 } };
     const panel = buildBudgetPanel({ limits, reason: null, ageSeconds: 120, now: NOW, config: enabled() });
     expect(panel.probed).toBe(true);
     expect(panel.five_hour_pct).toBeNull();
-    expect(panel.weekly_pct).toBe(40);
+    expect(panel.weekly_pct).toBe(47);
     expect(panel.resets_at).toBe(new Date((NOW + WEEK / 2) * 1000).toISOString());
     // No target, no five_hour window: the weekly lines gate and parallel_max caps the round.
     expect(panel.verdict).toBe('GO');
     expect(panel.workers_allowed).toBe(4);
     expect(panel.windows).toEqual(['seven_day']);
-    expect(panel.forecast?.pct_per_hour).toBeCloseTo(40 / 84, 6);
-    expect(panel.forecast?.reaches.map((r) => [r.pct, r.at !== null])).toEqual([[78, true], [80, false]]);
+    expect(panel.forecast?.pct_per_hour).toBeCloseTo(47 / 84, 6);
+    expect(panel.forecast?.reaches.map((r) => [r.pct, r.at !== null])).toEqual([[92, true], [95, false]]);
     const text = lines(panel);
     expect(text.some((l) => l.startsWith('5-hour'))).toBe(false);
-    expect(text).toContain('Weekly: 40% · resets Mon 18 Jan 20:00 UTC');
-    expect(text).toContain('Forecast: weekly 80% not reached before the reset (0.48%/h)');
-    expect(text.find((l) => l.startsWith('Forecast'))).toMatch(/^Forecast: weekly 78% reached around \w{3} \d{2} \w{3} \d{2}:\d{2} UTC \(0\.48%\/h\)$/);
+    expect(text).toContain('Weekly: 47% · resets Mon 18 Jan 20:00 UTC');
+    expect(text).toContain('Forecast: weekly 95% not reached before the reset (0.56%/h)');
+    expect(text.find((l) => l.startsWith('Forecast'))).toMatch(/^Forecast: weekly 92% reached around \w{3} \d{2} \w{3} \d{2}:\d{2} UTC \(0\.56%\/h\)$/);
     expect(text).toContain('Usage reading: 2 min old');
     expect(text).toContain('Usage windows: weekly (rate-limit-cache)');
   });
@@ -60,10 +61,12 @@ describe('buildBudgetPanel', () => {
     expect(panel.verdict).toBe('GO');
   });
 
-  it('usage_budget disabled: the reading shows, the verdict is what the CLI returns', () => {
+  it('usage_budget disabled / omitted: stop lines stay on, below them returns GO with parallel_max', () => {
     const limits = { seven_day: { used_percentage: 10, resets_at: NOW + 100 * HOUR } };
     const panel = buildBudgetPanel({ limits, reason: null, ageSeconds: 0, now: NOW, config: { parallel_max: 3 } });
-    expect(panel).toMatchObject({ probed: true, weekly_pct: 10, verdict: 'unavailable', workers_allowed: 3, verdict_reasons: ['usage_budget disabled'] });
+    expect(panel).toMatchObject({ probed: true, weekly_pct: 10, verdict: 'GO', workers_allowed: 3 });
+    const stopped = buildBudgetPanel({ limits: { seven_day: { used_percentage: 95, resets_at: NOW + 100 * HOUR } }, reason: null, ageSeconds: 0, now: NOW, config: { parallel_max: 3 } });
+    expect(stopped).toMatchObject({ probed: true, weekly_pct: 95, verdict: 'STOP-CAMPAIGN', workers_allowed: 0 });
   });
 
   it('an invalid usage_budget block does not crash the page', () => {
@@ -316,7 +319,7 @@ describe('the weekly target', () => {
 
 describe('the budget panel on every surface', () => {
   const probed = buildBudgetPanel({
-    limits: { seven_day: { used_percentage: 40, resets_at: NOW + WEEK / 2 } },
+    limits: { seven_day: { used_percentage: 47, resets_at: NOW + WEEK / 2 } },
     reason: null,
     ageSeconds: 60,
     now: NOW,
@@ -341,11 +344,11 @@ describe('the budget panel on every surface', () => {
     const report = { ...fixtureReport(), budget: probed };
     const text = formatDashboard({ checkpoint: {}, queue: { issues: {} }, ledger: {}, forge: { openIssues: 0, openPrs: 0, ok: true }, view: report });
     expect(text).toContain('### Usage budget');
-    expect(text).toContain('- **Weekly:** 40% · resets Mon 18 Jan 20:00 UTC');
-    expect(text).toMatch(/- \*\*Forecast:\*\* weekly 78% reached around /);
+    expect(text).toContain('- **Weekly:** 47% · resets Mon 18 Jan 20:00 UTC');
+    expect(text).toMatch(/- \*\*Forecast:\*\* weekly 92% reached around /);
     const html = renderStatusHtml(report);
     expect(html).toContain('Usage budget');
-    expect(html).toContain('Weekly: 40% · resets Mon 18 Jan 20:00 UTC');
+    expect(html).toContain('Weekly: 47% · resets Mon 18 Jan 20:00 UTC');
     expect(buildStatusData(report).budget).toEqual([...budgetRows(probed), ratioRow]);
   });
 });

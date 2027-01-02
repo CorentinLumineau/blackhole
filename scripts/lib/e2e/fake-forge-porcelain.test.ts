@@ -1,4 +1,5 @@
 import { describe, expect, test } from 'bun:test';
+import { handle } from './fake-forge.ts';
 import { PORCELAIN_HANDLERS, porcelain, porcelainForm, resolveBranchPr } from './fake-forge-porcelain.ts';
 import { FIXED_TIME, type ForgeState } from './fake-forge-state.ts';
 
@@ -121,5 +122,76 @@ describe('fake-forge-porcelain', () => {
       status: 1,
       stderr: 'no pull requests found for branch "missing-branch"\n',
     });
+  });
+
+  test('resolveBranchPr skips seeded merged PRs without explicit state:closed in favor of newer open PR', () => {
+    const state: ForgeState = {
+      ...sampleState(),
+      prs: [
+        {
+          number: 20,
+          title: 'Seeded merged without closed state',
+          merged_at: FIXED_TIME,
+          head: { ref: 'feat/reopened', sha: '4'.repeat(40), repo: { full_name: 'acme/widgets' } },
+        },
+        {
+          number: 21,
+          title: 'Newer open PR',
+          state: 'open',
+          head: { ref: 'feat/reopened', sha: '5'.repeat(40), repo: { full_name: 'acme/widgets' } },
+        },
+        {
+          number: 22,
+          title: 'Earlier merged on closed-only branch',
+          merged_at: FIXED_TIME,
+          head: { ref: 'feat/merged-only', sha: '6'.repeat(40), repo: { full_name: 'acme/widgets' } },
+        },
+        {
+          number: 23,
+          title: 'Newer merged on closed-only branch',
+          merged_at: FIXED_TIME,
+          head: { ref: 'feat/merged-only', sha: '7'.repeat(40), repo: { full_name: 'acme/widgets' } },
+        },
+      ],
+    };
+
+    expect(resolveBranchPr(state, ['pr', 'view', 'feat/reopened'], {})).toEqual(['pr', 'view', '21']);
+    expect(resolveBranchPr(state, ['pr', 'view', 'feat/merged-only'], {})).toEqual(['pr', 'view', '23']);
+
+    const viewed = handle(state, ['pr', 'view', 'feat/reopened', '--json', 'number,state']);
+    expect(viewed.status).toBe(0);
+    expect(JSON.parse(viewed.stdout)).toEqual({ number: 21, state: 'OPEN' });
+  });
+
+  test('resolveBranchPr preserves flag values matching the branch name with implicit or explicit selector', () => {
+    const state: ForgeState = {
+      ...sampleState(),
+      prs: [
+        {
+          number: 30,
+          title: 'Branch named state',
+          state: 'open',
+          head: { ref: 'state', sha: '8'.repeat(40), repo: { full_name: 'acme/widgets' } },
+        },
+      ],
+    };
+
+    // Implicit current branch matching `--json state` value
+    expect(resolveBranchPr(state, ['pr', 'view', '--json', 'state'], { branch: 'state' })).toEqual(['pr', 'view', '30', '--json', 'state']);
+    const implicitView = handle(state, ['pr', 'view', '--json', 'state'], '', { branch: 'state' });
+    expect(implicitView.status).toBe(0);
+    expect(JSON.parse(implicitView.stdout)).toEqual({ state: 'OPEN' });
+
+    // Explicit positional branch before `--json state`
+    expect(resolveBranchPr(state, ['pr', 'view', 'state', '--json', 'state'], {})).toEqual(['pr', 'view', '30', '--json', 'state']);
+    const explicitBefore = handle(state, ['pr', 'view', 'state', '--json', 'state']);
+    expect(explicitBefore.status).toBe(0);
+    expect(JSON.parse(explicitBefore.stdout)).toEqual({ state: 'OPEN' });
+
+    // Explicit positional branch after `--json state`
+    expect(resolveBranchPr(state, ['pr', 'view', '--json', 'state', 'state'], {})).toEqual(['pr', 'view', '30', '--json', 'state']);
+    const explicitAfter = handle(state, ['pr', 'view', '--json', 'state', 'state']);
+    expect(explicitAfter.status).toBe(0);
+    expect(JSON.parse(explicitAfter.stdout)).toEqual({ state: 'OPEN' });
   });
 });

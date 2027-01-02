@@ -30,7 +30,9 @@ Bootstrap order, every `run` start:
    with a cross-session transport), so a peer bootstrapping at the same moment sees this one.
    The heartbeat stays the required bootstrap step: the state writers (`record-route`, `record-review`,
    and `campaign-record` `scope`, `decision`, `park`, `resolve`) also register a host-scoped session after
-   a write, as a safety net only. Such an implicit record is never released and lapses at the 40-minute lease.
+   a write, as a safety net only. Such an implicit record is never released and stays live for the
+   40-minute lease, or longer on the same host while its recorded host process is verified alive
+   (`liveness: "pid-verified"`).
    The summary's Peers row then reads `detect` itself. On a non-zero exit, restate its stderr
    line and stop the bootstrap before any spawn: a peer could not see this session, or would see
    incomplete claims. Exit 1 is an unresolvable git common dir, a worktree path or host a peer
@@ -211,7 +213,8 @@ ignored, and this session never starts as `solo` beside it.
   `usage_budget.coordination.role: peer` and `manager_session: <that id>` as step 6 does, then
   continue.
 - **Take over after drain**: release, spawn nothing, and re-run the gate on the next resume. It
-  starts once `detect` finds no live peer (the record is released or its 40-minute lease lapsed).
+  starts once `detect` finds no live peer (the record is released, or its 40-minute lease lapsed
+  and no verified same-host process still runs it).
 
 Unreadable records fail closed: a registry entry whose mtime is within one lease of now and that
 is not a regular file, cannot be parsed, is another version, or is dated beyond one lease ahead
@@ -222,8 +225,8 @@ Release on every refusal too. A waiting session that kept its record would block
 next bootstrap.
 After the adjusted steps, write the answers as step 6 does (atomic write, one decision record per
 answer), re-print the summary, and continue the bootstrap order.
-With no usage limit (`usage_budget` invalid, `enabled` false, or enabled with no reading or no current usage window; a catchup
-is excluded, it fails closed) the Budget question begins `No usage limit:` and offers `Set usage
+With no usage limit (`usage_budget` invalid, no reading, or no current usage window; stop lines stay active even when `enabled` is `false`, and a catchup
+is excluded because it fails closed) the Budget question begins `No usage limit:` and offers `Set usage
 caps` then `Run with no limit`, not Accept; `Set usage caps` opens the Budget Adjust form, and its
 answers become the `usage_budget` block `campaign-status.ts usage-caps` prints.
 
@@ -286,7 +289,7 @@ bun run "${BLACKHOLE_PLUGIN_ROOT:-${CLAUDE_PLUGIN_ROOT:?blackhole plugin root un
 | `--merge-mode` | `merge_mode` |
 | `--scope-milestone`, `--scope-labels` | `scope_milestone`, `scope_labels` (in any order) |
 | `--parallel-max` | the most workers the run may reach: `parallel_max`, or `scaling.cap` (above it only with the usage budget on), or a lower incident cap |
-| `--stop-workers-at` | `usage_budget.five_hour.stop_workers_at`, with the budget on and its `five_hour` window in use |
+| `--stop-workers-at` | `usage_budget.five_hour.stop_workers_at`, while the `five_hour` window is in use (stop lines stay on with `enabled: false`) |
 | `--usage-budget` | `usage_budget.enabled` |
 | `--kaizen` | `kaizen.enabled` |
 | `--staging` | `docs_governance.enabled` |

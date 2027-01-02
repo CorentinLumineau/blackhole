@@ -156,7 +156,7 @@ export async function collectStatusReport(
     hostNotes: [],
     generatedAt,
     publish: readPublishState(campaignDir),
-    decisionJournal: buildDecisionJournal(campaignDir),
+    decisionJournal: buildDecisionJournal(campaignDir, { includeSecurityText: opts?.includeSecurityText === true }),
     prSignals,
     mergedPrs: merged?.prs ?? null,
     issuesPerPr: issuesPerPr(merged, Date.parse(generatedAt)),

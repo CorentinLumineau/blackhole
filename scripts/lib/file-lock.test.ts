@@ -89,6 +89,33 @@ describe('acquireLock', () => {
     fs.writeFileSync(lockPath, '{"pid":');
     expect(acquireLock(lockPath, { now: () => Date.now(), pidAlive: () => false, leaseMs: LEASE })).toBeNull();
   });
+
+  test('a lock removed before its mtime is read counts as free (#3528)', () => {
+    fs.writeFileSync(lockPath, '{"pid":');
+    let calls = 0;
+    // The first call stamps the lock body; the second is evaluated just before the stat.
+    const now = (): number => {
+      if (++calls === 2) fs.rmSync(lockPath);
+      return 1_000_000;
+    };
+    expect(acquireLock(lockPath, opts({ now }))).not.toBeNull();
+    expect(JSON.parse(fs.readFileSync(lockPath, 'utf-8')).pid).toBe(process.pid);
+  });
+
+  test('a stat failure other than a missing file is rethrown', () => {
+    fs.writeFileSync(lockPath, '{"pid":');
+    const denied = Object.assign(new Error('denied'), { code: 'EACCES' });
+    const realStat = fs.statSync;
+    const stat = spyOn(fs, 'statSync').mockImplementation(((target: fs.PathLike, options?: fs.StatSyncOptions) => {
+      if (target === lockPath) throw denied;
+      return realStat(target, options);
+    }) as typeof fs.statSync);
+    try {
+      expect(() => acquireLock(lockPath, opts())).toThrow(denied);
+    } finally {
+      stat.mockRestore();
+    }
+  });
 });
 
 describe('withDirMutex', () => {

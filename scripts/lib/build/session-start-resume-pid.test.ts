@@ -48,7 +48,13 @@ for (const [shell, available] of [['sh', true], ['dash', hasDash]] as const) {
         });
         expect(res.status).toBe(0);
         expect(res.stderr).toBe('');
-        expect(JSON.parse(fs.readFileSync(recordPath, 'utf-8'))).toEqual({ ...initial, host_pid: process.pid });
+        const afterRes = JSON.parse(fs.readFileSync(recordPath, 'utf-8')) as Record<string, unknown>;
+        const { host_pid_started_at: resStart, host_pid_cmd: resCmd, ...afterResBase } = afterRes;
+        expect(afterResBase).toEqual({ ...initial, host_pid: process.pid });
+        expect(typeof resStart).toBe('string');
+        expect(Number.isNaN(Date.parse(resStart as string))).toBe(false);
+        expect(typeof resCmd).toBe('string');
+        expect((resCmd as string).length).toBeGreaterThan(0);
 
         // Falls back to $PPID when CLAUDE_PID is unset.
         fs.writeFileSync(recordPath, JSON.stringify(initial));
@@ -59,7 +65,11 @@ for (const [shell, available] of [['sh', true], ['dash', hasDash]] as const) {
           encoding: 'utf-8',
         });
         expect(resPpid.status).toBe(0);
-        expect(JSON.parse(fs.readFileSync(recordPath, 'utf-8'))).toEqual({ ...initial, host_pid: process.pid });
+        const afterPpid = JSON.parse(fs.readFileSync(recordPath, 'utf-8')) as Record<string, unknown>;
+        const { host_pid_started_at: ppidStart, host_pid_cmd: ppidCmd, ...afterPpidBase } = afterPpid;
+        expect(afterPpidBase).toEqual({ ...initial, host_pid: process.pid });
+        expect(typeof ppidStart).toBe('string');
+        expect(typeof ppidCmd).toBe('string');
 
         // An unknown session id does not create a record.
         const resUnknown = spawnSync(shell, ['-c', SESSION_START_EXPORT_COMMAND], {

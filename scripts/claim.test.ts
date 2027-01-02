@@ -394,6 +394,28 @@ describe('runClaim', () => {
     expect(f.calls[0].slice(0, 4)).toEqual(['claim', 12, 'acct-z', 'them']);
   });
 
+  test('claim without --user falls back to empty user on GitHub App 403 and propagates other viewerLogin errors', async () => {
+    writeConfig({ catchup: { lane: 'acct-a' } });
+    const appToken = memoryStore();
+    const ok = fakeAdapter();
+    ok.adapter.viewerLogin = async () => {
+      throw new Error('gh: Resource not accessible by integration (HTTP 403)');
+    };
+    const out = await runClaim(args('--claim', '12', '--now', '5'), { adapter: ok.adapter, git: noGit, store: appToken.store });
+    expect(out).toEqual({ verdict: 'CLAIMED', issue: 12, lane: 'acct-a', user: '' });
+    expect(ok.calls[0].slice(0, 4)).toEqual(['claim', 12, 'acct-a', '']);
+    expect(appToken.refs.get(12)?.record.state).toBe('held');
+
+    const failing = memoryStore();
+    const bad = fakeAdapter();
+    bad.adapter.viewerLogin = async () => {
+      throw new Error('gh: Internal Server Error (HTTP 500)');
+    };
+    await expect(runClaim(args('--claim', '12', '--now', '5'), { adapter: bad.adapter, git: noGit, store: failing.store })).rejects.toThrow('HTTP 500');
+    expect(bad.calls).toEqual([]);
+    expect(failing.refs.get(12)?.record.state).toBe('free');
+  });
+
   test('release calls release', async () => {
     writeConfig({ catchup: { lane: 'acct-a' } });
     const f = fakeAdapter();

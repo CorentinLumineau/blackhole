@@ -3,6 +3,7 @@ import { unscripted } from './fake-forge-argv.ts';
 import type { RouteDef, RouteHandler } from './fake-forge-routes.ts';
 import {
   FIXED_TIME,
+  isOpenPr,
   markPrMerged,
   nextNumber,
   notFound,
@@ -105,6 +106,9 @@ const mergePull: RouteHandler = ({ state, input, ctx, segments }) => {
   if (idx < 0) return notFound(state);
   const body = input();
   const current = prRow(state.prs[idx], state.repo);
+  if (!isOpenPr(current)) {
+    return { state, status: 1, stdout: '', stderr: 'gh: Pull Request is not mergeable (HTTP 405)\n' };
+  }
   if (typeof body.sha === 'string' && body.sha !== current.head.sha) {
     return { state, status: 1, stdout: '', stderr: 'gh: Head branch was modified (HTTP 409)\n' };
   }

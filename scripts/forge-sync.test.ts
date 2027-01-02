@@ -176,6 +176,154 @@ describe('forge-sync from a fresh checkout (only config.json)', () => {
       expect(r.closed).toEqual([2]);
       expect(status(2)).toMatchObject({ status: 'closed', phase: 'done' });
     });
+
+    test('#4072 skips live cross-repo queue entries in readIssues, linkedPrs, and readLandedDeps', async () => {
+      fs.writeFileSync(
+        path.join(campaign(), 'queue.json'),
+        JSON.stringify({
+          issues: {
+            '1': { title: 'Issue 1', status: 'ready', phase: 'handle', pr: null },
+            'other/repo#42': { title: 'Cross-repo dep', status: 'ready', phase: 'handle', pr: 10, depends_on: [99] },
+          },
+        }),
+      );
+      const listStates: Array<string | undefined> = [];
+      const base = fakeForge({
+        forge: 'github',
+        issues: [issue(1)],
+        issueViews: { [Number.NaN]: null, 99: issue(99, { state: 'CLOSED' }) },
+        prs: { all: [prRow(10, { mergeable: undefined, labels: [{ name: 'ai-review:LGTM' }] })] },
+        views: { 10: prRow(10, { mergeable: false }) },
+      });
+      const adapter = Object.assign(Object.create(base), {
+        async issueList(filter: { state?: 'open' | 'closed' | 'all'; limit?: number } = {}) {
+          listStates.push(filter.state);
+          return base.issueList(filter);
+        },
+      });
+      const labelGapCalls: number[] = [];
+      const r = await runForgeSync(campaign(), {
+        adapter,
+        now: NOW,
+        dryRun: true,
+        labelGap: (pr) => {
+          labelGapCalls.push(pr.number);
+          return null;
+        },
+      });
+      expect(listStates).toEqual(['open']);
+      expect(base.calls.filter((c) => c.startsWith('issueView'))).toEqual([]);
+      expect(base.calls.filter((c) => c.startsWith('prView'))).toEqual([]);
+      expect(labelGapCalls).toEqual([]);
+      expect(r.closed).toEqual([]);
+      expect(r.queue.issues['other/repo#42']).toMatchObject({ status: 'ready', phase: 'handle', title: 'Cross-repo dep', pr: 10 });
+      expect(r.queue.issues['1']).toMatchObject({ status: 'ready' });
+    });
+
+    test('#4077 cross-repo entries do not crash perpetual initiative replan, hold a colliding PR drain, or emit NaN in orphan repair', async () => {
+      // 1. Ready cross-repo entry with an active perpetual initiative that has no open milestone -> sync completes without throwing.
+      fs.writeFileSync(
+        path.join(campaign(), 'queue.json'),
+        JSON.stringify({
+          issues: {
+            '1': { title: 'Issue 1', status: 'ready', phase: 'handle', pr: null },
+            'other/repo#42': { title: 'Cross-repo ready', status: 'ready', phase: 'handle', pr: null },
+            'other/repo#43': { title: 'Cross-repo bare in-flight', status: 'in-flight', phase: 'implement', pr: null },
+          },
+          initiatives: {
+            perp: {
+              topic: 'Perpetual',
+              status: 'active',
+              perpetual: true,
+              milestones: [{ id: 'M1', issues: [2], status: 'merged', depends_on: [], pr: null }],
+            },
+          },
+        }),
+      );
+      const r1 = await runForgeSync(campaign(), {
+        adapter: fakeForge({ forge: 'github', issues: [issue(1)], prs: { all: [], open: [] } }),
+        now: NOW,
+        dryRun: true,
+      });
+      expect(r1.queue.issues['other/repo#42']).toMatchObject({ status: 'ready' });
+      expect(r1.queue.issues['other/repo#43']).toMatchObject({ status: 'in-flight' });
+      expect(r1.unproven).toBeUndefined();
+      expect(r1.orphans).toBeUndefined();
+
+      // 2. Blocked cross-repo entry with pr: 10 must not mark this repo's open PR #10 held or close its drain.
+      const ownPr10 = prRow(10, { headRefName: 'blackhole/issue-1', body: 'Closes #1', state: 'OPEN' });
+      fs.writeFileSync(
+        path.join(campaign(), 'queue.json'),
+        JSON.stringify({
+          issues: {
+            '1': { title: 'Issue 1', status: 'in-flight', phase: 'review', pr: 10, notes: null },
+            'other/repo#42': { title: 'Cross-repo held', status: 'blocked', phase: 'handle', pr: 10, notes: 'awaiting-user: waiting on owner' },
+          },
+          initiatives: {
+            a: {
+              topic: 'Drain check',
+              status: 'active',
+              milestones: [{ id: 'D1', issues: [1], status: 'pending', depends_on: [], pr: null, drain: { prs: [10] } }],
+            },
+          },
+        }),
+      );
+      const r2 = await runForgeSync(campaign(), {
+        adapter: fakeForge({ forge: 'github', issues: [issue(1)], prs: { all: [ownPr10], open: [ownPr10] } }),
+        now: NOW,
+        dryRun: true,
+      });
+      expect(r2.drains).toEqual([{ initiative: 'a', milestone: 'D1', open: [10] }]);
+      expect(r2.queue.initiatives?.a.milestones[0].status).toBe('pending');
+    });
+
+    test('#4077 pins readLandedDeps recorded-deps guard and openOf isSameRepoKey guard against cross-repo entries', async () => {
+      // Guard 1 (readLandedDeps): cross-repo landed_deps: [99] must not satisfy same-repo depends_on: [99].
+      fs.writeFileSync(
+        path.join(campaign(), 'queue.json'),
+        JSON.stringify({
+          issues: {
+            '1': { title: 'Issue 1', status: 'ready', phase: 'handle', pr: null, depends_on: [99] },
+            'other/repo#42': { title: 'Cross-repo dep', status: 'ready', phase: 'handle', pr: null, depends_on: [99], landed_deps: [99] },
+          },
+        }),
+      );
+      const depAdapter = fakeForge({
+        forge: 'github',
+        issues: [issue(1)],
+        issueViews: { 99: issue(99, { state: 'OPEN' }) },
+        prs: { all: [], open: [] },
+      });
+      const rDep = await runForgeSync(campaign(), { adapter: depAdapter, now: NOW, dryRun: true });
+      expect(depAdapter.calls).toContain('issueView:99');
+      expect(rDep.queue.issues['1'].landed_deps).toBeUndefined();
+
+      // Guard 2 (openOf): paused initiative's open issue list excludes cross-repo entries (no NaN).
+      fs.writeFileSync(
+        path.join(campaign(), 'queue.json'),
+        JSON.stringify({
+          issues: {
+            '42': { title: 'Issue 42', status: 'ready', phase: 'review', pr: 77, notes: null, initiative: 'a', milestone_id: 'M1' },
+            'other/repo#42': { title: 'Cross-repo member', status: 'ready', phase: 'handle', pr: null, notes: null, initiative: 'a', milestone_id: 'M1' },
+          },
+          initiatives: {
+            a: {
+              topic: 'Stop rule',
+              status: 'active',
+              stop_rules: { max_consecutive_failures: 1 },
+              milestones: [{ id: 'M1', issues: [42], status: 'in-flight', depends_on: [], pr: null }],
+            },
+          },
+        }),
+      );
+      const rPaused = await runForgeSync(campaign(), {
+        adapter: fakeForge({ forge: 'github', issues: [issue(42)], prs: { all: [], open: [] } }),
+        now: NOW,
+        dryRun: true,
+        readLanding: () => ({ state: 'closed-unmerged', mergedAt: null, mergeCommitSha: null }),
+      });
+      expect(rPaused.paused).toEqual([{ id: 'a', issues: [42] }]);
+    });
   });
 
   describe('mergeability of a linked open PR', () => {
@@ -544,7 +692,7 @@ describe('forge-sync peer holds (ADR-057)', () => {
   const adapter = () => fakeForge({ issues: [issue(1), issue(2)], prs: { all: [own], open: [own] }, views: { 10: own }, checks: { 10: [] } });
   const peer = (claims: number[]): DetectedPeer => ({
     session: PEER, worktree: '/repo/wt-a', host: 'box', host_session: null, role: 'solo', manager_session: null,
-    turn: 3, heartbeat_at: NOW, heartbeat_age_minutes: 1, claims, names_me: false, coordinated: true,
+    turn: 3, heartbeat_at: NOW, heartbeat_age_minutes: 1, liveness: 'lease', claims, names_me: false, coordinated: true,
   });
   const detected = (over: Partial<DetectResult>): DetectResult => ({ verdict: 'peers', reach: 'clone', unreadable: 0, unreadable_files: [], peers: [], ...over });
 
@@ -1434,6 +1582,33 @@ describe('forge-sync repairs what its worker or its issues left behind', () => {
     const sync = (labels: Array<{ name: string }>) => runForgeSync(campaign(), { adapter: forge([issue(1, { state: 'CLOSED' }), issue(2, { labels })]), now: NOW, signs });
     expect((await sync([{ name: 'wait' }])).settled?.replan ?? []).toEqual([]);
     expect((await sync([])).settled?.replan).toEqual(['a']);
+  });
+
+  test('a perpetual initiative asks for no design while the only free issue is under an answered Hold', async () => {
+    seed({ '1': { title: 'Issue 1', status: 'closed', phase: 'done', initiative: 'a', milestone_id: 'M1' }, '2': { title: 'Issue 2', status: 'ready', phase: 'handle' } }, { a: { topic: 'T', status: 'active', perpetual: true, milestones: [{ id: 'M1', issues: [1], status: 'merged' }] } });
+    const writeDecisions = (decisions: unknown[]) => fs.writeFileSync(path.join(campaign(), 'owner-decisions.json'), JSON.stringify({ decisions }));
+    const sync = () => runForgeSync(campaign(), { adapter: forge([issue(1, { state: 'CLOSED' }), issue(2)]), now: NOW, signs });
+    writeDecisions([{ id: 'PD-1', date: '2026-11-17', text: 'hold #2', answer: 'Hold until next week', refs: [2] }]);
+    expect((await sync()).settled?.replan ?? []).toEqual([]);
+    expect(entry(2).notes ?? null).toBeNull();
+    writeDecisions([
+      { id: 'PD-1', date: '2026-11-17', text: 'hold #2', answer: 'Hold until next week', refs: [2] },
+      { id: 'PD-2', date: '2026-11-17', text: 'release #2', answer: 'Proceed', refs: [2] },
+    ]);
+    expect((await sync()).settled?.replan).toEqual(['a']);
+  });
+
+  test('an abandoned in-flight milestone with a foreign-lane issue still returns to pending under a paused initiative or an answered Hold', async () => {
+    const foreign = issue(1, { labels: [{ name: 'in-progress:cursor' }] });
+    const entry1 = { title: 'Issue 1', status: 'blocked', phase: 'handle', notes: 'another lane: in-progress:cursor', labels: ['in-progress:cursor'] };
+    seed({ '1': entry1 }, { a: { topic: 'T', status: 'paused', pause_reason: 'r', milestones: [{ id: 'M1', issues: [1], status: 'in-flight' }] } });
+    const paused = await runForgeSync(campaign(), { adapter: forge([foreign]), now: NOW, signs });
+    expect(paused.settled?.moved).toEqual([{ initiative: 'a', milestone: 'M1', status: 'pending' }]);
+
+    seed({ '1': entry1 }, { a: { topic: 'T', status: 'active', milestones: [{ id: 'M1', issues: [1], status: 'in-flight' }] } });
+    fs.writeFileSync(path.join(campaign(), 'owner-decisions.json'), JSON.stringify({ decisions: [{ id: 'PD-1', date: '2026-11-17', text: 'hold #1', answer: 'Hold', refs: [1] }] }));
+    const held = await runForgeSync(campaign(), { adapter: forge([foreign]), now: NOW, signs });
+    expect(held.settled?.moved).toEqual([{ initiative: 'a', milestone: 'M1', status: 'pending' }]);
   });
 });
 

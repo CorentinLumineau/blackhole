@@ -3,7 +3,8 @@ import { spawnSync } from 'child_process';
 import * as fs from 'fs';
 import * as os from 'os';
 import * as path from 'path';
-import { runInitiativeClaim } from './initiative-claim.ts';
+import { lsRemoteHeads, runInitiativeClaim } from './initiative-claim.ts';
+import { cleanGitEnv, runGit } from './lib/test-fixtures.ts';
 import { textDigest } from './lib/author-trust.ts';
 import { hasClaimMarker } from './lib/claim-marker.ts';
 import { UsageError } from './lib/claim-cli.ts';
@@ -62,6 +63,42 @@ describe('runInitiativeClaim', () => {
     expect(await runInitiativeClaim(args(), { adapter: f.adapter, remoteBranches: noHeads })).toMatchObject({ claimed: [1], held: [2] });
     expect(f.calls).toHaveLength(1);
     expect(JSON.parse(fs.readFileSync(queuePath(), 'utf8')).issues['2']).toEqual({ status: 'ready' });
+  });
+
+  test.each([
+    'another lane: in-progress:other',
+    'another session: peer-1',
+    'open PR: other/issue-2',
+  ])('an answered Hold holds its issue beside a %s note, even when the forge no longer holds it', async (notes) => {
+    write({ issues: { 1: { status: 'ready' }, 2: { status: 'blocked', notes } } });
+    fs.writeFileSync(path.join(dir, 'owner-decisions.json'), JSON.stringify({ decisions: [{ id: 'PD-1', date: '2026-12-22', text: 'hold #2', answer: 'Hold until Monday', refs: [2] }] }));
+    const f = fakeAdapter();
+    expect(await runInitiativeClaim(args(), { adapter: f.adapter, remoteBranches: noHeads })).toMatchObject({ claimed: [1], held: [2] });
+    expect(f.calls).toHaveLength(1);
+    expect(JSON.parse(fs.readFileSync(queuePath(), 'utf8')).issues['2']).toEqual({ status: 'blocked', notes });
+  });
+
+  test('without decisions.owner_gate, the default needs-owner label holds a blocked entry and leaves an unblocked entry alone', async () => {
+    write(
+      { issues: { 1: { status: 'blocked', labels: ['needs-owner'] }, 2: { status: 'ready', labels: ['needs-owner'] } } },
+      { issues: [1, 2] },
+    );
+    const f = fakeAdapter();
+    expect(await runInitiativeClaim(args(), { adapter: f.adapter, remoteBranches: noHeads })).toMatchObject({ claimed: [2], held: [1] });
+    expect(f.calls).toHaveLength(1);
+    expect(f.calls[0][1]).toBe(2);
+  });
+
+  test('with decisions.owner_gate.pending_label configured, that label holds a blocked entry and needs-owner alone does not', async () => {
+    write(
+      { issues: { 1: { status: 'blocked', labels: ['ask-owner'] }, 2: { status: 'blocked', labels: ['needs-owner'] } } },
+      { issues: [1, 2] },
+      { decisions: { owner_gate: { pending_label: 'ask-owner' } } },
+    );
+    const f = fakeAdapter();
+    expect(await runInitiativeClaim(args(), { adapter: f.adapter, remoteBranches: noHeads })).toMatchObject({ claimed: [2], held: [1] });
+    expect(f.calls).toHaveLength(1);
+    expect(f.calls[0][1]).toBe(2);
   });
 
   test('an accepted issue whose text was edited since is not claimed, and the listed authors reach the claim', async () => {
@@ -163,6 +200,46 @@ describe('runInitiativeClaim', () => {
     expect(q.initiatives.x.milestones[0]).toMatchObject({ status: 'pending', dropped: [{ issue: 1, reason: 'claimed-elsewhere' }] });
   });
 
+  test('claim without --user skips assignee on GitHub App 403 and propagates other viewerLogin errors', async () => {
+    write();
+    const { store, refs } = memoryStore();
+    const labels: Record<number, string[]> = { 1: [], 2: [] };
+    const assigned: Array<[number, string]> = [];
+    const opsFor = (issue: number): ClaimOps => ({
+      read: async () => ({ state: 'OPEN', labels: [...labels[issue]], assignees: [] }),
+      prActivity: async () => null,
+      ensureLabel: async () => {},
+      labelAdd: async (_i, l) => void labels[issue].push(l),
+      labelRemove: async (_i, l) => void (labels[issue] = labels[issue].filter((x) => x !== l)),
+      assign: async (i, u) => void assigned.push([i, u]),
+      unassign: async () => {},
+    });
+    const appAdapter = {
+      claim: async (issue: number, lane: string, user: string, lease?: ClaimLease) => claimIssue(opsFor(issue), issue, lane, user, lease),
+      release: async (issue: number, lane: string) => releaseIssue(opsFor(issue), issue, lane, ''),
+      viewerLogin: async () => {
+        throw new Error('gh: Resource not accessible by integration (HTTP 403)');
+      },
+    } as unknown as ForgeAdapter;
+    const out = await runInitiativeClaim(args(), { adapter: appAdapter, remoteBranches: noHeads, store });
+    expect(out).toMatchObject({ claimed: [1, 2], dropped: [] });
+    expect(labels).toEqual({ 1: ['in-progress:claude'], 2: ['in-progress:claude'] });
+    expect(assigned).toEqual([]);
+    expect([1, 2].map((n) => refs.get(n)?.record.state)).toEqual(['held', 'held']);
+
+    write();
+    const before = fs.readFileSync(queuePath(), 'utf8');
+    const failing = memoryStore();
+    const bad = fakeAdapter();
+    bad.adapter.viewerLogin = async () => {
+      throw new Error('gh: Internal Server Error (HTTP 500)');
+    };
+    await expect(runInitiativeClaim(args(), { adapter: bad.adapter, remoteBranches: noHeads, store: failing.store })).rejects.toThrow('HTTP 500');
+    expect(bad.calls).toEqual([]);
+    expect([...failing.refs.keys()]).toEqual([]);
+    expect(fs.readFileSync(queuePath(), 'utf8')).toBe(before);
+  });
+
   test('--release gives the milestone back: labels off under the resolved host lane, claim fields cleared, milestone pending', async () => {
     const claimed = (over: object) => ({ issues: { 1: { status: 'ready', phase: 'implement', initiative: 'x', milestone_id: 'M1', ...over }, 2: { status: 'ready' } }, initiatives: { x: { topic: 't', status: 'active', milestones: [{ id: 'M1', issues: [1, 2], status: 'in-flight' }] } } });
     const queue = () => JSON.parse(fs.readFileSync(queuePath(), 'utf8'));
@@ -205,6 +282,25 @@ describe('runInitiativeClaim', () => {
     await expect(runInitiativeClaim(['--campaign-dir', dir, ...argv], { adapter: fakeAdapter().adapter })).rejects.toBeInstanceOf(UsageError);
   });
 
+  test('--release given a value throws UsageError without claiming or mutating queue.json (#4074)', async () => {
+    write();
+    const before = fs.readFileSync(queuePath(), 'utf8');
+    for (const val of ['true', 'false', 'yes']) {
+      const f = fakeAdapter();
+      await expect(
+        runInitiativeClaim(args('--release', val), { adapter: f.adapter, remoteBranches: noHeads }),
+      ).rejects.toBeInstanceOf(UsageError);
+      expect(f.calls).toEqual([]);
+      expect(fs.readFileSync(queuePath(), 'utf8')).toBe(before);
+    }
+    const fBrief = fakeAdapter();
+    await expect(
+      runInitiativeClaim(['--campaign-dir', dir, '--brief', 'true', '--initiative', 'x'], { adapter: fBrief.adapter, remoteBranches: noHeads }),
+    ).rejects.toBeInstanceOf(UsageError);
+    expect(fBrief.calls).toEqual([]);
+    expect(fs.readFileSync(queuePath(), 'utf8')).toBe(before);
+  });
+
   test('an ineligible milestone and an ls-remote failure leave the queue untouched', async () => {
     write({}, { status: 'merged' });
     const before = fs.readFileSync(queuePath(), 'utf8');
@@ -233,6 +329,70 @@ describe('runInitiativeClaim', () => {
     const r = spawnSync('bun', ['run', path.join(import.meta.dir, 'initiative-claim.ts'), '--campaign-dir', dir], { encoding: 'utf8' });
     expect(r.status).toBe(2);
   });
+
+  test('lsRemoteHeads and default runInitiativeClaim query target repo origin regardless of cwd or inherited GIT_REPO_ENV_VARS (#4092)', async () => {
+    const initRepoWithOrigin = (name: string, branches: string[]) => {
+      const bare = path.join(dir, `${name}-origin.git`);
+      const work = path.join(dir, name);
+      fs.mkdirSync(bare, { recursive: true });
+      fs.mkdirSync(work, { recursive: true });
+      runGit(bare, ['init', '--bare', '--quiet']);
+      runGit(work, ['init', '--quiet', '-b', 'main']);
+      fs.appendFileSync(path.join(work, '.git', 'config'), '[user]\n\temail = test@example.invalid\n\tname = test\n[commit]\n\tgpgsign = false\n');
+      runGit(work, ['remote', 'add', 'origin', bare]);
+      runGit(work, ['commit', '--allow-empty', '-m', 'init']);
+      runGit(work, ['push', '-u', 'origin', 'main', '--quiet']);
+      for (const b of branches) {
+        runGit(work, ['branch', b]);
+        runGit(work, ['push', 'origin', b, '--quiet']);
+      }
+      return work;
+    };
+
+    const targetRepo = initRepoWithOrigin('target', ['antigravity/issue-2']);
+    const foreignRepo = initRepoWithOrigin('foreign', ['antigravity/issue-1']);
+    const nonGitDir = path.join(dir, 'non-git');
+    fs.mkdirSync(nonGitDir, { recursive: true });
+
+    const poisonedEnv: NodeJS.ProcessEnv = {
+      ...process.env,
+      GIT_DIR: path.join(foreignRepo, '.git'),
+      GIT_WORK_TREE: foreignRepo,
+      GIT_INDEX_FILE: path.join(foreignRepo, '.git', 'index'),
+    };
+
+    // 1. Direct lsRemoteHeads ignores inherited GIT_REPO_ENV_VARS pointing at foreignRepo.
+    const heads = await lsRemoteHeads(targetRepo, poisonedEnv);
+    expect(heads.sort()).toEqual(['antigravity/issue-2', 'main']);
+
+    // 2. Running from a non-git cwd (and from a different git repo with poisoned GIT_* env) reads targetRepo's origin.
+    const probeScript = `import { lsRemoteHeads } from ${JSON.stringify(path.join(import.meta.dir, 'initiative-claim.ts'))}; console.log(JSON.stringify(await lsRemoteHeads(process.argv[1])));`;
+    for (const [cwd, env] of [
+      [nonGitDir, cleanGitEnv()],
+      [foreignRepo, poisonedEnv],
+    ] as const) {
+      const r = spawnSync(process.execPath, ['-e', probeScript, targetRepo], { cwd, encoding: 'utf8', env });
+      expect(r.status).toBe(0);
+      expect((JSON.parse(r.stdout.trim()) as string[]).sort()).toEqual(['antigravity/issue-2', 'main']);
+    }
+
+    // 3. Default runInitiativeClaim (no remoteBranches override) targets path.dirname(campaignDir)'s origin,
+    // dropping #2 (present on targetRepo's origin) and claiming #1 (present only on foreignRepo's origin).
+    const campaignDir = path.join(targetRepo, '.blackhole');
+    fs.mkdirSync(campaignDir, { recursive: true });
+    fs.writeFileSync(path.join(campaignDir, 'config.json'), JSON.stringify({ repo: 'o/r', forge: 'github' }));
+    fs.writeFileSync(
+      path.join(campaignDir, 'queue.json'),
+      JSON.stringify({
+        issues: { 1: { status: 'ready' }, 2: { status: 'ready' } },
+        initiatives: { x: { topic: 't', status: 'active', milestones: [{ id: 'M1', issues: [1, 2], status: 'pending' }] } },
+      }),
+    );
+    const f = fakeAdapter();
+    const out = await runInitiativeClaim(['--campaign-dir', campaignDir, '--initiative', 'x', '--milestone', 'M1'], { adapter: f.adapter });
+    expect(out).toMatchObject({ claimed: [1], dropped: [{ issue: 2, reason: 'claimed-elsewhere' }] });
+    expect(f.calls.map((c) => [c[0], c[1]])).toEqual([['claim', 1]]);
+  }, 15_000);
 });
 
 describe('per-session claim markers', () => {

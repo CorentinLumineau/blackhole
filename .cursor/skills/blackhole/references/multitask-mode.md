@@ -163,7 +163,7 @@ entry exists, is not done and is not held for a peer (`another session:`, [forge
 A unit no live record claims is published by none, and a unit two live records claim stays with the older one
 (`started_at`, then session id). A token-mode session publishes every non-done queue entry that is `in-flight`, or carries a `pr`
 and is not held for a peer, and an older plugin's record does the same, so a mixed-version peer is never narrower than before. It stays live for 40 minutes after its last
-heartbeat, the same lease as § Grant lease. This session's own id is the host session id
+heartbeat, the same lease as § Grant lease; a same-host record with a recorded `host_pid` that is past its lease stays live (`liveness: "pid-verified"`, vs `"lease"` within the lease) while its host process is still running and verified to be that session (matching `host_pid_started_at` + `host_pid_cmd`, or `--resume`/`--session-id` in argv, or for legacy records a `claude` process started at or before `heartbeat_at`). A reused pid belonging to another process is rejected, and records without `host_pid` or from another host keep pure lease expiry. This session's own id is the host session id
 (the host-provided session id) where the host sets one, so two sessions running one campaign directory
 keep two records and each sees the other as a peer. Every record carries the host process id
 (`CLAUDE_PID`) when the host sets one, and a host-scoped session writes its id to `.blackhole/.tmp/campaign-last-session.json`.
@@ -181,7 +181,8 @@ share one id and stay unseen.
 or `campaign-record.ts` (`scope`, `decision`, `park`, `resolve`; never `ask`, `decide`, `rearm` or `keep-awake`) is also registered after the write succeeds (turn 0 when it has no record,
 its turn kept when it has one), so a session that skipped `heartbeat` is still visible to a peer's
 `detect`. A token-mode session is never registered this way. Such an implicit record is never
-released and lapses at the 40-minute lease, so a finished session stays visible for up to one lease.
+released and stays live for the 40-minute lease, or longer on the same host while its recorded
+host process is verified alive (`liveness: "pid-verified"`).
 
 `detect` prints `{verdict, reach: "clone", unreadable, unreadable_files, peers[]}`. It is read-only and only reaches
 this clone: a campaign in another clone or on another machine is not seen. `detect --issue <N>` adds a forge leg
@@ -226,7 +227,7 @@ before each grant; a peer runs the smaller of its own verdict's count and its gr
 | Verdict | Manager grants | Peer runs |
 |---|---|---|
 | `GO` | Up to the free slots | Its grant plus `peer_floor`, capped by its own `workers` |
-| `unavailable` (or a non-zero exit) | No cut: the pool is `workers` = `parallel_max`, granted as under `GO`; the reason is logged | No cut from its own gate; still bounded by its grant plus `peer_floor` |
+| `unavailable` (or a non-zero exit) | Pool is the verdict's `workers` (`1` on a stale rate-limit cache, `parallel_max` when unreadable or on a non-zero exit), granted as under `GO`; the reason is logged | Bounded by its own `workers` (`1` on a stale cache) and its grant plus `peer_floor` |
 | `NO-NEW-STARTS` | Slots only for workers that continue an issue already past handle; none for a new start | The same: no issue leaves `ready`; in-flight workers continue |
 | `NO-SPAWN` | `0`; slots already granted stay held until returned or expired | No new spawn; in-flight workers finish |
 | `STOP-WORKERS`, `PACE-WAIT`, `STOP-CAMPAIGN` | `0` | No new spawn; drain per `phase-stop.md` § Usage stop |
@@ -265,11 +266,11 @@ already running.
 
 A plan may report only a `seven_day` window, with no `five_hour` one; the windows are detected
 from the reading (`usage-source.ts`), so no config says so. There is then no 5-hour fit, and the
-weekly rules alone gate. With `usage_budget.weekly.target_at_reset` set, the pool comes from the
-weekly leg (`weekly_fit`). Without a target the verdict is `GO` capped at
-`parallel_max`, and the weekly lines still stop the run: `NO-NEW-STARTS` at
-`weekly.no_new_starts_at` (default 78%) and `STOP-CAMPAIGN` at `weekly.stop_campaign_at` (default
-80%). The cap does not track the weekly pace, so set `target_at_reset` when `manager`/`peer`
+weekly rules alone gate. With `usage_budget.enabled: true` and `usage_budget.weekly.target_at_reset`
+set, the pool comes from the weekly leg (`weekly_fit`). Without a target (or with sizing off) the
+verdict is `GO` capped at `parallel_max`, and the weekly lines still stop the run: `NO-NEW-STARTS`
+at `weekly.no_new_starts_at` (default 92%) and `STOP-CAMPAIGN` at `weekly.stop_campaign_at`
+(default 95%). The cap does not track the weekly pace, so set `target_at_reset` when `manager`/`peer`
 should share the weekly headroom evenly.
 
 ## User starting the campaign

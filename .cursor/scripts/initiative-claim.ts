@@ -1,16 +1,18 @@
 #!/usr/bin/env bun
 import { spawnSync } from 'child_process';
 import * as path from 'path';
-import { parseFlags, unknownFlagKeys } from './lib/argv-flags.ts';
+import { booleanFlag, parseFlags, unknownFlagKeys } from './lib/argv-flags.ts';
 import { readTrustedAuthors, waitsOnForge } from './lib/author-trust.ts';
-import { ownerHoldLabelsOf } from './lib/campaign-status/blocked-classes.ts';
+import { ownerGateLabelOf, ownerHoldLabelsOf } from './lib/campaign-status/blocked-classes.ts';
 import { readDecisions } from './lib/campaign-status/record.ts';
 import type { QueueJson } from './lib/campaign-status/types.ts';
 import { acquireClaims, claimHolder, gitClaimStore, releaseClaims, type ClaimStore } from './lib/claim-ref.ts';
 import { claimAdapter, loadClaimConfig, resolveCampaignDir, runClaimCli, UsageError } from './lib/claim-cli.ts';
 import { errorLine } from './lib/error-line.ts';
+import { claimUser } from './lib/forge-adapter/claim.ts';
 import type { ForgeAdapter } from './lib/forge-adapter/types.ts';
 import { readJsonFile } from './lib/fs.ts';
+import { cleanGitEnv } from './lib/git-env-guard.ts';
 import { gitFailureText, gitSpawnGuard } from './lib/git-network.ts';
 import { hasClaimMarker, otherMarkerHolder, readMarkerAuthors, readMarkerLeaseMs, SESSION_ID, sessionFromEnv } from './lib/claim-marker.ts';
 import { renderBrief } from './lib/initiative-brief.ts';
@@ -26,7 +28,7 @@ import { installStateFile } from './lib/state-write-guard.ts';
 // (`lib/claim-ref.ts`; `warning` in the output when the forge takes none), labels the survivors
 // `in-progress:<lane>` under the host lane (`--lane`, `catchup.lane`, else `claude`, treating the host lane's
 // own `agent:*`/`in-progress:*` labels as own), logs each drop and prints one JSON line
-// `{initiative, milestone, claimed, dropped, unsynced, unaccepted?, held?, reuse, brief?}`, `unaccepted` being the issues that wait for the owner to accept them, `held` those that wait for the owner otherwise (a note, an answered owner hold, or a label of `ownerHoldLabelsOf`) and `brief` the text for its workers' prompts. `--release` gives the milestone back: it removes that
+// `{initiative, milestone, claimed, dropped, unsynced, unaccepted?, held?, reuse, brief?}`, `unaccepted` being the issues that wait for the owner to accept them, `held` those that wait for the owner otherwise (a note, an answered owner hold, a label of `ownerHoldLabelsOf`, or `ownerGateLabelOf` on a blocked entry) and `brief` the text for its workers' prompts. `--release` gives the milestone back: it removes that
 // `in-progress:<lane>` label from the entries nobody works on, clears their claim fields and sets the milestone `pending` (`releaseMilestone`);
 // an issue with a worker or an open pull request is listed under `kept` and holds the milestone.
 // Both read the per-session claim markers (`lib/claim-marker.ts`) as `--session`, else the harness session id from the env:
@@ -40,9 +42,10 @@ const USAGE = 'usage: initiative-claim.ts --initiative <id> --milestone <id> [--
 
 type Deps = { adapter?: ForgeAdapter; remoteBranches?: () => Promise<string[]>; store?: ClaimStore; env?: Record<string, string | undefined> };
 
-async function lsRemoteHeads(): Promise<string[]> {
-  const args = ['ls-remote', '--heads', 'origin'];
-  const r = spawnSync('git', args, { encoding: 'utf8', ...gitSpawnGuard(args) });
+/** Remote branch names on `origin` of `repoRoot`, ignoring inherited `GIT_REPO_ENV_VARS`. */
+export async function lsRemoteHeads(repoRoot: string, env: NodeJS.ProcessEnv = process.env): Promise<string[]> {
+  const args = ['-C', repoRoot, 'ls-remote', '--heads', 'origin'];
+  const r = spawnSync('git', args, { encoding: 'utf8', ...gitSpawnGuard(args, cleanGitEnv(env)) });
   if (r.error || r.status !== 0) throw new Error(`git ls-remote --heads origin failed: ${gitFailureText(r) || `exit ${r.status}`}`);
   return r.stdout.split('\n').map((l) => l.split('\trefs/heads/')[1]).filter(Boolean);
 }
@@ -56,8 +59,13 @@ export async function runInitiativeClaim(argv: string[], deps: Deps = {}): Promi
   if (typeof flags.lane === 'string' && !LANE_NAME.test(flags.lane)) throw new UsageError('--lane must match [a-z0-9][a-z0-9._-]*');
   if (typeof flags.session === 'string' && !SESSION_ID.test(flags.session)) throw new UsageError(`--session must match ${SESSION_ID.source}`);
   const { initiative, milestone } = flags;
-  if (flags.brief !== undefined) {
-    if (flags.brief !== true || typeof initiative !== 'string' || flags.release !== undefined || milestone !== undefined) throw new UsageError('--brief takes --initiative <id> and no milestone');
+  const usageError = (message: string): never => {
+    throw new UsageError(message);
+  };
+  const isBrief = booleanFlag(flags, 'brief', usageError);
+  const isRelease = booleanFlag(flags, 'release', usageError);
+  if (isBrief) {
+    if (typeof initiative !== 'string' || isRelease || milestone !== undefined) throw new UsageError('--brief takes --initiative <id> and no milestone');
     const file = path.join(resolveCampaignDir(flags['campaign-dir']), 'queue.json');
     const known = (readJsonFile(file, file) as QueueJson).initiatives?.[initiative];
     if (!known) throw new UsageError(`unknown initiative: ${initiative}`);
@@ -66,6 +74,7 @@ export async function runInitiativeClaim(argv: string[], deps: Deps = {}): Promi
   if (typeof initiative !== 'string' || typeof milestone !== 'string') throw new UsageError('--initiative and --milestone are required');
 
   const campaignDir = resolveCampaignDir(flags['campaign-dir']);
+  const repoRoot = path.dirname(campaignDir);
   const queuePath = path.join(campaignDir, 'queue.json');
   const queue = readJsonFile(queuePath, queuePath) as QueueJson;
   const ini = queue.initiatives?.[initiative];
@@ -77,7 +86,7 @@ export async function runInitiativeClaim(argv: string[], deps: Deps = {}): Promi
   const hostLane = typeof flags.lane === 'string' ? flags.lane : readLaneConfig(config).lane;
   const claimLane = resolveInitiativeLane(hostLane);
   const me = claimHolder(campaignDir, claimLane);
-  const store = deps.store ?? (deps.adapter ? null : gitClaimStore(path.dirname(campaignDir)));
+  const store = deps.store ?? (deps.adapter ? null : gitClaimStore(repoRoot));
   const session = typeof flags.session === 'string' ? flags.session : sessionFromEnv(deps.env ?? process.env);
   const markerAuthors = readMarkerAuthors(config);
   const markerLeaseMs = readMarkerLeaseMs(config);
@@ -87,7 +96,7 @@ export async function runInitiativeClaim(argv: string[], deps: Deps = {}): Promi
     const written = installStateFile({ livePath: queuePath, archiveDir: path.join(campaignDir, 'archive'), content: `${JSON.stringify({ ...queue, refreshed_at: at, ...sections }, null, 2)}\n`, entityKey: 'issues' });
     return written.ok ? null : written.reason;
   };
-  if (flags.release === true) {
+  if (isRelease) {
     const { released, kept, ...sections } = releaseMilestone(queue.issues ?? {}, queue.initiatives ?? {}, initiative, milestone);
     // Every marker is read before the first label goes, so a failed read releases nothing.
     const labelKept: number[] = [];
@@ -101,17 +110,17 @@ export async function runInitiativeClaim(argv: string[], deps: Deps = {}): Promi
   }
 
   if (ini.plan_file !== undefined) {
-    const source = readInitiativePlan(path.dirname(campaignDir), initiative);
+    const source = readInitiativePlan(repoRoot, initiative);
     const hold = source ? claimHold(source, milestone) : `${ini.plan_file} is gone`;
     if (hold) throw new Error(hold);
   }
-  const user = typeof flags.user === 'string' ? flags.user : await adapter.viewerLogin();
+  const user = typeof flags.user === 'string' ? flags.user : await claimUser(adapter);
   const args = { issues: queue.issues ?? {}, initiatives: queue.initiatives ?? {}, initiative, milestone };
   const trusted = readTrustedAuthors(config);
   const unread = (n: number) => (what: string, error: unknown) => console.error(`initiative-claim: ${what} was not read, so #${n} waits for the owner: ${errorLine(error)}`);
   const outcome = await claimMilestone(
-    { claim: (i, l, u, lease) => adapter.claim(i, l, u, lease), waits: (n, entry) => waitsOnForge(adapter, n, entry, trusted, unread(n)), remoteBranches: deps.remoteBranches ?? lsRemoteHeads, heldByMarker, ...(store ? { refs: { me, acquire: (issues) => acquireClaims(store, issues, me, Date.now()), release: (issues) => void releaseClaims(store, issues, me, Date.now()) } } : {}) },
-    { ...args, user, hostLane, trusted, holdLabels: ownerHoldLabelsOf(config), judged: applyAnsweredHolds(args.issues, readDecisions(campaignDir, true)) },
+    { claim: (i, l, u, lease) => adapter.claim(i, l, u, lease), waits: (n, entry) => waitsOnForge(adapter, n, entry, trusted, unread(n)), remoteBranches: deps.remoteBranches ?? (() => lsRemoteHeads(repoRoot)), heldByMarker, ...(store ? { refs: { me, acquire: (issues) => acquireClaims(store, issues, me, Date.now()), release: (issues) => void releaseClaims(store, issues, me, Date.now()) } } : {}) },
+    { ...args, user, hostLane, trusted, holdLabels: ownerHoldLabelsOf(config), ownerGateLabel: ownerGateLabelOf(config), judged: applyAnsweredHolds(args.issues, readDecisions(campaignDir, true)) },
   );
   const at = new Date().toISOString();
   const refused = install(applyClaim(args, outcome, at), at);

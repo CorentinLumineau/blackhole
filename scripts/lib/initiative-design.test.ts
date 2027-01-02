@@ -533,6 +533,17 @@ describe('designExtension', () => {
     }
   });
 
+  test('a pending milestone whose member carries milestone_id without initiative stays treated as started', () => {
+    const issues = queue({ 1: at(['a/x.ts'], { milestone_id: 'M1' }), 2: at(['b/y.ts']), 3: at(['a/x.ts']) });
+    const p = extend(issues, [ms('M1', [1, 2])]);
+    expect(p.extended).toEqual([]);
+    expect(fresh(p)).toEqual([['M2', [3], []]]);
+    expect(p.excluded).toEqual([
+      { issue: 1, reason: 'started-milestone' },
+      { issue: 2, reason: 'started-milestone' },
+    ]);
+  });
+
   test('two seeds linked by one candidate: the closest takes it and they stay apart', () => {
     const issues = queue({ 1: at(['a/x.ts']), 2: at(['b/y.ts'], { milestone: 'v1' }), 3: at(['a/x.ts', 'b/y.ts'], { milestone: 'v1' }) });
     const p = extend(issues, two());
@@ -770,6 +781,51 @@ describe('designExtension', () => {
     expect(fresh(p)).toEqual([['M2', [6], ['D1', 'M1']]]);
   });
 
+  test('an edge that only passes through a finished or drain milestone does not exclude a free issue', () => {
+    const issues = queue({ 1: at(['a/x.ts'], { depends_on: [3] }), 2: at(['b/y.ts']), 3: at(['c/z.ts'], { depends_on: [2] }) });
+    const runWith = (id: string, over: Record<string, unknown>) => extend(issues, [ms(id, [1], over), ms('M2', [2], { depends_on: [id] })]);
+    for (const [id, over, expected] of [
+      ['M1', { status: 'merged' }, [['M3', [3], ['M2']]]],
+      ['M1', { status: 'closed' }, [['M3', [3], ['M2']]]],
+      ['D1', { drain: { prs: [90] } }, [['M3', [3], ['D1', 'M2']]]],
+      ['D1', { drain: { prs: [90] }, status: 'closed' }, [['M3', [3], ['M2']], ['M4', [1], ['M3']]]],
+    ] as const) {
+      const p = runWith(id, over);
+      expect(p.excluded.filter((e) => e.reason === 'would-cycle')).toEqual([]);
+      expect(fresh(p)).toEqual(expected.map(([m, members, deps]) => [m, [...members], [...deps]]));
+      expect(p.cycles).toEqual([]);
+    }
+    for (const live of [{ status: 'in-flight' }, { status: 'pending' }]) {
+      expect(runWith('M1', live).excluded).toContainEqual({ issue: 3, reason: 'would-cycle' });
+    }
+  });
+
+  test('an issue whose milestone_id names another milestone adds no edges to the one that still lists it', () => {
+    const runWith = (movedTag: Record<string, unknown>, m1Extra: Record<string, unknown> = {}) => {
+      const issues = queue({ 1: at(['a/x.ts']), 2: at(['b/y.ts'], { depends_on: [3], size: 'xl', ...movedTag }), 3: at(['c/z.ts'], { depends_on: [1] }), 4: at(['a/x.ts']) });
+      return extend(issues, [ms('M1', [1, 2], m1Extra), ms('M2', [2], { status: 'in-flight' })]);
+    };
+    for (const tag of [{ initiative: 'a', milestone_id: 'M2' }, { milestone_id: 'M2' }, { initiative: 'other', milestone_id: 'M1' }]) {
+      const p = runWith(tag);
+      expect(p.excluded.filter((e) => e.reason === 'would-cycle')).toEqual([]);
+      expect(p.excluded).toContainEqual({ issue: 1, reason: 'pending-milestone' });
+      expect(p.excluded).not.toContainEqual({ issue: 1, reason: 'started-milestone' });
+      expect(added(p)).toEqual([['M1', [4]]]);
+      expect(p.extended[0].budget).toEqual({ ok: true, findings: [] });
+      expect(fresh(p)).toEqual([['M3', [3], ['M1']]]);
+      expect(p.cycles).toEqual([]);
+    }
+    expect(runWith({}).excluded).toContainEqual({ issue: 3, reason: 'would-cycle' });
+    expect(runWith({ initiative: 'a', milestone_id: 'M2' }, { depends_on: ['M2'] }).excluded).toContainEqual({ issue: 3, reason: 'would-cycle' });
+  });
+
+  test('a milestone stored without touch_paths takes none from an issue that left it', () => {
+    const issues = base({ 2: at(['b/y.ts'], { initiative: 'a', milestone_id: 'M2' }), 4: at(['a/x.ts']) });
+    const p = extend(issues, [ms('M1', [1, 2], { touch_paths: undefined }), ms('M2', [2], { status: 'in-flight' })]);
+    expect(added(p)).toEqual([['M1', [4]]]);
+    expect(p.extended[0].touch_paths).toEqual(['a/x.ts']);
+  });
+
   test('applyExtension changes only the milestone that takes, keeps unknown keys and order, and a second run adds nothing', () => {
     const issues = { ...base({ 3: at(['a/x.ts']), 5: at(['e/v.ts']) }), '3': entry({ ...at(['a/x.ts']), initiative: undefined }) };
     const existing = [{ status: 'pending', issues: [1], id: 'M1', note: 'kept' }, { status: 'pending', issues: [2], id: 'M2' }] as never;
@@ -793,5 +849,15 @@ describe('designExtension', () => {
     const out = applyExtension(q, 'a', p);
     expect(out.initiatives!.a.milestones[1].issues).toEqual([1, 3]);
     expect(out.issues!['3']).not.toHaveProperty('milestone_id');
+  });
+
+  test('candidatesOf skips cross-repo ready entries without throwing or returning NaN (#4077)', () => {
+    const issues = {
+      '1': entry({ status: 'ready', depends_on: [] }),
+      'other/repo#42': entry({ status: 'ready', pr: null }),
+    };
+    const res = candidatesOf(issues);
+    expect(res.candidates).toEqual([1]);
+    expect(res.excluded).toEqual([]);
   });
 });

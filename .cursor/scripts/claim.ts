@@ -13,6 +13,7 @@ import { hasClaimMarker, otherMarkerHolder, readMarkerAuthors, readMarkerLeaseMs
 import { guardAfterClaim } from './lib/claim-sync.ts';
 import { errorLine } from './lib/error-line.ts';
 import { adapterForCampaign } from './lib/forge-adapter/for-campaign.ts';
+import { claimUser } from './lib/forge-adapter/claim.ts';
 import type { ClaimGuard, ClaimResult, ForgeAdapter } from './lib/forge-adapter/types.ts';
 import { readJsonFile } from './lib/fs.ts';
 import { resolveInitiativeLane } from './lib/initiative-claim.ts';
@@ -307,7 +308,7 @@ export async function runClaim(
   let user: string | undefined;
   const verdicts: ClaimResult['verdict'][] = [];
   try {
-    if (lane !== null) user = typeof flags.user === 'string' ? flags.user : await adapter.viewerLogin();
+    if (lane !== null) user = typeof flags.user === 'string' ? flags.user : await claimUser(adapter);
     for (const n of issues) {
       const { guard } = views.get(n) as ReturnType<typeof guardFor>;
       const known = guardAfterClaim(guard, got?.before.get(n) ?? null, me);

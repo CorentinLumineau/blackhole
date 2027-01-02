@@ -271,4 +271,15 @@ describe('prHolds', () => {
   ])('an answered hold counts for a pull request %s', (_name, entries, refs) => {
     expect(heldOf(entries, [pr(70)], { decisions: [{ ...decision, refs }] })).toEqual([70]);
   });
+
+  test('a cross-repo queue entry with a colliding PR number never marks this repo PR held or running (#4077)', () => {
+    const entries: Record<string, QueueIssue> = {
+      '1': { status: 'in-flight', pr: 10 },
+      'other/repo#42': { status: 'blocked', pr: 10, notes: 'awaiting-user: owner decision needed' },
+      'other/repo#43': { status: 'in-flight', pr: 11, dispatch: { receipt_id: 'r', role: 'implementer', step: 'implement', at: '2026-11-17T10:00:00Z' } },
+    };
+    const { held, running } = prHolds({ issues: entries }, [], [pr(10), pr(11)], {});
+    expect([...held]).toEqual([]);
+    expect([...running]).toEqual([]);
+  });
 });

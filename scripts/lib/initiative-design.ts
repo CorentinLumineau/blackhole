@@ -1,4 +1,4 @@
-import { DONE_STATUSES } from './campaign-status/queue.ts';
+import { DONE_STATUSES, isSameRepoKey } from './campaign-status/queue.ts';
 import type { Initiative, InitiativeMilestone, QueueIssue, QueueJson } from './campaign-status/types.ts';
 import { checkGroupPlan } from './group-plan.ts';
 import { LANE_LABEL_PREFIX } from './lane.ts';
@@ -6,7 +6,7 @@ import { drainStep, readyHold } from './pareto-order.ts';
 import type { PrSizing } from './pr-sizing.ts';
 import { domainsOf, unitLoc } from './unit-size.ts';
 import { openDrainIds } from './pr-drain.ts';
-import { droppedSets, finishedAs, groupBySurface, isEndedDrain, isMilestoneOpen, selfWaitTest, type FixedGroup, type Unit } from './wave-group.ts';
+import { droppedSets, finishedAs, groupBySurface, isEndedDrain, isMilestoneOpen, movedAway, selfWaitTest, type FixedGroup, type Unit } from './wave-group.ts';
 
 // Initiative design step (ADR-085 § Design step): the `ready` issues that carry no initiative, clustered
 // into topic milestones, ordered by stored Pareto priority with dependencies first, each multi-issue
@@ -34,8 +34,13 @@ const isDone = (i: QueueIssue | undefined): boolean => DONE_STATUSES.includes(i?
 const byNumber = (a: number, b: number): number => a - b;
 
 /** A milestone that left `pending`, one a queue entry already points at, or a drain one, which no design proposes: a re-run never changes it. */
-export const isStarted = (m: InitiativeMilestone, issues: Issues): boolean =>
-  m.status !== 'pending' || m.drain !== undefined || m.issues.some((n) => issues[String(n)]?.milestone_id === m.id);
+export const isStarted = (m: InitiativeMilestone, issues: Issues, id?: string): boolean =>
+  m.status !== 'pending' ||
+  m.drain !== undefined ||
+  m.issues.some((n) => {
+    const entry = issues[String(n)];
+    return entry?.milestone_id === m.id && (id === undefined || entry.initiative === undefined || entry.initiative === id);
+  });
 
 /** The issues `m` still reserves: none once it is an ended drain. */
 export const reservedIssues = (m: InitiativeMilestone): number[] => (isEndedDrain(m) ? [] : m.issues.filter((n) => !(m.dropped ?? []).some((d) => d.issue === n)));
@@ -61,7 +66,7 @@ export function candidatesOf(issues: Issues, kept: ReadonlySet<number> = new Set
   const excluded: Exclusion[] = [];
   const open = new Set<number>();
   for (const [key, issue] of Object.entries(issues)) {
-    if (issue.status !== 'ready') continue;
+    if (!isSameRepoKey(key) || issue.status !== 'ready') continue;
     const reserved = issue.initiative !== undefined ? null : kept.has(Number(key)) ? 'started-milestone' : listed.has(Number(key)) ? 'pending-milestone' : null;
     const reason = reserved ?? exclusionOf(issue, holdLabels) ?? (cyclic.has(Number(key)) ? 'would-cycle' : null);
     if (reason) excluded.push({ issue: Number(key), reason });
@@ -172,32 +177,39 @@ export function designInitiative(issues: Issues, sizing: PrSizing, existing: Ini
   return { candidates, milestones, excluded, cycles: stuck.sort() };
 }
 
+/** Whether `entry` belongs to another initiative or milestone than `milestone` of `id`. */
+const leftMilestone = (entry: QueueIssue | undefined, id: string, milestone: string): boolean =>
+  movedAway(entry, id, milestone) || (entry?.milestone_id !== undefined && entry.milestone_id !== milestone);
+
+/** The issues `m` still holds in initiative `id`, excluding dropped entries and any that moved to another milestone. */
+const activeReserved = (id: string, m: InitiativeMilestone, issues: Issues): number[] =>
+  reservedIssues(m).filter((n) => !leftMilestone(issues[String(n)], id, m.id));
+
 /**
  * One round of `designExtension`: `milestones` are the `existing` ones in their order, grown by the `candidates` they took, then the
  * new ones. A free issue whose new milestone would close a cycle with an existing one is `excluded` as `would-cycle`, and the
  * round starts over with it in `cyclic`.
  */
 function extensionRound(id: string, issues: Issues, sizing: PrSizing, existing: InitiativeMilestone[], defaultTouchPaths: readonly string[], holdLabels: readonly string[], cyclic: ReadonlySet<number> = new Set()) {
-  // An issue held elsewhere comes back to an open milestone, so it stays listed there; one that left for good does not.
+  // An issue held elsewhere comes back to an open milestone, so it stays listed there; one that left for good or moved to another milestone does not.
   const live = existing.map((m) => {
     if (!isMilestoneOpen(m)) return reservedIssues(m);
     const { permanent } = droppedSets(m.dropped);
-    return m.issues.filter((n) => !permanent.has(n));
+    return m.issues.filter((n) => !permanent.has(n) && !leftMilestone(issues[String(n)], id, m.id));
   });
-  const started = new Set(existing.flatMap((m, i) => (isStarted(m, issues) ? live[i] : [])));
+  const started = new Set(existing.flatMap((m, i) => (isStarted(m, issues, id) ? live[i] : [])));
   const listed = new Set(existing.flatMap((m, i) => (m.status === 'pending' && !m.drain ? live[i] : [])));
   const { candidates, excluded } = candidatesOf(issues, started, holdLabels, listed, cyclic);
   const free = new Set(candidates);
   const index = new Map(existing.map((m, i) => [m.id, i]));
   const drains = openDrainIds(existing);
-  // A drain or a milestone that is over may list an issue an open milestone lists too: the open one delivers it, for its edges and
-  // for what depends on it.
+  // Only an open non-drain milestone delivers its issues, for its edges and for what depends on it: a finished or drain milestone
+  // is over by its status alone, so its issue-level edges cannot block later work.
   const delivers = (m: InitiativeMilestone): boolean => isMilestoneOpen(m) && !m.drain;
-  const planned = new Set(existing.flatMap((m, i) => (delivers(m) ? live[i] : [])));
   const fixed = existing.map((m, i): FixedGroup => ({
     beforeNew: drains.includes(m.id),
-    members: delivers(m) ? live[i] : live[i].filter((n) => !planned.has(n)),
-    open: !isStarted(m, issues) && finishedAs(id, m, issues) === null,
+    members: delivers(m) ? live[i] : [],
+    open: !isStarted(m, issues, id) && finishedAs(id, m, issues) === null,
     // A reopened issue the milestone dropped is still listed there, so it cannot take that one a second time.
     refuses: new Set(m.issues.filter((n) => free.has(n))),
     after: (m.depends_on ?? []).flatMap((d) => index.get(d) ?? []),
@@ -216,7 +228,7 @@ function extensionRound(id: string, issues: Issues, sizing: PrSizing, existing: 
   const grown = existing.map((m, i): InitiativeMilestone => {
     const added = groups[i].filter((n) => free.has(n)).sort(byNumber);
     if (!added.length) return m;
-    const paths = [...(m.touch_paths ?? pathsOf(reservedIssues(m), issues)), ...pathsOf(added, issues)];
+    const paths = [...(m.touch_paths ?? pathsOf(activeReserved(id, m, issues), issues)), ...pathsOf(added, issues)];
     return { ...m, issues: [...m.issues, ...added], touch_paths: [...new Set(paths)].sort(), depends_on: [...new Set([...(m.depends_on ?? []), ...parentsOf(added, m.id)])] };
   });
   return { candidates, excluded, milestones: [...grown, ...fresh], cycles: [...new Set([...stuck, ...closing.map((m) => m.id)])].sort() };
@@ -241,7 +253,7 @@ export function designExtension(id: string, issues: Issues, sizing: PrSizing, ex
     const { issues: all, touch_paths = [], depends_on = [] } = round.milestones[i];
     const added = all.slice(m.issues.length);
     if (!added.length) return [];
-    return [{ id: m.id, added, issues: all, touch_paths, depends_on, budget: milestoneBudget([...reservedIssues(m), ...added], issues, sizing) }];
+    return [{ id: m.id, added, issues: all, touch_paths, depends_on, budget: milestoneBudget([...activeReserved(id, m, issues), ...added], issues, sizing) }];
   });
   return {
     candidates: [...placed].sort(byNumber),

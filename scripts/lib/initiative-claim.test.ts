@@ -86,6 +86,29 @@ describe('re-check', () => {
     const out = await claimMilestone(f.deps, base({ 1: entry({ status: 'blocked', notes: 'awaiting-design-approval' }), 2: entry(), 3: entry() }));
     expect(out).toMatchObject({ claimed: [2, 3], held: [1] });
   });
+  test('a blocked entry with the default or configured owner-gate label is held, while an unblocked entry with the default label is claimed', async () => {
+    const f = fake();
+    const issues = {
+      1: entry({ status: 'blocked', labels: ['needs-owner'] }),
+      2: entry({ status: 'ready', labels: ['needs-owner'] }),
+      3: entry({ status: 'blocked', labels: ['other'] }),
+    };
+    expect(await claimMilestone(f.deps, base(issues))).toMatchObject({ claimed: [2, 3], held: [1] });
+    const custom = fake();
+    expect(await claimMilestone(custom.deps, { ...base({ 1: entry({ status: 'blocked', labels: ['gate:pending'] }), 2: entry({ status: 'blocked', labels: ['needs-owner'] }), 3: entry() }), holdLabels: ['gate:pending'], ownerGateLabel: 'gate:pending' })).toMatchObject({ claimed: [2, 3], held: [1] });
+    const forgeOnly = memoryClaim({ 1: { labels: ['needs-owner'] }, 2: { labels: ['needs-owner'] } });
+    expect(await claimMilestone({ claim: forgeOnly, remoteBranches: async () => [] }, base({ 1: entry({ status: 'blocked' }), 2: entry({ status: 'ready' }), 3: entry() }))).toMatchObject({ claimed: [2, 3], held: [1] });
+  });
+  test('an answered hold overlaid beside a foreign note still holds the entry', async () => {
+    const f = fake();
+    const raw = { 1: entry({ status: 'blocked', notes: 'another lane: in-progress:x' }), 2: entry({ status: 'ready', notes: 'open PR: other/branch' }), 3: entry() };
+    const judged = {
+      1: entry({ status: 'blocked', notes: 'another lane: in-progress:x; awaiting-user: PD-1 hold' }),
+      2: entry({ status: 'ready', notes: 'open PR: other/branch; awaiting-user: PD-2 hold' }),
+      3: entry(),
+    };
+    expect(await claimMilestone(f.deps, { ...base(raw), judged })).toMatchObject({ claimed: [3], held: [1, 2] });
+  });
   test('a held issue keeps the claim taken before, whether the queue or only the forge shows the hold', async () => {
     const me = { lane: 'claude', holder: 'aaaaaaaaaaaa' };
     for (const labels of [['wait', 'in-progress:claude'], []]) {

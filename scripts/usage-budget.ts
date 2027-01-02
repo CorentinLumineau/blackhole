@@ -181,24 +181,43 @@ const main = (): void => {
     judged = limits;
     verdict = workersAtFloor(limits, now as number, budget, parallelMax, floor, preset, {}, reason, flags['pinned-floor'] === true);
     if (verdict.verdict === 'SKIP') console.error(`usage-budget: SKIP: ${verdict.reasons[0]}`);
-  } else if (!budget.enabled) {
-    verdict = { verdict: 'unavailable', workers: parallelMax as number, reasons: ['usage_budget disabled'], wake_at: null, hours_to_reset: null, weekly_fit: null };
   } else {
+    // Stop lines are always on even when usage_budget.enabled is false; sizing stays opt-in (ADR-148 §§ 1-3).
     // A --usage reading honours usage_budget.windows the same way the source does.
     let limits: RateLimits | null = given ? restrictWindows(given, budget.windows).limits : null;
     let reason: string | null = given && !limits ? 'usage_budget.windows leaves none of the --usage windows' : null;
+    let staleCache = false;
     if (!given) {
       try {
-        ({ limits, reason } = source.read(now as number));
+        const reading = source.read(now as number);
+        limits = reading.limits;
+        reason = reading.reason;
+        staleCache = limits === null && typeof reason === 'string' && reason.includes('rate-limit cache stale');
       } catch (error) {
         if (error instanceof UsageFileError) return fail(error.message);
         throw error;
       }
     }
     judged = limits;
-    verdict = workersAllowed(limits, now as number, budget, parallelMax as number);
-    if (scaling) fit = workersAllowed(limits, now as number, budget, Math.max(scaling.cap, parallelMax as number)).workers;
-    if (reason) verdict.reasons.unshift(reason);
+    if (staleCache) {
+      const staleWorkers = Math.min(1, parallelMax as number);
+      verdict = {
+        verdict: 'unavailable',
+        workers: staleWorkers,
+        reasons: [reason as string],
+        wake_at: null,
+        hours_to_reset: null,
+        weekly_fit: null,
+      };
+      fit = staleWorkers;
+    } else {
+      verdict = workersAllowed(limits, now as number, budget, parallelMax as number);
+      // Only opt-in sizing may report a fit up to scaling.cap; GO without sizing and unavailable keep parallel_max (ADR-148).
+      if (scaling && budget.enabled && limits !== null) {
+        fit = workersAllowed(limits, now as number, budget, Math.max(scaling.cap, parallelMax as number)).workers;
+      }
+      if (reason) verdict.reasons.unshift(reason);
+    }
   }
   fit ??= verdict.workers;
   const route = capWorkersByRoute(verdict.workers, workerCap);

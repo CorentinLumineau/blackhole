@@ -102,7 +102,7 @@
       "<repo>"
     ],
     "exit": 3,
-    "stdout": "{\"action\":\"unknown\",\"reason\":\"merge-tree could not decide a file overlap\"}\n",
+    "stdout": "{\"action\":\"unknown\",\"reason\":\"merge-tree could not decide a file overlap with PR #41\"}\n",
     "stderr": ""
   },
   {

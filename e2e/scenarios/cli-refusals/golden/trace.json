@@ -172,5 +172,17 @@
     "exit": 2,
     "stdout": "",
     "stderr": "Usage: bun run scripts/merge-check.ts --pr <N> [--config <path>]\n  prints one JSON object: whether that PR can merge now, why not, and what is not checked\n  --config: campaign config (default .blackhole/config.json); decisions.owner_gate must carry gate_workflow, and merge_mode leave-open is refused\n"
+  },
+  {
+    "step": 15,
+    "kind": "run",
+    "name": "land",
+    "args": [
+      "--pr",
+      "0"
+    ],
+    "exit": 2,
+    "stdout": "",
+    "stderr": "Usage: bun run scripts/land.ts --pr <N> [--campaign-dir <dir>] [--repo-root <dir>] [--stacked-into <branch>]\n  runs every gate of ADR-147 § 3 on one PR and prints one JSON answer; merges nothing and writes no campaign state\n  exit: 0 merge, 1 wait/hold/delegate/refuse, 2 bad flags or config\n"
   }
 ]

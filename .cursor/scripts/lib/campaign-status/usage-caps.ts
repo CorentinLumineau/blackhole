@@ -1,14 +1,14 @@
-import { DEFAULT_USAGE_BUDGET, isPct } from '../usage-budget.ts';
+import { FIVE_HOUR_DEFAULT_GAP, isPct, WEEKLY_DEFAULT_GAP } from '../usage-budget.ts';
 import { resolveBudgetSettings } from './budget.ts';
 
 /** The inputs of the Adjust flow's usage questions; `stopWorkersAt` null leaves the 5-hour lines as they are. */
 export type UsageCapsAnswers = { enabled: boolean; stopWorkersAt: number | null; targetAtReset?: number | null };
 
 /** The 5-hour no-spawn line sits this far under the stop line, the gap of the shipped 85/90 defaults. */
-const NO_SPAWN_GAP = 5;
+const NO_SPAWN_GAP = FIVE_HOUR_DEFAULT_GAP;
 
-/** Reconciles explicit weekly stop lines against an updated `target_at_reset` so valid Adjust answers keep the weekly invariants. */
-function reconcileWeekly(currentWeekly: unknown, targetAtReset: number | null): unknown {
+/** Reconciles explicit weekly stop lines against an updated `target_at_reset` so valid Adjust answers keep the weekly invariants without deleting lines the owner wrote (ADR-148). */
+function reconcileWeekly(currentWeekly: unknown, targetAtReset: number | null, enabled: boolean): unknown {
   if (currentWeekly !== undefined && (typeof currentWeekly !== 'object' || currentWeekly === null || Array.isArray(currentWeekly))) {
     return currentWeekly;
   }
@@ -20,18 +20,19 @@ function reconcileWeekly(currentWeekly: unknown, targetAtReset: number | null): 
   const bothExplicitInverted = typeof noNew === 'number' && typeof stopAt === 'number' && noNew > stopAt;
   if (!noNewOk || !stopAtOk || bothExplicitInverted) return weekly;
   if (targetAtReset !== null) {
-    if (typeof noNew === 'number' && noNew < targetAtReset) weekly.no_new_starts_at = targetAtReset;
-    if (typeof stopAt === 'number' && stopAt < targetAtReset) weekly.stop_campaign_at = targetAtReset;
-    if (typeof weekly.no_new_starts_at === 'number' && stopAt === undefined && weekly.no_new_starts_at > targetAtReset) {
-      weekly.stop_campaign_at = weekly.no_new_starts_at;
+    if (enabled) {
+      if (typeof noNew === 'number' && noNew < targetAtReset) weekly.no_new_starts_at = targetAtReset;
+      if (typeof stopAt === 'number' && stopAt < targetAtReset) weekly.stop_campaign_at = targetAtReset;
+      if (typeof weekly.no_new_starts_at === 'number' && stopAt === undefined && weekly.no_new_starts_at > targetAtReset) {
+        weekly.stop_campaign_at = weekly.no_new_starts_at;
+      }
     }
-  } else {
-    const effNoNew = typeof noNew === 'number' ? noNew : DEFAULT_USAGE_BUDGET.weekly.no_new_starts_at;
-    const effStopAt = typeof stopAt === 'number' ? stopAt : DEFAULT_USAGE_BUDGET.weekly.stop_campaign_at;
-    if (effNoNew >= effStopAt) {
-      delete weekly.no_new_starts_at;
-      delete weekly.stop_campaign_at;
-    }
+  } else if (typeof noNew === 'number' && typeof stopAt === 'number' && noNew === stopAt) {
+    // Missing-line rule (ADR-148 § 1): a single explicit line (such as stop_campaign_at: 90 alone)
+    // is always valid with its derived partner and is never deleted. When clearing a target leaves
+    // two explicitly equal lines, keep stop_campaign_at and open the default weekly gap below it.
+    const lowered = stopAt - WEEKLY_DEFAULT_GAP;
+    if (lowered > 0) weekly.no_new_starts_at = lowered;
   }
   return weekly;
 }
@@ -52,7 +53,7 @@ export function usageCapsPatch(answers: UsageCapsAnswers, current: Record<string
   }
   if (targetAtReset !== undefined) {
     if (targetAtReset !== null && !isPct(targetAtReset)) throw new Error('usage_budget.weekly.target_at_reset must be a number in (0, 100] or null');
-    patch.weekly = reconcileWeekly(current.weekly, targetAtReset);
+    patch.weekly = reconcileWeekly(current.weekly, targetAtReset, enabled);
   }
   const resolved = resolveBudgetSettings({ usage_budget: patch });
   if (resolved.invalid !== null) throw new Error(resolved.invalid);

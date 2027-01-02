@@ -12,6 +12,9 @@ export type TargetHealthPolicy = 'strict' | 'red_only';
 const readMergeReadyField = (config: Record<string, unknown>, field: string): unknown => {
   const merge = config.merge_ready;
   if (merge === null || merge === undefined) return undefined;
+  if (typeof merge !== 'object' || Array.isArray(merge)) {
+    throw new Error('config merge_ready must be an object');
+  }
   return (merge as Record<string, unknown>)[field];
 };
 

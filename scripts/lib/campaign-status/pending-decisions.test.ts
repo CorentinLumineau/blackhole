@@ -169,6 +169,32 @@ describe('pending-decision schema', () => {
     );
   });
 
+  test('re-parking a duplicate question validates schema for blocks, recommended, created_at, and merged state', () => {
+    const first = addPendingDecision(EMPTY, q);
+    for (const badBlocks of [[0], [-5], [1.5], [Number.NaN], [0, -5, 1.5], [2, 0]]) {
+      expect(() => addPendingDecision(first.file, { ...q, blocks: badBlocks })).toThrow('The decision PD-1 has invalid blocks.');
+    }
+    expect(() => addPendingDecision(first.file, { ...q, blocks: null as unknown as number[] })).toThrow(
+      'The decision PD-1 has invalid blocks.',
+    );
+    for (const badRec of [-1, 2, 0.5, Number.NaN]) {
+      expect(() => addPendingDecision(first.file, { ...q, recommended: badRec })).toThrow(
+        'The decision PD-1 recommends no listed option.',
+      );
+    }
+    expect(() => addPendingDecision(first.file, { ...q, created_at: 'not-a-date' })).toThrow(
+      'The decision PD-1 has no created_at.',
+    );
+    // Corrupt pre-existing twin is also caught when validating merged.
+    const corruptFile = { next_id: 2, decisions: [{ ...first.decision, blocks: [0] }] };
+    expect(() => addPendingDecision(corruptFile, { ...q, blocks: [2] })).toThrow('The decision PD-1 has invalid blocks.');
+    // Valid merge still works and leaves original file untouched.
+    const validMerge = addPendingDecision(first.file, { ...q, blocks: [1, 2, 3] });
+    expect(validMerge.file.decisions).toHaveLength(1);
+    expect(validMerge.decision).toMatchObject({ id: 'PD-1', blocks: [1, 2, 3] });
+    expect(pendingDecisionError(validMerge.decision)).toBeNull();
+  });
+
   test('ids never repeat, even after every decision is answered', () => {
     const one = addPendingDecision(EMPTY, q);
     const cleared = resolvePendingDecision(one.file, 'PD-1');

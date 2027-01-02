@@ -31,7 +31,7 @@
 | audits/analysis-issue-802.md | Pre-plan analysis for issue #802: re-measures the three V-WATCH-01 ADR watch items (worker-schemas.md whole file and Implementer section, phase-implement.md largest section), shows the watch and content-gate ceilings measure the same value independently, and flags that item 3's tripping section is not the one its threshold note was calibrated against | analysis | current | on file change |
 | audits/analysis-issue-863.md | Pre-plan evidence pass on issue #863's shared-shell-lexer extraction: catalogues the 5 quote-skip-loop copies and 3 clause splitters across the three PreToolUse guards, shows the quote-skip half is a safe uniform parameterization while the clause-splitter half hides a real, currently-untested quote-awareness divergence between `bash-write-target-guard.js` and `worktree-removal-guard.js` that a naive "retrofit to the newer guard" reading of the fix direction would regress silently | analysis | current | on file change |
 | audits/analysis-issue-869.md | Cross-repo coupling-cost analysis for mechanizing V-code parity against mercure: mercure already exposes a stable 3-column markdown table + a `--emit-severity-map` JSON emitter, but blackhole's PR-gating CI has no access to mercure at all (private repo, no cross-repo secret, and GitHub Actions would not forward one to fork-triggered `pull_request` runs regardless) — ruling out a live-parse gate and favoring the vendored-snapshot convention `mercure-parity-matrix.md`/`prj-mercure-sync` already use. | analysis | current | on file change |
-| audits/analysis-over-engineering.md | Over-engineering audit (2026-12-25): 26 findings, 25 survive a defence pass; re-checked 2026-12-28; hunts file most of the backlog, prose runs the merge, two usage gates overlap, and build output is committed | analysis | current | when the owner rules on the questions below |
+| audits/analysis-over-engineering.md | Over-engineering audit (2026-12-25): 26 findings, 25 survive a defence pass; re-checked 2026-12-28; hunts file most of the backlog, prose runs the merge, two usage gates overlap, and build output is committed | analysis | current | when #2734 is decided or the removals unlocked by #4048 land |
 | audits/architecture-coherence.md | Architecture coherence audit across agents, skills, and reference files | analysis | current | on release |
 | audits/autonomous-workflow-parity.md | Autonomous workflow parity audit against mercure's thinking-route coverage | analysis | current | on ADR acceptance |
 | audits/build-tree-install-resolution.md | Build-tree install resolution audit for the multi-target build pipeline | analysis | current | on release |
@@ -350,11 +350,13 @@
 | plans/plan-fix-catchup-mark-an-owner-pinned-floor-explicitly-not-by-0-05-pt-tolerance-2004.md | Mark an owner-pinned catchup floor with an explicit --pinned-floor flag instead of 0.05-pt tolerance | plan | archived | on issue-close #2011 |
 | plans/plan-fix-catchup-no-spawn-at-the-5h-caps-waits-with-a-wake-instead-of-idling-2004-par.md | Plan for issue 2009: under catchup a NO-SPAWN at the 5h caps becomes PACE-WAIT with the five-hour reset as wake_at, run mode unchanged | plan | archived | on issue-close #2009 |
 | plans/plan-fix-catchup-the-5-hour-cap-overrides-the-launch-summary-accepts-never-reach-usag.md | Pass --no-spawn-at and --stop-workers-at 5-hour cap overrides from catchup launch summary through usage-budget.ts --floor and phase-catchup.md | plan | archived | on issue-close #2123 |
+| plans/plan-fix-checks-the-script-call-parser-misreads-escaped-and-nested-quotes-since-3929.md | The script-call parser reads a lone escaped quote, a quote written inside single quotes and a backtick in a code block as the shell text means them, in linear time | plan | archived | on issue-close #3976 |
 | plans/plan-fix-ci-the-green-tree-check-hangs-on-windows-when-an-api-answer-is-just-over-64.md | Hand the green-tree API answers to jq through a pipe, and count a hung check as a miss | plan | archived | on issue-close #3378 |
 | plans/plan-fix-ci-the-script-that-lets-green-tree-skip-post-merge-checks-is-not-held-by-the.md | fix(ci): the script that lets green-tree skip post-merge checks is not held by the merge gate | plan | archived | on issue-close #3356 |
 | plans/plan-fix-ci-the-secret-scan-passes-what-git-log-leaves-out-diff-files-nul-bytes-merge.md | The secret scan reads what git log leaves out by default, and refuses a range git could not read | plan | archived | on issue-close #3216 |
 | plans/plan-fix-ci-verdict-a-check-s-newest-run-does-not-supersede-an-older-failure-in-anoth.md | ci-verdict: a newer run of the same proved PR workflow replaces an older FAILURE or CANCELLED run, and pull_request_target suites prove a producer (issue #1796) | plan | archived | on issue-close #1796 |
 | plans/plan-fix-claim-an-initiative-milestone-claims-and-re-claims-issues-that-wait-for-the.md | Plan for issue 3926: one reader of the owner hold labels (decisions.owner_gate.pending_label plus the new hold_labels) used by the wave plan, the initiative design and the initiative claim, which lists a held issue under held without claiming it | plan | archived | on issue-close #3926 |
+| plans/plan-fix-claim-github-app-token-403-fallback.md | Share GitHub App token 403 fallback across release, claim, and initiative-claim (#3930) | plan | archived | on issue-close #3930 |
 | plans/plan-fix-claim-initiative-claim-ts-claims-and-releases-over-another-session-s-live-cl.md | A claim marker of another session of the same lane holds the issue | plan | archived | on issue-close #3744 |
 | plans/plan-fix-cleanup-merged-branch-sweep-is-an-inert-no-op-on-gitlab-closed-mr-list-exclu.md | Plan for #1819: list merged GitLab MRs for the closed state and map head sha and target branch | plan | archived | on issue-close #1819 |
 | plans/plan-fix-config-registration-parent-key-coverage-for-nested-config-blocks-router-conf.md | Bugfix plan for V-CONFIG-02 nested-block leaf coverage — parent-row `(sub-keys: ...)` marker convention for `router_confidence_thresholds` | plan | archived | on file change |
@@ -362,6 +364,7 @@
 | plans/plan-fix-decisions-journal-breaks-same-day-ties-as-text-so-owner-decisions-list-oldes.md | Plan: decision journal breaks same-day ties on numeric owner index, not id text (issue 2074) | plan | archived | on issue-close #2074 |
 | plans/plan-fix-decisions-route-rationale-and-roadmap-why-cell-show-security-text-2073-withh.md | Withhold route-record reason and roadmap Why rationale for security-named issues | plan | archived | on issue-close #2077 |
 | plans/plan-fix-decisions-the-journal-shows-the-pareto-rationale-of-an-issue-filed-from-a-v.md | Plan to withhold the Pareto rationale of a queue issue naming a V-SEC code from the decision journal unless --include-security-text is passed | plan | archived | on issue-close #2073 |
+| plans/plan-fix-design-aggregate-malformed-refactoring-impact-rows-crash-the-cli-or-pass-as.md | fix(design-aggregate): malformed refactoring_impact rows crash the CLI or pass as ready | plan | archived | on issue-close #4053 |
 | plans/plan-fix-dispatch-a-design-run-for-low-confidence-reaches-the-implement-step-with-no.md | A design run for low confidence waits for the recorded owner approval | plan | archived | on issue-close #3203 |
 | plans/plan-fix-docs-condense-src-references-merge-gate-md-within-the-606-loc-v-contentgate.md | Condense src/references/merge-gate.md to <= 600 LOC within V-CONTENTGATE-01 without dropping rules or citations | plan | archived | on issue-close #2145 |
 | plans/plan-fix-doctor-an-unregistered-key-in-the-untracked-local-config-blocks-every-campai.md | fix(doctor): an unregistered key in the untracked local config blocks every campaign start (V-CONFIG-02) | plan | archived | on issue-close #3306 |
@@ -385,6 +388,7 @@
 | plans/plan-fix-implementer-check-that-staged-documents-were-carried-before-handing-back.md | fix(implementer): check that staged documents were carried before handing back | plan | archived | on issue-close #2855 |
 | plans/plan-fix-implementer-prs-open-without-regenerated-plugin-mirrors-failing-v-build-01.md | Make implementers rebuild and commit generated mirrors before push, and plans declare generated trees (issue #2054) | plan | archived | on issue-close #2054 |
 | plans/plan-fix-initiative-design-agent-routing-labels-exclude-ready-issues-as-claimed.md | fix(initiative-design): agent:* routing labels exclude ready issues as claimed | plan | archived | on issue-close #3839 |
+| plans/plan-fix-initiative-design-extend-cycle-over-careful-cases.md | Fix two over-careful cycle-detection cases in initiative-design --extend | plan | archived | on issue-close #3951 |
 | plans/plan-fix-initiative-design-milestones-are-cut-by-a-fixed-issue-count-not-by-real-area.md | The initiative design groups issues by surface and no longer cuts a milestone by its number of issues | plan | archived | on issue-close #3840 |
 | plans/plan-fix-issue-text-on-the-mcp-forge-channel-an-agent-gets-the-text-of-no-issue.md | fix(issue-text): on the mcp forge channel an agent gets the text of no issue | plan | archived | on issue-close #3919 |
 | plans/plan-fix-ledger-an-open-finding-is-marked-resolved-when-the-title-of-the-issue-it-was.md | The title of the issue a finding was found in does not resolve the finding | plan | archived | on issue-close #3269 |
@@ -393,6 +397,8 @@
 | plans/plan-fix-merge-next-a-dependency-that-landed-outside-the-queue-is-listed-as-a-blocker.md | The Merge next list leaves out a dependency that landed outside the queue, by the queue's own rule for unmet dependencies | plan | archived | on issue-close #3935 |
 | plans/plan-fix-merge-risk-a-change-to-a-local-action-under-github-actions-is-not-held-for-t.md | fix(merge-risk): a change to a local action under .github/actions is not held for the owner | plan | archived | on issue-close #3346 |
 | plans/plan-fix-merge-train-a-pr-the-step-does-not-read-can-be-reported-stuck-too-early-or-w.md | fix(merge-train): a PR the step does not read can be reported stuck too early, or waiting although it is blocked | plan | archived | on issue-close #3918 |
+| plans/plan-fix-owner-hold-initiative-claim-perpetual-replan.md | Catch owner holds in initiative claim and perpetual initiative replan (#3936) | plan | archived | on issue-close #3936 |
+| plans/plan-fix-peer-campaigns-detect-prints-solo-for-a-live-session-whose-heartbeat-lapsed.md | Keep lapsed same-host peer sessions live when host process identity is verified | plan | archived | on issue-close #4079 |
 | plans/plan-fix-peers-peer-campaigns-detect-is-clone-scoped-and-reports-solo-while-other-lan.md | peer-campaigns detect gains a forge leg (--issue) so an open PR, another lane's claim or a recent issue branch is a peer, not solo | plan | archived | on issue-close #2112 |
 | plans/plan-fix-pipeline-a-ci-verdict-does-not-outlive-its-commit-when-the-drain-cannot-read.md | The forge sync removes a CI watch of an older commit, and the review manifest entry names declared_at | plan | archived | on issue-close #3167 |
 | plans/plan-fix-pipeline-async-ci-mode-waits-on-a-pull-request-for-a-check-that-only-runs-on.md | fix(pipeline): async CI mode waits on a pull request for a check that only runs on the target branch | plan | archived | on issue-close #3899 |
@@ -473,9 +479,11 @@
 | plans/plan-kaizen-catchup-launch-summary-omits-pinned-flag-for-floor-reporting-pace-wait-in.md | [Kaizen] Catchup launch summary omits pinned flag for --floor, reporting PACE-WAIT instead of STOP-CAMPAIGN | plan | archived | on issue-close #3814 |
 | plans/plan-kaizen-checkgeminibuild-throws-unhandled-enoent-when-compiled-blackhole-protocol.md | [Kaizen] checkGeminiBuild throws unhandled ENOENT when compiled blackhole-protocol.md is missing | plan | archived | on issue-close #3877 |
 | plans/plan-kaizen-consumer-promote-review-sh-relative-ledger-out-dir-paths-break-or-write-i.md | [Kaizen] consumer-promote-review.sh: relative --ledger/--out-dir paths break or write into plugin dir after --cwd shift | plan | archived | on issue-close #3893 |
+| plans/plan-kaizen-decide-publish-direct-commits-locally-and-bricks-future-publishes-when-or.md | fix(decide-round): refuse decide_publish direct when HEAD is behind origin target branch on non-.blackhole commits | plan | archived | on issue-close #4116 |
 | plans/plan-kaizen-decodeyamlscalar-returns-non-string-json-values-null-boolean-number-array.md | Keep non-string frontmatter scalars as raw text in decodeYamlScalar so doc-index rendering no longer throws TypeError. | plan | archived | on issue-close #3527 |
 | plans/plan-kaizen-decompose-411-line-e2e-scenario-runner-into-sandbox-git-and-forge-events.md | [Kaizen] Decompose 411-line e2e scenario runner into sandbox-git and forge-events modules | plan | archived | on issue-close #3366 |
 | plans/plan-kaizen-decompose-830-line-e2e-fake-forge-into-argv-porcelain-and-route-modules.md | Split the e2e fake forge into state, argv, porcelain and route modules | plan | archived | on issue-close #3369 |
+| plans/plan-kaizen-design-aggregate-resolveadramendmenttruth-malformed-input.md | [Kaizen] Guard resolveAdrAmendmentTruth against malformed critics and adr_citations in design-aggregate CLI | plan | archived | on issue-close #3638 |
 | plans/plan-kaizen-detect-doc-schema-sh-frontmatter-mode-misclassifies-body-horizontal-rules.md | Frontmatter detection requires the opening delimiter on the first line | plan | archived | on issue-close #3895 |
 | plans/plan-kaizen-detect-monorepo-sh-go-work-parser-emits-go-comments-and-double-quotes-as.md | The go.work reader drops comments and quotes from package paths | plan | archived | on issue-close #3896 |
 | plans/plan-kaizen-doc-health-verify-passes-a-documentation-index-whose-rows-are-out-of-orde.md | [Kaizen] doc-health: verify passes a documentation index whose rows are out of order | plan | archived | on issue-close #2825 |
@@ -495,11 +503,15 @@
 | plans/plan-kaizen-flattenconfigkeys-drops-empty-object-keys-letting-unregistered-config-blo.md | [Kaizen] flattenConfigKeys drops empty-object keys ({}), letting unregistered config blocks bypass V-CONFIG-02 | plan | archived | on issue-close #3878 |
 | plans/plan-kaizen-gitleaks-scan-sh-git-quoted-paths-bypass-gitleaksignore-gitleaks-toml-ref.md | [Kaizen] gitleaks-scan.sh: git-quoted paths bypass .gitleaksignore/.gitleaks.toml refusal | plan | archived | on issue-close #3892 |
 | plans/plan-kaizen-haspostacceptanceamendmentcitingissue-uses-substring-includes-allowing-71.md | [Kaizen] hasPostAcceptanceAmendmentCitingIssue uses substring includes(), allowing #7120 to satisfy a supersession check for #712 | plan | archived | on issue-close #3849 |
+| plans/plan-kaizen-holdgate-folded-issue-owner-holds.md | Enforce owner holds on pr: null folded issues in holdGate by reusing issueWaitsOnOwner, withAnsweredHolds, and answeredHolds | plan | archived | on issue-close #4020 |
 | plans/plan-kaizen-holdgate-ignores-unmet-depends-on-on-folded-issues.md | [Kaizen] holdGate ignores unmet depends_on on folded issues | plan | archived | on issue-close #3982 |
 | plans/plan-kaizen-install-hook-sh-crashes-with-not-a-directory-in-any-linked-git-worktree.md | [Kaizen] install-hook.sh: crashes with "Not a directory" in any linked git worktree | plan | archived | on issue-close #3894 |
 | plans/plan-kaizen-launch-summary-says-a-pinned-floor-waits-for-the-line-to-rise-while-its-v.md | [Kaizen] launch summary says a pinned floor waits for the line to rise while its verdict is STOP-CAMPAIGN | plan | archived | on issue-close #3908 |
 | plans/plan-kaizen-lifecycle-check-ts-hand-writes-an-eighth-source-file-not-a-test-filter.md | [Kaizen] lifecycle.check.ts hand-writes an eighth 'source file, not a test' filter | plan | archived | on issue-close #3969 |
 | plans/plan-kaizen-loop-silent-catches.md | [Kaizen] loop silent-catches | plan | archived | on issue-close #2810 |
+| plans/plan-kaizen-merge-ready-config-fail-closed-non-object.md | [Kaizen] readMergeReadyField silently ignores non-object merge_ready config values instead of failing closed | plan | archived | on issue-close #4023 |
+| plans/plan-kaizen-merge-risk-snapshot-reject-malformed-head-fields.md | Reject non-string headRef and non-boolean headIsFork in parseMergeRiskSnapshot instead of silently coercing to undefined and failing open to automerge | plan | archived | on issue-close #4021 |
+| plans/plan-kaizen-merge-train-target-skipped-required-check-walkback.md | Allow ignored-path walkback in evaluateTargetHealth when a required check completes as SKIPPED on the tip | plan | archived | on issue-close #4022 |
 | plans/plan-kaizen-modularize-786-line-workflows-campaign-chains-js-validate-cc-18-designone.md | [Kaizen] Modularize 786-line workflows/campaign-chains.js (validate CC=18, designOne CC=19) into build-assembled source parts | plan | archived | on issue-close #3421 |
 | plans/plan-kaizen-move-the-remaining-hand-written-argv-shape-loops-to-validateflagshape.md | [Kaizen] Move the remaining hand-written argv shape loops to validateFlagShape | plan | archived | on issue-close #3911 |
 | plans/plan-kaizen-n-1-git-update-ref-subprocesses-per-open-pr-in-originpullheads-plus-uncac.md | The fake forge reads the heads and writes the refs of all open pull requests with a fixed number of git processes | plan | archived | on issue-close #3277 |
@@ -510,19 +522,23 @@
 | plans/plan-kaizen-parsevcodetablerows-splits-on-raw-instead-of-splitunescapedpipes-corrupti.md | [Kaizen] parseVcodeTableRows splits on raw '\|' instead of splitUnescapedPipes, corrupting severity and site when a rule contains '\\\|' | plan | archived | on issue-close #3848 |
 | plans/plan-kaizen-pass-ownergatelabelof-config-in-forge-sync-blockedrecheck-and-blockedentr.md | Blocked recheck of forge-sync reads the configured owner-gate label | plan | archived | on issue-close #3617 |
 | plans/plan-kaizen-planfrontmattervalue-fails-on-crlf-line-endings-and-yaml-quoted-scalars-s.md | [Kaizen] planFrontmatterValue fails on CRLF line endings and YAML-quoted scalars, silently dropping required audit modules | plan | archived | on issue-close #3845 |
+| plans/plan-kaizen-pr-gate-source-supersede-failed-gate-rerun.md | [Kaizen] Re-run passing gate workflow fails to supersede earlier failed gate run in pr-gate-source | plan | archived | on issue-close #4019 |
 | plans/plan-kaizen-probehosttools-records-non-zero-claude-version-stdout-as-claudecodeversio.md | [Kaizen] probeHostTools records non-zero claude --version stdout as claudeCodeVersion instead of "unknown" | plan | archived | on issue-close #3817 |
 | plans/plan-kaizen-prune-ignored-directories-and-avoid-redundant-monorepo-re-traversal-in-sc.md | [Kaizen] Prune ignored directories and avoid redundant monorepo re-traversal in scripts/detect-frontend.sh | plan | archived | on issue-close #3302 |
 | plans/plan-kaizen-regeneraterootdocindex-reads-documentation-index-md-before-realpathrefusa.md | [Kaizen] regenerateRootDocIndex reads documentation/INDEX.md before realPathRefusal security gate, crashing on symlink-to-directory targets | plan | archived | on issue-close #3844 |
 | plans/plan-kaizen-release-cadence-decide-whether-the-model-token-for-release-notes-goes-awa.md | [Kaizen] release-cadence: decide whether the model token for release notes goes away | plan | archived | on issue-close #2750 |
+| plans/plan-kaizen-release-cadence-force-freshness-gates.md | Enforce Verify freshness on --force dry-run, --force prepare, and post-lock cut re-check | plan | archived | on issue-close #4024 |
 | plans/plan-kaizen-release-cadence-publish-a-pushed-tag-that-has-no-release.md | [Kaizen] release-cadence: publish a pushed tag that has no release | plan | archived | on issue-close #2760 |
 | plans/plan-kaizen-remove-dead-adr-047-064-exports-iscampaignagenttype-hasnoagenttype-iscamp.md | [Kaizen] Remove dead ADR-047/064 exports (isCampaignAgentType, hasNoAgentType, isCampaignScoped) from campaign-scope.js | plan | archived | on issue-close #3334 |
 | plans/plan-kaizen-repeated-uncached-fs-readfilesync-expandincludes-and-heading-parsing-per.md | The V-code citation check reads and expands each cited file once | plan | archived | on issue-close #3224 |
 | plans/plan-kaizen-resolve-retrospective-touch-path-hotspots-from-local-git-history-before-p.md | [Kaizen] Resolve retrospective touch-path hotspots from local git history before per-number REST calls | plan | archived | on issue-close #3311 |
+| plans/plan-kaizen-resume-signal-workerartifactssatisfygate-critic-returns.md | [Kaizen] Accept valid plan/design critic returns in resume-signal workerArtifactsSatisfyGate | plan | archived | on issue-close #4006 |
 | plans/plan-kaizen-runspike-passes-relative-plugindir-unresolved-to-temp-sb-workdir-and-spik.md | [Kaizen] runSpike passes relative pluginDir unresolved to temp sb.workDir and spikePrintCommand corrupts absolute paths | plan | archived | on issue-close #3830 |
 | plans/plan-kaizen-schema-check-ts-crashes-with-uncaught-syntaxerror-when-fixtures-queue-exa.md | [Kaizen] schema.check.ts crashes with uncaught SyntaxError when fixtures/queue.example.json has invalid JSON | plan | archived | on issue-close #3879 |
 | plans/plan-kaizen-share-one-issourcefile-helper-for-the-seven-hand-written-ts-but-not-a-tes.md | One isSourceFile helper in check-common.ts for the seven source-file filters, with the new-file pairing check covering JavaScript and TypeScript module extensions again | plan | archived | on issue-close #3910 |
 | plans/plan-kaizen-sleep-choke-point-check-ts-and-stop-mode-check-ts-scan-src-references-non.md | [Kaizen] sleep-choke-point.check.ts and stop-mode.check.ts scan src/references non-recursively, skipping 6 nested subdirectories | plan | archived | on issue-close #3876 |
 | plans/plan-kaizen-split-tag-only-release-notes-gate-out-of-420-line-verify-yml-and-extract.md | [Kaizen] Split tag-only release-notes-gate out of 420-line verify.yml and extract duplicated build/verify steps | plan | archived | on issue-close #3342 |
+| plans/plan-kaizen-stack-repair-resolverepairparentstate-inverts-stacked-on-pr-vs-parentissu.md | [Kaizen] stack-repair resolveRepairParentState inverts stacked_on_pr vs parentIssue.pr precedence | plan | archived | on issue-close #4005 |
 | plans/plan-kaizen-the-forge-adapter-exports-command-runners-nobody-imports-from-it.md | The forge adapter index exports only what is imported from it, and runGtText is gone | plan | archived | on issue-close #3173 |
 | plans/plan-kaizen-the-playbook-invocation-and-cwd-pin-guards-miss-bun-s-cwd-dir-form.md | The guards that read documented script calls accept Bun's --cwd=<dir> form through one shared clause, and the checks count lines with one shared helper | plan | archived | on issue-close #3903 |
 | plans/plan-kaizen-the-status-page-is-called-current-after-a-question-was-parked-or-the-scop.md | The status page is stale when a parked question, the config or the checkpoint is newer than it | plan | archived | on issue-close #3172 |
@@ -530,6 +546,7 @@
 | plans/plan-kaizen-ts-tokens-reads-a-division-after-a-non-null-assertion-as-a-regex-which-hi.md | The shared TypeScript tokenizer tells a division from a regex after a parenthesis and after a non-null assertion, and an unclosed quote no longer hides the next lines | plan | archived | on issue-close #3907 |
 | plans/plan-kaizen-unbounded-closed-issue-pagination-loop-in-confirmclosedissues-with-no-max.md | The read of closed issues stops after 50 pages | plan | archived | on issue-close #3226 |
 | plans/plan-kaizen-unbounded-pagination-in-githubadapter-issuecomments-limit-infinity-backed.md | The read of all comments of an issue throws after 50 pages | plan | archived | on issue-close #3227 |
+| plans/plan-kaizen-uncaught-enoent-toctou-race-on-fs-statsync-lockpath-in-acquirelock-crashe.md | Retry lock creation when the lock file vanishes before the mtime stat in acquireLock, instead of crashing with ENOENT. | plan | archived | on issue-close #3528 |
 | plans/plan-kaizen-v-adr-06-reads-a-prose-mention-of-the-amendments-heading-as-the-section-i.md | [Kaizen] V-ADR-06 reads a prose mention of the amendments heading as the section itself | plan | archived | on issue-close #3905 |
 | plans/plan-kaizen-v-eval-03-drops-failure-reason-for-failing-clean-reviewer-fixtures-empty.md | [Kaizen] V-EVAL-03 drops failure reason for failing clean reviewer fixtures (empty detail after colon) | plan | archived | on issue-close #3870 |
 | plans/plan-kaizen-v-tools-01-fails-open-for-any-agent-file-missing-from-agent-tool-policy-d.md | [Kaizen] V-TOOLS-01 fails open for any agent file missing from AGENT_TOOL_POLICY_DENY_MATRIX | plan | archived | on issue-close #3873 |
@@ -596,6 +613,7 @@
 | plans/plan-refactor-scripts-dedup-triplicated-findadrfilebynumber-and-carry-staged-artifact.md | Deduplicate findAdrFileByNumber (design-aggregate.ts, adr-supersession.check.ts) and the carry-staged-artifacts.ts mkdir/write/catch block, reversing issue #775's keep-local decision and correcting the false F-00097 links.check.ts claim | plan | current | on file change |
 | plans/plan-refactor-scripts-shared-argv-parser-for-homogeneous-flag-value-sites-leg-2-of-86.md | Extracts a shared argv parser (parseFlags/requireFlag, seeded from stack-repair.ts) and adopts it at 15 scripts/** CLI entrypoints, preserving each site's exit-code contract and fixing a disclosed flag/value mis-pairing defect (leg 2 of #867) | plan | current | on file change |
 | plans/plan-refactor-strict-rollback-uses-git-reset-hard-which-consumer-repos-now-deny.md | Replace the refactor-strict git reset --hard rollback with revert/restore so consumer repos denying it still work (issue #2597) | plan | archived | on issue-close #2597 |
+| plans/plan-refactor-usage-lines-always-on-adr-148-m2.md | Milestone 2 of over-engineering-reduction (issue #4036): implement ADR-148 steps 1 to 3 — tolerant pace-log.jsonl readers, always-on usage stop lines (five-hour 85/90, weekly 92/95) with missing-line rule, wake_at, stale-reading 1-worker cap, tokensFit and launch/status rows, and moving DEFAULT_RATE_LIMIT_MAX_AGE_SECONDS to rate-limit-cache.ts | plan | current | when ADR-148 M2 (#4036) lands or M3 (#4037) removes pace-gate.ts |
 | plans/plan-references-call-bun-run-status-doctor-which-an-installed-plugin-cannot-resolve.md | Plan for issue 1268: playbooks call campaign-status.ts and doctor.ts by source path instead of the unresolvable package.json aliases, doctor works from a consumer repo, and verify check V-INVOKE-01 blocks aliases from returning | plan | current | on ADR acceptance |
 | plans/plan-refs-fold-intake-ship-a-change-and-triage-production-gaps-into-handle-hunt-refer.md | Fold intake, ship-a-change and triage-production dev-process gaps into handle/hunt references and record them in the mapping doc | plan | archived | on issue-close #2305 |
 | plans/plan-refs-fold-review-and-fix-gaps-code-review-gate-chef-review-root-cause-fix-archit.md | Fold review and fix gaps from four source skills into existing references and record coverage in the mapping doc | plan | archived | on issue-close #2304 |
@@ -651,6 +669,7 @@
 | plans/plan-test-ci-cover-the-gitleaks-scan-sh-guards-and-exit-codes.md | Test-only coverage of the gitleaks-scan.sh usage, merge-base and allowlist-tamper guards and their exit codes | plan | archived | on issue-close #1711 |
 | plans/plan-test-ci-kill-the-rest-of-a-pass-when-only-its-wrapper-died.md | test-ci: kill the rest of a pass when only its wrapper died | plan | archived | on issue-close #2843 |
 | plans/plan-test-ci-spawnbounded-waits-without-a-bound-after-it-kills-a-stalled-pass.md | test-ci: spawnBounded waits without a bound after it kills a stalled pass | plan | archived | on issue-close #2814 |
+| plans/plan-test-design-aggregate-pin-adr-citations-null-and-non-array-critics-as-fail-safe.md | test(design-aggregate): pin adr_citations: null and non-array critics as fail-safe blocked | plan | archived | on issue-close #4076 |
 | plans/plan-test-eval-add-live-eval-fixtures-for-the-six-agent-roles-that-have-none-and-meas.md | test(eval): add live eval fixtures for the six agent roles that have none, and measure their effort | plan | archived | on issue-close #2820 |
 | plans/plan-test-eval-re-record-clean-utility-refactor-against-the-current-reviewer-prompt.md | test(eval): re-record clean-utility-refactor against the current reviewer prompt | plan | archived | on issue-close #2891 |
 | plans/plan-test-eval-the-router-fixture-does-not-notice-a-wrong-body-hash.md | test(eval): the router fixture does not notice a wrong body_hash | plan | archived | on issue-close #2846 |
@@ -660,6 +679,7 @@
 | plans/plan-test-pace-gate-make-the-weekly-only-catchup-test-falsifiable-2004-part-1.md | Make the weekly-only --catchup pace-gate test falsifiable | plan | archived | on issue-close #2008 |
 | plans/plan-test-pin-expectlineartime-s-1-ms-floor-from-both-sides.md | Pin expectLinearTime's 1 ms floor from both sides with an injected-clock test (issue 1376) | plan | archived | on file change |
 | plans/plan-test-two-scripts-checks-modules-have-no-test-under-any-convention-found-by-876-s.md | Test-coverage plan for the two scripts/checks modules (forge-adapter-routing, reformulation-surface) shipped with no test under any existing convention (found by #876's detector on first dogfood) | plan | current | on file change |
+| plans/plan-the-carry-step-marks-open-plans-as-implemented-warns-on-a-consumer-s-own-index-a.md | Retroactive plan: the carry keeps the plan of an open issue current, reports a consumer-owned root index as a note, and ledger rows are never removed | plan | archived | on issue-close #4007 |
 | plans/plan-truncate-regex-false-positive.md | Plan to stop the merge-risk DESTRUCTIVE_SQL matcher flagging the shell command word truncate as deletes-data (issue #1348) | plan | current | on file change |
 | plans/plan-usage-cap-launch-gate.md | Launch gate Budget card says 'No usage limit' and offers Set usage caps first when no cap is enforced; Adjust asks for the 5-hour stop line, weekly target_at_reset and enabled, deriving no_spawn_at | plan | archived | on file change |
 | plans/plan-usage-file-readers-accept-desktop-get-usage-payload.md | Make usage.ts, pace-floor.ts and usage-budget.ts file readers accept the desktop get_usage payload via one shared converter reused by usage-probe.ts | plan | current | on file change |
@@ -724,6 +744,7 @@
 | reviews/review-chore-config-hardcode-the-always-default-toggles-as-one-constants-module-1867.md | Review artifact for issue #1867 (LGTM) | review | current | on file change |
 | reviews/review-chore-config-retire-config-keys-that-only-feed-a-status-page-row-2037-slice-c.md | Review artifact for issue #2039 (LGTM) | review | current | on file change |
 | reviews/review-chore-content-gates-budget-orchestrator-runtime-dispatch-delegation-md-split-off.md | Review artifact for issue #705 (LGTM) | review | current | on file change |
+| reviews/review-chore-eval-remove-trace-mutator-ts-which-only-tests-import.md | Review artifact for issue #4044 (LGTM) | review | current | on file change |
 | reviews/review-chore-follow-ups-deferred-review-warns-takeover-drain-1801.md | Verification disposition for deferred takeover-drain WARNs (issue #1801) | review | current | on file change |
 | reviews/review-chore-land-the-16-stranded-decision-log-md-rows-sitting-uncommitted-in-the-main.md | Review artifact for issue #749 (LGTM) | review | current | on file change |
 | reviews/review-chore-mercure-resync-v-code-snapshot-and-watermark-to-9-18-0.md | Review artifact for issue #1702 (LGTM) | review | current | on file change |
@@ -738,6 +759,8 @@
 | reviews/review-ci-verify-run-verify-matrix-on-ubuntu-macos-and-windows-1756.md | Review artifact for issue #1756 (LGTM) | review | current | on file change |
 | reviews/review-ci-verify-widen-the-windows-portable-subset-now-that-1755-has-merged.md | Review artifact for issue #1805 (LGTM) | review | current | on file change |
 | reviews/review-claim-ref-of-a-stopped-session-blocks-the-same-lane-for-6-hours-with-the-local-s.md | Review artifact for issue #2951 (LGTM) | review | current | on file change |
+| reviews/review-claiming-with-a-github-app-token-fails-with-403-while-releasing-works.md | Review artifact for issue #3930 (LGTM) | review | current | on file change |
+| reviews/review-decide-open-owner-questions-of-the-over-engineering-audit.md | Review artifact for issue #4048 (LGTM) | review | current | on file change |
 | reviews/review-decision-journal-data-source-decision-record-contract-section-projection-module.md | Review artifact for issue #2058 (LGTM) | review | current | on file change |
 | reviews/review-design-track-critic-fan-out-for-the-pattern-b-orchestrator-and-unharnessed-worke.md | Review artifact for issue #2179 (LGTM) | review | current | on file change |
 | reviews/review-discovery-10-non-review-docs-have-no-summary-frontmatter-empty-cells-in-the-gene.md | Review artifact for issue #1003 (LGTM) | review | current | on file change |
@@ -786,6 +809,7 @@
 | reviews/review-docs-merge-gate-pass-repo-root-to-both-merge-stacks-ts-merge-calls.md | Review artifact for issue #3977 (LGTM) | review | current | on file change |
 | reviews/review-docs-merge-gate-show-that-every-merge-passes-the-one-gate-and-what-it-covers-wit.md | Review artifact for issue #3210 (LGTM) | review | current | on file change |
 | reviews/review-docs-merge-gate-target-health-bullet-understates-the-fail-closed-missing-config.md | Review artifact for issue #2140 (LGTM) | review | current | on file change |
+| reviews/review-docs-phase-loop-the-kaizen-trigger-rule-for-manual-cannot-be-read.md | Review artifact for issue #4046 (LGTM) | review | current | on file change |
 | reviews/review-docs-phase-review-name-record-route-ts-attempt-in-the-no-route-recovery-steps.md | Review artifact for issue #2630 (LGTM) | review | current | on file change |
 | reviews/review-docs-philosophy-philosophy-md-plugin-philosophy-sheet-epic-1518-step-0.md | Review artifact for issue #1857 (LGTM) | review | current | on file change |
 | reviews/review-docs-philosophy-record-owner-approval-of-philosophy-md-1518.md | Review artifact for issue #1518 (LGTM) | review | current | on file change |
@@ -890,12 +914,12 @@
 | reviews/review-fix-campaign-record-preserve-unknown-row-fields-in-decision-writers-1747.md | Review artifact for issue #1747 (LGTM) | review | current | on file change |
 | reviews/review-fix-campaign-status-redact-security-sensitive-deferred-discoveries-in-the-text-d.md | Review artifact for issue #2274 (LGTM) | review | current | on file change |
 | reviews/review-fix-carry-carry-step-rewrites-already-committed-plan-investigate-docs-at-promote.md | Review artifact for issue #1831 (LGTM) | review | current | on file change |
-| reviews/review-fix-carry-keep-an-open-issue-s-plan-current-and-stop-warning-on-a-consumer-s-own-ind.md | Review artifact for issue #4007 (LGTM) | review | current | on file change |
 | reviews/review-fix-carry-preserve-docs-this-pr-added-or-changed-update-inherited-docs-re-render.md | Review artifact for issue #1831 (LGTM) | review | current | on file change |
 | reviews/review-fix-catchup-a-run-declares-itself-drained-without-re-checking-blocked-queue-entr.md | Review artifact for issue #2113 (LGTM) | review | current | on file change |
 | reviews/review-fix-catchup-mark-an-owner-pinned-floor-explicitly-not-by-0-05-pt-tolerance.md | Review artifact for issue #2011 (LGTM) | review | current | on file change |
 | reviews/review-fix-catchup-no-spawn-at-the-5h-caps-waits-with-a-wake-instead-of-idling-2004-par.md | Review artifact for issue #2009 (LGTM) | review | current | on file change |
 | reviews/review-fix-catchup-the-5-hour-cap-overrides-the-launch-summary-accepts-never-reach-usag.md | Review artifact for issue #2123 (LGTM) | review | current | on file change |
+| reviews/review-fix-checks-the-script-call-parser-misreads-escaped-and-nested-quotes-since-3929.md | Review artifact for issue #3976 (LGTM) | review | current | on file change |
 | reviews/review-fix-ci-the-script-that-lets-green-tree-skip-post-merge-checks-is-not-held-by-the.md | Review artifact for issue #3356 (LGTM) | review | current | on file change |
 | reviews/review-fix-ci-the-secret-scan-passes-what-git-log-leaves-out-diff-files-nul-bytes-merge.md | Review artifact for issue #3216 (LGTM) | review | current | on file change |
 | reviews/review-fix-claim-an-initiative-milestone-claims-and-re-claims-issues-that-wait-for-the.md | Review artifact for issue #3926 (LGTM) | review | current | on file change |
@@ -918,6 +942,7 @@
 | reviews/review-fix-eval-drop-the-seed-label-of-a-recorded-worker-fixture-and-make-the-score-bas.md | Review artifact for issue #3023 (LGTM) | review | current | on file change |
 | reviews/review-fix-forge-adapter-pass-allow-escape-sequences-for-gh-api-job-log-reads.md | Review artifact for issue #1823 (LGTM) | review | current | on file change |
 | reviews/review-fix-forge-sync-a-failed-read-of-the-open-pull-requests-overwrites-open-agent-prs.md | Review artifact for issue #3971 (LGTM) | review | current | on file change |
+| reviews/review-fix-forge-sync-a-live-cross-repo-queue-entry-crashes-the-sync-or-closes-a-drain.md | Review artifact for issue #4077 (LGTM) | review | current | on file change |
 | reviews/review-fix-forge-sync-a-stale-answered-owner-decision-comment-from-an-earlier-block-rel.md | Review artifact for issue #2275 (LGTM) | review | current | on file change |
 | reviews/review-fix-forge-sync-close-live-entries-missing-from-a-whole-open-list.md | Review artifact for issue #1821 (LGTM) | review | current | on file change |
 | reviews/review-fix-forge-sync-deferred-finding-reopened-as-manual-triage-when-its-tracked-issue.md | Review artifact for issue #2627 (LGTM) | review | current | on file change |
@@ -935,7 +960,9 @@
 | reviews/review-fix-implementer-refactor-strict-rollback-no-longer-instructs-a-hard-reset.md | Review artifact for issue #2597 (LGTM) | review | current | on file change |
 | reviews/review-fix-initiative-design-agent-routing-labels-exclude-ready-issues-as-claimed.md | Review artifact for issue #3839 (LGTM) | review | current | on file change |
 | reviews/review-fix-initiative-design-milestones-are-cut-by-a-fixed-issue-count-not-by-real-area.md | Review artifact for issue #3840 (LGTM) | review | current | on file change |
+| reviews/review-fix-install-hook-the-optional-pre-commit-hook-stages-nothing.md | Review artifact for issue #4045 (LGTM) | review | current | on file change |
 | reviews/review-fix-issue-text-on-the-mcp-forge-channel-an-agent-gets-the-text-of-no-issue.md | Review artifact for issue #3919 (LGTM) | review | current | on file change |
+| reviews/review-fix-land-the-hold-gate-loses-foreign-and-trunk-fix-waits-of-a-folded-issue-witho.md | Review artifact for issue #4055 (LGTM) | review | current | on file change |
 | reviews/review-fix-ledger-an-open-finding-is-marked-resolved-when-the-title-of-the-issue-it-was.md | Review artifact for issue #3269 (LGTM) | review | current | on file change |
 | reviews/review-fix-ledger-map-legacy-status-deferred-to-issue-to-deferred-2598.md | Review artifact for issue #2598 (LGTM) | review | current | on file change |
 | reviews/review-fix-ledger-normalize-legacy-statuses-verification-modes-and-issue-refs-in-the-le.md | Review artifact for issue #2261 (LGTM) | review | current | on file change |
@@ -945,9 +972,11 @@
 | reviews/review-fix-merge-gate-review-artifact-content-verification-against-live-ledger.md | Review artifact for issue #806 (LGTM, 2 deferred WARN) | review | current | on file change |
 | reviews/review-fix-merge-next-a-dependency-that-landed-outside-the-queue-is-listed-as-a-blocker.md | Review artifact for issue #3935 (LGTM) | review | current | on file change |
 | reviews/review-fix-merge-risk-a-change-to-a-local-action-under-github-actions-is-not-held-for-t.md | Review artifact for issue #3346 (LGTM) | review | current | on file change |
+| reviews/review-fix-merge-risk-an-empty-path-or-previouspath-in-a-snapshot-gives-automerge-true.md | Review artifact for issue #4054 (LGTM) | review | current | on file change |
 | reviews/review-fix-merge-train-a-pr-the-step-does-not-read-can-be-reported-stuck-too-early-or-w.md | Review artifact for issue #3918 (LGTM) | review | current | on file change |
 | reviews/review-fix-orchestrator-refresh-main-clone-from-origin-main-post-merge-and-turn-start.md | Review artifact for issue #792 (LGTM, 1 deferred WARN) | review | current | on file change |
 | reviews/review-fix-pace-gate-catchup-burn-asap-no-longer-blocked-by-compartment-stop-new.md | Review artifact for issue #1775 (LGTM) | review | current | on file change |
+| reviews/review-fix-peer-campaigns-detect-prints-solo-for-a-live-session-whose-heartbeat-lapsed.md | Review artifact for issue #4079 (LGTM) | review | current | on file change |
 | reviews/review-fix-peers-peer-campaigns-detect-is-clone-scoped-and-reports-solo-while-other-lan.md | Review artifact for issue #2112 (LGTM) | review | current | on file change |
 | reviews/review-fix-pipeline-a-ci-verdict-does-not-outlive-its-commit-when-the-drain-cannot-read.md | Review artifact for issue #3167 (LGTM) | review | current | on file change |
 | reviews/review-fix-pipeline-async-ci-mode-waits-on-a-pull-request-for-a-check-that-only-runs-on.md | Review artifact for issue #3899 (LGTM) | review | current | on file change |
@@ -1002,11 +1031,14 @@
 | reviews/review-kaizen-bug-forge-sync-releases-a-fold-delivered-issue-to-ready-when-its-closed-p.md | Review artifact for issue #2344 (LGTM) | review | current | on file change |
 | reviews/review-kaizen-catchup-launch-summary-omits-pinned-flag-for-floor-reporting-pace-wait-in.md | Review artifact for issue #3814 (LGTM) | review | current | on file change |
 | reviews/review-kaizen-checkgeminibuild-throws-unhandled-enoent-when-compiled-blackhole-protocol.md | Review artifact for issue #3877 (LGTM) | review | current | on file change |
+| reviews/review-kaizen-cli-runs-resolveadramendmenttruth-before-validateinput-crashing-with-type.md | Review artifact for issue #3638 (LGTM) | review | current | on file change |
 | reviews/review-kaizen-consumer-promote-review-sh-relative-ledger-out-dir-paths-break-or-write-i.md | Review artifact for issue #3893 (LGTM) | review | current | on file change |
 | reviews/review-kaizen-decompose-411-line-e2e-scenario-runner-into-sandbox-git-and-forge-events.md | Review artifact for issue #3366 (LGTM) | review | current | on file change |
 | reviews/review-kaizen-decompose-830-line-e2e-fake-forge-into-argv-porcelain-and-route-modules.md | Review artifact for issue #3369 (LGTM) | review | current | on file change |
 | reviews/review-kaizen-detect-doc-schema-sh-frontmatter-mode-misclassifies-body-horizontal-rules.md | Review artifact for issue #3895 (LGTM) | review | current | on file change |
 | reviews/review-kaizen-detect-monorepo-sh-go-work-parser-emits-go-comments-and-double-quotes-as.md | Review artifact for issue #3896 (LGTM) | review | current | on file change |
+| reviews/review-kaizen-dryrunstatus-ignores-freshness-ok-on-force-and-evaluatecutgates-omits-fre.md | Review artifact for issue #4024 (LGTM) | review | current | on file change |
+| reviews/review-kaizen-evaluatetargethealth-blocks-ignored-path-walkback-when-a-required-check-c.md | Review artifact for issue #4022 (LGTM) | review | current | on file change |
 | reviews/review-kaizen-expandcodecell-drops-multi-hyphen-v-codes-v-doc-gov-v-qa-live-01-from-e2e.md | Review artifact for issue #3822 (LGTM) | review | current | on file change |
 | reviews/review-kaizen-extract-bounded-stream-collector-and-kill-timeout-helpers-out-of-124-line.md | Review artifact for issue #3355 (LGTM) | review | current | on file change |
 | reviews/review-kaizen-extract-budget-and-catchup-pacing-row-builders-out-of-479-line-launch-sum.md | Review artifact for issue #3351 (LGTM) | review | current | on file change |
@@ -1019,10 +1051,14 @@
 | reviews/review-kaizen-findlineruleviolations-matches-hardcoded-tmp-re-into-trailing-comments-an.md | Review artifact for issue #3852 (LGTM) | review | current | on file change |
 | reviews/review-kaizen-findvcodenamespacedrift-captures-trailing-cell-padding-bypassing-retired.md | Review artifact for issue #3871 (LGTM) | review | current | on file change |
 | reviews/review-kaizen-flattenconfigkeys-drops-empty-object-keys-letting-unregistered-config-blo.md | Review artifact for issue #3878 (LGTM) | review | current | on file change |
+| reviews/review-kaizen-forge-sync-cli-silently-falls-back-to-default-campaign-dir-lane-when-camp.md | Review artifact for issue #4093 (LGTM) | review | current | on file change |
+| reviews/review-kaizen-forge-sync-readissues-calls-issueview-nan-on-live-cross-repo-queue-entrie.md | Review artifact for issue #4072 (LGTM) | review | current | on file change |
 | reviews/review-kaizen-gitleaks-scan-sh-git-quoted-paths-bypass-gitleaksignore-gitleaks-toml-ref.md | Review artifact for issue #3892 (LGTM) | review | current | on file change |
 | reviews/review-kaizen-guardfor-re-reads-queue-json-and-re-spawns-git-for-each-ref-per-issue-in.md | Review artifact for issue #3251 (LGTM) | review | current | on file change |
 | reviews/review-kaizen-haspostacceptanceamendmentcitingissue-uses-substring-includes-allowing-71.md | Review artifact for issue #3849 (LGTM) | review | current | on file change |
 | reviews/review-kaizen-holdgate-ignores-unmet-depends-on-on-folded-issues.md | Review artifact for issue #3982 (LGTM) | review | current | on file change |
+| reviews/review-kaizen-holdgate-silently-drops-non-merge-hold-owner-holds-on-folded-issues-with.md | Review artifact for issue #4020 (LGTM) | review | current | on file change |
+| reviews/review-kaizen-initiative-claim-lsremoteheads-runs-git-in-process-cwd-instead-of-target.md | Review artifact for issue #4092 (LGTM) | review | current | on file change |
 | reviews/review-kaizen-install-hook-sh-crashes-with-not-a-directory-in-any-linked-git-worktree.md | Review artifact for issue #3894 (LGTM) | review | current | on file change |
 | reviews/review-kaizen-launch-summary-says-a-pinned-floor-waits-for-the-line-to-rise-while-its-v.md | Review artifact for issue #3908 (LGTM) | review | current | on file change |
 | reviews/review-kaizen-lifecycle-check-ts-hand-writes-an-eighth-source-file-not-a-test-filter.md | Review artifact for issue #3969 (LGTM) | review | current | on file change |
@@ -1035,21 +1071,26 @@
 | reviews/review-kaizen-nested-o-i-m-loop-in-closecandidates-compiles-regexp-and-re-parses-every.md | Review artifact for issue #3225 (LGTM) | review | current | on file change |
 | reviews/review-kaizen-new-file-test-pairing-check-ts-treats-non-ts-files-as-source-files-causin.md | Review artifact for issue #3875 (LGTM) | review | current | on file change |
 | reviews/review-kaizen-parsecitationcell-corrupts-file-path-on-multi-level-n-m-with-parenthetica.md | Review artifact for issue #3880 (LGTM) | review | current | on file change |
+| reviews/review-kaizen-parsemergerisksnapshot-silently-drops-non-string-headref-and-non-boolean.md | Review artifact for issue #4021 (LGTM) | review | current | on file change |
 | reviews/review-kaizen-parsesectionlinecounts-overwrites-earlier-sections-on-duplicate-headings.md | Review artifact for issue #3874 (LGTM) | review | current | on file change |
 | reviews/review-kaizen-parsevcodetablerows-splits-on-raw-instead-of-splitunescapedpipes-corrupti.md | Review artifact for issue #3848 (LGTM) | review | current | on file change |
 | reviews/review-kaizen-pass-ownergatelabelof-config-in-forge-sync-blockedrecheck-and-blockedentr.md | Review artifact for issue #3617 (LGTM) | review | current | on file change |
 | reviews/review-kaizen-planfrontmattervalue-fails-on-crlf-line-endings-and-yaml-quoted-scalars-s.md | Review artifact for issue #3845 (LGTM) | review | current | on file change |
 | reviews/review-kaizen-probehosttools-records-non-zero-claude-version-stdout-as-claudecodeversio.md | Review artifact for issue #3817 (LGTM) | review | current | on file change |
 | reviews/review-kaizen-prune-ignored-directories-and-avoid-redundant-monorepo-re-traversal-in-sc.md | Review artifact for issue #3302 (LGTM) | review | current | on file change |
+| reviews/review-kaizen-re-run-passing-gate-workflow-fails-to-supersede-earlier-failed-gate-run-i.md | Review artifact for issue #4019 (LGTM) | review | current | on file change |
+| reviews/review-kaizen-readmergereadyfield-silently-ignores-non-object-merge-ready-config-values.md | Review artifact for issue #4023 (LGTM) | review | current | on file change |
 | reviews/review-kaizen-regeneraterootdocindex-reads-documentation-index-md-before-realpathrefusa.md | Review artifact for issue #3844 (LGTM) | review | current | on file change |
 | reviews/review-kaizen-release-cadence-publish-a-pushed-tag-that-has-no-release.md | Review artifact for issue #2760 (LGTM) | review | current | on file change |
 | reviews/review-kaizen-remove-dead-adr-047-064-exports-iscampaignagenttype-hasnoagenttype-iscamp.md | Review artifact for issue #3334 (LGTM) | review | current | on file change |
 | reviews/review-kaizen-repeated-uncached-fs-readfilesync-expandincludes-and-heading-parsing-per.md | Review artifact for issue #3224 (LGTM) | review | current | on file change |
 | reviews/review-kaizen-resolve-retrospective-touch-path-hotspots-from-local-git-history-before-p.md | Review artifact for issue #3311 (LGTM) | review | current | on file change |
+| reviews/review-kaizen-resume-signal-workerartifactssatisfygate-rejects-valid-plan-design-critic.md | Review artifact for issue #4006 (LGTM) | review | current | on file change |
 | reviews/review-kaizen-runspike-passes-relative-plugindir-unresolved-to-temp-sb-workdir-and-spik.md | Review artifact for issue #3830 (LGTM) | review | current | on file change |
 | reviews/review-kaizen-schema-check-ts-crashes-with-uncaught-syntaxerror-when-fixtures-queue-exa.md | Review artifact for issue #3879 (LGTM) | review | current | on file change |
 | reviews/review-kaizen-sleep-choke-point-check-ts-and-stop-mode-check-ts-scan-src-references-non.md | Review artifact for issue #3876 (LGTM) | review | current | on file change |
 | reviews/review-kaizen-split-tag-only-release-notes-gate-out-of-420-line-verify-yml-and-extract.md | Review artifact for issue #3342 (LGTM) | review | current | on file change |
+| reviews/review-kaizen-stack-repair-resolverepairparentstate-inverts-stacked-on-pr-vs-parentissu.md | Review artifact for issue #4005 (LGTM) | review | current | on file change |
 | reviews/review-kaizen-stack-repair-writequeue-bypasses-installstatefile-skipping-stale-state-gu.md | Review artifact for issue #4003 (LGTM) | review | current | on file change |
 | reviews/review-kaizen-the-forge-adapter-exports-command-runners-nobody-imports-from-it.md | Review artifact for issue #3173 (LGTM) | review | current | on file change |
 | reviews/review-kaizen-the-playbook-invocation-and-cwd-pin-guards-miss-bun-s-cwd-dir-form.md | Review artifact for issue #3903 (LGTM) | review | current | on file change |
@@ -1087,6 +1128,7 @@
 | reviews/review-refactor-facts-retire-expected-check-count-derived-counter-and-its-string-litera.md | Review artifact for issue #704 (LGTM) | review | current | on file change |
 | reviews/review-refactor-hooks-validate-bash-command-js-repeats-the-same-tier-dispatch-block-fou.md | Review artifact for issue #980 (LGTM) | review | current | on file change |
 | reviews/review-refactor-merge-risk-read-the-release-contract-through-readreleasecontract.md | Review artifact for issue #2291 (LGTM) | review | current | on file change |
+| reviews/review-refactor-usage-keep-the-usage-lines-always-on-adr-148-steps-1-to-3-m2.md | Review artifact for issue #4036 (LGTM) | review | current | on file change |
 | reviews/review-refactor-validate-worker-json-dedupe-the-dispatch-reverify-guard.md | Review artifact for issue #1849 (LGTM) | review | current | on file change |
 | reviews/review-refs-fold-intake-ship-a-change-and-triage-production-gaps-into-handle-hunt-refer.md | Review artifact for issue #2305 (LGTM) | review | current | on file change |
 | reviews/review-refs-fold-review-and-fix-gaps-code-review-gate-chef-review-root-cause-fix-archit.md | Review artifact for issue #2304 (LGTM) | review | current | on file change |
@@ -1118,7 +1160,11 @@
 | reviews/review-test-run-context-stub-gh-on-path-no-real-github-calls.md | Review artifact for issue #1911 (LGTM) | review | current | on file change |
 | reviews/review-test-state-write-guard-s-zero-collapse-refusal-is-untested-the-one-branch-that-p.md | Review artifact for issue #983 (LGTM) | review | current | on file change |
 | reviews/review-test-windows-run-gh-gt-cli-stub-tests-on-windows-latest.md | Review artifact for issue #1774 (LGTM) | review | current | on file change |
+| reviews/review-the-carry-step-marks-open-plans-as-implemented-warns-on-a-consumer-s-own-index-a.md | Review artifact for issue #4007 (LGTM) | review | current | on file change |
 | reviews/review-the-planned-step-follows-an-answer-that-does-not-move-the-head.md | Review artifact for issue #3188 (LGTM) | review | current | on file change |
+| reviews/review-three-edge-cases-where-the-claim-or-the-forge-sync-misses-an-owner-hold.md | Review artifact for issue #3936 (LGTM) | review | current | on file change |
+| reviews/review-triage-deferred-findings-test-ts-refused-invocation-test-overruns-bun-s-5-s-time.md | Review artifact for issue #4015 (LGTM) | review | current | on file change |
+| reviews/review-two-over-careful-cases-when-extend-looks-for-a-dependency-cycle.md | Review artifact for issue #3951 (LGTM) | review | current | on file change |
 | reviews/review-two-prs-that-only-append-to-the-decision-log-are-refused-as-overlapping.md | Review artifact for issue #3197 (LGTM) | review | current | on file change |
 | reviews/review-usage-normalize-pin-mixed-shape-precedence-and-the-expired-desktop-window-in-fil.md | Review artifact for issue #1374 (LGTM) | review | current | on file change |
 | reviews/review-usage-probe-from-oauth-ignores-the-macos-keychain-so-catchup-always-skips-on-mac.md | Review artifact for issue #2088 (LGTM) | review | current | on file change |

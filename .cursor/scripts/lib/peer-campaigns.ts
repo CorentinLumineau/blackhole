@@ -31,6 +31,10 @@ export type PeerRecord = {
   host_session: string | null;
   /** The host process id (`CLAUDE_PID`), so a later session in this worktree can tell a gone predecessor from a live peer; null when unknown or in a record written before it existed. */
   host_pid: number | null;
+  /** ISO start time of `host_pid` when recorded, used to reject a reused pid; absent when unknown or in older records. */
+  host_pid_started_at?: string;
+  /** Executable name of `host_pid` when recorded, paired with `host_pid_started_at` to reject a reused pid; absent when unknown or in older records. */
+  host_pid_cmd?: string;
   role: PeerRole;
   manager_session: string | null;
   turn: number;
@@ -56,13 +60,20 @@ export type SelfIdentity = {
   superseded: string[];
   /** Records on this host whose host process is gone (`goneSessions`): no peer, whatever their worktree. Absent reads as none. */
   gone?: string[];
+  /** Same-host records past their lease whose recorded host process is alive and verified to be the recorded session (`pidVerifiedSessions`). Absent reads as none. */
+  pid_verified?: string[];
 };
+
+/** How a detected peer's liveness was established: within its heartbeat lease, or past its lease with its same-host process verified. */
+export type PeerLiveness = 'lease' | 'pid-verified';
 
 export type DetectedPeer = Pick<
   PeerRecord,
   'session' | 'worktree' | 'host' | 'host_session' | 'role' | 'manager_session' | 'turn' | 'heartbeat_at' | 'claims' | 'campaign_dir'
 > & {
   heartbeat_age_minutes: number;
+  /** Whether liveness came from a fresh heartbeat (`lease`) or from verifying a live same-host process past the lease (`pid-verified`). */
+  liveness: PeerLiveness;
   /** The peer runs as `peer` of this session (its `manager_session` is my `host_session`). */
   names_me: boolean;
   /** Already coordinated with this session (its manager, its peer, or a peer of the same manager), so the gate does not ask about it. */
@@ -110,6 +121,7 @@ export const REGISTRY_DIR_UNREADABLE = '(registry dir)';
 const SESSION_ID = /^[A-Za-z0-9_-]{1,64}$/;
 const HOST_SESSION = /^[A-Za-z0-9._:-]{1,128}$/;
 const HOST = /^[^\x00-\x20\x7f"$`\\]{1,253}$/;
+const CMD_NAME = /^[^\x00-\x20\x7f"$`\\]{1,128}$/;
 const WORKTREE = /^(?:\/|[A-Za-z]:\/)[^\x00-\x1f\x7f"$`\\]{0,4095}$/;
 
 /** True for a session id usable as a registry file name: letters, digits, `_` and `-`, 64 at most. */
@@ -142,6 +154,8 @@ export function parseRecord(text: string): PeerRecord | null {
     HOST.test(r.host) &&
     isNullable(r.host_session, isHostSession) &&
     (r.host_pid === undefined || isNullable(r.host_pid, isPid)) &&
+    (r.host_pid_started_at === undefined || isNullable(r.host_pid_started_at, isIso)) &&
+    (r.host_pid_cmd === undefined || isNullable(r.host_pid_cmd, (v) => typeof v === 'string' && CMD_NAME.test(v))) &&
     PEER_ROLES.includes(r.role as PeerRole) &&
     isNullable(r.manager_session, isHostSession) &&
     Number.isInteger(r.turn) &&
@@ -158,6 +172,8 @@ export function parseRecord(text: string): PeerRecord | null {
     host: r.host as string,
     host_session: r.host_session as string | null,
     host_pid: (r.host_pid ?? null) as number | null,
+    ...(typeof r.host_pid_started_at === 'string' ? { host_pid_started_at: r.host_pid_started_at } : {}),
+    ...(typeof r.host_pid_cmd === 'string' ? { host_pid_cmd: r.host_pid_cmd } : {}),
     role: r.role as PeerRole,
     manager_session: r.manager_session as string | null,
     turn: r.turn as number,
@@ -203,22 +219,121 @@ const isRecordHostGone = (
 ): boolean => r.host === host && r.host_pid !== null && !pidAlive(r.host_pid) && !(r.session !== undefined && sessionAlive(r.session));
 
 const PS_LINE = /^\s*(\d+)\s+(\S+)\s+(.*)$/;
+const PS_LSTART_LINE = /^\s*(\d+)\s+(\S+)\s+([A-Z][a-z]{2}\s+[A-Z][a-z]{2}\s+\d{1,2}\s+\d{2}:\d{2}:\d{2}\s+\d{4})\s+(.*)$/;
 const RESUME_FLAG_ID = /(?:^|\s)(?:--resume|--session-id)(?:=|\s+)(['"]?)([A-Za-z0-9_][A-Za-z0-9_-]{0,63})\1(?=\s|$)/g;
 const CLAUDE_SHORT_RESUME_ID = /(?:^|\s)-r(?:=|\s+)(['"]?)([A-Za-z0-9_][A-Za-z0-9_-]{0,63})\1(?=\s|$)/g;
+const FORK_SESSION_FLAG = /(?:^|\s)--fork-session(?=\s|$)/;
 
-const isClaudeProcess = (args: string): boolean => {
-  const tokens = args.trim().split(/\s+/);
-  const base = (tok: string | undefined): string => (tok ? tok.replace(/^.*\//, '').replace(/\.exe$/i, '') : '');
+/** Allowed rounding/jitter window between `ps lstart` (1s precision) and a recorded process start or heartbeat timestamp. */
+export const PID_START_TOLERANCE_MS = 2_000;
+
+/** Metadata for one live process on this host, parsed from `ps`. */
+export type LiveProcessInfo = {
+  pid: number;
+  /** Process birth time in epoch ms (`ps lstart`), or null when unavailable. */
+  startedAtMs: number | null;
+  /** Full command line (`ps args`). */
+  args: string;
+  /** True for a zombie (`stat` starting with `Z`). */
+  zombie?: boolean;
+};
+
+const baseName = (tok: string | undefined): string => (tok ? tok.replace(/^.*\//, '').replace(/\.exe$/i, '') : '');
+
+/** Splits `ps args` and unwraps a leading `env [VAR=VAL|-i|-0]* [--]` wrapper. */
+const unwrapEnvTokens = (args: string): string[] => {
+  const tokens = args.trim().split(/\s+/).filter(Boolean);
   let i = 0;
-  if (base(tokens[0]) === 'env') {
+  if (baseName(tokens[0]) === 'env') {
     i = 1;
     while (i < tokens.length && (/^[A-Za-z_][A-Za-z0-9_]*=/.test(tokens[i]!) || tokens[i] === '-i' || tokens[i] === '-0')) i += 1;
     if (tokens[i] === '--') i += 1;
   }
-  const cmd = base(tokens[i]);
-  if (cmd === 'claude') return true;
-  return (cmd === 'node' || cmd === 'bun') && base(tokens[i + 1]) === 'claude';
+  return tokens.slice(i);
 };
+
+const isClaudeProcess = (args: string): boolean => {
+  const tokens = unwrapEnvTokens(args);
+  const cmd = baseName(tokens[0]);
+  if (cmd === 'claude') return true;
+  return (cmd === 'node' || cmd === 'bun') && baseName(tokens[1]) === 'claude';
+};
+
+/**
+ * Normalised executable name of a `ps args` line (unwrapping `env`), returning `'claude'` for any
+ * Claude CLI invocation and the executable basename otherwise. Returns null when empty or unsafe.
+ */
+export function commandOfArgs(args: string): string | null {
+  if (isClaudeProcess(args)) return 'claude';
+  const cmd = baseName(unwrapEnvTokens(args)[0]);
+  return cmd && CMD_NAME.test(cmd) ? cmd : null;
+}
+
+/**
+ * True when `args` explicitly runs `session` via `--resume`, `--session-id`, or (`claude`) `-r`.
+ * Returns false when `--fork-session` is present: a forked session runs a new session id even
+ * though its command line still names the ancestor session it forked from.
+ */
+export function processArgsNamesSession(args: string, session: string): boolean {
+  if (FORK_SESSION_FLAG.test(args)) return false;
+  for (const hit of args.matchAll(RESUME_FLAG_ID)) {
+    if (hit[2] === session) return true;
+  }
+  if (isClaudeProcess(args)) {
+    for (const hit of args.matchAll(CLAUDE_SHORT_RESUME_ID)) {
+      if (hit[2] === session) return true;
+    }
+  }
+  return false;
+}
+
+/**
+ * Parses `TZ=UTC LC_ALL=C ps -ww -eo pid=,stat=,lstart=,args=` into a map of pid → process info.
+ * Skips `excludePid` and unparseable lines.
+ */
+export function liveProcessesFromPs(psOutput: string, excludePid?: number): Map<number, LiveProcessInfo> {
+  const out = new Map<number, LiveProcessInfo>();
+  for (const line of psOutput.split('\n')) {
+    const m = PS_LSTART_LINE.exec(line);
+    if (!m) continue;
+    const pid = Number(m[1]);
+    if (!isPid(pid) || pid === excludePid) continue;
+    const stat = m[2]!;
+    const parsedStart = Date.parse(`${m[3]!} UTC`);
+    const args = m[4]!;
+    out.set(pid, {
+      pid,
+      startedAtMs: Number.isNaN(parsedStart) ? null : parsedStart,
+      args,
+      zombie: stat.startsWith('Z'),
+    });
+  }
+  return out;
+}
+
+/**
+ * Whether `proc` (the process currently holding `r.host_pid`) is verified to be the recorded
+ * session rather than a reused pid belonging to another process:
+ * - must exist and not be a zombie;
+ * - either its command line explicitly carries `r.session`,
+ * - or its command matches (`r.host_pid_cmd` when recorded, else `claude` for legacy records) and
+ *   its start time matches (`r.host_pid_started_at` within `PID_START_TOLERANCE_MS` when recorded,
+ *   else at or before `r.heartbeat_at + PID_START_TOLERANCE_MS`).
+ */
+export function isHostProcessVerified(
+  r: Pick<PeerRecord, 'session' | 'heartbeat_at' | 'host_pid_started_at' | 'host_pid_cmd'>,
+  proc: LiveProcessInfo | null | undefined,
+): boolean {
+  if (!proc || proc.zombie) return false;
+  if (processArgsNamesSession(proc.args, r.session)) return true;
+  const cmd = commandOfArgs(proc.args);
+  const cmdMatches = r.host_pid_cmd !== undefined ? cmd === r.host_pid_cmd : isClaudeProcess(proc.args);
+  if (!cmdMatches || proc.startedAtMs === null) return false;
+  if (r.host_pid_started_at !== undefined) {
+    return Math.abs(proc.startedAtMs - Date.parse(r.host_pid_started_at)) <= PID_START_TOLERANCE_MS;
+  }
+  return proc.startedAtMs <= Date.parse(r.heartbeat_at) + PID_START_TOLERANCE_MS;
+}
 
 /**
  * Session ids currently running in live (non-zombie) processes on this host, parsed from
@@ -234,7 +349,7 @@ export function liveResumedSessionsFromPs(psOutput: string, excludePid?: number)
     const pid = Number(m[1]);
     const stat = m[2]!;
     const args = m[3]!;
-    if (pid === excludePid || stat.startsWith('Z')) continue;
+    if (pid === excludePid || stat.startsWith('Z') || FORK_SESSION_FLAG.test(args)) continue;
     for (const hit of args.matchAll(RESUME_FLAG_ID)) {
       if (isSessionId(hit[2])) live.add(hit[2]);
     }
@@ -289,12 +404,47 @@ export function goneSessions(
   return records.filter((r) => r.session !== selfSession && isRecordHostGone(r, host, pidAlive, sessionAlive)).map((r) => r.session);
 }
 
+/**
+ * Same-host records past their lease whose recorded host process is still alive and verified to be
+ * the recorded session (either `r.host_pid` passes `isHostProcessVerified`, or a live process on
+ * this host is running `r.session` via `sessionAlive`). Records without a `host_pid`, from another
+ * host, or from `selfSession` are never listed and keep pure lease behaviour.
+ */
+export function pidVerifiedSessions(
+  records: PeerRecord[],
+  host: string,
+  selfSession: string,
+  nowMs: number,
+  pidAlive: (pid: number) => boolean,
+  processInfo: (pid: number) => LiveProcessInfo | null,
+  sessionAlive: (session: string) => boolean = () => false,
+  leaseMs = PEER_LEASE_MS,
+): string[] {
+  return records
+    .filter(
+      (r) =>
+        r.session !== selfSession &&
+        r.host === host &&
+        r.host_pid !== null &&
+        !tooFuture(r, nowMs) &&
+        nowMs - Date.parse(r.heartbeat_at) > leaseMs &&
+        ((pidAlive(r.host_pid) && isHostProcessVerified(r, processInfo(r.host_pid))) || sessionAlive(r.session)),
+    )
+    .map((r) => r.session);
+}
+
 /** A heartbeat dated more than one lease ahead is not trusted (capped at now + lease). */
 const tooFuture = (r: PeerRecord, nowMs: number): boolean => Date.parse(r.heartbeat_at) - nowMs > PEER_LEASE_MS;
 
-/** Records of other sessions whose heartbeat is within the lease, and dated no further ahead than one lease, minus those whose host process is gone (`self.gone`). */
+/** Records of other sessions whose heartbeat is within the lease (or whose same-host process is verified alive past the lease via `self.pid_verified`), dated no further ahead than one lease, minus those whose host process is gone (`self.gone`). */
 export function livePeers(records: PeerRecord[], self: SelfIdentity, nowMs: number, leaseMs = PEER_LEASE_MS): PeerRecord[] {
-  return records.filter((r) => !isSelf(r, self) && !self.gone?.includes(r.session) && !tooFuture(r, nowMs) && nowMs - Date.parse(r.heartbeat_at) <= leaseMs);
+  return records.filter(
+    (r) =>
+      !isSelf(r, self) &&
+      !self.gone?.includes(r.session) &&
+      !tooFuture(r, nowMs) &&
+      (nowMs - Date.parse(r.heartbeat_at) <= leaseMs || (self.pid_verified?.includes(r.session) ?? false)),
+  );
 }
 
 /**
@@ -424,6 +574,7 @@ export function detectPeers(entries: RegistryEntry[], self: SelfIdentity, nowMs:
     const names_me = self.host_session !== null && r.manager_session === self.host_session;
     const joined = self.manager_session !== null && r.host_session === self.manager_session;
     const sibling = self.manager_session !== null && r.manager_session === self.manager_session;
+    const liveness: PeerLiveness = nowMs - Date.parse(r.heartbeat_at) <= PEER_LEASE_MS ? 'lease' : 'pid-verified';
     return {
       session: r.session,
       worktree: r.worktree,
@@ -434,6 +585,7 @@ export function detectPeers(entries: RegistryEntry[], self: SelfIdentity, nowMs:
       turn: r.turn,
       heartbeat_at: r.heartbeat_at,
       heartbeat_age_minutes: Math.max(0, Math.round((nowMs - Date.parse(r.heartbeat_at)) / 60_000)),
+      liveness,
       claims: r.claims,
       ...(r.campaign_dir === undefined ? {} : { campaign_dir: r.campaign_dir }),
       names_me,

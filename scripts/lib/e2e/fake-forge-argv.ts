@@ -2,7 +2,10 @@ import { UNSCRIPTED_STATUS, type ForgeContext, type ForgeState, type HandleResul
 
 // CLI argv parsing, read/write classification, porcelain flag specs, `--help` usage, and `--jq` evaluation.
 
-export type ParsedApiArgv = { method: string; path: string[]; params: URLSearchParams; input: boolean; fields?: Record<string, unknown> };
+export type ParsedApiArgv = { method: string; path: string[]; params: URLSearchParams; input: boolean; fields?: Record<string, unknown>; jq?: string };
+
+export const JQ_PATH = /^(\.[A-Za-z_][A-Za-z0-9_]*)+$/;
+export const JQ_FLAGS = new Set(['--jq', '-q']);
 
 /** gh's `-F` value: `true`, `false`, `null` and integers are typed, anything else is a string. A `@file` value is not
  *  read, so it makes the argv unscripted. */
@@ -13,21 +16,28 @@ const typedField = (value: string): unknown | null => {
   return /^-?\d+$/.test(value) ? Number(value) : value;
 };
 
-/** `gh api [-X METHOD] [--allow-escape-sequences] <endpoint> [--input - | -f/-F key=value...]`; anything else is null.
- *  As in gh, a field or `--input` with no `-X` makes the method POST, and a GET's fields are sent as query parameters.
- *  A `key[]` or `key[sub]` field, which gh nests into an array or object, is not built, so it is null. */
+/** `gh api [-X METHOD] [--allow-escape-sequences] [--jq|-q <filter>] <endpoint> [--input - | -f/-F key=value...]`;
+ *  anything else is null. As in gh, a field or `--input` with no `-X` makes the method POST, and a GET's fields are
+ *  sent as query parameters. A `key[]` or `key[sub]` field, which gh nests into an array or object, is not built, so
+ *  it is null; dangling or repeated `-X`, `--input`, or `--jq`/`-q` flags are also null. */
 export const parseArgv = (argv: string[]): ParsedApiArgv | null => {
   if (argv[0] !== 'api') return null;
   let method: string | null = null;
   let endpoint: string | null = null;
   let input = false;
+  let jq: string | undefined;
   let fields: Record<string, unknown> | undefined;
   for (let i = 1; i < argv.length; i++) {
-    if (argv[i] === '-X') method = argv[++i] ?? '';
-    else if (argv[i] === '--allow-escape-sequences') continue;
+    if (argv[i] === '-X') {
+      if (method !== null || i + 1 >= argv.length || argv[i + 1] === '') return null;
+      method = argv[++i];
+    } else if (argv[i] === '--allow-escape-sequences') continue;
     else if (argv[i] === '--input') {
-      if (argv[++i] !== '-') return null;
+      if (input || argv[++i] !== '-') return null;
       input = true;
+    } else if (JQ_FLAGS.has(argv[i])) {
+      if (jq !== undefined || i + 1 >= argv.length) return null;
+      jq = argv[++i];
     } else if (['-f', '--raw-field', '-F', '--field'].includes(argv[i])) {
       const typed = argv[i] === '-F' || argv[i] === '--field';
       const pair = argv[++i] ?? '';
@@ -46,7 +56,7 @@ export const parseArgv = (argv: string[]): ParsedApiArgv | null => {
     for (const [key, value] of Object.entries(fields)) url.searchParams.append(key, String(value));
     fields = undefined;
   }
-  return { method: verb, path: url.pathname.split('/').filter(Boolean).map(decodeURIComponent), params: url.searchParams, input, fields };
+  return { method: verb, path: url.pathname.split('/').filter(Boolean).map(decodeURIComponent), params: url.searchParams, input, fields, ...(jq !== undefined ? { jq } : {}) };
 };
 
 const READ_VERBS = new Set(['view', 'list', 'checks', 'diff', 'status']);
@@ -55,6 +65,8 @@ const READ_VERBS = new Set(['view', 'list', 'checks', 'diff', 'status']);
 const API_READ_VALUED = new Set(['--jq', '-q', '-H', '--header', '--cache', '--hostname', '-t', '--template']);
 const API_READ_SWITCHES = new Set(['--paginate', '--slurp', '-i', '--include', '--silent', '--verbose']);
 const API_FIELD_FLAGS = new Set(['-f', '--raw-field', '-F', '--field']);
+const API_HELP_VALUED = new Set(['-X', '--method', '--input', ...API_FIELD_FLAGS, ...API_READ_VALUED]);
+const API_HELP_SWITCHES = new Set(['--allow-escape-sequences', ...API_READ_SWITCHES]);
 
 export const apiCallKind = (args: string[]): 'read' | 'write' => {
   let endpoint = false;
@@ -76,13 +88,46 @@ export const apiCallKind = (args: string[]): 'read' | 'write' => {
   return fields && !explicitGet ? 'write' : 'read';
 };
 
+/** Whether `args` carries `--help` in flag position (before `--`, not as a valued flag's argument, and failing closed
+ *  on any unknown flag outside the allowlisted valued/switch sets). */
+const hasFlagHelp = (
+  args: string[],
+  valued: { has(k: string): boolean },
+  switches: { has(k: string): boolean },
+): boolean => {
+  for (let i = 0; i < args.length; i++) {
+    const a = args[i];
+    if (a === '--') return false;
+    if (a === '--help') return true;
+    if (valued.has(a)) i++;
+    else if (switches.has(a)) continue;
+    else if (a.startsWith('-')) return false;
+  }
+  return false;
+};
+
+const NO_FLAGS = new Set<string>();
+
+const porcelainHasHelp = (argv: string[]): boolean => {
+  const form = PORCELAIN_FORMS[`${argv[0]} ${argv[1]}`];
+  if (!form) return false;
+  return hasFlagHelp(argv.slice(2), { has: (k) => form.valued.has(k) || REPO_FLAGS.has(k) }, new Set(form.switches));
+};
+
+const isHelpRequest = (argv: string[]): boolean => {
+  if (argv[0] === '--help' || (argv[0] !== undefined && !argv[0].startsWith('-') && argv[1] === '--help')) return true;
+  if (argv[0] === 'api') return hasFlagHelp(argv.slice(1), API_HELP_VALUED, API_HELP_SWITCHES);
+  if (PORCELAIN_FORMS[`${argv[0]} ${argv[1]}`]) return porcelainHasHelp(argv);
+  if (argv.length < 3 || argv[0].startsWith('-') || argv[1].startsWith('-')) return false;
+  return hasFlagHelp(argv.slice(2), REPO_FLAGS, NO_FLAGS);
+};
+
 /** Whether a `gh` argv only reads the forge, failing closed: anything not provably a read is a write. Reads are a
- *  `--help` that is not a flag's value, `auth status`, `search`, a `<group> view|list|checks|diff|status`, and a
- *  `gh api` call `apiCallKind` passes: any flag outside its sets, a `--flag=value` or an attached `-Xvalue` included,
- *  makes it a write. */
+ *  `--help` in flag position (before `--`, not a flag's value), `auth status`, `search`, a
+ *  `<group> view|list|checks|diff|status`, and a `gh api` call `apiCallKind` passes: any flag outside its sets, a
+ *  `--flag=value` or an attached `-Xvalue` included, makes it a write. */
 export const forgeCallKind = (argv: string[]): 'read' | 'write' => {
-  const help = argv.findIndex((a, i) => a === '--help' && !(argv[i - 1] ?? '').startsWith('-'));
-  if (help >= 0 || argv[0] === 'search' || (argv[0] === 'auth' && argv[1] === 'status')) return 'read';
+  if (isHelpRequest(argv) || argv[0] === 'search' || (argv[0] === 'auth' && argv[1] === 'status')) return 'read';
   if (argv[0] === 'api') return apiCallKind(argv.slice(1));
   return argv.length > 1 && READ_VERBS.has(argv[1]) ? 'read' : 'write';
 };
@@ -128,17 +173,13 @@ export const PORCELAIN_FORMS: Record<string, { selector: string; valued: Map<str
   'pr diff': { selector: '[<number> | <branch>]', valued: NO_VALUE_FLAGS, switches: [] },
 };
 
-/** gh's usage for a mapped form asked for `--help`; undefined for any other argv. */
+/** gh's usage for a mapped form asked for `--help` in flag position; undefined for any other argv. */
 export const helpText = (argv: string[]): string | undefined => {
   const form = PORCELAIN_FORMS[`${argv[0]} ${argv[1]}`];
-  const at = argv.indexOf('--help');
-  if (!form || at < 2 || form.valued.has(argv[at - 1])) return undefined;
+  if (!form || !porcelainHasHelp(argv)) return undefined;
   const flags = [...form.valued.keys(), ...form.switches].map((f) => `  ${f}\n`).join('');
   return `Usage:  gh ${argv[0]} ${argv[1]}${form.selector ? ` ${form.selector}` : ''} [flags]\n\nFLAGS\n${flags}`;
 };
-
-export const JQ_PATH = /^(\.[A-Za-z_][A-Za-z0-9_]*)+$/;
-export const JQ_FLAGS = new Set(['--jq', '-q']);
 
 /** gh's `--jq` for a plain `.a.b` path, a string printing raw, null as an empty line and anything else as JSON: the
  *  fallback when the host has no jq. Undefined for any other filter, and the path yields null where it would index an

@@ -2,7 +2,7 @@ import { describe, expect, test } from 'bun:test';
 import { PARK_REASON } from './campaign-status/pending-decisions.ts';
 import type { Initiative, QueueIssue } from './campaign-status/types.ts';
 import type { PaceGateVerdict } from './pace-gate.ts';
-import { checkBatch, drainStep, heldOf, orderIssues, orderReady, planWave, readyHold, releaseOwnSessionHolds, waveOf, type DrainStep, type WaveInput } from './pareto-order.ts';
+import { checkBatch, drainStep, hasOwnerHold, heldOf, orderIssues, orderReady, planWave, readyHold, releaseOwnSessionHolds, waveOf, type DrainStep, type WaveInput } from './pareto-order.ts';
 import { checkProposal } from './wave-plan.ts';
 import { PR_SIZING_DEFAULTS, type PrSizing } from './pr-sizing.ts';
 import type { ResourceGateVerdict } from './resource-gate.ts';
@@ -280,6 +280,15 @@ describe('readyHold', () => {
     expect(readyHold(ready({ notes: 'waiting-on-trunk-fix #4' }))).toBe('trunk-fix');
     expect(readyHold(ready({ notes: 'overlap with #9' }))).toBeNull();
     expect(readyHold(ready())).toBeNull();
+  });
+
+  test('hasOwnerHold sees an owner hold even beside a foreign note', () => {
+    expect(hasOwnerHold(ready({ notes: 'another lane: in-progress:x; awaiting-user: PD-1 hold' }), [])).toBe(true);
+    expect(hasOwnerHold(ready({ notes: 'another session: s1; awaiting-user: PD-1 hold' }), [])).toBe(true);
+    expect(hasOwnerHold(ready({ notes: 'open PR: other/branch; awaiting-user: PD-1 hold' }), [])).toBe(true);
+    expect(hasOwnerHold(ready({ notes: 'another lane: in-progress:x', labels: ['wait'] }), ['wait'])).toBe(true);
+    expect(hasOwnerHold(ready({ notes: 'another lane: in-progress:x' }), [])).toBe(false);
+    expect(hasOwnerHold(ready({ labels: ['needs-owner'] }), [])).toBe(false);
   });
 });
 
@@ -1295,6 +1304,41 @@ describe('planWave sizes the wave from the total', () => {
 
   test('a pause is named in the decision', () => {
     expect(wave({ usage: usage({ verdict: 'STOP-CAMPAIGN', workers: 0, reasons: ['weekly 80% >= 80%'] }) }).scale).toMatchObject({ slots: 0, limited_by: 'stop', reason: '4 to 2: limited by stop (usage STOP-CAMPAIGN: weekly 80% >= 80%)' });
+  });
+
+  test('stale unavailable reading (workers 1, fit 1) caps the wave to 1 even with a scaling block or CI reading (ADR-148)', () => {
+    const staleWithScaling = wave({
+      scaling: { floor: 2, cap: 12, mb_per_worker: 1000 },
+      usage: usage({ verdict: 'unavailable', workers: 1, fit: 1, ci: null, free_slots: null, reasons: ['rate-limit cache stale (900s > 600s)'] }),
+    });
+    expect(staleWithScaling.scale).toMatchObject({ capacity: 1, slots: 0, limited_by: 'tokens' });
+
+    const staleWithCi = wave({
+      scaling: { floor: 2, cap: 12, mb_per_worker: 1000 },
+      usage: usage({
+        verdict: 'unavailable',
+        workers: 1,
+        fit: 1,
+        ci: { idle_runners: 4, queued_jobs: 0 },
+        free_slots: null,
+        reasons: ['rate-limit cache stale (900s > 600s)'],
+      }),
+    });
+    expect(staleWithCi.scale).toMatchObject({ capacity: 1, slots: 0, limited_by: 'tokens' });
+
+    // Non-stale unavailable where CI lowered workers (fit stays parallel_max 4): soft CI term yields to scaling.floor 2.
+    const nonStaleCi = wave({
+      scaling: { floor: 2, cap: 12, mb_per_worker: 1000 },
+      usage: usage({
+        verdict: 'unavailable',
+        workers: 1,
+        fit: 4,
+        ci: { idle_runners: 0, busy_runners: 2, queued_jobs: 3 },
+        free_slots: null,
+        reasons: ['no rate-limit cache'],
+      }),
+    });
+    expect(nonStaleCi.scale).toMatchObject({ capacity: 2, limited_by: 'floor' });
   });
 });
 

@@ -182,6 +182,20 @@
         "1"
       ],
       "expect_exit": 1
+    },
+    {
+      "run": "audit-route",
+      "args": [
+        "ledger",
+        "--issue-file",
+        ".blackhole/issue-audit.json",
+        "--config-file",
+        ".blackhole/config.json",
+        "--return-file",
+        ".blackhole/auditor-return.json",
+        "--findings-file",
+        ".blackhole/findings-empty.json"
+      ]
     }
   ],
   "assert": [
@@ -191,7 +205,9 @@
         "script:forge-scope",
         "script:audit-route",
         "script:audit-context",
-        "script:release-trailers"
+        "script:release-trailers",
+        "vcode:V-AUDIT-04#trigger",
+        "vcode:V-AUDIT-04#near-miss"
       ]
     },
     {

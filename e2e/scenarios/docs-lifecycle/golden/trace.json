@@ -114,5 +114,16 @@
     "exit": 2,
     "stdout": "",
     "stderr": "missing required flag --issue\nusage: analysis-path.ts --issue <n> [--repo-root <path>] [--campaign-dir <path>] [--title <issue title>]\nWithout --title it is read from <campaign-dir>/queue.json (default <repo-root>/.blackhole)\n"
+  },
+  {
+    "step": 10,
+    "kind": "run",
+    "name": "doc-health-signal",
+    "args": [
+      "--repo-root",
+      ".blackhole/changed-contract-repo"
+    ],
+    "exit": 0,
+    "stdout": "doc_debt=yes detail=V-DOCHEALTH-03: doc contract changed (000000000000 -> 8732a4a50815, source consumer) decision_log_silent_prs=0 lifecycle_debt=0 doc_contract=consumer doc_contract_hash=8732a4a50815\n"
   }
 ]
