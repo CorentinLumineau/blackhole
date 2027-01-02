@@ -108,23 +108,27 @@ one `StatusReport` (`--json`) per ruling R-006 (`documentation/reference/product
 
 1. **State banner & overview** — campaign name, turn, state (`RUNNING` / `WAITING ON YOU` /
    `IDLE` / `DONE`, or `STALE` when the newest of checkpoint and queue write times is older than
-   `STALE_AFTER_HOURS` = 2 h, `staleness.ts`), last activity relative and UTC, owner next action,
-   headline, stage counts (done, in review, on you, blocked, parked, not started), `· forge not
-   checked` when offline, and quick links (`status_page.links` + forge pages).
-2. **Your move** (numbered links: PRs delivered at LGTM or held for the owner first, then owner
-   gates, then other ready PRs; multi-issue PRs collapse to one line; followed by parked
-   `concept_approvals` when non-zero, without inflating `on_you`), **Blocking the run**, and
+   `STALE_AFTER_HOURS` = 2 h, `staleness.ts`), last activity relative and UTC, static render
+   timestamp with the `STALE_AFTER_HOURS` threshold, owner next action, headline, one progress bar
+   (done vs total scope), six stage counts (done, in review, on you, blocked, parked, not started),
+   `· forge not checked` when offline, and quick links (`status_page.links` + forge pages).
+2. **Your move** beside **Blocking the run** (two-column layout on desktop, stacking on narrow
+   screens): numbered links in Your move (PRs delivered at LGTM or held for the owner first, then
+   owner gates, then other ready PRs; multi-issue PRs collapse to one line; followed by parked
+   `concept_approvals` when non-zero, without inflating `on_you`), beside Blocking the run; then
    **Decisions waiting for you** (`pending-decisions.json`, most-blocking first, with `Answer them
    all with /blackhole decide`).
-3. **Stage board** — five columns: in review (`ready`, `review`, `active`), blocked, not started
-   (`you`, `todo`), parked, done. Four cards per column, the rest in a native `<details>` "N more".
-   Cards with decision records carry an `#decisions` anchor showing the count.
+3. **Stage board** — five columns laid out side by side as pale panels with plain bordered cards:
+   in review (`ready`, `review`, `active`), blocked, not started (`you`, `todo`), parked, done.
+   Four cards per column, the rest in a native `<details>` "N more". Cards with decision records
+   carry an `#decisions` anchor showing the count.
 4. **Decisions** — the read-time decision journal (`scripts/lib/decision-journal.ts`, ADR-083 D7),
    newest first, showing the first 10 non-route rows with the rest in a native `<details>` (route
-   records are omitted from the HTML default view and remain available via `--json` and
-   `scripts/decision-journal.ts`). Skipped malformed records are counted, never drawn. Capped at
-   the newest 200 non-route and 100 route rows (300 chars per text/reason); archives load only via
-   `bun run scripts/decision-journal.ts --include-archives`. Security-sensitive free text
+   records and archives are omitted from the HTML default view; run
+   `bun run scripts/decision-journal.ts --include-archives` — supporting `--since`, `--kind`,
+   `--issue`, `--pr`, `--actor`, `--text` — for the full journal). Skipped malformed records are
+   counted, never drawn. Status reports (`--json` and `--html`) are capped at the newest 200
+   non-route and 100 route rows (300 chars per text/reason). Security-sensitive free text
    (`isSecuritySensitive(issue, route?)` or `V-SEC-*` findings) is always withheld in `--html`
    (`details withheld (security-sensitive)`); `bun run scripts/campaign-status.ts
    --include-security-text` unlocks it only in `--json` and the text dashboard.

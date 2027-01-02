@@ -36,6 +36,7 @@ export const STATUS_HTML_SECTION_MARKERS: Readonly<Record<string, string>> = {
   pending: '<h2>Decisions waiting for you',
 };
 
+/** Valid section ids accepted in `config-template.md`'s Status page coverage table (derived from `STATUS_HTML_SECTION_MARKERS`). */
 export const STATUS_PAGE_SECTIONS: readonly string[] = Object.keys(STATUS_HTML_SECTION_MARKERS);
 
 export type CoverageRow = { block: string; section: string; rows: string[]; reason: string; launch: string[] };

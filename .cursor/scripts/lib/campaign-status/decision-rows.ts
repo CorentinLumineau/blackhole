@@ -1,7 +1,7 @@
 import { ROUTE_KIND, type DecisionJournal } from '../decision-journal.ts';
 import type { DecisionRow } from './types.ts';
 
-/** Newest non-route rows a dataset or page keeps; a dataset document has a size ceiling. */
+/** Newest non-route rows a status report or page keeps so `--json` and `--html` stay bounded. */
 export const DECISION_ROWS_CAP = 200;
 /** Newest route rows kept beside them; route records are the most numerous and the least read. */
 export const ROUTE_ROWS_CAP = 100;

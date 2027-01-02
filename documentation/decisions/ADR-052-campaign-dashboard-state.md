@@ -79,4 +79,19 @@ retired:
   `## Blocking the run`, `status_page.streams`, `status_page.links`, `status_page.enabled`),
   all writers in `scripts/campaign-record.ts`, and the static `--html`
   (`scripts/lib/campaign-status/html.ts`), `--json`, and text dashboard renderers.
-  Ruling **R-006** (`campaign-dashboard-at-a-glance`) remains fully satisfied by static `--html`.
+- **R-006 alignment on `--html`**: `scripts/lib/campaign-status/html.ts` (with
+  `html-styles.ts` and `html-details.ts`) was brought into full compliance with ruling **R-006**
+  (`campaign-dashboard-at-a-glance`): one progress bar in the header, "Your move" beside "Blocking
+  the run", a five-column stage board at desktop widths, pale panels with a small radius and plain
+  bordered cards, and status colours on numbers and status words only (no coloured left border,
+  status pills, uppercase letter-spaced labels, dashed outlines, gradients, shadows, emoji, or
+  second accent block).
+- **Accepted tradeoffs of retiring hosted publication**:
+  - *Live in-browser staleness*: the static page cannot flip to `STALE` in the browser after it is
+    written; mitigated by printing the UTC render timestamp and `STALE_AFTER_HOURS` threshold
+    directly in the header beside last activity so a stale file cannot look live.
+  - *Cross-machine access*: `.blackhole/.tmp/status.html` is a local file rather than a hosted URL
+    openable from another machine.
+  - *Interactive workstream filter*: the static board shows all streams together (Workstreams table
+    still summarizes per stream).
+  - *Cursor canvas / hosted artifact embedding*: retired along with the hosted publication path.

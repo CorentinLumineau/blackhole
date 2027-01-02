@@ -645,4 +645,56 @@ describe('renderStatusHtml — the Decisions panel below the stage board', () =>
       expect(html).not.toContain('Pace: no record yet');
     });
   });
+
+  test('the Decisions footnote points to scripts/decision-journal.ts --include-archives with --since, not --json', () => {
+    const panel = panelOf(renderStatusHtml(fixtureReport()));
+    expect(panel).toContain('scripts/decision-journal.ts --include-archives');
+    expect(panel).toContain('--since');
+    expect(panel).not.toContain('campaign-status.ts --json');
+  });
+});
+
+describe('renderStatusHtml — R-006 layout, visual rules, and snapshot freshness', () => {
+  const html = renderStatusHtml(fixtureReport());
+
+  test('header carries one progress bar with done/total width and the static render timestamp with stale threshold', () => {
+    const header = html.slice(html.indexOf('<header'), html.indexOf('</header>'));
+    expect(header.match(/class="progress"/g)).toHaveLength(1);
+    expect(html.match(/class="progress"/g)).toHaveLength(1);
+    // FIXTURE_QUEUE has 1 merged out of 10 items = 10%.
+    expect(header).toContain('class="progress-fill" style="width:10%"');
+    expect(header).toContain('Rendered: 2026-11-11 12:00 UTC (stale after 2h)');
+    const emptyHeader = renderStatusHtml(report({ issues: {} })).match(/<header[\s\S]*?<\/header>/)?.[0] ?? '';
+    expect(emptyHeader).toContain('class="progress-fill" style="width:0%"');
+  });
+
+  test('Your move sits beside Blocking the run in a two-column container', () => {
+    const twoColStart = html.indexOf('<div class="two-col">');
+    const twoColEnd = html.indexOf('</div>', twoColStart);
+    expect(twoColStart).toBeGreaterThan(0);
+    const twoCol = html.slice(twoColStart, twoColEnd);
+    expect(twoCol).toContain('<section class="panel-move"><h2>Your move');
+    expect(twoCol).toContain('<section><h2>Blocking the run');
+    expect(html).toContain('.two-col { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr))');
+  });
+
+  test('stage board uses a five-column grid, pale panel columns, and plain bordered cards', () => {
+    expect(html).toContain('.board { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr))');
+    expect(html).toMatch(/\.col \{[^}]*background: var\(--panel\)[^}]*border: 1px solid var\(--border\)[^}]*border-radius: 8px/);
+    expect(html).toMatch(/\.cards > li \{[^}]*background: var\(--card\)[^}]*border: 1px solid var\(--border\)[^}]*border-radius: 6px/);
+    expect(html.match(/class="col col-/g)).toHaveLength(5);
+  });
+
+  test('enforces R-006 bans: no coloured left/top borders, pills, uppercase letter-spacing, dashed outlines, gradients, shadows, or emoji', () => {
+    const style = html.slice(html.indexOf('<style>'), html.indexOf('</style>'));
+    expect(style).not.toContain('border-left');
+    expect(style).not.toContain('text-transform');
+    expect(style).not.toContain('letter-spacing');
+    expect(style).not.toContain('dashed');
+    expect(style).not.toContain('gradient');
+    expect(style).not.toContain('box-shadow');
+    expect(style).not.toContain('text-shadow');
+    expect(style).not.toContain('border-radius: 9px');
+    expect(html).not.toContain('⚠');
+  });
 });
