@@ -2,7 +2,7 @@
 type: plan
 summary: "Catch open stacked_on_pr children in land Gate 6 when effectiveParent does not resolve to an open member (issue 4164)"
 status: current
-review_trigger: "on file change"
+review_trigger: "on issue-close #4164"
 created: 2027-01-02
 last_updated: 2027-01-02
 ---

@@ -321,6 +321,101 @@ describe('forgeGates (gates 4 to 9)', () => {
     expect(doneChildren.answer).toBe('merge');
   });
 
+  test('gate 6 (children): second pass derives parent tip via default fetcher for shadowed closed-sibling child', async () => {
+    const res = await evalForge({
+      queue: () => ({
+        issues: {
+          '7': { status: 'closed', pr: 20 },
+          '8': { status: 'in-flight', pr: 20 },
+          '10': { status: 'in-flight', pr: 22, stacked_on: null, stacked_on_pr: 20, parent_tip_sha: null },
+        },
+      }),
+    });
+    expect(res.answer).toBe('merge');
+    expect(res.gates.find((g) => g.gate === 'children')).toEqual({ gate: 'children', answer: 'pass' });
+  });
+
+  test('gate 6 (children): second pass ignores cross-repo key with stacked_on_pr matching PR', async () => {
+    const res = await evalForge({
+      queue: () => ({
+        issues: {
+          '7': { status: 'closed', pr: 20 },
+          '8': { status: 'in-flight', pr: 20 },
+          'other/repo#10': { status: 'in-flight', pr: 22, stacked_on: null, stacked_on_pr: 20, parent_tip_sha: 'abc' },
+        },
+      }),
+      mergeSettings: () => null,
+    });
+    expect(res.answer).toBe('merge');
+    expect(res.gates.find((g) => g.gate === 'children')).toEqual({ gate: 'children', answer: 'pass' });
+  });
+
+  test('gate 6 (children): second pass skips folded landed issue even when stacked_on_pr matches PR with no open member', async () => {
+    const res = await evalForge({
+      queue: () => ({
+        issues: {
+          '9': { status: 'in-flight', pr: null, folded_into: 20, stacked_on: null, stacked_on_pr: 20, parent_tip_sha: null },
+        },
+      }),
+      fetchPrRow: () => null,
+      mergeSettings: () => null,
+    });
+    expect(res.answer).toBe('merge');
+    expect(res.gates.find((g) => g.gate === 'children')).toEqual({ gate: 'children', answer: 'pass' });
+  });
+
+  test('gate 6 (children): second pass catches child whose stacked_on names a done issue on another PR', async () => {
+    const res = await evalForge({
+      queue: () => ({
+        issues: {
+          '5': { status: 'merged', pr: 99 },
+          '7': { status: 'in-flight', pr: 20 },
+          '10': { status: 'in-flight', pr: 22, stacked_on: 5, stacked_on_pr: 20, parent_tip_sha: null },
+        },
+      }),
+      fetchPrRow: () => null,
+    });
+    expect(res).toMatchObject({ answer: 'wait', gate: 'children' });
+    expect(res.gates.find((g) => g.gate === 'children')).toMatchObject({
+      answer: 'wait',
+      code: 'child-tip-missing',
+    });
+  });
+
+  test('gate 6 (children): second pass skips child whose stacked_on names an open issue folded into another PR', async () => {
+    const res = await evalForge({
+      queue: () => ({
+        issues: {
+          '5': { status: 'in-flight', pr: null, folded_into: 99 },
+          '7': { status: 'in-flight', pr: 20 },
+          '10': { status: 'in-flight', pr: 22, stacked_on: 5, stacked_on_pr: 20, parent_tip_sha: null },
+        },
+      }),
+      fetchPrRow: () => null,
+      mergeSettings: () => null,
+    });
+    expect(res.answer).toBe('merge');
+    expect(res.gates.find((g) => g.gate === 'children')).toEqual({ gate: 'children', answer: 'pass' });
+  });
+
+  test('gate 6 (children): second pass catches child whose stacked_on names an open issue with neither pr nor folded_into', async () => {
+    const res = await evalForge({
+      queue: () => ({
+        issues: {
+          '5': { status: 'in-flight', pr: null },
+          '7': { status: 'in-flight', pr: 20 },
+          '10': { status: 'in-flight', pr: 22, stacked_on: 5, stacked_on_pr: 20, parent_tip_sha: null },
+        },
+      }),
+      fetchPrRow: () => null,
+    });
+    expect(res).toMatchObject({ answer: 'wait', gate: 'children' });
+    expect(res.gates.find((g) => g.gate === 'children')).toMatchObject({
+      answer: 'wait',
+      code: 'child-tip-missing',
+    });
+  });
+
   test('gate 7 (base): wrong base -> refuse; stackedInto matching base -> pass; non-bottom native stack -> refuse; unknown snapshot -> wait', async () => {
     const wrongBase = await evalForge({ pr: prRow({ baseRefName: 'claude/issue-5' }) });
     expect(wrongBase).toMatchObject({ answer: 'refuse', gate: 'base' });
