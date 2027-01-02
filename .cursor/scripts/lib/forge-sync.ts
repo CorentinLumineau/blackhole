@@ -321,16 +321,18 @@ function depFields(dependsOn: number[], fromBody: number[]): { depends_on: numbe
   return { depends_on: dependsOn, ...(fromBody.length > 0 ? { body_deps: fromBody } : {}) };
 }
 
+/** A line that starts with a dependency keyword and its `#N` list, whatever follows: wider than `DEP_LINE_RE`, which reads a list, a bullet or a trailing text as prose. */
+const REWORDED_DEP_LINE_RE = /^\s*(?:[-*+]\s+(?:\[[ x]\]\s+)?)?\**(?:blocked by|depends on|after)\**:?\s+(#\d+\b(?:\s*(?:,|&|and)\s*#\d+\b)*)/i;
+
 /**
  * `depends_on` after this read of the body: a line added there joins it, and one that `body_deps` recorded and that is gone
  * leaves it. An edge only the queue knows stays. A recorded edge also stays while the PR is stacked on that issue, or while
- * a line still names it after a dependency keyword in a form the parser reads as prose: releasing on a typo would start the
- * issue too early.
+ * `REWORDED_DEP_LINE_RE` still finds it: releasing on a typo would start the issue too early.
  */
 function reconcileDeps(entry: SyncedEntry, body: string): { depends_on: number[]; body_deps?: number[] } {
   const named = parseDependsFromBody(body);
-  const unparsed = body.split('\n').filter((line) => /\b(?:blocked by|depends on|after)\b/i.test(line));
-  const stays = (d: number): boolean => named.includes(d) || entry.stacked_on === d || unparsed.some((line) => new RegExp(`#${d}\\b`).test(line));
+  const reworded = body.split('\n').flatMap((line) => (REWORDED_DEP_LINE_RE.exec(line)?.[1].match(/\d+/g) ?? []).map(Number));
+  const stays = (d: number): boolean => named.includes(d) || entry.stacked_on === d || reworded.includes(d);
   const before = entry.body_deps ?? [];
   const kept = (entry.depends_on ?? []).filter((d) => !before.includes(d) || stays(d));
   const recorded = kept.filter((d) => before.includes(d));

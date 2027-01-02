@@ -311,10 +311,14 @@ describe('syncQueue — reconcile', () => {
       expect(depsAfter({ issues: { '1': { ...gone.issues['1'], depends_on: [2] } } }, '').issues['1']?.depends_on).toEqual([2]);
     });
 
-    test.each(['Blocked by #2, #3', '- Blocked by #2', 'Blocked by #2 - waiting on the API'])('keeps the edge while it is only reworded: %s', (line) => {
+    test.each(['Blocked by #2, #3', 'Blocked by #3 and #2', '- Blocked by #2', 'Blocked by #2 - waiting on the API'])('keeps the edge while it is only reworded: %s', (line) => {
       const reworded = depsAfter(entry({ depends_on: [2], body_deps: [2] }), line);
       expect(reworded.issues['1']?.depends_on).toEqual([2]);
       expect(depsAfter(reworded, 'Blocked by #20, #21').issues['1']?.depends_on).toEqual([]);
+    });
+
+    test.each(['No longer blocked by #2.', '~~Blocked by #2~~', '<!-- Blocked by #2 -->', 'Depends on acme/lib#2', 'See #2 for the notes after the release'])('releases the edge when the line no longer declares it: %s', (line) => {
+      expect(depsAfter(entry({ depends_on: [2], body_deps: [2] }), line).issues['1']?.depends_on).toEqual([]);
     });
 
     test('keeps the edge while the issue is stacked on that one', () => {

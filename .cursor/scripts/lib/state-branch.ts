@@ -101,11 +101,18 @@ const mergeRecord3Way = (
 
 const TAG_FIELDS = ['initiative', 'milestone_id'] as const;
 
-/** `body_deps` says which `depends_on` edges the body holds, so one side's record says nothing about the other side's edges. */
-const DEP_FIELDS = ['depends_on', 'body_deps'] as const;
+/** Queue entry fields the write guard accepts only as one record (`groupError`, `initiativeError`). */
+const COUPLED_ENTRY_FIELDS: ReadonlyArray<readonly string[]> = [TAG_FIELDS, GROUP_FIELDS];
 
-/** Queue entry fields that hold only as one record: the write guard refuses a mixed pair of the first two (`groupError`, `initiativeError`). */
-const COUPLED_ENTRY_FIELDS: ReadonlyArray<readonly string[]> = [TAG_FIELDS, GROUP_FIELDS, DEP_FIELDS];
+/** Lists of issue numbers, merged number by number, so an edge one side added survives what the other side wrote to the same list. */
+const NUMBER_SET_FIELDS = ['depends_on', 'body_deps'] as const;
+
+/** A number of `base` stays while both sides still hold it, and one that either side added stays; undefined when no side holds the list. */
+const mergeNumberSet = (base: unknown, local: unknown, remote: unknown): number[] | undefined => {
+  if (local === undefined && remote === undefined) return undefined;
+  const [b, l, r] = [base, local, remote].map((list) => new Set<number>(Array.isArray(list) ? list : []));
+  return [...new Set([...l!, ...r!])].filter((n) => !b!.has(n) || (l!.has(n) && r!.has(n)));
+};
 
 /**
  * `mergeRecord3Way` for a queue entry, with each of `COUPLED_ENTRY_FIELDS` merged as one field. What lies under a wait for
@@ -128,6 +135,11 @@ const mergeQueueEntry = (
     return (localWaits || remoteWaits) && under.notes === INGEST_NOTE ? { ...under, notes: null } : under;
   });
   const out = mergeRecord3Way(base, local, remote);
+  for (const field of NUMBER_SET_FIELDS) {
+    const merged = mergeNumberSet(base[field], local[field], remote[field]);
+    if (merged === undefined || (field === 'body_deps' && merged.length === 0)) delete out[field];
+    else out[field] = merged;
+  }
   for (const fields of COUPLED_ENTRY_FIELDS) {
     const tupleOf = (side: Record<string, unknown>) => {
       const held = fields.filter((f) => side[f] !== undefined).map((f) => [f, side[f]]);

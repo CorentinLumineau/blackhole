@@ -224,7 +224,7 @@ Patterns (case-insensitive):
 - `After #123 merges`
 - `Part of #298` → set `epic_parent: 298` (not a hard dependency)
 
-A full stop may end each; a dependency may also end in a note, `Blocked by #123 (why)`. Other text after the number makes the line prose. Add to `depends_on` array (dedupe). Re-run on every sync so new body edits apply: an added line adds its edge, and a removed one takes back the edge the last sync read from it (`body_deps`). An edge only the queue holds stays, and so does a recorded one while the issue is stacked on #N (`stacked_on`) or a line still names #N after a dependency keyword.
+A full stop may end each; a dependency may also end in a note, `Blocked by #123 (why)`. Other text after the number makes the line prose. Add to `depends_on` array (dedupe). Re-run on every sync so new body edits apply: an added line adds its edge, and a removed one takes back the edge the last sync read from it (`body_deps`). An edge only the queue holds stays, and so does a recorded one while the issue is stacked on #N (`stacked_on`) or a line still starts with a dependency keyword and a list that names #N.
 
 `Part of #N` sets `epic_parent` only — not written back by write-back (§6.5).
 

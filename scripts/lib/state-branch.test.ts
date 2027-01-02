@@ -508,12 +508,17 @@ describe('state branch store (ADR-049)', () => {
     const row = { id: 'F-00001', issue_ref: 7, vcode: 'V-X-01', file: 'a.ts', line: 1, summary: 's', status: 'open' };
     const ledger = (r: unknown, top: Record<string, unknown> = {}) => ({ ...top, findings: [r], next_id: 2 });
 
-    test('depends_on and its body_deps come from the same side, whichever side is local', () => {
-      const base = { depends_on: [2], body_deps: [2] };
-      const lineRemoved = { depends_on: [] };
-      const queueEdge = { depends_on: [2, 9], body_deps: [2] };
-      expect(mergeQueueJson(queue(base), queue(queueEdge), queue(lineRemoved)).issues).toEqual({ '7': queueEdge });
-      expect(mergeQueueJson(queue(base), queue(lineRemoved), queue(queueEdge)).issues).toEqual({ '7': lineRemoved });
+    test.each([
+      ['a body line removed, and a queue edge added', { depends_on: [2], body_deps: [2] }, { depends_on: [] }, { depends_on: [2, 9], body_deps: [2] }, { depends_on: [9] }],
+      ['the body edges recorded, and a queue edge added', { depends_on: [2] }, { depends_on: [2], body_deps: [2] }, { depends_on: [2, 9] }, { depends_on: [2, 9], body_deps: [2] }],
+      ['an edge added on each side', { depends_on: [] }, { depends_on: [3], body_deps: [3] }, { depends_on: [9] }, { depends_on: [3, 9], body_deps: [3] }],
+    ])('dependency edges merge one by one, whichever side is local: %s', (_name, base, one, other, want) => {
+      const edges = (local: unknown, remote: unknown) => {
+        const entry = (mergeQueueJson(queue(base), queue(local), queue(remote)).issues as Record<string, { depends_on: number[] }>)['7']!;
+        return { ...entry, depends_on: [...entry.depends_on].sort() };
+      };
+      expect(edges(one, other)).toEqual(want);
+      expect(edges(other, one)).toEqual(want);
     });
 
     test('stays removed from a queue entry, whichever side removed it (#2870)', () => {
