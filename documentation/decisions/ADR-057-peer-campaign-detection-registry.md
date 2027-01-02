@@ -286,8 +286,11 @@ Disclosures:
   - Unknown never makes a record gone, superseded or deleted. A lapsed same-host record that could
     not be checked gives the verdict `unknown` and is named in `unverified_sessions`. It also keeps
     its units.
-  - Cost: where `ps` never works, such a record stays until somebody removes it. Windows has no
-    `ps` and keeps pure lease behaviour.
+  - A host with no process scan (Windows, no `ps` command, or a `ps` that refuses the options, as
+    BusyBox does) is not unknown: it keeps pure lease behaviour, since no retry would change the
+    answer.
+  - Cost: where `ps` keeps failing for another reason, such a record stays until somebody removes
+    it.
 - 2027-01-02 (issue #4154): `pid-verified` proved the process, not the session. After `/clear`, or a
   resume from inside a process, the old record stayed live for as long as the process did.
   - The command line cannot decide it: `--resume A` followed by `/clear` runs B while argv names A.

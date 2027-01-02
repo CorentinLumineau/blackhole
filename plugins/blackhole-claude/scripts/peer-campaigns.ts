@@ -98,17 +98,22 @@ export type RegistryDeps = {
   /** Live process metadata (start time, command line, zombie flag) for a same-host pid; null when there is no such process. */
   processInfo?: (pid: number) => LiveProcessInfo | null | ScanUnknown;
   /** The `ps` call behind the default `sessionAlive` and `processInfo` (`runPs`). */
-  ps?: (args: string[]) => string | ScanUnknown;
+  ps?: (args: string[]) => string | ScanUnknown | null;
 };
 
 /** The most `ps` output read; a busy host's full listing exceeds the default spawn buffer. */
 export const PS_MAX_BUFFER = 64 * 1024 * 1024;
 
+/** What a `ps` says when it has none of the options asked of it (BusyBox). */
+const PS_REFUSED_OPTION = /\b(invalid|unrecognized) option\b/i;
+
 /**
  * One `ps` call: its output, or `SCAN_UNKNOWN` when it failed, timed out or was truncated. `''` is
- * the answer of `ps -p` for a pid that is gone (exit 1 with no output at all).
+ * the answer of `ps -p` for a pid that is gone (exit 1 with no output at all). Null means this host
+ * has no process scan (no `ps`, or one that refuses the options): that never changes by retrying, so
+ * records live on the lease alone instead of staying unknown for good.
  */
-export function runPs(args: string[], command = 'ps'): string | ScanUnknown {
+export function runPs(args: string[], command = 'ps'): string | ScanUnknown | null {
   // Pin TZ=UTC and LC_ALL=C (as in keep-awake.ts identifyWith) so `lstart` parses identically across local timezones.
   const r = spawnSync(command, args, {
     encoding: 'utf-8',
@@ -116,17 +121,20 @@ export function runPs(args: string[], command = 'ps'): string | ScanUnknown {
     maxBuffer: PS_MAX_BUFFER,
     env: { ...process.env, TZ: 'UTC', LC_ALL: 'C' },
   });
+  if ((r.error as NodeJS.ErrnoException | undefined)?.code === 'ENOENT') return null;
   if (r.error || r.status === null) return SCAN_UNKNOWN;
   if (r.status === 0) return r.stdout;
+  if (PS_REFUSED_OPTION.test(r.stderr)) return null;
   return r.status === 1 && !r.stdout && !r.stderr ? '' : SCAN_UNKNOWN;
 }
 
 type Ps = NonNullable<RegistryDeps['ps']>;
 
-/** A full listing always holds `ps` itself, so an empty one is a failed scan. Windows has no `ps`: nothing is found there. */
+/** A full listing always holds `ps` itself, so an empty one is a failed scan. With no process scan (Windows, or `runPs` null) nothing is found. */
 function scanLiveResumedSessions(ps: Ps = runPs): Set<string> | ScanUnknown {
   if (process.platform === 'win32') return new Set();
   const out = ps(['-ww', '-eo', 'pid=,stat=,args=']);
+  if (out === null) return new Set();
   return out === SCAN_UNKNOWN || !out ? SCAN_UNKNOWN : liveResumedSessionsFromPs(out, process.pid);
 }
 
@@ -138,12 +146,14 @@ function defaultSessionAlive(session: string): boolean | ScanUnknown {
 function scanLiveProcesses(ps: Ps = runPs): Map<number, LiveProcessInfo> | ScanUnknown {
   if (process.platform === 'win32') return new Map();
   const out = ps(['-ww', '-eo', 'pid=,stat=,lstart=,args=']);
+  if (out === null) return new Map();
   return out === SCAN_UNKNOWN || !out ? SCAN_UNKNOWN : liveProcessesFromPs(out);
 }
 
 function defaultProcessInfo(pid: number, ps: Ps = runPs): LiveProcessInfo | null | ScanUnknown {
   if (process.platform === 'win32') return null;
   const out = ps(['-ww', '-p', String(pid), '-o', 'pid=,stat=,lstart=,args=']);
+  if (out === null) return null;
   return out === SCAN_UNKNOWN ? SCAN_UNKNOWN : (liveProcessesFromPs(out).get(pid) ?? null);
 }
 

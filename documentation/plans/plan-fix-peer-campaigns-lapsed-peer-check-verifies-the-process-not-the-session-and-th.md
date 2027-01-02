@@ -35,6 +35,7 @@ The three references above and an amendment to ADR-057.
 1. Unknown scan. One `runPs` helper with `PS_MAX_BUFFER`; unknown is its own value through `sessionAlive` and `processInfo`.
    **AC**: with an unknown scan, `heartbeat` deletes no record, and a lapsed same-host record gives `unknown` with its session in `unverified_sessions`.
    **AC**: an output larger than 1 MiB is returned whole.
+   **AC**: a host with no process scan (Windows, no `ps`, or a `ps` that refuses the options) keeps lease-only behaviour, never a permanent unknown.
 2. Replaced session. `refresh --hook` writes `replaced_by` into the other records of this host on its pid.
    **AC**: only that field changes, the marked record lapses on its lease, and the next heartbeat or refresh of its session removes the field.
    **AC**: the next session of the same worktree still supersedes it and takes its claims.

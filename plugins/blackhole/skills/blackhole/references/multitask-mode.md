@@ -176,9 +176,10 @@ host process is verified alive (`liveness: "pid-verified"`).
 The process checks read `ps`. A `ps` call that fails, times out or is cut short is unknown, not an empty result:
 no record is then read as gone or as an earlier session, none is deleted for it, and the units of a lapsed record that
 could not be checked stay with it. `detect` names those lapsed same-host sessions in `unverified_sessions` (the field is
-absent otherwise) and its verdict is `unknown`, never `solo`; a live peer still gives `peers`. Where `ps` never works
-(a container without it), remove the record of a session that has ended by hand: `<session>.json` in the registry.
-Windows has no `ps`: its records live on the lease alone.
+absent otherwise) and its verdict is `unknown`, never `solo`; a live peer still gives `peers`. A host with no process
+scan is another case: Windows, a container without `ps`, or a `ps` that refuses the options (BusyBox). Its records live
+on the lease alone. Where `ps` keeps failing for another reason, remove the record of a session that has ended by hand:
+`<session>.json` in the registry.
 
 `detect` prints `{verdict, reach: "clone", unreadable, unreadable_files, peers[]}`. It is read-only and only reaches
 this clone: a campaign in another clone or on another machine is not seen. `detect --issue <N>` adds a forge leg

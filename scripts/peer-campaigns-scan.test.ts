@@ -87,7 +87,12 @@ describe('runPs', () => {
   test('a command that fails or cannot start is unknown, never an empty listing', () => {
     expect(bun("console.error('boom'); process.exit(1)")).toBe('unknown');
     expect(bun('process.exit(2)')).toBe('unknown');
-    expect(runPs([], path.join(root, 'no-such-command'))).toBe('unknown');
+  });
+
+  test('a host with no `ps`, or one that refuses the options, has no process scan at all', () => {
+    expect(runPs([], path.join(root, 'no-such-command'))).toBeNull();
+    expect(bun(`console.error("ps: invalid option -- 'w'"); process.exit(1)`)).toBeNull();
+    expect(bun("console.error('ps: unrecognized option: w'); process.exit(1)")).toBeNull();
   });
 
   test('exit 1 with no output at all is the empty answer of `ps -p` for a gone pid', () => {
@@ -141,6 +146,21 @@ describe.skipIf(IS_WINDOWS)('a process scan that cannot be read', () => {
     const detected = detectForCampaign(campaign(wt2), empty);
     expect(detected?.verdict).toBe('solo');
     expect(detected?.unverified_sessions).toBeUndefined();
+  });
+
+  test('a host with no process scan keeps the lease: never unknown, and a dead pid is removed', () => {
+    const noPs = (alive: boolean): RegistryDeps => ({
+      ...blindDeps(T_LAPSED, alive),
+      ps: (args) => runPs(args, path.join(root, 'no-such-command')),
+    });
+    for (const alive of [true, false]) {
+      writeRecord(WAITING);
+      const detected = detectForCampaign(campaign(wt2), noPs(alive));
+      expect(detected?.verdict).toBe('solo');
+      expect(detected?.unverified_sessions).toBeUndefined();
+    }
+    expect(run(['heartbeat', '--campaign-dir', campaign(wt2), '--turn', '0'], noPs(false)).code).toBe(0);
+    expect(fs.existsSync(recordFile(WAITING))).toBe(false);
   });
 });
 
