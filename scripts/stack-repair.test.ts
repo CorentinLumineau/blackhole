@@ -2233,15 +2233,20 @@ describe('merge-method squash body', () => {
   const claudeCommit = { message: 'fix: a\n\nwhy', author: { name: 'Claude', email: 'noreply@anthropic.com' } };
   const ownCommit = { message: 'fix: a', author: { name: 'Owner', email: 'owner@example.com', login: 'owner' } };
 
-  const run = (read: Parameters<typeof mergeMethod>[1], extra: Record<string, string> = {}) => {
+  const run = (
+    read: Parameters<typeof mergeMethod>[1],
+    extra: Record<string, string> = {},
+    repoSettings: () => unknown = () => ({ allow_squash_merge: true }),
+    children: Record<string, unknown> = {},
+  ) => {
     const dir = makeTempDir('merge-method-body');
     const queuePath = `${dir}/queue.json`;
     const bodyFile = `${dir}/body.md`;
-    fs.writeFileSync(queuePath, JSON.stringify({ issues: { '7': { status: 'in-flight', pr: 70 } } }));
+    fs.writeFileSync(queuePath, JSON.stringify({ issues: { '7': { status: 'in-flight', pr: 70 }, ...children } }));
     const lines: string[] = [];
     const log = spyOn(console, 'log').mockImplementation((m: string) => void lines.push(m));
     const err = spyOn(console, 'error').mockImplementation(() => {});
-    const api = spyOn(ghCli, 'runGhApiRestJson').mockImplementation((() => ({ allow_squash_merge: true })) as never);
+    const api = spyOn(ghCli, 'runGhApiRestJson').mockImplementation(repoSettings as never);
     try {
       const code = mergeMethod({ queue: queuePath, 'repo-slug': 'o/r', issue: '7', pr: '70', 'body-file': bodyFile, ...extra }, read);
       return { code, out: JSON.parse(lines[0]!), body: fs.existsSync(bodyFile) ? fs.readFileSync(bodyFile, 'utf-8') : null, bodyFile };
@@ -2274,6 +2279,36 @@ describe('merge-method squash body', () => {
     expect(code).toBe(3);
     expect(out).toMatchObject({ hold: true, method: null });
     expect(out.reason).toContain('HTTP 502');
+  });
+
+  test('unreadable settings: holds when only the PR body carries attribution, merges a clean PR', () => {
+    const dirty = () => ({ commits: [ownCommit], prBody: 'Claude-Session: https://example.com/s', prAuthorLogin: 'owner' });
+    const clean = () => ({ commits: [ownCommit], prBody: '', prAuthorLogin: 'owner' });
+    const unreadable = () => {
+      throw new Error('HTTP 502');
+    };
+    const held = run(dirty, {}, unreadable);
+    expect(held.code).toBe(3);
+    expect(held.out).toMatchObject({ hold: true, method: null });
+    expect(held.body).toBeNull();
+    const passed = run(clean, {}, unreadable);
+    expect(passed.code).toBe(0);
+    expect(passed.out.bodyFile).toBeUndefined();
+  });
+
+  test('a non-GitHub forge or a merge commit reads no commits and names no body file', () => {
+    const never = () => {
+      throw new Error('commits must not be read');
+    };
+    const gitlab = run(never, { forge: 'gitlab' });
+    expect(gitlab.code).toBe(0);
+    expect(gitlab.out.bodyFile).toBeUndefined();
+    const stacked = run(never, {}, () => ({ allow_squash_merge: true, allow_merge_commit: true }), {
+      '8': { status: 'in-flight', pr: 80, stacked_on_pr: 70 },
+    });
+    expect(stacked.code).toBe(0);
+    expect(stacked.out).toMatchObject({ method: 'merge' });
+    expect(stacked.out.bodyFile).toBeUndefined();
   });
 
   test('--pr and --body-file come together', () => {

@@ -15,10 +15,10 @@ replay is mandatory. `bun run "${BLACKHOLE_PLUGIN_ROOT:-.agents/skills/blackhole
 `flag`, `reason`); with unreadable repo settings and open stacked children it prints `hold: true`
 and exits 3 instead of choosing squash; `phase-loop.md` step 4 runs it.
 
-**Squash body.** With `--pr <N> --body-file <path>`, a GitHub squash whose default body would carry AI attribution
+**Squash body.** With `--pr <P> --body-file <path>`, a GitHub squash whose default body would carry AI attribution
 (a commit authored as Claude, or an attribution line in what the default copies) also writes an explicit body and
 prints its path as `bodyFile`; send it with the merge. Without `bodyFile`, send no body. Commits that cannot be read
-are `hold: true`, exit 3. Gitea, GitLab, and a native-stack `merge-async` send no body.
+are `hold: true`, exit 3, and so is attribution in the commits or the PR body while the merge settings are unreadable. Gitea, GitLab, and a native-stack `merge-async` send no body.
 
 Blackhole may merge **its own** PRs only when CI is already green (step 1 / C3) **and** the
 diff is low-risk. Any other PR that has reached this point stays open for Chef (the owner,

@@ -45,8 +45,12 @@ export const mergeMethod = (flags: Flags, readSource = readSquashSource): number
   if (bodyRequest && choice.method === 'squash' && forgeOf(flags) === 'github') {
     try {
       const source = readSource(requireFlag(flags, 'repo-slug'), bodyRequest.pr);
-      const body = squashBody({ ...source, setting: settings?.squash_merge_commit_message });
+      // With no settings read, the default could copy the PR body too, and the text to keep is unknown: only a PR
+      // that is clean under `PR_BODY`, the widest check, may merge.
+      const setting = settings === null ? 'PR_BODY' : settings.squash_merge_commit_message;
+      const body = squashBody({ ...source, setting });
       if (body !== null) {
+        if (settings === null) throw new Error('merge settings unreadable and the default body would carry AI attribution');
         fs.writeFileSync(bodyRequest.file, body);
         bodyFile = bodyRequest.file;
       }
