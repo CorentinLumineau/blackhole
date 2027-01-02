@@ -6,7 +6,6 @@
     { "list": "TEST_HYGIENE_ALLOWLIST", "key": "scripts/lib/campaign-status/test-host-env.test.ts no-hardcoded-tmp", "approved-by": "migration", "until": "2027-03-23" },
     { "list": "TEST_HYGIENE_ALLOWLIST", "key": "scripts/lib/e2e/golden.test.ts no-hardcoded-tmp", "approved-by": "migration", "until": "2027-03-23" },
     { "list": "TEST_HYGIENE_ALLOWLIST", "key": "scripts/lib/e2e/normalize.test.ts no-hardcoded-tmp", "approved-by": "migration", "until": "2027-03-23" },
-    { "list": "TEST_HYGIENE_ALLOWLIST", "key": "scripts/lib/eval/transcript-sanitizer.test.ts no-hardcoded-tmp", "approved-by": "migration", "until": "2027-03-23" },
     { "list": "TEST_HYGIENE_ALLOWLIST", "key": "scripts/verify.playbook-invocation.test.ts no-hardcoded-tmp", "approved-by": "migration", "until": "2027-03-23" },
     { "list": "TEST_HYGIENE_ALLOWLIST", "key": "scripts/verify.prose-heredoc.test.ts no-hardcoded-tmp", "approved-by": "migration", "until": "2027-03-23" },
     { "list": "TEST_HYGIENE_ALLOWLIST", "key": "scripts/verify.queue-coherence.test.ts no-hardcoded-tmp", "approved-by": "migration", "until": "2027-03-23" },

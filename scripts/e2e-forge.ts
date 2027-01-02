@@ -1,7 +1,6 @@
 import { spawnSync } from 'child_process';
 import * as fs from 'fs';
 import * as path from 'path';
-import { isRunFile } from './lib/eval/gate-permission.ts';
 import { readJsonFile, writeJsonAtomic } from './lib/fs.ts';
 import { cleanGitEnv } from './lib/git-env-guard.ts';
 import { handleGitea } from './lib/e2e/fake-gitea.ts';
@@ -11,10 +10,9 @@ import type { GhCommit, GhFile } from './lib/e2e/fake-forge-json.ts';
 // The program the `e2e/bin/gh` and `e2e/bin/gt` shims run: `bun run scripts/e2e-forge.ts gh|gt <argv...>`. It loads the
 // fake forge from `E2E_FORGE_STATE`, answers the argv, saves the new state, and appends every mutating
 // call (and every argv it does not script) to `E2E_FORGE_LOG` as one JSON line. An unscripted argv
-// exits 97, so a scenario that reaches for a call nobody wrote fails loudly instead of guessing. A recorded eval run sets
-// `E2E_FORGE_SANDBOX` to its sandbox repository, the bound of what `--body-file` may read.
+// exits 97, so a scenario that reaches for a call nobody wrote fails loudly instead of guessing.
 
-export type ForgeCall = { statePath: string; logPath: string; argv: string[]; stdin?: string; via?: string; tool?: 'gh' | 'gt'; ctx?: ForgeContext; sandbox?: string };
+export type ForgeCall = { statePath: string; logPath: string; argv: string[]; stdin?: string; via?: string; tool?: 'gh' | 'gt'; ctx?: ForgeContext };
 
 const BODY_FILE_FLAGS = new Set(['--body-file', '-F']);
 const PR_VALUE_FLAGS = new Set([
@@ -57,16 +55,13 @@ const findBodyFileArg = (argv: string[]): BodyFileArg | undefined => {
 };
 
 /** `gh pr create|edit --body-file <path>` (or `-F`, `-` for stdin) becomes `--body <text>`, read here so the fake forge
- *  itself stays a function of its argv; a file gh could not open is gh's exit 1. With a `sandbox` (a recorded run, whose
- *  forge state is committed) only a file of that run is read. */
-const readBodyFile = (argv: string[], stdin: string, sandbox?: string): { argv: string[] } | { error: string } => {
+ *  itself stays a function of its argv; a file gh could not open is gh's exit 1. */
+const readBodyFile = (argv: string[], stdin: string): { argv: string[] } | { error: string } => {
   const found = findBodyFileArg(argv);
   if (!found) return { argv };
   const { at, span, file } = found;
   if (file === '-') return { argv: [...argv.slice(0, at), '--body', stdin, ...argv.slice(at + span)] };
-  // The path that is checked is the one that is read: the system follows a link before a later `..`, `path.resolve` does not.
   const target = path.resolve(file);
-  if (sandbox && !isRunFile(target, sandbox)) return { error: `open ${file}: outside the sandbox of this recorded run\n` };
   if (file === '') return { error: `open ${file}: no such file or directory\n` };
   try {
     if (fs.statSync(target).isDirectory()) return { error: `read ${file}: is a directory\n` };
@@ -82,9 +77,9 @@ const readBodyFile = (argv: string[], stdin: string, sandbox?: string): { argv: 
 };
 
 /** One fake-forge call against the state and log files; shared by the shim and the scenario runner's scripted events. */
-export function runForgeCall({ statePath, logPath, argv: given, stdin = '', via, tool = 'gh', ctx = {}, sandbox }: ForgeCall): HandleResult {
+export function runForgeCall({ statePath, logPath, argv: given, stdin = '', via, tool = 'gh', ctx = {} }: ForgeCall): HandleResult {
   const state = readJsonFile(statePath, statePath) as ForgeState;
-  const resolved = tool === 'gh' ? readBodyFile(given, stdin, sandbox) : { argv: given };
+  const resolved = tool === 'gh' ? readBodyFile(given, stdin) : { argv: given };
   if ('error' in resolved) return { state, status: 1, stdout: '', stderr: resolved.error };
   const { argv } = resolved;
   const result = tool === 'gt' ? handleGitea(state, argv, stdin) : handle(state, argv, stdin, ctx);
@@ -291,7 +286,7 @@ async function main(): Promise<void> {
           files: originFiles(),
           commits: originCommits(),
         };
-  const result = runForgeCall({ statePath, logPath, argv, stdin, tool, ctx, sandbox: process.env.E2E_FORGE_SANDBOX });
+  const result = runForgeCall({ statePath, logPath, argv, stdin, tool, ctx });
   if (result.stdout) await Bun.write(Bun.stdout, result.stdout);
   if (result.stderr) await Bun.write(Bun.stderr, result.stderr);
   process.exit(result.status);
