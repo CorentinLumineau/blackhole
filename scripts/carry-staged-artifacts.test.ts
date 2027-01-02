@@ -144,10 +144,10 @@ describe('carry-staged-artifacts CLI — end to end', () => {
     expect(stderr).toContain('Usage:');
   });
 
-  const stagePlan = (): string => {
+  const stagePlan = (frontmatter = 'type: plan\nstatus: current'): string => {
     const stagedRel = '.blackhole/staged/1/plan-x.md';
     fs.mkdirSync(path.join(dir, path.dirname(stagedRel)), { recursive: true });
-    fs.writeFileSync(path.join(dir, stagedRel), '---\ntype: plan\nstatus: current\n---\n# Plan\n');
+    fs.writeFileSync(path.join(dir, stagedRel), `---\n${frontmatter}\n---\n# Plan\n`);
     const entry = { route: 'plan', sub_mode: null, produced_by: 'planner', declared_at: 'x', staged_path: stagedRel, target_path: 'documentation/plans/plan-x.md', target_kind: 'new_file' };
     const manifestPath = path.join(dir, 'manifest.json');
     fs.writeFileSync(manifestPath, JSON.stringify({ issue: 1, updated_at: 'x', entries: [entry] }));
@@ -180,6 +180,26 @@ describe('carry-staged-artifacts CLI — end to end', () => {
     expect(code).toBe(1);
     expect(stderr).toContain('docs_governance.root_index');
     expect(fs.existsSync(path.join(dir, 'documentation'))).toBe(false);
+  });
+
+  test('a summary no index row can hold refuses the carry, except under docs_governance.root_index "own"', async () => {
+    const manifestPath = stagePlan('type: plan\nstatus: current\nsummary: "a\\nb"');
+    expect(await run(['--manifest', manifestPath, '--repo-root', dir]).exited).toBe(1);
+
+    fs.writeFileSync(activeConfigPath, JSON.stringify({ docs_governance: { root_index: 'own' } }));
+    const proc = run(['--manifest', manifestPath, '--repo-root', dir]);
+    const [code, stdout] = await Promise.all([proc.exited, new Response(proc.stdout).text()]);
+    expect(code).toBe(0);
+    expect(JSON.parse(stdout)).toEqual(['documentation/plans/plan-x.md']);
+  });
+
+  test('docs_governance switched off does not read root_index, so a bad value there is ignored', async () => {
+    const manifestPath = stagePlan();
+    fs.writeFileSync(activeConfigPath, JSON.stringify({ docs_governance: { enabled: false, root_index: 'mine' } }));
+    const proc = run(['--manifest', manifestPath, '--repo-root', dir]);
+    const [code, stdout] = await Promise.all([proc.exited, new Response(proc.stdout).text()]);
+    expect(code).toBe(0);
+    expect(stdout.trim()).toBe('[]');
   });
 
   test('reports a malformed entry on stderr and still carries the well-formed remainder', async () => {

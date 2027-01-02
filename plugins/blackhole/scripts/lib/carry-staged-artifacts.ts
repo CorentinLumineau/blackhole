@@ -178,7 +178,7 @@ const planNewFileEntry = (
   // The root index is regenerated after the writes, so a frontmatter value it cannot render
   // (an embedded newline in `summary`, say) must refuse here, before anything is on disk.
   const normalizedTarget = normalizeCarryTargetPath(entry.target_path);
-  if (normalizedTarget.startsWith('documentation/')) {
+  if (!ctx.ownRootIndex && normalizedTarget.startsWith('documentation/')) {
     const row = rootIndexRowFor(normalizedTarget.slice('documentation/'.length), content, ctx.archiveRule);
     if (row) renderIndexRowLine(row);
   }
