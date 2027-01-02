@@ -382,6 +382,36 @@ describe('originHeadSha and originMerge', () => {
     });
   });
 
+  test('the gh program resolves pr create without --head to the checked-out branch so an immediate pr view succeeds', () => {
+    origin((work, bare) => {
+      git(work, 'switch', '-qc', 'feature/issue-4178');
+      const headSha = push(work, 'c.txt', 'branch commit\n');
+      expect(headSha).toBe(bareGit(bare, 'rev-parse', 'refs/heads/feature/issue-4178'));
+      const dir = path.dirname(work);
+      const state = path.join(dir, 'state.json');
+      const log = path.join(dir, 'log.jsonl');
+      fs.writeFileSync(state, JSON.stringify(empty));
+      const env = { ...process.env, E2E_FORGE_STATE: state, E2E_FORGE_LOG: log };
+      const runGh = (...argv: string[]) =>
+        spawnSync(process.execPath, [path.join(import.meta.dirname, 'e2e-forge.ts'), 'gh', ...argv], { cwd: work, env, encoding: 'utf8' });
+
+      const created = runGh('pr', 'create', '--title', 'Branch PR', '--body', 'Closes #4178');
+      expect([created.status, created.stderr]).toEqual([0, '']);
+      const saved = JSON.parse(fs.readFileSync(state, 'utf8')) as ForgeState;
+      expect(saved.prs).toHaveLength(1);
+      expect(saved.prs[0].head).toMatchObject({ ref: 'feature/issue-4178', sha: headSha });
+      expect(pull(bare, saved.prs[0].number)).toBe(headSha);
+
+      const viewed = runGh('pr', 'view', '--json', 'number,headRefName,headRefOid');
+      expect([viewed.status, viewed.stderr]).toEqual([0, '']);
+      expect(JSON.parse(viewed.stdout)).toEqual({
+        number: saved.prs[0].number,
+        headRefName: 'feature/issue-4178',
+        headRefOid: headSha,
+      });
+    });
+  });
+
   test('the open-PR snapshot reads the files of two conflicting pull requests from the refs', async () => {
     const heads: ForgePr[] = [];
     let snapshot: ReturnType<typeof buildOpenPrSnapshot> | undefined;
