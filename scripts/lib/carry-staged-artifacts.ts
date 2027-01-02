@@ -57,6 +57,8 @@ export type CarryOutcome = {
   skippedEntries: SkippedEntry[];
   /** `new_file` targets left as they are on disk: a normal re-run result, never a skip. */
   preservedEntries: PreservedEntry[];
+  /** Correct outcomes worth one line, which need no action. */
+  notes: string[];
 };
 
 export type CopyMode = 'verbatim' | 'rewrite';
@@ -69,6 +71,8 @@ export type CarryManifestOptions = {
   ownershipOf?: (targetPath: string) => TargetOwnership;
   /** Names the ref `ownershipOf` compares against, for the `unknown` preservation reason. */
   baseRef?: string;
+  /** The pull request leaves the issue open, so its plan is not closed. */
+  issueStaysOpen?: boolean;
 };
 
 export type CarryPlanContext = {
@@ -79,6 +83,7 @@ export type CarryPlanContext = {
   packageRoot?: string;
   ownershipOf: (targetPath: string) => TargetOwnership;
   baseRef?: string;
+  issueStaysOpen?: boolean;
 };
 
 export type CarryEntryDecision =
@@ -106,11 +111,11 @@ export const decideCopyMode = (entry: { produced_by: string; sub_mode: string | 
     : 'verbatim';
 
 // Verbatim `new_file` status handling (doc-governance.md § Status Vocabulary and Transitions): a
-// `plan` entry is closed in its own issue's PR (archived in place); any other doc has an aliased
-// status collapsed. ADR files keep their own status enum.
-const closeVerbatimStatus = (raw: string, entry: { route: string; target_path: string }): string => {
+// `plan` entry is closed in the PR that closes its issue (archived in place); any other doc has an
+// aliased status collapsed. ADR files keep their own status enum.
+const closeVerbatimStatus = (raw: string, entry: { route: string; target_path: string }, issueStaysOpen = false): string => {
   if (isAdrPath(normalizeCarryTargetPath(entry.target_path))) return raw;
-  return entry.route === 'plan' ? archivePlanInContent(raw) : normalizeStatusInContent(raw);
+  return entry.route === 'plan' && !issueStaysOpen ? archivePlanInContent(raw) : normalizeStatusInContent(raw);
 };
 
 /**
@@ -151,7 +156,7 @@ const planNewFileEntry = (
 
   const raw = fs.readFileSync(stagedAbs, 'utf-8');
   const content =
-    decideCopyMode(entry) === 'rewrite' ? rewriteInvestigatorFrontmatter(raw, entry, ctx.today) : closeVerbatimStatus(raw, entry);
+    decideCopyMode(entry) === 'rewrite' ? rewriteInvestigatorFrontmatter(raw, entry, ctx.today) : closeVerbatimStatus(raw, entry, ctx.issueStaysOpen);
   // The root index is regenerated after the writes, so a frontmatter value it cannot render
   // (an embedded newline in `summary`, say) must refuse here, before anything is on disk.
   const normalizedTarget = normalizeCarryTargetPath(entry.target_path);
@@ -231,7 +236,7 @@ export const carryManifest = (
   opts: CarryManifestOptions = {},
 ): CarryOutcome => {
   // The CLI always passes the resolved flag; direct library callers default to active.
-  if (opts.docsGovernanceActive === false) return { carriedPaths: [], skippedEntries: [], preservedEntries: [] };
+  if (opts.docsGovernanceActive === false) return { carriedPaths: [], skippedEntries: [], preservedEntries: [], notes: [] };
 
   const ctx: CarryPlanContext = {
     repoRoot,
@@ -241,6 +246,7 @@ export const carryManifest = (
     packageRoot: opts.packageRoot,
     ownershipOf: opts.ownershipOf ?? ((): TargetOwnership => 'unknown'),
     baseRef: opts.baseRef,
+    issueStaysOpen: opts.issueStaysOpen,
   };
 
   const entries = manifest.entries ?? [];
@@ -266,9 +272,9 @@ export const carryManifest = (
     }
   }
 
-  const { carriedPaths, skippedEntries: writeSkipped } = executeCarryPlan(planned, pendingContent, ctx);
+  const { carriedPaths, skippedEntries: writeSkipped, notes } = executeCarryPlan(planned, pendingContent, ctx);
   skipped.push(...writeSkipped);
   skipped.sort((a, b) => a.index - b.index);
 
-  return { carriedPaths, skippedEntries: skipped, preservedEntries };
+  return { carriedPaths, skippedEntries: skipped, preservedEntries, notes };
 };
