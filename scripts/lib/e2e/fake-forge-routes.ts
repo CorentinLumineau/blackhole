@@ -1,4 +1,4 @@
-import type { RestCheckRun } from '../forge-adapter/github-rest.ts';
+import type { RestCheckRun, RestIssueRow } from '../forge-adapter/github-rest.ts';
 import { unscripted, type ParsedApiArgv } from './fake-forge-argv.ts';
 import {
   FIXED_TIME,
@@ -62,12 +62,56 @@ const getIssue: RouteHandler = ({ state, segments }) => {
   return idx < 0 ? notFound(state) : ok(state, issueRow(state.issues[idx]));
 };
 
+const normalizeAssignees = (raw: unknown): Array<{ login: string }> | undefined => {
+  if (!Array.isArray(raw)) return undefined;
+  const out: Array<{ login: string }> = [];
+  for (const entry of raw) {
+    if (typeof entry === 'string') out.push({ login: entry });
+    else if (typeof entry === 'object' && entry !== null && typeof (entry as { login?: unknown }).login === 'string') {
+      out.push({ login: (entry as { login: string }).login });
+    }
+  }
+  return out;
+};
+
+const normalizeLabels = (raw: unknown): Array<{ name: string }> | undefined => {
+  if (!Array.isArray(raw)) return undefined;
+  const out: Array<{ name: string }> = [];
+  for (const entry of raw) {
+    if (typeof entry === 'string') out.push({ name: entry });
+    else if (typeof entry === 'object' && entry !== null && typeof (entry as { name?: unknown }).name === 'string') {
+      out.push({ name: (entry as { name: string }).name });
+    }
+  }
+  return out;
+};
+
+const normalizeMilestone = (raw: unknown): RestIssueRow['milestone'] | undefined => {
+  if (raw === null) return null;
+  if (typeof raw === 'object' && raw !== null && typeof (raw as { title?: unknown }).title === 'string') {
+    return raw as RestIssueRow['milestone'];
+  }
+  return undefined;
+};
+
 const patchIssue: RouteHandler = ({ state, input, segments }) => {
   const idx = findIssueIndex(state, segments.id);
   if (idx < 0) return notFound(state);
   const patch = input();
-  const issues = state.issues.map((i, n) => (n === idx ? { ...i, ...patch } : i));
-  return ok({ ...state, issues }, issueRow(issues[idx]), { op: 'issue-edit', number: Number(segments.id), fields: Object.keys(patch) });
+  const labels = normalizeLabels(patch.labels);
+  const assignees = normalizeAssignees(patch.assignees);
+  const milestone = normalizeMilestone(patch.milestone);
+  const updated: ForgeState['issues'][number] = {
+    ...state.issues[idx],
+    ...(typeof patch.title === 'string' ? { title: patch.title } : {}),
+    ...(typeof patch.body === 'string' || patch.body === null ? { body: patch.body } : {}),
+    ...(typeof patch.state === 'string' ? { state: patch.state } : {}),
+    ...(labels !== undefined ? { labels } : {}),
+    ...(assignees !== undefined ? { assignees } : {}),
+    ...(milestone !== undefined ? { milestone } : {}),
+  };
+  const issues = state.issues.map((i, n) => (n === idx ? updated : i));
+  return ok({ ...state, issues }, issueRow(updated), { op: 'issue-edit', number: Number(segments.id), fields: Object.keys(patch) });
 };
 
 // Answers the adapter's owner-decision read (`issueComments`); posted comments are only logged, so a scenario seeds what a read returns.
