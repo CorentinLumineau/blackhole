@@ -5,6 +5,14 @@ import { listCheckRunsSnapshot, listCheckRunsSnapshotAsync, listIssueComments, l
 
 // Same `gh api` mock as github.test.ts: answers by endpoint, records each one.
 
+// A head with `total` check runs across `suites` check suites, answered by endpoint.
+const busyHead = (total: number, suites: number) => (endpoint: string): unknown => {
+  if (endpoint.includes('/check-suites')) return { total_count: suites, check_suites: [] };
+  const first = (Number(/&page=(\d+)/.exec(endpoint)![1]) - 1) * 100;
+  const length = Math.max(0, Math.min(100, total - first));
+  return { total_count: total, check_runs: Array.from({ length }, (_, i) => ({ name: `c${first + i}`, status: 'completed', conclusion: 'success' })) };
+};
+
 describe('readiness readers (REST)', () => {
   let spy: ReturnType<typeof spyOn<typeof childProcess, 'spawnSync'>>;
   const endpoints: string[] = [];
@@ -26,6 +34,20 @@ describe('readiness readers (REST)', () => {
     expect(snap.check_runs.map((c) => c.name)).toEqual(['a', 'b']);
     expect(snap.check_runs_total_count).toBe(2);
     expect(endpoints).toEqual(['repos/o/r/commits/abc/check-runs?per_page=100&page=1']);
+  });
+
+  test('listCheckRunsSnapshot reads a head that carries more than 1000 check runs to its last row', () => {
+    mockApi(busyHead(1175, 1000));
+    const snap = listCheckRunsSnapshot('o/r', 'abc');
+    expect(snap.check_runs_total_count).toBe(1175);
+    expect(snap.check_runs.at(-1)?.name).toBe('c1174');
+    expect(endpoints).toHaveLength(13);
+    expect(endpoints.at(-1)).toBe('repos/o/r/commits/abc/check-suites?per_page=1');
+  });
+
+  test('a head past the check-suite limit is refused, though its rows match total_count', () => {
+    mockApi(busyHead(1175, 1001));
+    expect(() => listCheckRunsSnapshot('o/r', 'abc')).toThrow('check runs of abc: 1001 check suites, over the REST limit of 1000');
   });
 
   test('listWorkflowRunsForSha keeps name, status, conclusion and the producer fields of the head runs', () => {
@@ -138,6 +160,13 @@ describe('async check-run and workflow-run readers (REST)', () => {
     expect(snap.check_runs.map((c) => c.name)).toEqual(['a', 'b']);
     expect(snap.check_runs_total_count).toBe(2);
     expect(endpoints).toEqual(['repos/o/r/commits/abc/check-runs?per_page=100&page=1']);
+  });
+
+  test('listCheckRunsSnapshotAsync accepts a long list at the check-suite limit and refuses one past it', async () => {
+    mockAsyncApi(busyHead(1175, 1000));
+    expect((await listCheckRunsSnapshotAsync('o/r', 'abc')).check_runs_total_count).toBe(1175);
+    mockAsyncApi(busyHead(1175, 1001));
+    await expect(listCheckRunsSnapshotAsync('o/r', 'abc')).rejects.toThrow('1001 check suites, over the REST limit of 1000');
   });
 
   test('listWorkflowRunsForShaAsync reads workflow runs asynchronously and rejects malformed bodies', async () => {

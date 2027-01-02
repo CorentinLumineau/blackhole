@@ -286,9 +286,9 @@ describe('GitHubForgeAdapter (REST)', () => {
     });
 
     test('a read that is still short after the page cap throws', async () => {
-      serve((page) => ({ stdout: { total_count: 5000, check_runs: rows((page - 1) * 100 + 1, 100) } }));
-      await expect(adapter.prChecks(7)).rejects.toThrow('check runs of abc123: still 1000 of total_count 5000 after 10 pages');
-      expect(endpointsFor('/check-runs')).toHaveLength(10);
+      serve((page) => ({ stdout: { total_count: 9000, check_runs: rows((page - 1) * 100 + 1, 100) } }));
+      await expect(adapter.prChecks(7)).rejects.toThrow('check runs of abc123: still 5000 of total_count 9000 after 50 pages');
+      expect(endpointsFor('/check-runs')).toHaveLength(50);
     });
   });
 
