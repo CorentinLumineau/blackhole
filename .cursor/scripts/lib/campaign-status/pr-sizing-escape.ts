@@ -123,10 +123,12 @@ export function computePrSizingEscapeRate(
     const mergedMs = Date.parse(pr.mergedAt);
     if (Number.isNaN(mergedMs) || mergedMs < startMs) continue;
     const entries = issuesByPr.get(pr.number) ?? [];
-    const closes =
-      pr.closes && pr.closes.length > 0
-        ? pr.closes
-        : entries.map((x) => x.issueNum).filter((n): n is number => n !== null);
+    const closes = [
+      ...new Set([
+        ...(pr.closes ?? []),
+        ...entries.map((x) => x.issueNum).filter((n): n is number => n !== null),
+      ]),
+    ];
     const isGrouped =
       closes.length > 1 ||
       entries.length > 1 ||
