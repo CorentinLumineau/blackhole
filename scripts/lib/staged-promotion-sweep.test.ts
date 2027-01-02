@@ -272,4 +272,20 @@ describe('loadStagedInput', () => {
       fs.writeFileSync(queue, '{ not json');
       expect(() => loadStagedInput(dir, '7')).toThrow(`cannot read ${queue}: `);
     }));
+
+  test('resolves repo root when campaignDir is "." from inside <repo>/.blackhole', () =>
+    inCampaign((dir) => {
+      fs.writeFileSync(path.join(dir, 'staged/7/manifest.json'), JSON.stringify(manifest));
+      fs.writeFileSync(path.join(dir, 'staged/7/a.md'), 'staged body');
+      const prevCwd = process.cwd();
+      process.chdir(dir);
+      try {
+        const input = loadStagedInput('.', '7');
+        expect(input.manifests).toEqual([{ issue: 7, manifest }]);
+        expect(input.stagedPathExists('.blackhole/staged/7/a.md')).toBe(true);
+        expect(input.readStaged('.blackhole/staged/7/a.md')).toBe('staged body');
+      } finally {
+        process.chdir(prevCwd);
+      }
+    }));
 });

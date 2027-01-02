@@ -861,13 +861,16 @@ describe('carryManifest — root INDEX regeneration respects a foreign header (i
     ['link-style path cells', `# Documentation Index\n\n${OWN_HEADER}| [a.md](a.md) | hand-written | doc | current | quarterly |\n`],
     ['prose between the title block and the table', `# Documentation Index\n\nRead this first.\n\n${OWN_HEADER}| a.md | s | doc | current | x |\n`],
     ['a second table', `# Documentation Index\n\n${OWN_HEADER}| a.md | s | doc | current | x |\n\n| term | meaning |\n|---|---|\n| ADR | decision |\n`],
-  ])('blackhole\'s header with %s is left byte-identical and reported as a note (issue #1422)', (_shape, content) => {
-    withTempDir('carry-own-header-foreign-body', (repoRoot) => {
+    ['a leftover merge conflict marker', `# Documentation Index\n\n${OWN_HEADER}| a.md | s | doc | current | x |\n<<<<<<< HEAD\n`],
+    ['a broken trailing line', `# Documentation Index\n\n${OWN_HEADER}| a.md | s | doc | current | x |\nbroken line\n`],
+  ])('blackhole\'s header with %s is left byte-identical and reported as a skipped entry, not a note (issues #1422, #4032)', (_shape, content) => {
+    withTempDir('carry-own-header-damaged-body', (repoRoot) => {
       const outcome = carryOneNote(repoRoot, content);
       expect(fs.readFileSync(indexPath(repoRoot), 'utf-8')).toBe(content);
       expect(outcome.carriedPaths).not.toContain('documentation/INDEX.md');
-      expect(outcome.skippedEntries).toEqual([]);
-      expect(outcome.notes).toEqual([expect.stringContaining('not a blackhole-generated index')]);
+      expect(outcome.skippedEntries).toHaveLength(1);
+      expect(outcome.skippedEntries[0]!.index).toBe(-1);
+      expect(outcome.notes).toEqual([]);
     });
   });
 
