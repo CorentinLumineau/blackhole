@@ -84,7 +84,8 @@ export function loadStagedInput(campaignDir: string, issue?: string): Pick<Sweep
     }
   }
 
-  const resolveStaged = (staged: string): string => path.resolve(path.dirname(campaignDir), staged);
+  const repoRoot = path.dirname(path.resolve(campaignDir));
+  const resolveStaged = (staged: string): string => path.resolve(repoRoot, staged);
   return {
     manifests,
     queue,
