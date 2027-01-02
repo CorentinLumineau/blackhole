@@ -59,4 +59,10 @@ describe('notBeforeHold', () => {
   ] as Array<[string, Partial<QueueIssue>]>)('an entry %s is not taken back', (_name, over) => {
     expect(notBeforeHold(entry(over), NOW)).toBeNull();
   });
+
+  test('a merged pull request that left the issue open is not work under way', () => {
+    const landed = entry({ status: 'blocked', notes: 'linked-pr-landed #9', pr: 9, pr_facts: { state: 'merged' } as QueueIssue['pr_facts'] });
+    expect(notBeforeHold(landed, NOW)).toBe('2027-01-01T09:00Z');
+    expect(notBeforeHold({ ...landed, status: 'in-flight' }, NOW)).toBeNull();
+  });
 });

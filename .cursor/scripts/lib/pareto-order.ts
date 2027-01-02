@@ -364,9 +364,11 @@ export type WavePlan = {
   idle: boolean;
   /**
    * Set when nothing runs and nothing can start: `wait-ci` while an own reviewed pull request waits for its CI (`pipeline.ci_mode: async`), `wait-foreign` while another lane or session holds work here (plan again
-   * later), `parked` when what is left waits for a person, another issue or its `not_before` time, `empty` when nothing is left.
+   * later), `wait-time` while an issue only waits for its `not_before` time, `parked` when what is left waits for a person or another issue, `empty` when nothing is left.
    */
-  rest?: 'wait-ci' | 'wait-foreign' | 'parked' | 'empty';
+  rest?: 'wait-ci' | 'wait-foreign' | 'wait-time' | 'parked' | 'empty';
+  /** With `rest: 'wait-time'`: the earliest time one of them waits for. */
+  wakeAt?: string;
   /** Listed issues that left an initiative milestone this wave; absent when none did (`wave-group.ts` `milestoneUnits`). */
   milestoneDrops?: Array<MilestoneDrop & { repo: string }>;
   missingGates: Array<'pace' | 'usage' | 'resource'>;
@@ -686,8 +688,9 @@ export function planWave(input: WaveInput): WavePlan {
   const stopped = held.some((h) => h.reason === 'no-slot' || h.reason === 'no-new-starts');
   const still = !pause && !live && !stopped && !units.length && !actions.length && !deferred.length;
   const left = campaigns.flatMap((c) => Object.values(c.issues).filter((i) => !isDone(i)));
-  const rest = !left.length ? 'empty' : held.some((h) => h.reason === 'awaiting-ci') ? 'wait-ci' : left.some((i) => FOREIGN_HOLD.test(i.notes ?? '')) || held.some((h) => h.reason === 'peer-claim') ? 'wait-foreign' : 'parked';
-  return { actions, units, held, deferred, slots, scale, testSlots, lightOnly, noNewStarts, pause, idle: !pause && slots > 0 && units.length === 0, ...(still ? { rest } : {}), ...(milestoneDrops.length ? { milestoneDrops } : {}), missingGates };
+  const times = held.filter((h) => h.reason === 'not-before').flatMap((h) => h.detail ?? []).sort();
+  const rest = !left.length ? 'empty' : held.some((h) => h.reason === 'awaiting-ci') ? 'wait-ci' : left.some((i) => FOREIGN_HOLD.test(i.notes ?? '')) || held.some((h) => h.reason === 'peer-claim') ? 'wait-foreign' : times.length ? 'wait-time' : 'parked';
+  return { actions, units, held, deferred, slots, scale, testSlots, lightOnly, noNewStarts, pause, idle: !pause && slots > 0 && units.length === 0, ...(still ? { rest } : {}), ...(still && rest === 'wait-time' ? { wakeAt: times[0] } : {}), ...(milestoneDrops.length ? { milestoneDrops } : {}), missingGates };
 }
 
 /**

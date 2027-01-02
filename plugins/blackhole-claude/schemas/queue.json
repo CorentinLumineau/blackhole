@@ -198,6 +198,7 @@
             "priority": { "type": "number" }
           }
         },
+        "not_before": { "type": "string", "description": "UTC minute (YYYY-MM-DDTHH:MMZ) the issue waits for, from a 'Not before:' line in its body." },
         "milestone": { "type": ["string", "null"], "description": "Title of the forge milestone. Not an initiative milestone; that is milestone_id." },
         "labels": { "$ref": "#/$defs/strings" },
         "merged_by": { "type": ["string", "null"] },

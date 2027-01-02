@@ -5,7 +5,7 @@ import type { QueueIssue } from './campaign-status/types.ts';
 // sync records it as the queue entry's `not_before`; every reader compares it with its own clock, so the issue is
 // free once the time has passed, with no edit and no sync. Pure: no I/O, no clock.
 
-/** How far ahead a line may reach. A later time has no effect, so a typo cannot park an issue for good. */
+/** How far ahead a line may reach. A later time has no effect until a sync finds it this near, so a mistyped one holds an issue for this long at most. */
 export const NOT_BEFORE_MAX_DAYS = 14;
 const MAX_AHEAD_MS = NOT_BEFORE_MAX_DAYS * 86_400_000;
 
@@ -29,6 +29,12 @@ export function parseNotBefore(body: string, nowMs: number): string | null {
   return latest?.text ?? null;
 }
 
-/** The time `entry` still waits for at `nowMs`, or null when it is free. Work under way is not taken back (`isWorked`). */
-export const notBeforeHold = (entry: QueueIssue | undefined, nowMs: number): string | null =>
-  entry?.not_before !== undefined && !isWorked(entry) && Date.parse(entry.not_before) > nowMs ? entry.not_before : null;
+/**
+ * The time `entry` still waits for at `nowMs`, or null when it is free. Work under way is not taken back (`isWorked`);
+ * a merged pull request is finished work, so the part it left open waits like any other issue.
+ */
+export const notBeforeHold = (entry: QueueIssue | undefined, nowMs: number): string | null => {
+  if (entry?.not_before === undefined || Date.parse(entry.not_before) <= nowMs) return null;
+  const open = entry.pr_facts?.state === 'merged' ? { ...entry, pr: null } : entry;
+  return isWorked(open) ? null : entry.not_before;
+};

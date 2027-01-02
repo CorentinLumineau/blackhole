@@ -495,7 +495,8 @@ An eligible initiative milestone (initiative `active`, milestone `pending` or `i
 |--------|---------|----|
 | `wait-ci` | An own pull request waits only for its CI (`pipeline.ci_mode: async`) | Do not end the run: arm one wake in 10 minutes, then `ci-drain.ts` and plan again (`ci-pipeline.md`) |
 | `wait-foreign` | Another lane or session holds work here | Do not end the run: arm one wake in 30 minutes, then forge sync and plan again |
-| `parked` | What is left waits for a person, another issue or its `not_before` time | `phase-loop.md` § Checklist, the decisions row |
+| `wait-time` | An issue waits only for its `not_before` time; `wakeAt` is the earliest | Do not end the run: arm one wake for `wakeAt`, then forge sync and plan again |
+| `parked` | What is left waits for a person or another issue | `phase-loop.md` § Checklist, the decisions row |
 | `empty` | Nothing is left | `phase-loop.md` § Campaign complete |
 
 ### Step 6 — Persist

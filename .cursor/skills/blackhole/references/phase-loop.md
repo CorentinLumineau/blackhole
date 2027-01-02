@@ -16,6 +16,7 @@
 - [ ] Ready set empty, nothing in flight, only items parked on owner decisions left? → end the turn on `N decisions waiting — run /blackhole decide` (`decision-parking.md` § The choke point): not complete, no wake-up armed for it, and keep-awake released (`campaign-record.ts keep-awake --workers 0`, `keep-awake.md`)
 - [ ] `wave-plan.ts plan` prints `rest: wait-ci`? → only CI is left (`pipeline.ci_mode: async`): arm one wake in 10 minutes, then drain and plan again (`ci-pipeline.md`)
 - [ ] `wave-plan.ts plan` prints `rest: wait-foreign`? → another lane holds what is left: arm one wake in 30 minutes, then sync and plan again; never end the run on it (`queue-dag.md` § Steps 4-5)
+- [ ] `wave-plan.ts plan` prints `rest: wait-time`? → an issue only waits for a set time: arm one wake for the plan's `wakeAt`, release keep-awake, then sync and plan again; this row wins over the decisions row
 - [ ] Open issues + open PRs both zero? → campaign complete
 ```
 

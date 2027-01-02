@@ -1249,6 +1249,26 @@ describe('planWave not-before hold', () => {
     },
   );
 
+  test('without a given time the wave reads the clock', () => {
+    const planned = (not_before: string) => planWave({ campaigns: [{ repo: 'r', issues: { '5': ready({ pareto: p(9, 2), not_before }) } }], parallelMax: 4 }).units.length;
+    expect(planned('2020-01-01T00:00Z')).toBe(1);
+    expect(planned('2999-01-01T00:00Z')).toBe(0);
+  });
+
+  test('a wave with only times left to wait for says so, with the earliest one', () => {
+    const now = Date.parse('2027-01-01T08:00:00Z');
+    const left = (issues: Record<string, QueueIssue>) => {
+      const { rest, wakeAt } = planWave({ campaigns: [{ repo: 'r', issues }], parallelMax: 4, nowMs: now });
+      return { rest, wakeAt };
+    };
+    const owner = { status: 'blocked', notes: 'awaiting-user' } as QueueIssue;
+    const waits = { '5': ready({ not_before: '2027-01-02T07:00Z' }), '6': ready({ not_before: at }) };
+    expect(left(waits)).toEqual({ rest: 'wait-time', wakeAt: at });
+    expect(left({ ...waits, '7': owner })).toEqual({ rest: 'wait-time', wakeAt: at });
+    expect(left({ ...waits, '7': ready({ notes: 'another lane: codex' }) })).toEqual({ rest: 'wait-foreign', wakeAt: undefined });
+    expect(left({ '7': owner })).toEqual({ rest: 'parked', wakeAt: undefined });
+  });
+
   test('an open pull request is still worked on and merged', () => {
     const open = { status: 'in-flight', pr: 9, route: {}, pr_facts: { state: 'open', verdict: 'LGTM', mergeable: true }, not_before: at } as QueueIssue;
     expect(wave(open, '2027-01-01T08:00:00Z').actions.map((a) => a.issue)).toEqual([5]);

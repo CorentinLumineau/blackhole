@@ -465,8 +465,8 @@ Not before: 2027-01-01T09:00Z
 ```
 
 The time is UTC, with no seconds and no offset. Several lines: the latest valid time at most 14 days ahead
-wins. A malformed line, an impossible date or a time further ahead has no effect, so a typo cannot park an
-issue for good. The sync stores the time as `not_before` (`scripts/lib/not-before.ts`) and the readers
+wins. A malformed line or an impossible date has no effect, and a time further ahead has none until a sync finds
+it within 14 days, so a mistyped time holds an issue for 14 days at most. The sync stores the time as `not_before` (`scripts/lib/not-before.ts`) and the readers
 compare it with the clock, so the issue is free once the time has passed, with no edit. A line added
 or changed since the last sync counts from the next one.
 
