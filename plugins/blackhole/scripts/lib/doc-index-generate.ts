@@ -71,7 +71,7 @@ const isExcludedPath = (relPath: string, rule?: ArchiveRule): boolean =>
 
 // Walks `docsDir`, excluding decisions/**, archived docs (_archive/** at any depth, legacy
 // milestones/_archived/**), INDEX.md itself, and any folder split out by its own
-// per-folder INDEX.md (`activeSubfolderIndexes`, (replaced by one pointer row to `<folder>/INDEX.md`), and
+// per-folder INDEX.md (`activeSubfolderIndexes`; replaced by one pointer row to `<folder>/INDEX.md`), and
 // builds one RootIndexRow per remaining doc from its frontmatter.
 export const buildDocIndexRows = (docsDir: string, rule?: ArchiveRule): RootIndexRow[] => {
   const active = activeSubfolderIndexes(docsDir);

@@ -305,7 +305,7 @@ a PR that later goes conflicting on one resolves the conflict by running
 | State | `<folder>/INDEX.md` | Effect |
 |---|---|---|
 | generated | blackhole's table and nothing else it cannot regenerate | split; regenerated |
-| damaged | not regenerable, and it carries blackhole's table header or a merge conflict marker, or the root index has the pointer row | split; left byte-identical; every carry that regenerates an index records a skipped entry and the index check fails on the file |
+| damaged | not regenerable, and it carries blackhole's table header or a merge conflict marker, or the root index has the pointer row | split; never regenerated (carry leaves it byte-identical, lifecycle apply edits only status cells); every carry that regenerates an index records a skipped entry and the index check fails on the file |
 | foreign | anything else | not split; left byte-identical; its docs stay in the root index |
 | absent | no regular file | not split |
 
