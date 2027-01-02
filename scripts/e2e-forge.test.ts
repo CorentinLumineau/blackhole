@@ -2,7 +2,6 @@ import { describe, expect, test } from 'bun:test';
 import * as fs from 'fs';
 import * as path from 'path';
 import { spawnSync } from 'child_process';
-import { CLI_TMP_DIRS } from './lib/eval/gate-permission.ts';
 import { originCommits, originDiff, originFiles, originHeadSha, originHeadsOnce, originMerge, originPullHeads, runForgeCall } from './e2e-forge.ts';
 import type { ForgeState } from './lib/e2e/fake-forge.ts';
 import type { ForgePr } from './lib/forge-adapter/types.ts';
@@ -89,8 +88,9 @@ describe('runForgeCall --body-file', () => {
       fs.writeFileSync(statePath, JSON.stringify({ repo: 'a/b', issues: [{ number: 1, title: 't' }], prs: [] }));
       const dot = runForgeCall({ statePath, logPath, argv: ['pr', 'create', '--title', 'T', '--head', 'feat', '--body-file', '.'] });
       expect(dot).toMatchObject({ status: 1, stderr: 'read .: is a directory\n' });
-      const sub = runForgeCall({ statePath, logPath, sandbox: dir, argv: ['pr', 'create', '--title', 'T', '--head', 'feat', '-F', dir] });
+      const sub = runForgeCall({ statePath, logPath, argv: ['pr', 'create', '--title', 'T', '--head', 'feat', '-F', dir] });
       expect(sub).toMatchObject({ status: 1, stderr: `read ${dir}: is a directory\n` });
+      expect(runForgeCall({ statePath, logPath, argv: ['pr', 'create', '--title', 'T', '--head', 'feat', '--body-file', ''] })).toMatchObject({ status: 1, stderr: 'open : no such file or directory\n' });
       expect(JSON.parse(fs.readFileSync(statePath, 'utf8')).prs).toHaveLength(0);
     } finally {
       fs.rmSync(dir, { recursive: true, force: true });
@@ -133,48 +133,6 @@ describe('runForgeCall --body-file', () => {
       expect(equalsForm.status).toBe(0);
       expect(JSON.parse(fs.readFileSync(statePath, 'utf8')).prs[4]).toMatchObject({ title: 'T', body: 'Closes #1\n' });
     } finally {
-      fs.rmSync(dir, { recursive: true, force: true });
-    }
-  });
-});
-
-describe.skipIf(process.platform === 'win32')('runForgeCall --body-file in a recorded run', () => {
-  test('reads a file of the sandbox or of its scratchpad, and nothing outside them', () => {
-    const dir = makeTempDir('e2e-forge-recorded');
-    const sandbox = path.join(dir, 'repo');
-    const session = path.join(CLI_TMP_DIRS[0], `claude-${process.getuid?.()}`, sandbox.replace(/[^A-Za-z0-9]/g, '-'));
-    const scratchpad = path.join(session, '1f-2e', 'scratchpad');
-    try {
-      const statePath = path.join(dir, 'forge.json');
-      const logPath = path.join(dir, 'log.jsonl');
-      for (const made of [sandbox, scratchpad]) fs.mkdirSync(made, { recursive: true });
-      const secret = path.join(dir, 'secret.txt');
-      for (const file of [secret, path.join(sandbox, 'body.md'), path.join(scratchpad, 'body.md')]) fs.writeFileSync(file, `Closes #1 from ${file}\n`);
-      fs.symlinkSync(secret, path.join(sandbox, 'link.md'));
-      fs.symlinkSync(dir, path.join(scratchpad, 'up'));
-      fs.mkdirSync(path.join(dir, 'other'));
-      fs.symlinkSync(path.join(dir, 'other'), path.join(sandbox, 'away'));
-      const create = (file: string, stdin?: string) => {
-        fs.writeFileSync(statePath, JSON.stringify({ repo: 'a/b', issues: [{ number: 1, title: 't' }], prs: [] }));
-        const { status, stderr } = runForgeCall({ statePath, logPath, sandbox, stdin, argv: ['pr', 'create', '--title', 'T', '--head', 'feat', '--body-file', file] });
-        return { status, stderr, body: JSON.parse(fs.readFileSync(statePath, 'utf8')).prs[0]?.body };
-      };
-      for (const file of [path.join(sandbox, 'body.md'), path.join(scratchpad, 'body.md')]) {
-        expect(create(file)).toEqual({ status: 0, stderr: '', body: `Closes #1 from ${file}\n` });
-      }
-      expect(create('-', 'Closes #1\n')).toMatchObject({ status: 0, body: 'Closes #1\n' });
-      const outside = [secret, path.join(sandbox, '..', 'secret.txt'), path.relative(process.cwd(), secret), path.join(sandbox, 'link.md'), path.join(scratchpad, 'up', 'secret.txt'), path.join(dir, 'nope.md')];
-      for (const file of outside) {
-        expect(create(file)).toEqual({ status: 1, stderr: `open ${file}: outside the sandbox of this recorded run\n`, body: undefined });
-      }
-      // Written out, since `path.join` would drop the `..`: the system follows `away` first, and would open the secret.
-      const throughLink = `${sandbox}/away/../secret.txt`;
-      expect(fs.existsSync(throughLink)).toBe(true);
-      expect(create(throughLink)).toEqual({ status: 1, stderr: `open ${throughLink}: no such file or directory\n`, body: undefined });
-      // An empty path would resolve to the current directory.
-      expect(runForgeCall({ statePath, logPath, argv: ['pr', 'create', '--title', 'T', '--head', 'feat', '--body-file', ''] })).toMatchObject({ status: 1, stderr: 'open : no such file or directory\n' });
-    } finally {
-      fs.rmSync(session, { recursive: true, force: true });
       fs.rmSync(dir, { recursive: true, force: true });
     }
   });

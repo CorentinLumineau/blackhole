@@ -1,7 +1,6 @@
 {
   "version": 1,
   "uncovered": [
-    "script:eval-live",
     "transition:ready->in-flight",
     "vcode:V-ADA-01",
     "vcode:V-ADA-02",
@@ -59,9 +58,6 @@
     "vcode:V-DRY-03",
     "vcode:V-DRY-04",
     "vcode:V-E2E-01",
-    "vcode:V-EVAL-01",
-    "vcode:V-EVAL-02",
-    "vcode:V-EVAL-03",
     "vcode:V-FIX-01",
     "vcode:V-GATE-01",
     "vcode:V-GATE-02",

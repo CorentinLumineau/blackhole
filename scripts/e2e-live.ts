@@ -2,7 +2,7 @@ import * as fs from 'fs';
 import * as os from 'os';
 import * as path from 'path';
 import { spawnSync } from 'node:child_process';
-import { assertPluginBuilt, BUILD_INPUTS } from './eval-record.ts';
+import { assertPluginBuilt, BUILD_INPUTS } from './lib/e2e/live/plugin-build.ts';
 import { parseFlags, unknownFlagKeys, type Flags } from './lib/argv-flags.ts';
 import { ABLATIONS, type Ablation } from './lib/e2e/live/attestation.ts';
 import { CHECKOUT_ROOT } from './lib/e2e/scenarios.ts';

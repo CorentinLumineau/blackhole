@@ -177,7 +177,6 @@ describe('findUnbundledBareCalls', () => {
     ['bun shorthand call', '`bun scripts/new-thing.ts --apply`'],
     ['bare citation without arguments', 'see `scripts/new-thing.ts` for the rule'],
     ['bare call of a bundled script', '`scripts/campaign-status.ts --html` prints the dashboard'],
-    ['maintainer-only script', 'refresh with `scripts/eval-lock.ts write`'],
     ['shell script', '`scripts/setup.sh --force`'],
   ])('does not flag %s', (_name, line) => {
     expect(flags(line)).toEqual([]);
