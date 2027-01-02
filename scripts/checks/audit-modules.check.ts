@@ -6,8 +6,9 @@ import { parseFrontmatterFields, parseMdFrontmatter } from '../lib/build/content
 import { PLANNER_TRACK_MODULE_COUNT, REVIEWER_AUDIT_MODULE_COUNT, REVIEWER_ONDEMAND_AUDIT_MODULE_COUNT } from '../lib/build/facts.ts';
 import { markdownHeadings } from '../lib/markdown-headings.ts';
 import { findOnDemandStubDrift, findPlannerTrackDrift, findStalePlannerSectionCitations, stubBody, stubMatchesSection, type StubModule } from '../lib/on-demand-stubs.ts';
-import { AUDIT_MODULE_TRIGGERS, AUDIT_TRIGGER_GLOBS, DOCS_ONLY_DECLARED_SIGNALS } from '../lib/audit-module-triggers.ts';
+import { AUDIT_MODULE_TRIGGERS, AUDIT_TRIGGER_GLOBS } from '../lib/audit-module-triggers.ts';
 import { parseYamlScalar } from '../lib/doc-status-vocabulary.ts';
+import { DOCS_ONLY_GATE, DOCS_ONLY_MODULE_FILE, findDocsOnlySignalDrift } from '../lib/docs-only-signal-drift.ts';
 
 // ADR-034 — audit-modules.check.ts: V-AUDIT-01 keeps the reviewer's audit-module registry and
 // the `blackhole-vcodes.md` table honest about each other, now that `src/agents/reviewer.md` is
@@ -36,9 +37,8 @@ import { parseYamlScalar } from '../lib/doc-status-vocabulary.ts';
 //   same files, so a module added without a predicate cannot be skipped unnoticed.
 //   Leg F (uncoded findings): a module that asks for BLOCK or WARN findings declares a V-code, or
 //   states in `no_vcodes_reason:` why it has none.
-//   Leg G (docs-only signals): the implementer gate states every signal module 08 declares
-//   docs-only by (`DOCS_ONLY_DECLARED_SIGNALS`), so no declared signal blocks a pull request whose
-//   worker never learned it was in docs-only mode.
+//   Leg G (docs-only signals): `findDocsOnlySignalDrift`, so no declared signal blocks a pull
+//   request whose worker never learned it was in docs-only mode.
 
 export const AUDIT_MODULE_DIR = 'src/references/audits';
 export const ONDEMAND_AUDIT_MODULE_DIR = 'src/references/audit-modules';
@@ -164,23 +164,6 @@ export const findTriggerGlobDrift = (
     const body = stubBody(lines, stub);
     return wanted.filter((g) => !body.includes(g)).map((g) => `${file}: stub does not spell the predicate path glob \`${g}\``);
   });
-};
-
-const DOCS_ONLY_GATE = 'src/references/gates/06-execution-mode.md';
-const DOCS_ONLY_MODULE_FILE = '08-docs-only-execution-mode.md';
-
-// Leg G. Only the gate's text before its first mode bullet counts: that is where the trigger is
-// stated, and a mention inside a mode's own rules triggers nothing.
-export const findDocsOnlySignalDrift = (gateSrc: string, moduleSrc: string): string[] => {
-  const trigger = gateSrc.split(/^\*\s+\*\*`standard`\*\*/m)[0];
-  const detection = moduleSrc.split('\n').find((line) => line.includes('**Detection')) ?? '';
-  return [
-    ...(trigger.includes(DOCS_ONLY_MODULE_FILE) ? [] : [`${DOCS_ONLY_GATE}: trigger does not name ${DOCS_ONLY_MODULE_FILE}`]),
-    ...DOCS_ONLY_DECLARED_SIGNALS.flatMap((s) => [
-      ...(trigger.includes(s.gate) ? [] : [`${DOCS_ONLY_GATE}: trigger does not state the docs-only signal ${s.gate}`]),
-      ...(detection.includes(s.reviewer) ? [] : [`${DOCS_ONLY_MODULE_FILE}: § Detection no longer declares ${s.reviewer}`]),
-    ]),
-  ];
 };
 
 const checkAuditModules = (): CheckResult => {

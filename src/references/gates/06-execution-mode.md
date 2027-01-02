@@ -3,12 +3,12 @@
 `execution_mode` (`standard` \| `refactor-strict` \| `docs-only`) branches step 3's TDD
 mandate.
 
-Work in `docs-only` when any signal that `audit-modules/08-docs-only-execution-mode.md`
-§ Detection declares holds, because the reviewer audits the pull request on those signals.
-Read them here:
+Work in `docs-only` when any signal that `audit-modules/08-docs-only-execution-mode.md` § Detection declares holds.
+The reviewer audits the pull request on those signals, so read each one even when the spawn
+prompt does not repeat it:
 
-*   `execution_mode: docs-only` in the spawn prompt or in the plan frontmatter in `<PLAN_CONTEXT>`;
-*   `task_type: docs`, the issue's route, as the spawn prompt names it.
+*   `execution_mode: docs-only` in the spawn prompt, or in the frontmatter of the plan file your prompt names;
+*   `task_type: docs` in the spawn prompt, or as the issue's `route.task_type` in the campaign's `queue.json`, one level above the plan file's directory.
 
 When no signal holds, work in the mode the spawn prompt names, and in `standard` when it names
 none. When a signal holds and the spawn prompt names another mode, the signal wins: run the

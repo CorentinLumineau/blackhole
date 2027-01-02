@@ -9,7 +9,6 @@ import {
   checkPlannerTracks,
   collectPlannerCitationTexts,
   documentedCodes,
-  findDocsOnlySignalDrift,
   findTriggerGlobDrift,
   findTriggerTableDrift,
   findAuditModuleCountDrift,
@@ -22,7 +21,8 @@ import {
 } from './checks/audit-modules.check.ts';
 import { PLANNER_TRACK_MODULE_COUNT, REVIEWER_AUDIT_MODULE_COUNT, REVIEWER_ONDEMAND_AUDIT_MODULE_COUNT } from './lib/build/facts.ts';
 import { PLANNER_TRACK_MODULE_DIR } from './lib/check-common.ts';
-import { AUDIT_MODULE_TRIGGERS, DOCS_ONLY_DECLARED_SIGNALS } from './lib/audit-module-triggers.ts';
+import { AUDIT_MODULE_TRIGGERS, DOCS_ONLY_DECLARED_SIGNALS, DOCS_ONLY_GATE_LEAD, type AuditContext } from './lib/audit-module-triggers.ts';
+import { findDocsOnlySignalDrift } from './lib/docs-only-signal-drift.ts';
 import { makeTempDir } from './lib/fs.ts';
 import { findOnDemandStubDrift, findPlannerTrackDrift, findStalePlannerSectionCitations } from './lib/on-demand-stubs.ts';
 
@@ -548,8 +548,32 @@ describe('findDocsOnlySignalDrift', () => {
   });
 
   test('red: a signal stated only inside a mode bullet does not count', () => {
-    const moved = '*   **`standard`** (default): `execution_mode: docs-only`, `task_type: docs`, 08-docs-only-execution-mode.md';
+    const moved = ['*   **`standard`** (default):', DOCS_ONLY_GATE_LEAD, ...DOCS_ONLY_DECLARED_SIGNALS.map((s) => s.gate)].join('\n');
     expect(findDocsOnlySignalDrift(moved, reviewer)).toHaveLength(DOCS_ONLY_DECLARED_SIGNALS.length + 1);
+  });
+
+  test('red: a gate that drops the plan-frontmatter read location is reported', () => {
+    const dropped = gate.replace(/ or in the (plan )?frontmatter[^;]*;/, ';');
+    expect(dropped).not.toBe(gate);
+    expect(findDocsOnlySignalDrift(dropped, reviewer)).not.toEqual([]);
+  });
+
+  test('red: a negated trigger sentence is reported', () => {
+    const negated = gate.replace('Work in `docs-only`', 'Never work in `docs-only`');
+    expect(negated).not.toBe(gate);
+    expect(findDocsOnlySignalDrift(negated, reviewer)).not.toEqual([]);
+  });
+
+  test('red: a predicate with a signal the list does not hold is reported', () => {
+    const third = (c: AuditContext): boolean =>
+      c.route?.task_type === 'docs' || c.route?.ui === true || c.dispatch?.recheck === true || c.planText === undefined;
+    expect(findDocsOnlySignalDrift(gate, reviewer, third).join()).toContain('DOCS_ONLY_DECLARED_SIGNALS');
+  });
+
+  test('the gate and the spawn contract give the route task_type to the worker', () => {
+    expect(gate).toMatch(/route\.task_type.*queue\.json/);
+    const contract = read('src/references/phase-implement.md').split('\n').find((line) => line.includes('**Tool guidance**')) ?? '';
+    expect(contract).toContain('`task_type: <route.task_type>`');
   });
 
   test('every declared signal alone makes the module 08 predicate hold', () => {

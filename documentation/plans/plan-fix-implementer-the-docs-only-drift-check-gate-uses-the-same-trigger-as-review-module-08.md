@@ -21,6 +21,8 @@ Root cause: the implementer gate (`src/references/gates/06-execution-mode.md`) e
 - `src/references/gates/06-execution-mode.md`
 - `src/references/phase-implement.md`
 - `src/references/implementer-schemas.md`
+- `src/references/orchestrator-delegation.md`
+- `scripts/lib/docs-only-signal-drift.ts`
 - `scripts/lib/audit-module-triggers.ts`
 - `scripts/checks/audit-modules.check.ts`
 - `scripts/verify.audit-modules.test.ts`
@@ -30,12 +32,13 @@ Root cause: the implementer gate (`src/references/gates/06-execution-mode.md`) e
 Not touched: review module 08 and its predicate in `AUDIT_MODULE_TRIGGERS`.
 
 ## Documentation Impact
-The three `src/references/` files above are the affected documentation.
+The `src/references/` files above are the affected documentation.
 
 ## Task Breakdown
 1. Red first: add tests for `findDocsOnlySignalDrift` to `scripts/verify.audit-modules.test.ts`.
    **AC**: the file fails because the export does not exist.
-2. Add `DOCS_ONLY_DECLARED_SIGNALS` to `scripts/lib/audit-module-triggers.ts` and leg G to `scripts/checks/audit-modules.check.ts`. State the trigger in the gate, and the rule for a spawn prompt that names another mode.
+2. Add `DOCS_ONLY_DECLARED_SIGNALS` to `scripts/lib/audit-module-triggers.ts`, the comparison to `scripts/lib/docs-only-signal-drift.ts` and leg G to `scripts/checks/audit-modules.check.ts`. State the trigger in the gate, and the rule for a spawn prompt that names another mode.
    **AC**: the file passes, including the fixtures that remove a signal from the gate or from module 08.
-3. Align `phase-implement.md` and `implementer-schemas.md`, run `bun run build`, then `bun run eval:lock write`.
+   The gate reads each signal where the worker finds it even when the spawn prompt omits it: the plan file, and `route.task_type` in the campaign's `queue.json`.
+3. Align `phase-implement.md`, `implementer-schemas.md` and the delegation contract (the spawn prompt names `task_type`), run `bun run build`, then `bun run eval:lock write`.
    **AC**: `bun run eval:lock check` reports the lock fresh, and `bun run typecheck` passes.
