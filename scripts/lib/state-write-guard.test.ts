@@ -1705,7 +1705,7 @@ describe('validateStateWrite — wave receipt binding (V-WAVE-02)', () => {
     const [before, after] = [live['42'], candidate['42']] as Record<string, unknown>[];
     const changed = Object.keys(after).filter((key) => !Bun.deepEquals(after[key], before[key]));
     expect(changed.sort()).toEqual(
-      ['ac_count', 'depends_on', 'epic_parent', 'kind', 'labels', 'landed_deps', 'milestone', 'notes', 'pareto', 'phase', 'pr', 'pr_facts', 'size', 'title', 'touch_paths', 'touch_paths_stamp'],
+      ['ac_count', 'body_deps', 'depends_on', 'epic_parent', 'kind', 'labels', 'landed_deps', 'milestone', 'notes', 'pareto', 'phase', 'pr', 'pr_facts', 'size', 'title', 'touch_paths', 'touch_paths_stamp'],
     );
     expect(verdict({ live, candidate, receipt: receiptOf([REVIEW_77]) })).toEqual({ ok: true });
   });

@@ -508,6 +508,14 @@ describe('state branch store (ADR-049)', () => {
     const row = { id: 'F-00001', issue_ref: 7, vcode: 'V-X-01', file: 'a.ts', line: 1, summary: 's', status: 'open' };
     const ledger = (r: unknown, top: Record<string, unknown> = {}) => ({ ...top, findings: [r], next_id: 2 });
 
+    test('depends_on and its body_deps come from the same side, whichever side is local', () => {
+      const base = { depends_on: [2], body_deps: [2] };
+      const lineRemoved = { depends_on: [] };
+      const queueEdge = { depends_on: [2, 9], body_deps: [2] };
+      expect(mergeQueueJson(queue(base), queue(queueEdge), queue(lineRemoved)).issues).toEqual({ '7': queueEdge });
+      expect(mergeQueueJson(queue(base), queue(lineRemoved), queue(queueEdge)).issues).toEqual({ '7': lineRemoved });
+    });
+
     test('stays removed from a queue entry, whichever side removed it (#2870)', () => {
       expect(mergeQueueJson(queue(entry), queue(released), queue(refreshed)).issues).toEqual({ '7': merged });
       expect(mergeQueueJson(queue(entry), queue(refreshed), queue(released)).issues).toEqual({ '7': merged });

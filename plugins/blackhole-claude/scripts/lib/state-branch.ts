@@ -101,8 +101,11 @@ const mergeRecord3Way = (
 
 const TAG_FIELDS = ['initiative', 'milestone_id'] as const;
 
-/** Queue entry fields the write guard accepts only as one record (`groupError`, `initiativeError`). */
-const COUPLED_ENTRY_FIELDS: ReadonlyArray<readonly string[]> = [TAG_FIELDS, GROUP_FIELDS];
+/** `body_deps` says which `depends_on` edges the body holds, so one side's record says nothing about the other side's edges. */
+const DEP_FIELDS = ['depends_on', 'body_deps'] as const;
+
+/** Queue entry fields that hold only as one record: the write guard refuses a mixed pair of the first two (`groupError`, `initiativeError`). */
+const COUPLED_ENTRY_FIELDS: ReadonlyArray<readonly string[]> = [TAG_FIELDS, GROUP_FIELDS, DEP_FIELDS];
 
 /**
  * `mergeRecord3Way` for a queue entry, with each of `COUPLED_ENTRY_FIELDS` merged as one field. What lies under a wait for

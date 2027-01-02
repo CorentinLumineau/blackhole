@@ -32,7 +32,7 @@ from the open list, and by number each live entry on neither list, § 5) and the
 writes `queue.json` through the state write guard (`blackhole-state.md` § Write protocol). It:
 
 - ingests in-scope open issues (never touching `user_queue_order`, which holds only owner pins); refreshes title, labels,
-  milestone, size and `depends_on` (body lines join the queue's own edges, never replace them); parses the body's `Pareto:` line into `pareto` (dropped when the line is gone or invalid);
+  milestone, size and `depends_on` (body lines join the queue's own edges; a line removed from the body takes its edge with it, § 6); parses the body's `Pareto:` line into `pareto` (dropped when the line is gone or invalid);
 - queues an issue as `ready` only when its author is trusted; any other waits for the owner ([trusted-authors.md](trusted-authors.md));
 - blocks an entry whose claim ref another campaign holds (`another lane: in-progress:<lane>@<holder>`; one in flight here loses its stamp and is named as `claim lost`). With `state_store: branch` the queue is shared, so no claim-ref note is written and another holder's status and stamp stay (`wave-plan` holds the issue from the refs); only a holder that was taken over loses its own stamp and reports `claim lost`. A worker another holder holds is not freed here and takes none of this holder's slots; while the refs cannot be read, a shared queue frees no worker. The sync also renews the refs behind running work, frees those of finished issues, and blocks a `ready` entry held elsewhere (an `agent:*` / `in-progress:*` label naming a lane other
   than the own one, or an open PR closing it from another lane while its own linked PR is not open) with `another lane: <label|branch>`
@@ -224,7 +224,7 @@ Patterns (case-insensitive):
 - `After #123 merges`
 - `Part of #298` → set `epic_parent: 298` (not a hard dependency)
 
-A full stop may end each; a dependency may also end in a note, `Blocked by #123 (why)`. Other text after the number makes the line prose. Add to `depends_on` array (dedupe). Re-run on every sync so new body edits apply.
+A full stop may end each; a dependency may also end in a note, `Blocked by #123 (why)`. Other text after the number makes the line prose. Add to `depends_on` array (dedupe). Re-run on every sync so new body edits apply: an added line adds its edge, and a removed one takes back the edge the last sync read from it (`body_deps`). An edge only the queue holds stays, and so does a recorded one while the issue is stacked on #N (`stacked_on`) or a line still names #N after a dependency keyword.
 
 `Part of #N` sets `epic_parent` only — not written back by write-back (§6.5).
 

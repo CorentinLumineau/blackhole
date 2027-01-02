@@ -165,6 +165,7 @@
         },
         "ac_count": { "type": "integer" },
         "depends_on": { "$ref": "#/$defs/issueNumbers" },
+        "body_deps": { "$ref": "#/$defs/issueNumbers" },
         "landed_deps": { "$ref": "#/$defs/issueNumbers" },
         "blocks": { "$ref": "#/$defs/issueNumbers" },
         "forge_deps": {
