@@ -20,7 +20,7 @@ import { BUILD_INPUT_ONLY_DIRS, INCLUDE_MARKER_SITES } from './lib/build/facts.t
 // (BUILD_INPUT_ONLY_DIRS) vs. an independent filesystem scan of the 7 compiled reference trees.
 // Leg B (findUndeclaredIncludeMarkers): every {{INCLUDE:<dir>/*}} marker in src/agents/**
 // /src/references/** names a directory that is actually declared. Leg C
-// (findUnshippedModuleCitations): no source cites a file of a declared directory. `makeTempDir` (scripts/lib/fs.ts)
+// (findUnshippedModuleCitations): no Markdown under src/ cites a file of one. `makeTempDir` (scripts/lib/fs.ts)
 // stands in for "fixture helpers in scripts/lib/test-fixtures.ts" here — that module's own
 // fixtures are all build-pipeline-shaped (compileGeminiTree wiring), which this
 // leg's pure functions don't need; a bare temp dir is the minimal fixture for a filesystem-

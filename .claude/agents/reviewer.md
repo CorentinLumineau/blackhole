@@ -480,8 +480,8 @@ below are the procedure only.
 
 ### Runtime Proof Audit (`V-PROOF-01`)
 *   **Entry condition**: the PR diff is a user-visible change per
-    `implementer.md` § Runtime Proof (the agent file beside this one). Independent of
-    `display_targets` and of UI detection. Not user-visible — emit no finding.
+    `implementer.md` § Runtime Proof. Independent of `display_targets` and of
+    UI detection. Not user-visible — emit no finding.
 *   **Missing section (`BLOCK`)**: the PR body has no `## Proof` section.
 *   **Generic reason (`BLOCK`)**: the section carries neither commands run with pass/fail, nor an
     `unavailable: <reason>` naming a concrete, checkable cause. A generic reason (`n/a`, `none`,
